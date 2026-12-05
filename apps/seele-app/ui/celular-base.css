@@ -30,10 +30,13 @@
      cresce com o corpo. Escrever a 16 ao lado de mensagens no dobro era ler uma
      letra e escrever outra (medido no Safari do Simulador). */
   --cel-letra-de-campo: max(var(--cel-campo), calc(var(--seele-t-corpo) * var(--cel-escala)));
-  --cel-seguro-topo: env(safe-area-inset-top, 0px);
-  --cel-seguro-pe: env(safe-area-inset-bottom, 0px);
-  --cel-seguro-esq: env(safe-area-inset-left, 0px);
-  --cel-seguro-dir: env(safe-area-inset-right, 0px);
+  /* No app Android, que desenha de ponta a ponta, o WebView nem sempre conta as
+     barras do sistema no `env()`: o casco escreve as medidas dele em
+     `--nativo-seguro-*` (`ponte-celular.js`, t19c), e vale a maior das duas. */
+  --cel-seguro-topo: max(env(safe-area-inset-top, 0px), var(--nativo-seguro-topo, 0px));
+  --cel-seguro-pe: max(env(safe-area-inset-bottom, 0px), var(--nativo-seguro-pe, 0px));
+  --cel-seguro-esq: max(env(safe-area-inset-left, 0px), var(--nativo-seguro-esq, 0px));
+  --cel-seguro-dir: max(env(safe-area-inset-right, 0px), var(--nativo-seguro-dir, 0px));
 
   /* **O núcleo.** Declaradas na raiz a partir dos tokens, chegam a todo filho
      já resolvidas: o tema escreve os `--seele-*` em `#tela-sessao`, e um
@@ -131,4 +134,13 @@
 :root[data-casca="celular"] .cel-entrada-identidade > summary:focus-visible {
   outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 2px;
+}
+
+/* O anel de foco é de quem anda pelo teclado (`celular-casca.js`, a marca
+   `data-cel-entrada`): com o toque, o foco que uma tela põe num botão não
+   acende o anel (design-celular, D22). O `!important` vence os anéis do
+   desktop (`base.css`), que moram em várias regras de especificidades
+   diferentes; ele só apaga, nunca acende. */
+:root[data-casca="celular"][data-cel-entrada="toque"] :focus-visible {
+  outline: none !important;
 }

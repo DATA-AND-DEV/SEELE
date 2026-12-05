@@ -34,6 +34,7 @@ pub mod cloud_init;
 pub mod contas;
 pub mod controlador;
 pub mod http;
+pub mod mods_do_dono;
 pub mod ordens;
 pub mod segredo;
 #[cfg(any(test, feature = "de-mentira"))]

@@ -62,8 +62,16 @@
 const BANCO_DA_CONTA_WEB = Object.freeze({ nome: "seele-conta-web", versao: 1 });
 const PRAZO_DO_BANCO_DA_CONTA_MS = 3_000;
 const PRAZO_DO_PEDIDO_DA_CONTA_MS = 15_000;
+/** A espera longa do `GET /v1/eventos` segura ~25 s no serviço: o prazo daqui passa disso. */
+const PRAZO_DA_ESPERA_DA_CONTA_MS = 40_000;
 /** O nome deste aparelho na lista de aparelhos da conta. */
 const APARELHO_DA_PAGINA = "Navegador";
+/**
+ * O código de um servidor (ADR 0069) na forma de exibição: quatro grupos de
+ * cinco, no alfabeto de Crockford. Quem confere o dígito é a entrada; este é
+ * só o filtro de quem vira cartão.
+ */
+const CODIGO_DE_SERVIDOR_DA_VPS = /^[0-9A-HJKMNP-TV-Z]{5}(-[0-9A-HJKMNP-TV-Z]{5}){3}$/;
 /** Bytes de acaso por item que sobe (o nonce do selo). */
 const ACASO_POR_ITEM = 12;
 
@@ -179,7 +187,10 @@ async function chavesAntigasDaPagina() {
  * - `wasm()`: um operador novo da conta no `.wasm` (`conta_operar`);
  * - `buscar`, `acaso(n)`, `agora()`, `antigas()`, `amigosDaPagina()`: o
  *   `fetch`, o `crypto.getRandomValues`, o relógio, as chaves antigas e os
- *   amigos desta página, trocados na bancada.
+ *   amigos desta página, trocados na bancada;
+ * - `perfilNaPagina(perfil, abrirImagem)`: leva o perfil da conta ao padrão
+ *   desta origem (`aplicarOPerfilDaContaNaOrigem`, da `ponte-web.js`) e diz se
+ *   ele mudou.
  */
 function criarContaDaPagina({
   servico = urlDoServicoDeContas(),
@@ -189,6 +200,8 @@ function criarContaDaPagina({
   agora = () => Date.now(),
   antigas = chavesAntigasDaPagina,
   amigosDaPagina = () => contatosPessoaisWeb(true),
+  perfilNaPagina = (perfil, abrirImagem) =>
+    (typeof aplicarOPerfilDaContaNaOrigem === "function" ? aplicarOPerfilDaContaNaOrigem(perfil, abrirImagem) : false),
 } = {}) {
   /** A conta aberta, só na memória: `null` fora dela. */
   let aberta = null;
@@ -294,6 +307,45 @@ function criarContaDaPagina({
     aberta.lista = resposta.lista;
     aberta.servidores = resposta.servidores ?? [];
     aberta.amigos = resposta.amigos ?? [];
+    aberta.perfil = resposta.perfil ?? null;
+  }
+
+  /**
+   * **Logou, traz o perfil** (pedido do dono de 05/12: entrou pelo navegador e
+   * não veio nem o nome, nem a foto). O perfil das listas vai ao padrão desta
+   * origem (`perfilNaPagina`); as imagens vêm do cofre da conta
+   * (`GET /v1/imagens/{id}`), abertas pelo `imagem_abrir` com a chave das
+   * listas, e o sha256 aberto tem de ser o do perfil. Mudou: a tela relê
+   * (`seele://perfil-padrao-da-conta`, o mesmo evento do app).
+   */
+  async function trazerOPerfil(operar) {
+    const perfil = aberta?.perfil;
+    if (!perfil) return;
+    const { sessao, identidade } = aberta;
+    const abrirImagem = async (imagem) => {
+      const controle = new AbortController();
+      const relogio = setTimeout(() => controle.abort(), PRAZO_DO_PEDIDO_DA_CONTA_MS);
+      let cifrado;
+      try {
+        const resposta = await buscar(`${servico}/v1/imagens/${encodeURIComponent(imagem.id)}`, {
+          method: "GET",
+          headers: { authorization: `Bearer ${sessao}` },
+          credentials: "omit",
+          signal: controle.signal,
+        });
+        if (!resposta.ok) throw { status: resposta.status };
+        cifrado = new Uint8Array(await resposta.arrayBuffer());
+      } finally {
+        clearTimeout(relogio);
+      }
+      const aberto = operar({ acao: "imagem_abrir", identidade, cifrado: base64url(cifrado) });
+      if (aberto.erro) throw aberto.erro;
+      if (aberto.sha256 !== String(imagem.sha256 ?? "").toLowerCase()) throw "imagem-de-outro";
+      return { bytes: deBase64url(aberto.bytes), tipo: aberto.tipo };
+    };
+    if ((await perfilNaPagina(perfil, abrirImagem)) && typeof emitirNaPonte === "function") {
+      emitirNaPonte("seele://perfil-padrao-da-conta", null);
+    }
   }
 
   /** Sobe o que mudou aqui e ainda não subiu. */
@@ -353,6 +405,13 @@ function criarContaDaPagina({
       }
       await enviar(operar);
       await regravarALembranca();
+      if (aberta?.sessao === sessao) {
+        try {
+          await trazerOPerfil(operar);
+        } catch (falha) {
+          console.warn("conta: o perfil da conta não veio para a página:", falha);
+        }
+      }
       avisar();
     })().finally(() => { sincronizando = null; });
     return sincronizando;
@@ -476,6 +535,38 @@ function criarContaDaPagina({
     return { ok: true };
   }
 
+  /**
+   * **Os servidores da VPS desta conta** (`GET /v1/servidores-na-vps`), para
+   * a tela inicial (relato do dono de 05/12): os que têm código, na forma do
+   * `ServidorNaVps` do app (`seele_core::conta::vps`). `[]` fora da conta.
+   */
+  async function servidoresNaVps() {
+    if (!aberta) return [];
+    const sessao = aberta.sessao;
+    let veio;
+    try {
+      veio = await pedir("GET", "/v1/servidores-na-vps", undefined, sessao);
+    } catch (falha) {
+      if (falha?.status === 401) {
+        await fechar("sessao-encerrada");
+        return [];
+      }
+      throw falha;
+    }
+    if (!aberta || aberta.sessao !== sessao) return [];
+    const nome = (aparencia) => (typeof aparencia?.nome === "string" ? aparencia.nome.trim() : "") || null;
+    return (Array.isArray(veio?.servidores) ? veio.servidores : []).flatMap((servidor) => {
+      const codigo = typeof servidor?.codigo_do_servidor === "string" ? servidor.codigo_do_servidor.trim().toUpperCase() : "";
+      if (!CODIGO_DE_SERVIDOR_DA_VPS.test(codigo) || servidor.estado === "apagado") return [];
+      return [{
+        id: String(servidor.id ?? ""),
+        codigo,
+        nome: nome(servidor.aparencia_atual) ?? nome(servidor.aparencia_pendente),
+        estado: String(servidor.estado ?? ""),
+      }];
+    });
+  }
+
   /** O que a tela lê. Nunca a chave nem a sessão. */
   function ler() {
     if (!aberta) return { estado: "fora", servico: Boolean(servico), motivo: ultimoMotivo };
@@ -494,7 +585,47 @@ function criarContaDaPagina({
     return aberta ? { id: "conta", chave: aberta.chave, publica: aberta.publica } : null;
   }
 
-  return { entrar, retomar, sair, sincronizar, ler, chaveAberta, arquivo: () => noBancoDaContaWeb("arquivo", "readonly", (loja) => loja.getAll()) };
+  /**
+   * **A espera longa da conta** (`GET /v1/eventos`, o contrato do tempo-real,
+   * `seele-contas/src/eventos.rs`): com `marcas` `null`, as marcas de agora,
+   * na hora; com as marcas da última vez, a resposta vem quando uma delas anda
+   * (ou ao fim da espera do serviço, ~25 s). Devolve `{listas, aparencia,
+   * conta, efeitos}`. Quem faz o laço é a `vigia-da-conta-web.js`; mudou,
+   * ela chama o `sincronizar`, que traz o perfil e os servidores. Sessão
+   * vencida: a conta fecha (`sessao-encerrada`, como nas listas) e a promessa
+   * rejeita com `"sessao_vencida"`; fora
+   * da conta, com `"sem-conta"`; sem rede ou no prazo, com `"sem-rede"`.
+   */
+  async function esperar(marcas = null) {
+    const sessao = aberta?.sessao;
+    if (!sessao) throw "sem-conta";
+    const consulta = marcas
+      ? `?${new URLSearchParams(["listas", "aparencia", "conta", "efeitos"].filter((k) => marcas[k] != null).map((k) => [k, String(marcas[k])]))}`
+      : "";
+    const controle = new AbortController();
+    const relogio = setTimeout(() => controle.abort(), PRAZO_DA_ESPERA_DA_CONTA_MS);
+    let resposta;
+    try {
+      resposta = await buscar(`${servico}/v1/eventos${consulta}`, {
+        method: "GET",
+        headers: { authorization: `Bearer ${sessao}` },
+        credentials: "omit",
+        signal: controle.signal,
+      });
+    } catch {
+      throw "sem-rede";
+    } finally {
+      clearTimeout(relogio);
+    }
+    if (resposta.status === 401) {
+      if (aberta?.sessao === sessao) await fechar("sessao-encerrada");
+      throw "sessao_vencida";
+    }
+    if (!resposta.ok) throw { status: resposta.status };
+    return resposta.json();
+  }
+
+  return { entrar, retomar, sair, sincronizar, esperar, ler, chaveAberta, servidoresNaVps, arquivo: () => noBancoDaContaWeb("arquivo", "readonly", (loja) => loja.getAll()) };
 }
 
 // ------------------------------------------------- a conta desta página
@@ -592,18 +723,52 @@ function itemDoServidorDaConta(servidor) {
   if (caminho) {
     const botao = elemento("button", "botao-fantasma", FRASES_DA_CONTA_WEB.entrarNoServidor);
     botao.type = "button";
-    botao.addEventListener("click", async () => {
-      try {
-        const identidade = await identidadeDaPagina();
-        await identidade.abrir(caminho);
-        document.dispatchEvent(new Event("seele:link-do-navegador"));
-      } catch (falha) {
-        console.warn("conta: o servidor da conta não abriu:", falha);
-      }
-    });
+    botao.addEventListener("click", () => abrirOServidorDaConta(caminho));
     li.append(botao);
   }
   return li;
+}
+
+/**
+ * **Abre um servidor da conta nesta página**: o convite, ou o endereço. Um
+ * endereço `#CÓDIGO` (ADR 0069, a chave do servidor nos conhecidos do app) vira
+ * o link curto `seele://CÓDIGO`, que é o que a identidade da página lê. Quem
+ * conecta é o CONECTAR de sempre (`seele:link-do-navegador`). Também o clique
+ * num cartão da conta ou da VPS na tela inicial (`camada-servidores.js`).
+ */
+async function abrirOServidorDaConta(caminho) {
+  const texto = String(caminho ?? "").trim();
+  const link = texto.startsWith("#") ? `seele://${texto.slice(1)}` : texto;
+  try {
+    const identidade = await identidadeDaPagina();
+    await identidade.abrir(link);
+    document.dispatchEvent(new Event("seele:link-do-navegador"));
+  } catch (falha) {
+    console.warn("conta: o servidor da conta não abriu:", falha);
+  }
+}
+
+/**
+ * **Os servidores da conta aberta** que a tela inicial da página mostra ao lado
+ * dos dela (`conhecidos` da `ponte-web.js`): os que têm endereço, e não os
+ * hospedados num aparelho (o banco não sai de lá). `[]` sem conta.
+ */
+function servidoresDaContaNaPagina() {
+  if (!PONTE_NO_LUGAR_DO_TAURI || !contaDaPaginaAtual) return [];
+  const lido = contaDaPaginaAtual.ler();
+  if (lido.estado !== "dentro") return [];
+  return lido.servidores.filter((servidor) => !servidor.hospedado_em && typeof servidor.endereco === "string" && servidor.endereco);
+}
+
+/**
+ * O clique num cartão da conta na tela inicial: o cartão leva só a chave do
+ * item, e o convite (um segredo) sai daqui, da conta aberta, direto para a
+ * identidade, como no ENTRAR da aba CONTA.
+ */
+function abrirOServidorDaContaPelaChave(chave) {
+  const servidor = servidoresDaContaNaPagina().find((s) => s.chave === chave);
+  if (servidor) return abrirOServidorDaConta(servidor.convite || servidor.endereco);
+  return undefined;
 }
 
 function itemDoAmigoDaConta(amigo) {

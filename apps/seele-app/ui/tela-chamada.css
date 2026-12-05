@@ -763,9 +763,9 @@
  * para a sala não é espelhado.
  */
 .chamada-palco-previa { transform: scaleX(-1); }
-/* Com a própria câmera no palco, o canvas da imagem alheia não tem o que
-   mostrar: fica a prévia, e não duas molduras. */
-.chamada-palco[data-camera="sim"] #palco-imagem { display: none; }
+/* A prévia saiu do palco (05/12/2026) e tem o quadro dela na grade
+   (`palco-da-chamada.css`): com a câmera ligada, a tela que se assiste
+   continua no palco, e não some atrás da própria imagem. */
 
 .chamada-palco-cheia {
   margin-left: auto;

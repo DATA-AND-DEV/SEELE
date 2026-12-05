@@ -50,6 +50,14 @@ let convitesCegosCriados = { sessao: null, itens: [] };
 let observacaoDoConviteNoAr = "";
 /** O código do servidor desta sessão: `{ sessao, codigo }`, pedido uma vez. */
 let codigoDoServidorCego = { sessao: undefined, codigo: null };
+/**
+ * Se o servidor disse a esta pessoa que ela é a dona (`suas.proprietario` do
+ * `pedir_cargos`): `{ sessao, dono, tentativas, noAr }`. O quadro chega pelo
+ * servidor depois do pedido, e a pergunta se repete algumas vezes até ele.
+ */
+let donoDoServidorCego = { sessao: undefined, dono: false, tentativas: 0, noAr: false };
+/** Quantas vezes perguntar, um segundo entre elas, antes de desistir. */
+const TENTATIVAS_DO_DONO_CEGO = 6;
 
 /** A sessão à vista nesta janela (`base.js`), ou `null` sem sessão. */
 function sessaoDaVistaCega() {
@@ -152,6 +160,23 @@ function blocoDoConviteCego() {
   codigo.id = "cego-codigo-linha";
   doCodigo.campo.id = "cego-codigo";
   codigo.hidden = true;
+  // **O link do servidor**: `seele://nome`, ou `seele://CÓDIGO` sem nome. É por
+  // onde quem já é membro volta; quem nunca entrou precisa de um convite.
+  const doServidor = linhaDeCopiarCego({
+    rotulo: FRASES_DO_CEGO.linkDoServidor,
+    rotuloDoCampo: FRASES_DO_CEGO.linkDoServidor,
+    copiar: FRASES_DO_CEGO.copiarLinkDoServidor,
+  });
+  const servidor = elemento("div", "cego-servidor");
+  servidor.id = "cego-servidor-linha";
+  servidor.hidden = true;
+  doServidor.campo.id = "cego-servidor-link";
+  doServidor.botao.id = "cego-servidor-link-copiar";
+  servidor.append(doServidor.linha, elemento("p", "nota", FRASES_DO_CEGO.linkDoServidorNota));
+  // **Você é o dono**: o que o servidor diz a esta pessoa, dito na tela.
+  const dono = elemento("p", "nota cego-dono", FRASES_DO_CEGO.voceEDono);
+  dono.id = "cego-dono";
+  dono.hidden = true;
 
   const convite = elemento("div", "cego-convite");
   convite.id = "cego-convite";
@@ -181,6 +206,19 @@ function blocoDoConviteCego() {
   doLink.campo.id = "cego-convite-link";
   doLink.botao.id = "cego-convite-link-copiar";
   link.hidden = true;
+  // **O mesmo convite no navegador** (`https://<origem do navegador>/#…`), para quem não
+  // tem o app: a mesma chave, o mesmo uso único.
+  const doNavegador = linhaDeCopiarCego({
+    rotulo: FRASES_DO_CEGO.linkDoNavegador,
+    rotuloDoCampo: FRASES_DO_CEGO.linkDoNavegador,
+    copiar: FRASES_DO_CEGO.copiarLinkDoNavegador,
+  });
+  const navegador = elemento("div", "cego-convite-navegador");
+  navegador.id = "cego-convite-navegador-linha";
+  navegador.hidden = true;
+  doNavegador.campo.id = "cego-convite-navegador";
+  doNavegador.botao.id = "cego-convite-navegador-copiar";
+  navegador.append(doNavegador.linha, elemento("p", "nota", FRASES_DO_CEGO.linkDoNavegadorNota));
   const criados = elemento("div", "cego-criados");
   criados.id = "cego-criados";
   criados.hidden = true;
@@ -195,17 +233,18 @@ function blocoDoConviteCego() {
     observacaoDoConviteNoAr = campo.value.trim();
     situacao.textContent = FRASES_DO_CEGO.criando;
     link.hidden = true;
+    navegador.hidden = true;
     invoke("criar_convite_cego", { observacao: observacaoDoConviteNoAr, entraDireto: true }).catch((falha) => {
       conviteCegoNoAr = false;
       situacao.textContent = fraseDaFalhaCega(falha);
     });
   });
 
-  convite.append(elemento("p", "nota", FRASES_DO_CEGO.convidarExplicacao), linhaDoPedido, situacao, link, criados);
+  convite.append(elemento("p", "nota", FRASES_DO_CEGO.convidarExplicacao), linhaDoPedido, situacao, link, navegador, criados);
   const semConvite = elemento("p", "nota cego-sem-convite");
   semConvite.id = "cego-sem-convite";
   semConvite.hidden = true;
-  return blocoDasConfiguracoesCego(FRASES_DO_CEGO.convidarTitulo, codigo, convite, semConvite);
+  return blocoDasConfiguracoesCego(FRASES_DO_CEGO.convidarTitulo, dono, codigo, servidor, convite, semConvite);
 }
 
 /**
@@ -554,6 +593,59 @@ function desenharOCodigoDoServidorCego() {
   const codigo = codigoDoServidorCego.sessao === sessaoDaVistaCega() ? codigoDoServidorCego.codigo : null;
   linha.hidden = !codigo;
   if (codigo && $("cego-codigo").value !== codigo) $("cego-codigo").value = codigo;
+  const servidor = $("cego-servidor-linha");
+  servidor.hidden = !codigo;
+  const doServidor = codigo ? linkDoServidorCego(codigo) : "";
+  if ($("cego-servidor-link").value !== doServidor) $("cego-servidor-link").value = doServidor;
+}
+
+/**
+ * O `seele://` do servidor: o nome conferido (`camada-servidores.js`), ou o
+ * código. O nome é perguntado uma vez; quando chega, a linha se redesenha.
+ */
+function linkDoServidorCego(codigo) {
+  const nomes = typeof NOMES_DOS_CODIGOS === "object" && NOMES_DOS_CODIGOS ? NOMES_DOS_CODIGOS : null;
+  if (nomes && !nomes.has(codigo) && typeof conhecerOsNomes === "function") {
+    Promise.resolve(conhecerOsNomes([codigo])).then((mudou) => {
+      if (mudou) desenharOCodigoDoServidorCego();
+    });
+  }
+  const nome = nomes?.get(codigo);
+  return `seele://${nome || codigo}`;
+}
+
+/** Pergunta ao servidor, pelo quadro de cargos, se esta pessoa é a dona. */
+function perguntarSeEDonoCego() {
+  const sessao = sessaoDaVistaCega();
+  if (donoDoServidorCego.sessao !== sessao) {
+    donoDoServidorCego = { sessao, dono: false, tentativas: 0, noAr: false };
+  }
+  const estado = donoDoServidorCego;
+  if (sessao === null || estado.noAr || estado.tentativas >= TENTATIVAS_DO_DONO_CEGO) return;
+  estado.noAr = true;
+  estado.tentativas += 1;
+  Promise.resolve(invoke("pedir_cargos", {}))
+    .then((resposta) => {
+      if (donoDoServidorCego !== estado) return;
+      estado.noAr = false;
+      const suas = resposta?.suas ?? resposta?.valor?.suas ?? null;
+      if (!suas) {
+        setTimeout(perguntarSeEDonoCego, 1000);
+        return;
+      }
+      estado.dono = suas.proprietario === true;
+      estado.tentativas = TENTATIVAS_DO_DONO_CEGO;
+      desenharODonoCego();
+    })
+    .catch(() => {
+      if (donoDoServidorCego === estado) estado.noAr = false;
+    });
+}
+
+function desenharODonoCego() {
+  const dono = $("cego-dono");
+  if (!dono) return;
+  dono.hidden = !(donoDoServidorCego.sessao === sessaoDaVistaCega() && donoDoServidorCego.dono);
 }
 
 /** A lista dos links criados nesta sessão, cada um com o seu COPIAR. */
@@ -562,13 +654,15 @@ function desenharOsConvitesCriados() {
   if (!caixa) return;
   if (convitesCegosCriados.sessao !== sessaoDaVistaCega()) {
     convitesCegosCriados = { sessao: sessaoDaVistaCega(), itens: [] };
-    const ultimo = $("cego-convite-link-linha");
-    if (ultimo) ultimo.hidden = true;
+    for (const id of ["cego-convite-link-linha", "cego-convite-navegador-linha"]) {
+      const ultimo = $(id);
+      if (ultimo) ultimo.hidden = true;
+    }
   }
   const itens = convitesCegosCriados.itens;
   caixa.hidden = itens.length === 0;
   const lista = $("cego-criados-lista");
-  lista.replaceChildren(...itens.map(({ link, observacao }) => {
+  lista.replaceChildren(...itens.map(({ link, navegador, observacao }) => {
     const item = elemento("li", "cego-criado");
     const daLinha = linhaDeCopiarCego({
       rotulo: observacao || FRASES_DO_CEGO.semObservacao,
@@ -577,6 +671,16 @@ function desenharOsConvitesCriados() {
     });
     daLinha.campo.value = link;
     item.append(daLinha.linha);
+    if (navegador) {
+      const doNavegador = linhaDeCopiarCego({
+        rotulo: FRASES_DO_CEGO.linkDoNavegador,
+        rotuloDoCampo: FRASES_DO_CEGO.linkDoNavegadorDe(observacao),
+        copiar: FRASES_DO_CEGO.copiarLinkDoNavegador,
+        classeDoCampo: "cego-criado-navegador",
+      });
+      doNavegador.campo.value = navegador;
+      item.append(doNavegador.linha);
+    }
     return item;
   }));
 }
@@ -614,6 +718,8 @@ function desenharPainelCego(cego) {
   }
   pedirOCodigoDoServidorCego();
   desenharOCodigoDoServidorCego();
+  if (podeConvidar) perguntarSeEDonoCego();
+  desenharODonoCego();
   desenharOsConvitesCriados();
   desenharQuemTemAChave(cego);
 }
@@ -695,6 +801,13 @@ function corpoDaMensagemCega(mensagem) {
  * IP), **desligado**: a 2.0.3 já o lê (o `cego=` do link curto), mas um app
  * de antes ignora o `cego=` e entraria no servidor cego sem a chave. Ligar
  * numa versão depois que a 2.0.3 estiver com todos (decisão do t6f, 04/12).
+ *
+ * **Continua desligado na 2.0.6** (05/12): o link do navegador sai do link
+ * do app, e o curto do navegador (`https://<origem do navegador>/#CÓDIGO?…&cego=…`) só
+ * leva a chave numa página com o `cego=` do link curto, que sai junto com a
+ * 2.0.6. O completo abre em qualquer página, sem depender do ponto de
+ * encontro. Quem entrou pelo código já recebe o curto, que é a única forma
+ * que ele tem (`seele_proto::uri::link_do_convite_cego`).
  */
 const LINK_CURTO_NO_CONVITE_CEGO = false;
 
@@ -708,10 +821,15 @@ listen("seele://event", (evento) => {
   const observacao = observacaoDoConviteNoAr;
   observacaoDoConviteNoAr = "";
   invoke("link_do_convite_cego", { token: criado.token, segredo: criado.segredo ?? null, curto: LINK_CURTO_NO_CONVITE_CEGO })
-    .then((link) => {
+    .then(async (link) => {
+      // **O mesmo convite no navegador**, pela escrita do Rust: um app ou uma
+      // página sem o comando fica só com o do app.
+      const navegador = await Promise.resolve(invoke("link_do_navegador_do_convite_cego", { link }))
+        .then((texto) => (typeof texto === "string" && texto ? texto : null))
+        .catch(() => null);
       painelCego();
       desenharOsConvitesCriados();
-      convitesCegosCriados.itens.unshift({ link, observacao });
+      convitesCegosCriados.itens.unshift({ link, navegador, observacao });
       desenharOsConvitesCriados();
       const campo = $("cego-convite-link");
       const linha = $("cego-convite-link-linha");
@@ -721,6 +839,11 @@ listen("seele://event", (evento) => {
       if (!campo || !linha) return null;
       campo.value = link;
       linha.hidden = false;
+      const doNavegador = $("cego-convite-navegador");
+      if (doNavegador) {
+        doNavegador.value = navegador ?? "";
+        $("cego-convite-navegador-linha").hidden = !navegador;
+      }
       if (situacao) situacao.textContent = FRASES_DO_CEGO.linkPronto;
       return copiarCampoCego(campo, $("cego-convite-link-copiar"), FRASES_DO_CEGO.copiarLink);
     })

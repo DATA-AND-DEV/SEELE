@@ -83,10 +83,12 @@
 <link rel="stylesheet" href="camada-hospedagem.css">
 <link rel="stylesheet" href="camada-hospedando.css">
 <link rel="stylesheet" href="camada-sair-da-espera.css">
+<link rel="stylesheet" href="camada-outro-aparelho.css">
 <link rel="stylesheet" href="camada-moderar.css">
 <!-- cargos (cargos-ui) -->
 <link rel="stylesheet" href="cargos.css">
 <link rel="stylesheet" href="camada-travessia.css">
+<link rel="stylesheet" href="camada-refazer-tela.css">
 <link rel="stylesheet" href="camada-ajuda.css">
 <link rel="stylesheet" href="camada-nomear.css">
 <link rel="stylesheet" href="camada-recorte.css">
@@ -111,6 +113,7 @@
 <link rel="stylesheet" href="visual-0174.css">
 <link rel="stylesheet" href="redesenho-019-mods.css">
 <link rel="stylesheet" href="perfis.css">
+<link rel="stylesheet" href="visualizador.css">
 <!-- A navegação da Interface 2.0: um arquivo novo, depois das folhas do desktop
      (ver o topo dele), e antes das do celular e de `acessibilidade.css`, que
      vencem por virem depois (o texto do sistema e o alto contraste). -->
@@ -123,6 +126,7 @@
 <link rel="stylesheet" href="celular-folhas.css">
 <link rel="stylesheet" href="celular-entrada.css">
 <link rel="stylesheet" href="larga-base.css">
+<link rel="stylesheet" href="palco-da-chamada.css">
 <link rel="stylesheet" href="acessibilidade.css">
 </head>
 <body>
@@ -1428,6 +1432,22 @@
   </div>
 
   <!--
+    **Um lugar na chamada** (protocolo 20; `camada-outro-aparelho.js`). A mesma
+    conta entrou na chamada por outro aparelho, e o servidor tirou este dela:
+    a conta continua no servidor por aqui, com a conversa, e a voz foi para o
+    outro. VOLTAR PARA CÁ entra de novo na sala por este aparelho (e tira o
+    outro), sem perguntar outra vez: a frase já disse onde a chamada está.
+
+    Do retrato a cada quadro (`chamada_tirada`), como a do áudio: entrar em
+    qualquer sala a apaga, e DISPENSAR só a esconde até a próxima vez.
+  -->
+  <div id="aviso-outro-aparelho" class="veredito" role="status" hidden>
+    <span id="aviso-outro-aparelho-texto" class="veredito-texto"></span>
+    <button id="aviso-outro-aparelho-voltar" class="botao-fantasma" type="button"></button>
+    <button id="aviso-outro-aparelho-fechar" class="botao-fantasma" type="button"></button>
+  </div>
+
+  <!--
     A queda, e o período de graça que ela abre. `specs/07-estetica.md` é
     explícito: o cliente não fecha nem mostra um spinner. A interface esmaece,
     conta cinco minutos, e o histórico continua ali para leitura. Por isso isto é
@@ -2185,14 +2205,11 @@
                 -->
                 <canvas id="palco-imagem" class="chamada-palco-imagem" hidden></canvas>
                 <!--
-                  A câmera de quem a ligou, como ela sai daqui. `<video>` e não o
-                  canvas de cima: a imagem vem da própria mídia desta janela, antes
-                  de ser comprimida, e não dos quadros que atravessam a ponte —
-                  mandá-la ao núcleo para trazê-la de volta seria decodificar o que
-                  esta janela acabou de codificar. Sem som: a câmera não leva som.
+                  A câmera de quem a ligou saiu daqui (05/12/2026): ela é um quadro
+                  próprio da grade, `#quadro-minha-camera`, logo abaixo. Dentro do
+                  palco ela tomava o lugar da tela que a pessoa assistia, e o palco
+                  escrevia «Ninguém está compartilhando a tela» por cima dela.
                 -->
-                <video id="camera-previa" class="chamada-palco-imagem chamada-palco-previa" muted playsinline hidden
-                       aria-label="A sua câmera, como ela sai daqui"></video>
                 <p id="palco-quem" class="chamada-palco-quem">Ninguém está mostrando nada</p>
                 <!--
                   As transmissões da sala, quando há mais de uma.
@@ -2305,6 +2322,33 @@
               <p id="palco-aperto" class="chamada-palco-aperto" hidden></p>
             </section>
           </li>
+          <!--
+            **A própria câmera, num quadro dela** (relato do dono em 05/12/2026:
+            a prévia morava dentro do palco, escondia a tela que se assistia e
+            levava por cima a frase «Ninguém está compartilhando a tela»). Como
+            os outros quadros com imagem, um clique a põe no palco da chamada
+            (`tela-chamada.js`, `destacarQuadro`), o duplo clique ou TELA CHEIA
+            a abrem na tela inteira, e o Escape volta.
+
+            `<video>` e não o canvas do palco: a imagem vem da própria mídia desta
+            janela, antes de ser comprimida, e não dos quadros que atravessam a
+            ponte — mandá-la ao núcleo para trazê-la de volta seria decodificar o
+            que esta janela acabou de codificar. Sem som: a câmera não leva som.
+          -->
+          <!--
+            Um `div`, e não um `li`: no computador ele mora dentro do cartão de
+            quem usa (a câmera é o vídeo do cartão, um cartão por pessoa); solto
+            na grade (o celular), `cameraSolta` lhe dá o papel de item.
+          -->
+          <div id="quadro-minha-camera" class="chamada-quadro-tela chamada-quadro-camera" role="listitem" hidden>
+            <video id="camera-previa" class="chamada-palco-imagem chamada-palco-previa" muted playsinline hidden
+                   aria-label="A sua câmera, como ela sai daqui"></video>
+            <span id="quadro-minha-camera-quem" class="chamada-quadro-rotulo">Sua câmera</span>
+            <div class="chamada-quadro-camera-cabeca">
+              <button id="quadro-minha-camera-foco" class="chamada-palco-foco" type="button" aria-pressed="false">Destacar</button>
+              <button id="quadro-minha-camera-cheia" class="chamada-palco-cheia" type="button">Tela cheia</button>
+            </div>
+          </div>
         </ol>
 
         <!--
@@ -3871,9 +3915,10 @@
                 pares de extremos seriam dois pares esperando para discordar.
               -->
               <div class="server-campo" id="server-campo-sensibilidade">
-                <h4 class="rotulo">Sensibilidade da voz</h4>
+                <h4 id="server-sensibilidade-rotulo" class="rotulo">Sensibilidade da voz</h4>
                 <div class="server-regua">
                   <input id="server-sensibilidade" type="range" step="0.5"
+                         aria-labelledby="server-sensibilidade-rotulo"
                          aria-describedby="server-sensibilidade-valor">
                   <span id="server-sensibilidade-valor" class="server-regua-valor"></span>
                   <button id="server-sensibilidade-padrao" class="server-lista-acao"
@@ -4364,6 +4409,42 @@
           <button id="aparencia-ajustes" class="botao-fantasma" type="button" hidden>
             Abrir a acessibilidade do sistema
           </button>
+          <!--
+            **Os efeitos dos outros** (2.0.6, pedido do dono de 05/12): quem
+            vê desliga o brilho e o carimbo nos cartões de servidor, a moldura
+            animada e o selo no perfil das pessoas. Viaja pela conta entre os
+            seus aparelhos (`efeitos_dos_outros`, o item `Preferencia`). Com o
+            movimento reduzido do sistema, o brilho e a moldura ficam
+            desligados, e a chave deles diz isso (`desenharEfeitosDosOutros`).
+          -->
+          <div id="efeitos-dos-outros" class="server-bloco efeitos-dos-outros">
+            <div class="server-bloco-topo">
+              <h3 class="server-bloco-nome">Efeitos especiais dos outros</h3>
+            </div>
+            <div class="server-bloco-corpo">
+              <label class="server-marcar" for="efeito-dos-outros-brilho">
+                <input id="efeito-dos-outros-brilho" type="checkbox" role="switch" data-efeito-dos-outros="brilho" checked>
+                <span>Brilho nos cartões de servidor</span>
+              </label>
+              <label class="server-marcar" for="efeito-dos-outros-carimbo">
+                <input id="efeito-dos-outros-carimbo" type="checkbox" role="switch" data-efeito-dos-outros="carimbo" checked>
+                <span>Carimbo «bancada beta» nos cartões de servidor</span>
+              </label>
+              <label class="server-marcar" for="efeito-dos-outros-moldura">
+                <input id="efeito-dos-outros-moldura" type="checkbox" role="switch" data-efeito-dos-outros="moldura" checked>
+                <span>Moldura animada na foto das pessoas</span>
+              </label>
+              <label class="server-marcar" for="efeito-dos-outros-selo">
+                <input id="efeito-dos-outros-selo" type="checkbox" role="switch" data-efeito-dos-outros="selo" checked>
+                <span>Selo no perfil das pessoas</span>
+              </label>
+              <label class="server-marcar" for="efeito-dos-outros-banner">
+                <input id="efeito-dos-outros-banner" type="checkbox" role="switch" data-efeito-dos-outros="banner" checked>
+                <span>Banner personalizado dos servidores</span>
+              </label>
+              <p id="efeitos-dos-outros-nota" class="nota"></p>
+            </div>
+          </div>
         </section>
 
         <section id="painel-identidade" class="server-painel-secao"
@@ -4891,6 +4972,7 @@
                  autocomplete="off" autocapitalize="none" maxlength="1024">
         </label>
         <p id="rede-relay-onde" class="nota"></p>
+        <p id="rede-relay-conta" class="nota"></p>
         <div class="porta-linha">
           <button id="rede-relay-guardar" class="botao-fantasma" type="button">Guardar a chave</button>
           <button id="rede-relay-esquecer" class="botao-fantasma" type="button" hidden>Esquecer a chave</button>
@@ -5106,15 +5188,40 @@
           <button id="conta-sair" class="botao-fantasma" type="button">Sair da conta</button>
         </div>
         <p id="conta-sair-nota" class="nota"></p>
-        <!-- **O selo do perfil** (2.0.2): só com um selo, que é só de quem
-             assina o Premium. A escolha vale neste aparelho e é cumprida pelo
-             `publicar_selo` de cada servidor aberto (`perfis.js`). -->
+        <!-- **O Cloudflare ao sair** (2.0.6): com ele configurado neste
+             computador (`conta_tem_cloudflare`), sair da conta pergunta se ele
+             fica só aqui ou sai daqui. Nos dois casos a conta e os outros
+             computadores ficam com ele: sair não leva marca de apagado. -->
+        <div id="conta-sair-cloudflare" class="server-campo" hidden>
+          <p id="conta-sair-cloudflare-texto" class="server-frase"></p>
+          <div class="conta-acoes">
+            <button id="conta-sair-cancelar" class="botao-fantasma" type="button">Não sair</button>
+            <button id="conta-sair-apagar" class="botao-fantasma" type="button">Sair e apagar daqui</button>
+            <button id="conta-sair-manter" class="botao" type="button">Sair e manter neste computador</button>
+          </div>
+        </div>
+        <!-- **Os seus efeitos especiais** (2.0.2; 2.0.6, pedido do dono de
+             05/12): só com um selo. O que os outros veem de você — o selo no
+             perfil, o brilho e o carimbo nos cartões dos seus servidores —,
+             guardado na conta (`GET`/`PUT /v1/efeitos`), em todos os seus
+             aparelhos e no painel do site. O selo é cumprido pelo
+             `publicar_selo` de cada servidor aberto (`perfis.js`); o brilho e
+             o carimbo, pelo serviço, que rebaixa o selo do servidor. Cada
+             linha só aparece com o selo que dá aquele efeito. -->
         <div id="conta-selo" class="conta-selo" hidden>
-          <h4 class="rotulo">Selo do perfil</h4>
+          <h4 class="rotulo">Seus efeitos especiais</h4>
           <p id="conta-selo-qual" class="conta-selo-qual"></p>
           <label class="server-marcar" for="conta-selo-mostrar">
             <input id="conta-selo-mostrar" type="checkbox" role="switch" checked>
             <span>Mostrar o selo no perfil</span>
+          </label>
+          <label id="conta-efeito-brilho-linha" class="server-marcar" for="conta-efeito-brilho" hidden>
+            <input id="conta-efeito-brilho" type="checkbox" role="switch" checked>
+            <span>Mostrar o brilho nos cartões dos meus servidores</span>
+          </label>
+          <label id="conta-efeito-carimbo-linha" class="server-marcar" for="conta-efeito-carimbo" hidden>
+            <input id="conta-efeito-carimbo" type="checkbox" role="switch" checked>
+            <span>Mostrar o carimbo «bancada beta» nos meus servidores</span>
           </label>
           <p id="conta-selo-nota" class="nota"></p>
         </div>
@@ -5648,6 +5755,25 @@
                 <p id="server-banner-estado" class="server-frase" aria-live="polite" hidden></p>
                 <p id="server-banner-erro" class="erro" role="alert" hidden></p>
               </div>
+            </div>
+          </div>
+          <!--
+            A aparência pública (ADR 0080): se o servidor mostra o nome, a
+            imagem e o banner a quem ainda não entrou, no cartão da tela
+            inicial. Só para quem administra, num servidor 20 (o retrato traz
+            `aparencia_publica`). Os textos vêm de `FRASES_DA_APARENCIA_PUBLICA`.
+          -->
+          <div id="server-aparencia-bloco" class="server-bloco" hidden>
+            <div class="server-bloco-topo">
+              <h3 id="server-aparencia-titulo" class="server-bloco-nome"></h3>
+            </div>
+            <div class="server-bloco-corpo">
+              <p id="server-aparencia-explicacao" class="nota"></p>
+              <label class="server-marcar" for="server-aparencia-publica">
+                <input id="server-aparencia-publica" type="checkbox" role="switch">
+                <span id="server-aparencia-rotulo"></span>
+              </label>
+              <p id="server-aparencia-estado" class="nota" role="status"></p>
             </div>
           </div>
         </section>
@@ -6400,6 +6526,12 @@
         <p id="compartilhar-permissao-nota" class="nota"></p>
         <button id="compartilhar-pedir" class="botao" type="button" hidden>Pedir permissão ao macOS</button>
         <!--
+          Para quem já permitiu nos Ajustes e o SEELE continua sem gravar: abre
+          `#refazer-tela`, que apaga a decisão velha deste app e pede de novo.
+          Só no macOS, e só enquanto o pedido ainda está na tela.
+        -->
+        <button id="compartilhar-ja-permiti" class="botao botao-secundario" type="button" hidden></button>
+        <!--
           As saídas de quem o macOS negou (o laço relatado na 1.0.0): os passos
           nos Ajustes, e três botões que fazem cada um uma coisa só — abrir a
           página, apagar a decisão guardada deste app, reabrir. Nenhum roda
@@ -6642,6 +6774,40 @@
 </div>
 
 <!--
+  **Refazer a permissão de gravar a tela** (relato do dono em 05/12/2026: «em
+  Privacidade está permitido, mas não compartilha»). O macOS guarda a
+  permissão junto da assinatura do app; quando uma atualização a troca, a linha
+  antiga continua ligada nos Ajustes e não vale para a versão nova. Esta caixa
+  abre sozinha na primeira abertura depois disso (`gravacao_de_tela.rs`,
+  `oferta_da_abertura`), e pela caixa de compartilhar quando a pessoa diz que já
+  permitiu.
+
+  `role="alertdialog"` como `#travessia`: o foco nasce no AGORA NÃO, a saída
+  que não muda nada, e o Escape também a usa. REFAZER só roda no aperto, e a
+  linha embaixo dele diz antes o que ele faz. Depois dele a caixa mostra os
+  passos nos Ajustes e o REABRIR. Global, fora das telas: abre sobre a entrada
+  ou sobre a sessão. Desenhada por `camada-refazer-tela.js`; os textos saem de
+  `FRASES_DO_REFAZER_A_PERMISSAO`.
+-->
+<div id="refazer-tela" class="camada-refazer-tela" role="alertdialog" aria-modal="true"
+     aria-labelledby="refazer-tela-titulo" aria-describedby="refazer-tela-diz" hidden>
+  <div class="refazer-tela-caixa">
+    <p id="refazer-tela-marca" class="refazer-tela-marca"></p>
+    <h2 id="refazer-tela-titulo" class="refazer-tela-titulo"></h2>
+    <p id="refazer-tela-diz" class="refazer-tela-diz"></p>
+    <ol id="refazer-tela-passos" class="refazer-tela-passos" hidden></ol>
+    <p id="refazer-tela-nota" class="refazer-tela-nota" hidden></p>
+    <p id="refazer-tela-o-que-faz" class="refazer-tela-o-que-faz" hidden></p>
+    <div class="refazer-tela-acoes">
+      <button id="refazer-tela-agora-nao" type="button" class="botao botao-secundario"></button>
+      <button id="refazer-tela-reabrir" type="button" class="botao" hidden></button>
+      <button id="refazer-tela-refazer" type="button" class="botao"></button>
+    </div>
+    <p id="refazer-tela-erro" class="erro" role="alert" hidden></p>
+  </div>
+</div>
+
+<!--
   **As máquinas de jogo ligadas neste computador** (API 8, parte 3): uma linha
   por máquina de pé, com DESLIGAR, e a última parada com o motivo em frase.
   Como a faixa das portas, **é do produto e fica fora de toda superfície de
@@ -6763,6 +6929,26 @@
     <div class="sair-espera-acoes">
       <button id="sair-da-espera-sair" type="button" class="botao botao-secundario"></button>
       <button id="sair-da-espera-ficar" type="button" class="botao"></button>
+    </div>
+  </div>
+</div>
+
+<!--
+  **Um lugar na chamada** (protocolo 20; `camada-outro-aparelho.js`). Entrar
+  numa sala por este aparelho com a mesma conta na chamada noutro: a caixa diz
+  onde ela está e que entrar aqui tira o outro. O foco nasce no CANCELAR; Esc e
+  apertar fora também cancelam. ENTRAR AQUI manda o pedido de sempre, e o
+  servidor tira o outro aparelho da chamada.
+-->
+<div id="outro-aparelho" class="camada-outro-aparelho" role="alertdialog" aria-modal="true"
+     aria-labelledby="outro-aparelho-titulo" aria-describedby="outro-aparelho-explicacao" hidden>
+  <div class="outro-aparelho-caixa">
+    <span id="outro-aparelho-rotulo" class="outro-aparelho-rotulo"></span>
+    <h2 id="outro-aparelho-titulo" class="outro-aparelho-titulo"></h2>
+    <p id="outro-aparelho-explicacao" class="outro-aparelho-explicacao"></p>
+    <div class="outro-aparelho-acoes">
+      <button id="outro-aparelho-cancelar" type="button" class="botao botao-secundario"></button>
+      <button id="outro-aparelho-entrar" type="button" class="botao"></button>
     </div>
   </div>
 </div>
@@ -7164,6 +7350,9 @@
 <script src="cego.js"></script>
 <script src="perfis.js"></script>
 <script src="perfil-padrao.js"></script>
+<!-- O visualizador de imagens da conversa (2.0.5): a camada que abre ao
+     clicar numa figura de anexo já baixada. -->
+<script src="visualizador.js"></script>
 <!--
   A moderação depois da operação porque ela lê `mensagens`, que é declarado lá —
   e só de dentro de um manipulador, que é sempre depois de todos os arquivos.
@@ -7187,6 +7376,7 @@
 <script src="camada-hospedagem.js"></script>
 <script src="camada-hospedando.js"></script>
 <script src="camada-sair-da-espera.js"></script>
+<script src="camada-outro-aparelho.js"></script>
 <script src="camada-ajuda.js"></script>
 <script src="camada-nomear.js"></script>
 <script src="camada-mods.js"></script>
@@ -7217,6 +7407,7 @@
 -->
 <script src="palco-imagem.js"></script>
 <script src="camada-compartilhar.js"></script>
+<script src="camada-refazer-tela.js"></script>
 <script src="tela-server.js"></script>
 <script src="banner-do-servidor.js"></script>
 <!-- O menu do nome do servidor: a porta das configurações do servidor (Interface 2.0). -->
@@ -7235,10 +7426,12 @@
 <script src="celular-pessoas.js"></script>
 <script src="celular-ajustes.js"></script>
 <script src="celular-cinema.js"></script>
+<script src="celular-microfone.js"></script>
 <script src="celular-entrada.js"></script>
 <script src="larga-casca.js"></script>
 <!-- CONTA-WEB-INICIO -->
 <script src="conta-web.js"></script>
+<script src="vigia-da-conta-web.js"></script>
 <!-- CONTA-WEB-FIM -->
 <script src="compartilhar-pessoal-web.js"></script>
 <script src="pessoal-web.js"></script>

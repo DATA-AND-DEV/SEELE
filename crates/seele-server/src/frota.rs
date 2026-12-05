@@ -57,6 +57,14 @@
 //! `--imagem <sha256>`, os bytes de uma delas em base64 ([`imagem_em_json`]),
 //! só se o hash é o de uma imagem **atual**: o subcomando não lê arquivo
 //! qualquer da pasta.
+//!
+//! # Os MODs (2.0.6)
+//!
+//! A mesma caixa leva as ordens de MODs (`*-mod.ordem`): o conjunto que o
+//! dono quer ligado, aplicado pelo mesmo código do `DefinirConjuntoDeMods`.
+//! Ver [`mods`]; a vigia abaixo trata as duas a cada volta.
+
+pub mod mods;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -638,7 +646,7 @@ pub fn vigiar_a_caixa(
     id: String,
     proprietario: String,
 ) {
-    tracing::info!(caixa = %caixa.display(), "lendo as ordens de aparência do dono (frota)");
+    tracing::info!(caixa = %caixa.display(), "lendo as ordens de aparência e de MODs do dono (frota)");
     tokio::spawn(async move {
         let mut relogio = tokio::time::interval(INTERVALO_DA_CAIXA);
         relogio.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -648,6 +656,7 @@ pub fn vigiar_a_caixa(
                 return;
             };
             let _ = processar_a_caixa(&server, &caixa, &id, &proprietario).await;
+            let _ = mods::processar_a_caixa(&server, &caixa, &id, &proprietario).await;
         }
     });
 }

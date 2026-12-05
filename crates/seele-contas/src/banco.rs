@@ -158,7 +158,11 @@ CREATE TABLE IF NOT EXISTS servidores_na_vps (
     criado_em INTEGER NOT NULL,
     atualizado_em INTEGER NOT NULL,
     -- A aparência real (2.0.5): o que o `seeled` diz, pela frota. JSON.
-    aparencia_atual TEXT
+    aparencia_atual TEXT,
+    -- Os MODs pelo painel (2.0.6): a ordem assinada que espera, e o conjunto
+    -- real que o `seeled` diz, pela frota. JSON.
+    mods_pendente TEXT,
+    mods_atuais TEXT
 );
 CREATE INDEX IF NOT EXISTS servidores_do_titular ON servidores_na_vps(conta_titular);
 -- As imagens da aparência real (2.0.5), pelo SHA-256 dos bytes: a frota as
@@ -223,6 +227,16 @@ CREATE TABLE IF NOT EXISTS ajustes (
     chave TEXT PRIMARY KEY,
     valor INTEGER NOT NULL
 );
+-- Os efeitos Premium que o dono mostra (`efeitos.rs`, desde a 2.0.6): o selo
+-- no perfil, o brilho e o carimbo nos servidores dele. Sem linha, tudo
+-- ligado. A volta é `DROP TABLE efeitos_da_conta` (o binário de antes não a lê).
+CREATE TABLE IF NOT EXISTS efeitos_da_conta (
+    conta TEXT PRIMARY KEY REFERENCES contas(chave_publica) ON DELETE CASCADE,
+    selo INTEGER NOT NULL DEFAULT 1,
+    brilho INTEGER NOT NULL DEFAULT 1,
+    carimbo INTEGER NOT NULL DEFAULT 1,
+    mudado_em INTEGER NOT NULL
+);
 ";
 
 /// Abre (ou cria) o banco, com WAL e as chaves estrangeiras ligadas.
@@ -253,6 +267,15 @@ fn migrar(conexao: &Connection) -> rusqlite::Result<()> {
     // TABLE IF NOT EXISTS`; a volta é [`VOLTA_DA_APARENCIA_REAL`].
     if !tem_coluna(conexao, "servidores_na_vps", "aparencia_atual")? {
         conexao.execute_batch("ALTER TABLE servidores_na_vps ADD COLUMN aparencia_atual TEXT")?;
+    }
+    // Os MODs pelo painel da 2.0.6; a volta é
+    // `mods_pelo_painel::VOLTA_DOS_MODS_PELO_PAINEL`.
+    for coluna in ["mods_pendente", "mods_atuais"] {
+        if !tem_coluna(conexao, "servidores_na_vps", coluna)? {
+            conexao.execute_batch(&format!(
+                "ALTER TABLE servidores_na_vps ADD COLUMN {coluna} TEXT"
+            ))?;
+        }
     }
     Ok(())
 }
@@ -423,6 +446,62 @@ mod testes {
         let banco = abrir(&caminho).unwrap();
         assert!(tem_coluna(&banco, "servidores_na_vps", "aparencia_atual").unwrap());
         assert!(tabela(&banco));
+    }
+
+    /// **Os MODs pelo painel (2.0.6) sobem e descem**: um banco da 2.0.5
+    /// ganha as duas colunas sem perder nada; a volta tira as duas e o banco
+    /// continua abrindo (e sobe de novo).
+    #[test]
+    fn os_mods_pelo_painel_sobem_e_descem() {
+        let pasta = tempfile::tempdir().unwrap();
+        let caminho = pasta.path().join("contas.db");
+        {
+            // O esquema da 2.0.5: com a aparência real, sem os MODs.
+            let velho = Connection::open(&caminho).unwrap();
+            velho
+                .execute_batch(
+                    "CREATE TABLE servidores_na_vps (id TEXT PRIMARY KEY,
+                         conta_titular TEXT NOT NULL, codigo_do_servidor TEXT,
+                         host_da_frota TEXT NOT NULL, estado TEXT NOT NULL,
+                         bancado_por TEXT NOT NULL, aparencia_pendente TEXT,
+                         criado_em INTEGER NOT NULL, atualizado_em INTEGER NOT NULL,
+                         aparencia_atual TEXT);
+                     INSERT INTO servidores_na_vps VALUES ('s', 't', NULL, 'h', 'no_ar',
+                         'contribuicoes', NULL, 1, 1, '{\"nome\":\"x\"}');",
+                )
+                .unwrap();
+        }
+        let banco = abrir(&caminho).unwrap();
+        for coluna in ["mods_pendente", "mods_atuais"] {
+            assert!(tem_coluna(&banco, "servidores_na_vps", coluna).unwrap());
+        }
+        banco
+            .execute(
+                "UPDATE servidores_na_vps SET mods_pendente = '{}', mods_atuais = '{}'",
+                [],
+            )
+            .unwrap();
+        // A volta.
+        banco
+            .execute_batch(crate::mods_pelo_painel::VOLTA_DOS_MODS_PELO_PAINEL)
+            .unwrap();
+        for coluna in ["mods_pendente", "mods_atuais"] {
+            assert!(!tem_coluna(&banco, "servidores_na_vps", coluna).unwrap());
+        }
+        let atual: String = banco
+            .query_row(
+                "SELECT aparencia_atual FROM servidores_na_vps WHERE id = 's'",
+                [],
+                |l| l.get(0),
+            )
+            .unwrap();
+        assert_eq!(atual, "{\"nome\":\"x\"}", "a volta não perde o resto");
+        drop(banco);
+        // E sobe de novo.
+        let banco = abrir(&caminho).unwrap();
+        for coluna in ["mods_pendente", "mods_atuais"] {
+            assert!(tem_coluna(&banco, "servidores_na_vps", coluna).unwrap());
+        }
     }
 
     /// **A marca da 2.0.2 vira a turma da 2.0.3** sem mudar de sentido: as

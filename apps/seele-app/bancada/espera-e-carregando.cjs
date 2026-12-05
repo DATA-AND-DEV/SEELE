@@ -357,7 +357,7 @@ const ANFITRIAO = {
     assert.equal(await cabeca.getAttribute("role"), "status");
     await foto(page, "espera-explicita-celular.png");
     for (const qual of ["agora-nao", "voltar"]) {
-      const saida = qual === "agora-nao" ? page.getByRole("button", { name: "Agora não", exact: true }) : page.locator(".cel-entrada-voltar");
+      const saida = qual === "agora-nao" ? page.getByRole("button", { name: "Sair da espera", exact: true }) : page.locator(".cel-entrada-voltar");
       await saida.click();
       const q = await page.evaluate(() => ({
         aberta: !$("sair-da-espera").hidden,

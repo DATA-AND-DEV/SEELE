@@ -182,6 +182,22 @@ impl NomesDosServidores {
         self.gravar(arquivo);
     }
 
+    /// **A marca dos efeitos andou** (2.0.6): algum dono ligou ou desligou o
+    /// brilho ou o carimbo, e o selo de qualquer servidor pode ter mudado. Cada
+    /// linha volta a «o serviço não disse», e a próxima [`Self::nomes`]
+    /// pergunta de novo; o selo e o nome guardados continuam à vista até a
+    /// resposta chegar.
+    pub(crate) fn esquecer_os_selos(&self) {
+        let mut arquivo = self.ler();
+        if arquivo.codigos.is_empty() {
+            return;
+        }
+        for lembrado in arquivo.codigos.values_mut() {
+            lembrado.selo_conhecido = false;
+        }
+        self.gravar(arquivo);
+    }
+
     /// **Os selos de `codigos` que valem agora**, só do que está guardado (a
     /// pergunta é a de [`Self::nomes`]): cada transporte conferido de novo
     /// contra a chave do serviço, o código e o relógio. A chave da resposta é
@@ -243,9 +259,12 @@ impl NomesDosServidores {
             };
             let lembrado = arquivo.codigos.get(&codigo);
             // O selo pede a pergunta antes do nome quando o serviço nunca
-            // disse nada dele, ou quando o guardado está perto de vencer.
+            // disse nada dele (ou a marca dos efeitos andou:
+            // [`Self::esquecer_os_selos`]), ou quando o guardado está perto de
+            // vencer.
             let selo_em_dia = lembrado.is_some_and(|l| match &l.selo {
                 None => l.selo_conhecido,
+                Some(_) if !l.selo_conhecido => false,
                 Some(transporte) => CodigoDoServidor::ler(&codigo)
                     .ok()
                     .and_then(|lido| selo_que_vale(chave, transporte, &lido, agora))
@@ -460,6 +479,28 @@ mod testes {
         assert!(!nomes
             .selos_com(Some(&chave), &pedido, EMITIDO + 60)
             .is_empty());
+    }
+
+    /// A marca dos efeitos andou: o selo novo e o nome novo voltam a ser
+    /// perguntados, sem sumir da tela enquanto a resposta não vem.
+    #[test]
+    fn esquecer_os_selos_pede_a_pergunta_sem_tirar_o_que_esta_a_vista() {
+        let (_pasta, nomes) = cache();
+        guardar(&nomes, A, EMITIDO, Some(SELO_DE_A));
+        guardar(&nomes, B, EMITIDO, None);
+        let pedido = vec![A.to_owned(), B.to_owned()];
+        let chave = chave();
+        let (_, perguntar) = nomes.separar_com(Some(&chave), &pedido, EMITIDO + 60);
+        assert!(perguntar.is_empty());
+        nomes.esquecer_os_selos();
+        let (achados, perguntar) = nomes.separar_com(Some(&chave), &pedido, EMITIDO + 60);
+        assert_eq!(perguntar, pedido);
+        assert_eq!(achados.get(A).map(String::as_str), Some("esquiz0boys"));
+        assert_eq!(
+            nomes.selos_com(Some(&chave), &pedido, EMITIDO + 60).len(),
+            1,
+            "o selo guardado continua à vista até a resposta"
+        );
     }
 
     fn cache() -> (tempfile::TempDir, NomesDosServidores) {

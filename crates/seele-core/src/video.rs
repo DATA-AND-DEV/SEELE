@@ -158,25 +158,23 @@ pub struct CapturaComSom {
 
 /// De onde o som da transmissão vem, no Windows.
 ///
-/// **Duas fontes, e a diferença é o que vai no fio.** Compartilhando uma janela,
-/// o som é o do programa dela e de mais nada — foi o pedido de campo: «deve
-/// enviar somente o áudio da janela selecionada, não de todo o PC».
-/// Compartilhando um monitor, o som é o da máquina, que é o que compartilhar um
-/// monitor quer dizer.
+/// **Uma captura por processo nos dois casos, e a diferença é o alcance.**
+/// Compartilhando uma janela, o som é o do programa dela e de mais nada — foi o
+/// pedido de campo: «deve enviar somente o áudio da janela selecionada, não de
+/// todo o PC». Compartilhando um monitor, o som é o da máquina **menos a árvore
+/// do SEELE** — ver [`som_sem_o_seele`].
+///
+/// Havia uma segunda variante, o *loopback* da saída inteira (`laco.rs`). Ela
+/// levava junto a voz que o SEELE estava tocando, e quem assistia ouvia a
+/// própria voz de volta. Saiu do produto: ver [`som_sem_o_seele`].
 #[cfg(target_os = "windows")]
 enum SomDaTela {
-    /// A árvore de processos de uma janela.
+    /// Uma captura por processo: a árvore de uma janela, ou tudo menos a
+    /// árvore do SEELE.
     ///
     /// Pequena: o que ela guarda é um anel e uma bandeira — o WASAPI mora na
     /// linha dela.
     DoPrograma(seele_audio::laco_por_processo::SomDoPrograma),
-    /// Tudo o que a máquina toca.
-    ///
-    /// **No `Box` por causa do tamanho, e não por gosto.** Ela carrega o fluxo
-    /// do `cpal` inteiro; ao lado da outra, a diferença fazia toda `SomDaTela`
-    /// ocupar o tamanho da maior — inclusive nos casos em que a menor está
-    /// dentro.
-    DaMaquina(Box<std::sync::Mutex<crate::som_que_segue::SomQueSegue<AbrirOSomDaMaquina>>>),
 }
 
 /// `Fonte` tem de ser `Send`: ela nasce na thread que abre a captura e vive na
@@ -207,37 +205,10 @@ impl FonteDeQuadros for CapturaComSom {
         // que a folga do anel, para nunca esvaziá-lo de uma vez.
         const TETO: usize = 9_600;
 
-        // **A conversão de taxa mora na captura**, e não aqui.
-        //
-        // Aqui havia uma conferência: fora de 48 kHz, devolvia vazio. A razão
-        // escrita era «melhor som nenhum que som errado» — uma escolha entre
-        // duas coisas ruins quando existe uma terceira. 44,1 kHz é a taxa de
-        // metade das placas do mundo, e o efeito foi a transmissão sair muda
-        // para quem tem uma delas, com um `debug!` que ninguém vê.
-        //
-        // `CapturaDaSaida` converte, com o mesmo `RateConverter` que a voz usa
-        // desde sempre. O que sai de `tomar` está na taxa da casa, sempre.
+        // A captura por processo já nasce em 48 kHz — ela **declara** o
+        // formato em vez de aceitar o do dispositivo — e não bloqueia: quem
+        // espera o evento do WASAPI é a linha dela, e aqui só se tira do anel.
         match captura {
-            // **Uma volta do seguidor, e não só um `tomar`.** Ela lê o que o
-            // `cpal` avisou sobre o aparelho aberto, deixa o ciclo do supervisor
-            // decidir, e reabre no padrão de agora quando ele manda. Sem isto, a
-            // transmissão ficava presa ao aparelho de quando ela começou.
-            //
-            // O cadeado é o preço de `tomar_som` receber `&self`: reabrir muda o
-            // que está aberto. Ele nunca é disputado — quem chama é a thread do
-            // codificador, sozinha — e um envenenamento aqui não pode calar a
-            // transmissão, então ele é atravessado.
-            SomDaTela::DaMaquina(seguidor) => seguidor
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .tomar(TETO),
-            // A captura por processo já nasce em 48 kHz — ela **declara** o
-            // formato em vez de aceitar o do dispositivo, porque nesta ativação
-            // não há dispositivo a quem perguntar. Não há taxa a converter.
-            //
-            // E ela não bloqueia: quem espera o evento do WASAPI é a linha dela,
-            // e aqui só se tira do anel. Esperar neste ponto seguraria o quadro
-            // seguinte do codificador.
             SomDaTela::DoPrograma(captura) => captura.tomar(TETO),
         }
     }
@@ -1104,9 +1075,9 @@ impl Captura for CapturaDoSistema {
             // **Uma janela leva o som dela; um monitor leva o da máquina.**
             //
             // E quando a captura por processo não abre — Windows anterior à
-            // build 20348, ou a janela fechou entre a lista e agora —, o som da
-            // máquina é a queda: mandar o som do computador inteiro é pior que
-            // mandar só o da janela, e melhor que mandar silêncio.
+            // build 20348, ou a janela fechou entre a lista e agora —, a queda
+            // é o som da máquina **sem o SEELE**, e nunca o da saída inteira:
+            // ver [`som_sem_o_seele`].
             let som = match self.alvo.processo() {
                 Some(processo) => {
                     match seele_audio::laco_por_processo::SomDoPrograma::abrir(processo) {
@@ -1121,13 +1092,13 @@ impl Captura for CapturaDoSistema {
                             tracing::warn!(
                                 %erro,
                                 processo,
-                                "não abri o som só deste programa; caio para o som da máquina"
+                                "não abri o som só deste programa; caio para o som da máquina sem o SEELE"
                             );
-                            som_da_maquina()
+                            som_sem_o_seele()
                         }
                     }
                 }
-                None => som_da_maquina(),
+                None => som_sem_o_seele(),
             };
             Ok(CapturaComSom { imagem, som })
         }
@@ -1765,116 +1736,49 @@ impl Compartilhamento {
     }
 }
 
-/// O som da máquina inteira, que é o que um monitor compartilhado leva.
+/// O som da máquina **menos a árvore do SEELE**, que é o que um monitor
+/// compartilhado leva.
+///
+/// # Por que não o *loopback* da saída inteira
+///
+/// «Fui compartilhar a tela com um amigo e ele estava escutando a própria voz.»
+/// O *loopback* da saída (`laco::CapturaDaSaida`) é tudo o que a máquina toca,
+/// e a conversa que o SEELE está tocando está nela: quem compartilhava um
+/// monitor devolvia à sala a voz da própria sala. O WASAPI não tem como tirar
+/// um processo daquele fluxo; a ativação por processo tem —
+/// `PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE`, com o PID deste
+/// processo. A árvore inteira sai, e com ela o WebView2, que é filho do SEELE.
+///
+/// # E quando ela não abre
+///
+/// Windows anterior à build 20348. **A transmissão sai sem o som do
+/// computador**, e não com o da saída inteira: mandar a voz de todo mundo de
+/// volta a eles é pior que não mandar som nenhum. A tela já diz isso antes do
+/// aperto — `seele_video::exclusao_medida_no_sistema` — e quem quer o som de
+/// um jogo compartilha a janela dele.
 ///
 /// **`info!` e não `debug!` no caminho bom.** A pergunta que este log responde é
 /// «a transmissão saiu muda por quê», e ela é feita depois do fato, por alguém
 /// lendo o arquivo: um caminho bom silencioso não distingue «abriu e não veio
 /// som» de «nem abriu».
 #[cfg(target_os = "windows")]
-fn som_da_maquina() -> Option<SomDaTela> {
-    match seele_audio::laco::CapturaDaSaida::abrir(None) {
+fn som_sem_o_seele() -> Option<SomDaTela> {
+    let este = std::process::id();
+    match seele_audio::laco_por_processo::SomDoPrograma::abrir_tudo_menos(este) {
         Ok(captura) => {
             tracing::info!(
-                taxa = captura.taxa(),
-                "o som desta máquina abriu para a transmissão"
+                processo = este,
+                "o som desta máquina, sem o SEELE, abriu para a transmissão"
             );
-            Some(SomDaTela::DaMaquina(Box::new(std::sync::Mutex::new(
-                crate::som_que_segue::SomQueSegue::novo(captura, AbrirOSomDaMaquina),
-            ))))
+            Some(SomDaTela::DoPrograma(captura))
         }
         Err(erro) => {
-            tracing::warn!(%erro, "não abri o som desta máquina; a transmissão sai muda");
+            tracing::warn!(
+                %erro,
+                "não consegui tirar o SEELE do som da máquina; a transmissão sai sem o som do computador"
+            );
             None
         }
-    }
-}
-
-/// O que este Mac consegue conferir do caminho de Windows do som da tela.
-///
-/// **Não é enfeite: é o que sobrou de verificável.** `som_da_maquina` e o braço
-/// `SomDaTela::DaMaquina` de `tomar_som` estão atrás de
-/// `#[cfg(target_os = "windows")]`, e nesta máquina não há como compilar cruzado
-/// para o Windows — o `ring` pede cabeçalhos C que ela não tem, e `cargo check
-/// --target x86_64-pc-windows-msvc` para no `cc`. Aquelas linhas não são
-/// compiladas aqui, e dizer o contrário seria o «existir não é funcionar» do
-/// `CLAUDE.md`.
-///
-/// O que dá para prender daqui são os **acoplamentos**, que é onde um conserto
-/// destes quebra de verdade: que a captura de loopback satisfaça o que o
-/// seguidor pede dela, e que a abertura entregue exatamente o tipo que ele
-/// guarda. Se alguém trocar uma das pontas, isto fica vermelho no Mac, hoje, em
-/// vez de ficar vermelho no Windows de outra pessoa, depois.
-///
-/// O mesmo recurso que este arquivo já usa logo acima para o `Send` do
-/// `CapturaComSom`.
-const _: fn() = || {
-    fn satisfaz_o_seguidor<T: crate::som_que_segue::SomAberto>() {}
-    satisfaz_o_seguidor::<seele_audio::laco::CapturaDaSaida>();
-
-    fn abre_o_que_o_seguidor_guarda<R>()
-    where
-        R: seele_audio::supervisor::Reabertura<Aberto = seele_audio::laco::CapturaDaSaida>,
-    {
-    }
-    abre_o_que_o_seguidor_guarda::<AbrirOSomDaMaquina>();
-
-    // E que o tipo inteiro que a variante guarda seja construível como ela o
-    // declara. Um `Mutex` esquecido ou um `Box` a mais aparece aqui.
-    fn e_o_que_a_variante_guarda(
-        _: &std::sync::Mutex<crate::som_que_segue::SomQueSegue<AbrirOSomDaMaquina>>,
-    ) {
-    }
-    let _ = e_o_que_a_variante_guarda;
-};
-
-/// Reabrir o *loopback* no padrão de agora.
-///
-/// A única parte disto que é do Windows, e ela não decide nada: quem decide
-/// **quando** é o [`CicloDoAparelho`](seele_audio::supervisor::CicloDoAparelho),
-/// pelo `crate::som_que_segue`, que não sabe que existe Windows e por isso pode
-/// ser provado num Mac.
-///
-/// `abrir(None)` e não o id de antes: é justamente o padrão **novo** que se quer.
-/// Guardar o id do aparelho de quando a transmissão começou reabriria no
-/// aparelho que a pessoa acabou de abandonar.
-///
-/// # Por que ela **não** está atrás de um `cfg`
-///
-/// Porque um `cfg(target_os = "windows")` aqui sairia inteira do build do Mac,
-/// e nesta máquina não há como compilar cruzado para o Windows — o `ring` pede
-/// cabeçalhos C que ela não tem. Código de plataforma que ninguém compila é o
-/// «existir não é funcionar» do `CLAUDE.md` esperando a vez.
-///
-/// `CapturaDaSaida` compila em toda plataforma de propósito — «porque o cpal
-/// compila em toda plataforma, e falha ao abrir onde o sistema não empresta a
-/// saída» —, então estes dois `impl` compilam junto e têm os tipos conferidos a
-/// cada `cargo build` neste Mac. O que fica mesmo só no Windows é
-/// [`som_da_maquina`], que é uma chamada e um `match`.
-pub struct AbrirOSomDaMaquina;
-
-impl seele_audio::supervisor::Reabertura for AbrirOSomDaMaquina {
-    type Aberto = seele_audio::laco::CapturaDaSaida;
-    type Erro = seele_audio::device::DeviceError;
-
-    fn reabrir(&mut self) -> Result<Self::Aberto, Self::Erro> {
-        seele_audio::laco::CapturaDaSaida::abrir(None).inspect_err(|erro| {
-            tracing::warn!(%erro, "o som da transmissão não reabriu; tentarei de novo");
-        })
-    }
-
-    fn aviso_de(&self, aberto: &Self::Aberto) -> seele_audio::supervisor::AvisoDeAparelho {
-        aberto.aviso()
-    }
-}
-
-impl crate::som_que_segue::SomAberto for seele_audio::laco::CapturaDaSaida {
-    fn tomar(&self, teto: usize) -> Vec<f32> {
-        Self::tomar(self, teto)
-    }
-
-    fn aviso(&self) -> seele_audio::supervisor::AvisoDeAparelho {
-        Self::aviso(self)
     }
 }
 

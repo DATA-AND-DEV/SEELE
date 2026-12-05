@@ -433,7 +433,7 @@ pub struct SomDaTela {
 /// R21 e ADR 0054. Um espelho de [`seele_core::ExclusaoDoSom`] para a casca, pela
 /// razão de todos os espelhos deste arquivo: uma casca não vê `seele-video`.
 ///
-/// **Três respostas, e a terceira não é uma falha.** Uma máquina que não
+/// **Quatro respostas, e a última não é uma falha.** Uma máquina que não
 /// compartilha tela não tem áudio capturado, então a pergunta não se aplica —
 /// responder «excluído» ali faria a tela prometer a quem não transmite.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -448,6 +448,11 @@ pub enum ExclusaoDoSom {
     /// A tela diz isso e oferece as duas saídas: compartilhar uma janela, ou
     /// transmitir sem áudio.
     NaoExcluido,
+    /// O sistema não consegue tirar o SEELE do som, e a transmissão sai **sem o
+    /// som do computador** — o Windows anterior à build 20348.
+    ///
+    /// A tela diz que o som do computador não vai, e que a voz continua.
+    SemSomDoComputador,
     /// Esta máquina não compartilha tela.
     SemCaptura,
 }
@@ -457,6 +462,7 @@ impl From<seele_core::ExclusaoDoSom> for ExclusaoDoSom {
         match dito {
             seele_core::ExclusaoDoSom::Excluido => Self::Excluido,
             seele_core::ExclusaoDoSom::NaoExcluido => Self::NaoExcluido,
+            seele_core::ExclusaoDoSom::SemSomDoComputador => Self::SemSomDoComputador,
             seele_core::ExclusaoDoSom::SemCaptura => Self::SemCaptura,
         }
     }
@@ -920,6 +926,12 @@ pub struct Snapshot {
     /// sem ela, desenha o ícone PNG de sempre. Fora do JSON quando `None`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icone_animado_do_servidor: Option<seele_core::retrato::BannerDoServidor>,
+    /// **Se a aparência deste servidor é pública** (protocolo 20, ADR 0080):
+    /// só a quem administra; a casca desenha a escolha só então, e a troca com
+    /// [`crate::Connection::definir_aparencia_publica`]. Fora do JSON quando
+    /// `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aparencia_publica: Option<bool>,
     /// **O teto da tela do uso justo** (protocolo 18, SEELE 2.0.2): a altura,
     /// os quadros e o fim (segundos UNIX). O servidor na VPS do SEELE passou
     /// da franquia de tráfego do mês; a casca diz «Este servidor usou a
@@ -927,6 +939,16 @@ pub struct Snapshot {
     /// quando livre.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub teto_da_tela: Option<seele_core::state::TetoDaTela>,
+    /// **A chamada desta conta noutro aparelho** (protocolo 20, um lugar na
+    /// chamada): a sala e o nome do aparelho. A casca pergunta antes de
+    /// entrar por este. Fora do JSON quando `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chamada_noutro_aparelho: Option<seele_core::state::ChamadaNoutroAparelho>,
+    /// **A sala de onde este aparelho foi tirado** por outro da mesma conta
+    /// (protocolo 20): «Você entrou na chamada em outro aparelho.» com
+    /// «Voltar para cá». Fora do JSON quando `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chamada_tirada: Option<seele_core::VoiceRoomId>,
     /// Measurements.
     pub telemetry: Telemetry,
     /// The last thing worth surfacing.

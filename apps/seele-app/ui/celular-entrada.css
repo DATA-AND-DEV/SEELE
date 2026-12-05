@@ -695,7 +695,7 @@
 
 :root[data-casca="celular"] .cel-entrada-ficha dt:has(+ dd > .cel-entrada-impressao) .rotulo {
   font-family: var(--seele-mono);
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   letter-spacing: 0.01em;
 }
 
@@ -747,7 +747,7 @@
   align-items: center;
   gap: 8px;
   font-family: var(--seele-mono);
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   letter-spacing: var(--seele-tracking-rotulo);
   color: var(--seele-laranja-nerv);
 }
@@ -777,4 +777,87 @@
   font-size: calc(15px * var(--cel-escala));
   line-height: 1.5;
   color: var(--seele-osso);
+}
+
+/* **Quem tem conta entra nela daqui** (design-celular, D1): uma linha, com o
+   link no laranja do acento e 44 de alvo. */
+:root[data-casca="celular"] .cel-entrada-conta {
+  margin: 4px 0 0;
+  font-size: calc(14px * var(--cel-escala));
+  color: var(--seele-osso-apagado);
+}
+
+:root[data-casca="celular"] .cel-entrada-link {
+  min-height: var(--cel-alvo);
+  padding: 0 4px;
+  font: inherit;
+  font-weight: 650;
+  color: var(--seele-laranja-claro);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* O aviso da aba do navegador depois do nome, discreto: não é erro nem a
+   primeira coisa que se lê (design-celular, D4). */
+:root[data-casca="celular"] .cel-entrada-aviso-da-aba {
+  background: none;
+  border-color: var(--seele-vidro-borda);
+}
+
+:root[data-casca="celular"] .cel-entrada-aviso-da-aba .cel-entrada-copiar {
+  margin-top: 8px;
+}
+
+/* ---- os servidores do início (design-celular, D13)
+   O nome inteiro, em até duas linhas: o «Abrir →» sai (o cartão inteiro é o
+   botão, e o nome dele já diz) e o REMOVER fica compacto, com 44 de alvo.
+   Armado (o primeiro toque), ele fica vermelho e diz «Tocar para confirmar». */
+:root[data-casca="celular"] #tela-boot .boot-esq .servidor-entrar {
+  display: none;
+}
+
+:root[data-casca="celular"] #tela-boot .boot-esq .servidor-nome {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+:root[data-casca="celular"] #tela-boot .boot-esq .servidor-esquecer {
+  min-width: var(--cel-alvo);
+  min-height: var(--cel-alvo);
+  padding-inline: 10px;
+}
+
+:root[data-casca="celular"] #tela-boot .boot-esq .servidor-esquecer[data-cel-confirmar="sim"] {
+  max-width: 7.5em;
+  white-space: normal;
+  line-height: 1.2;
+  color: var(--seele-vermelho-claro);
+  background: var(--seele-vermelho-fraco);
+  border-color: color-mix(in srgb, var(--seele-vermelho-alerta) 45%, var(--seele-vermelho-fraco));
+  font-size: calc(12px * var(--cel-escala));
+}
+
+/* Onde o REMOVER é só o desenho (a letra zerada de `celular-texto.css`), o
+   armado diz a palavra no lugar do desenho. */
+:root[data-casca="celular"] #tela-boot .boot-esq .servidor-esquecer[data-cel-confirmar="sim"]::before {
+  content: none;
+}
+
+/* Os servidores antes dos amigos (design-celular, D14): é por eles que quem
+   volta ao início entra de novo. O CONECTAR continua em cima
+   (`visual-0174.css`, ordem 1). */
+:root[data-casca="celular"] #tela-boot .boot-esq > #boot-servidores {
+  order: 2;
+}
+
+:root[data-casca="celular"] #tela-boot .boot-esq > #boot-amigos {
+  order: 3;
 }

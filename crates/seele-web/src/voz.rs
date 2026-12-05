@@ -233,6 +233,10 @@ pub struct Chegado<'a> {
 pub struct Recepcao {
     tabela: TabelaDeFontes<u32>,
     ultima_alca: u32,
+    /// Quantas vozes caladas chegaram pela nuvem de cada SSRC: o número de
+    /// sequência que cada uma gastou e que a cadeia não vê
+    /// ([`Self::chegou_da_nuvem`]).
+    caladas_da_nuvem: BTreeMap<u32, u16>,
 }
 
 impl Recepcao {
@@ -242,6 +246,7 @@ impl Recepcao {
         Self {
             tabela: TabelaDeFontes::nova(meu),
             ultima_alca: 0,
+            caladas_da_nuvem: BTreeMap::new(),
         }
     }
 
@@ -276,6 +281,15 @@ impl Recepcao {
     /// alça, o volume e quem está falando são os de hoje. `None` para a
     /// própria voz e para a voz calada (`seele_proto::nuvem::e_voz_calada`),
     /// que não acende ninguém nem abre fonte.
+    ///
+    /// **A voz calada gastou um número de sequência do RTP**, e não vai à
+    /// cadeia: a sequência que sai é a do RTP menos as caladas que vieram
+    /// antes dela, como no desktop (`seele_core::nuvem::membro::sequencia_da_voz`).
+    /// Sem o desconto, cada pausa de quem fala (uma calada a cada 200 ms com o
+    /// portão fechado) abria no buffer de jitter uma lacuna, que é perda
+    /// (M1.9), e o relato de recepção levava ao servidor uma perda que não
+    /// houve — o sinal desta pessoa caía num caminho limpo (relato de
+    /// 05/12/2026).
     pub fn chegou_da_nuvem<'a>(
         &mut self,
         ssrc: u32,
@@ -285,8 +299,11 @@ impl Recepcao {
         agora_ms: f64,
     ) -> Option<Chegado<'a>> {
         if seele_proto::nuvem::e_voz_calada(opus) {
+            let caladas = self.caladas_da_nuvem.entry(ssrc).or_insert(0);
+            *caladas = caladas.wrapping_add(1);
             return None;
         }
+        let seq = seq.wrapping_sub(self.caladas_da_nuvem.get(&ssrc).copied().unwrap_or(0));
         let ultima = &mut self.ultima_alca;
         let alca = self.tabela.chegou(ssrc, agora_ms, || {
             *ultima = ultima.wrapping_add(1);
@@ -881,6 +898,41 @@ mod testes {
             None
         );
         assert_eq!(recepcao.alca_de(9), None, "a voz calada abriu uma fonte");
+    }
+
+    /// **A pausa pela nuvem não é perda.** Com o portão fechado, quem fala
+    /// manda a voz calada a cada 200 ms, e cada uma gasta um número do RTP:
+    /// a sequência que vai à cadeia desconta as caladas, e a fala que volta
+    /// segue sem lacuna — a mesma conta do desktop. A sequência dá a volta, e
+    /// a perda de verdade continua sendo lacuna.
+    #[test]
+    fn a_voz_calada_da_nuvem_nao_abre_lacuna_na_sequencia() {
+        let fala = [0x78, 1, 2, 3];
+        let calada = seele_proto::nuvem::QUADRO_DA_VOZ_CALADA;
+        let mut recepcao = Recepcao::nova(5);
+        let seq = |recepcao: &mut Recepcao, rtp: u16, opus: &[u8]| {
+            recepcao
+                .chegou_da_nuvem(7, rtp, 960 * u32::from(rtp), opus, 0.0)
+                .map(|chegado| chegado.seq)
+        };
+        assert_eq!(seq(&mut recepcao, 65_534, &fala), Some(65_534));
+        assert_eq!(seq(&mut recepcao, 65_535, &fala), Some(65_535));
+        // A pausa: três caladas, a última já depois da volta.
+        for rtp in [0, 1, 2] {
+            assert_eq!(seq(&mut recepcao, rtp, &calada), None);
+        }
+        // A fala volta no número seguinte ao da última que foi à cadeia.
+        assert_eq!(seq(&mut recepcao, 3, &fala), Some(0));
+        assert_eq!(seq(&mut recepcao, 4, &fala), Some(1));
+        // Um pacote de fala perdido de verdade continua sendo lacuna.
+        assert_eq!(seq(&mut recepcao, 6, &fala), Some(3));
+        // As caladas de uma pessoa não mexem na sequência de outra.
+        assert_eq!(
+            recepcao
+                .chegou_da_nuvem(8, 100, 0, &fala, 0.0)
+                .map(|chegado| chegado.seq),
+            Some(100)
+        );
     }
 
     /// O que chega atravessa inteiro, e um datagrama torto é recusado.

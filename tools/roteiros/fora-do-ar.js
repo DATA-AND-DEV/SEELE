@@ -15,7 +15,9 @@ SEELE_QUADRO.fora_do_ar_revision = 1;
 await entrarNaSessao();
 
 const grupo = () => document.querySelector("#lista-roster .roster-grupo[data-fora-do-ar='sim']");
-const nomes = () => [...(grupo()?.querySelectorAll(".membro-fora-do-ar") ?? [])].map((l) => l.textContent);
+// O nome da linha, sem as iniciais do avatar (2.0.7, anexos-e-perfis).
+const nomes = () => [...(grupo()?.querySelectorAll(".membro-fora-do-ar") ?? [])]
+  .map((l) => l.querySelector(".membro-fora-do-ar-nome")?.textContent ?? l.textContent);
 const pedidos = () => window.__SEELE_CHAMADAS.filter((c) => c === "membros_fora_do_ar").length;
 
 exigir(await ate(() => grupo() !== null, 1500), "o grupo FORA DO AR não apareceu com dois membros fora do ar");
@@ -31,13 +33,20 @@ exigir(document.querySelector("#lista-roster > .roster-grupo:last-of-type") === 
 // **Só o nome, e ele abre a ficha** (1.1.0, pedido do dono). Sem horário, sem
 // sinal, sem ação de MOD: a linha é um botão do produto com o apelido dentro, e
 // mais nada. Antes da 1.1.0 nem o botão havia, e esta conferência reprovava com
-// ele; a regra que ela guarda continua a mesma — nada além do nome.
+// ele; a regra que ela guarda continua a mesma — nada além do nome. Desde a
+// 2.0.7 o nome vem com a foto (o avatar, decoração `aria-hidden`; pedido do
+// dono: «os perfis das pessoas devem ser possíveis de ver quando estão
+// offline»), e só ela.
 for (const linha of grupo().querySelectorAll(".membro-fora-do-ar")) {
   const filhos = [...linha.children];
   const botao = filhos[0];
-  exigir(filhos.length === 1 && botao.tagName === "BUTTON" && botao.type === "button" && botao.children.length === 0
-      && typeof botao.dataset.fichaPessoa === "string" && botao.textContent === linha.textContent,
-    "uma linha do FORA DO AR carrega mais que o nome que abre a ficha: " + linha.outerHTML);
+  const dentro = botao ? [...botao.children] : [];
+  exigir(filhos.length === 1 && botao.tagName === "BUTTON" && botao.type === "button"
+      && dentro.length === 2
+      && dentro[0].matches(".membro-fora-do-ar-avatar[aria-hidden='true']")
+      && dentro[1].matches(".membro-fora-do-ar-nome") && dentro[1].children.length === 0
+      && typeof botao.dataset.fichaPessoa === "string",
+    "uma linha do FORA DO AR carrega mais que a foto e o nome que abre a ficha: " + linha.outerHTML);
 }
 // E não é a linha de quem está aqui, que MODs apresentam e o celular abre.
 exigir(grupo().querySelector("li.pessoa") === null, "uma linha do FORA DO AR virou `li.pessoa`");

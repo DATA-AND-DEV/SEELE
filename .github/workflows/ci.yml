@@ -394,6 +394,18 @@ jobs:
       - run: node apps/seele-app/bancada/relay-da-cloudflare.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # A configuração do Cloudflare que vai e vem pela conta (2.0.7).
+      - run: node apps/seele-app/bancada/cloudflare-na-conta.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # Entrar na conta traz os servidores à tela inicial, sem reabrir (2.0.7).
+      - run: node apps/seele-app/bancada/servidores-da-conta.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # O dono muda os MODs de um servidor remoto pela tela de sempre (2.0.5).
+      - run: node apps/seele-app/bancada/mods-do-dono-a-distancia.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # A nuvem de voz e tela de quem hospeda, em CONFIGURAÇÕES › REDE (N4).
       - run: node apps/seele-app/bancada/nuvem-na-rede.cjs
         if: ${{ !cancelled() }}
@@ -773,6 +785,12 @@ jobs:
       - run: node apps/seele-app/bancada/gravacao-de-tela-negada.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # Refazer a permissão de gravar a tela (relato de 05/12/2026): a caixa da
+      # abertura depois de uma atualização que trocou a assinatura, no WebKit,
+      # que é o motor da janela no macOS.
+      - run: node apps/seele-app/bancada/refazer-permissao-de-tela.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/apoio-na-ajuda.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
@@ -793,7 +811,34 @@ jobs:
         timeout-minutes: 5
       # O cartão do anexo com a prévia aberta (1.0.1): o nome do arquivo numa
       # linha, o SALVAR na fileira dele, e a figura embaixo, na largura do cartão.
+      # O palco em destaque da chamada (2.0.7): vídeo H.264 de verdade pelo
+      # VideoEncoder, a grade com 1, 2, 4 e 9 pessoas, a tela cheia no modo app
+      # e no navegador, e os defeitos da captura do dono. Chromium e WebKit.
+      - run: node apps/seele-app/bancada/palco-em-destaque.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
       - run: node apps/seele-app/bancada/anexo-com-previa-aberta.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # O visualizador de imagens (2.0.5): tela cheia, zoom pela roda, pinça e
+      # duplo clique, arrasto, setas, Copiar e Salvar, GIF animando, Esc e
+      # clique fora; Chromium e WebKit, 1440 e 390.
+      - run: node apps/seele-app/bancada/visualizador-de-imagens.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # Quem está fora do ar com a foto (2.0.5): na lista, nas mensagens antigas,
+      # no «Perfis» e na ficha (foto, banner e recado).
+      - run: node apps/seele-app/bancada/perfis-de-quem-esta-fora.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # Um GIF de 3 MB no perfil anima no botão da entrada (2.0.5): o Chromium e o
+      # WebView2 descartam variável CSS acima de 2 MiB.
+      - run: node apps/seele-app/bancada/perfil-com-gif-grande.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # A barra de ações da mensagem em botões e o rótulo do campo fora da vista
+      # na janela estreita (2.0.5).
+      - run: node apps/seele-app/bancada/barra-da-mensagem.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
       # As portas das gavetas na janela estreita (1.0.1): uma barra com a
@@ -864,6 +909,24 @@ jobs:
         with:
           name: area-util
           path: target/area-util
+          retention-days: 7
+      # As jornadas do celular (design-celular, 2.0.7): 33 cenas das oito
+      # jornadas em cinco medidas de celular e na paisagem, nos dois motores,
+      # cada tela com a promessa da jornada, o axe-core (WCAG 2.2 A/AA), o
+      # glossário, o alvo de 44 px e a letra de 12 px. O axe-core não é
+      # dependência do repositório: entra como o Playwright, sem manifesto e
+      # com a versão fixa, e a bancada o acha pelo `node_modules`. ~10 min no
+      # Mac (05/12); o prazo é três vezes isso. As capturas sobem como artefato.
+      - run: npm install --no-save axe-core@4.14.1
+        if: ${{ !cancelled() }}
+      - run: node apps/seele-app/bancada/jornadas-do-celular.cjs target/jornadas-do-celular
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: jornadas-do-celular
+          path: target/jornadas-do-celular
           retention-days: 7
 
   # As bancadas de MOD que não precisam de navegador: rodam no `node` puro, com
@@ -954,6 +1017,11 @@ jobs:
       - run: node apps/seele-app/bancada/recepcao-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # A voz calada decifrada de um servidor cego vai ao decodificador: as
+      # pausas de quem fala não viram perda relatada (2.0.7).
+      - run: node apps/seele-app/bancada/voz-calada-no-cego.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # A identidade do navegador (Tarefa 3.4 da F4): o link lido pelo `.wasm` com
       # a `prova` que o mesmo passo compilou, e o token da tentativa contra um
       # servidor de mentira. O mesmo teste de ordem segura esta.
@@ -967,6 +1035,11 @@ jobs:
       - run: cargo build --quiet --package seele-contas
         if: ${{ !cancelled() }}
       - run: node apps/seele-app/bancada/conta-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_conta.wasm target/debug/seele-contas
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # Logou pelo navegador, traz tudo: perfil, servidores e amigos, contra o
+      # `seele-contas` de verdade (2.0.7).
+      - run: node apps/seele-app/bancada/conta-traz-tudo.cjs target/debug/seele-contas
         if: ${{ !cancelled() }}
         timeout-minutes: 5
       # O passo de recorte da foto e da capa do perfil (1.0.1), com o mesmo
@@ -1002,6 +1075,30 @@ jobs:
       # estar inteiro na saída gravada do worklet. O mesmo teste de ordem
       # segura esta.
       - run: node apps/seele-app/bancada/varias-vozes-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/wasm32-wasip1/release/seele_motor_web.wasm
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # O tempo real da conta (2.0.7): o perfil trocado no painel chega aos dois
+      # aparelhos e à terceira pessoa no servidor sem F5, pela espera longa
+      # (GET /v1/eventos), com o seele-contas e o servidor de verdade; e a
+      # mensagem antiga de quem já saiu ganha a foto. Chromium e WebKit.
+      - run: node apps/seele-app/bancada/tempo-real-da-conta.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+      - run: node apps/seele-app/bancada/tempo-real-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada chromium
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/tempo-real-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada webkit
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # Um lugar na chamada (protocolo 20): a mesma conta no app (o motor do
+      # desktop, `aparelho_da_mesma_conta`) e no navegador (a página com o
+      # `.wasm`); entrar por um pergunta antes de tirar o outro.
+      - run: cargo build --quiet --package seele-conformance --example aparelho_da_mesma_conta
+        if: ${{ !cancelled() }}
+      - run: node apps/seele-app/bancada/um-lugar-na-chamada.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/debug/examples/aparelho_da_mesma_conta chromium
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/um-lugar-na-chamada.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/debug/examples/aparelho_da_mesma_conta webkit
         if: ${{ !cancelled() }}
         timeout-minutes: 5
       # A voz e a tela pela nuvem na página (N7, ADR 0075): ouvir, falar,
@@ -1155,6 +1252,25 @@ jobs:
       - run: node apps/seele-app/bancada/banner-largura.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # O banner da VPS no cartão antes da primeira entrada (conserto «banner
+      # antes», 05/12): o produtor roda o seele-contas e o núcleo de verdade, e a
+      # bancada desenha a inicial com o que ele gravou.
+      - run: cargo test --quiet --package seele-core --test conta_no_aparelho --no-run
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+      - run: node apps/seele-app/bancada/banner-antes.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+      # A aparência pública de qualquer servidor antes da primeira entrada
+      # (protocolo 20, ADR 0080): o produtor sobe o ponto e três seeled de
+      # verdade (o da VPS pelo CHAMA, o de casa e o cego pelo código), e a
+      # bancada desenha a inicial com o que o núcleo gravou.
+      - run: cargo test --quiet --package seele-conformance --test aparencia_publica --no-run
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+      - run: node apps/seele-app/bancada/aparencia-publica.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
       # O servidor conectado no próprio cartão da entrada, sem a segunda lista
       # das conversas abertas (2.0.3, captura do dono de 04/12).
       - run: node apps/seele-app/bancada/conectados-no-cartao.cjs
@@ -1174,6 +1290,12 @@ jobs:
       - run: node apps/seele-app/bancada/turma-beta.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # Os efeitos especiais (2.0.6) podem ser desligados: por quem vê
+      # (APARÊNCIA) e por quem tem (CONTA), ao vivo, com movimento reduzido e
+      # nos perfis; no Chromium e no WebKit.
+      - run: node apps/seele-app/bancada/efeitos-opcionais.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
       - run: node apps/seele-app/bancada/pessoal-web.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
@@ -1243,6 +1365,18 @@ jobs:
       - run: python3 tools/bancada-cega.py
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # O convite com a chave de um servidor cego da VPS pelo link do navegador
+      # (2.0.6): seeled como a frota monta, o dono pela ponte do app e a página
+      # do pacote-web.
+      - run: cargo build --quiet --package seele-encontro
+        if: ${{ !cancelled() }}
+      - run: cargo build --quiet --package seele-conformance --example dono_cego_da_bancada
+        if: ${{ !cancelled() }}
+      - run: cargo xtask pacote-web
+        if: ${{ !cancelled() }}
+      - run: python3 tools/bancada-convite-cego-da-vps.py --navegador chromium
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
 
   # O `cargo deny` sobre o `deny.toml`, que nenhum job daqui rodava.
   #

@@ -75,6 +75,7 @@ mod recorte;
 // CONFIGURAÇÕES › CONTA: a conta SEELE no aparelho (plano alcance e conta, C3).
 mod conta;
 mod rede;
+mod vigia_da_conta;
 // A ponte de um amigo (desenho de alcance, §3): a opção, o lado da sala e o
 // último degrau de uma ligação. A rede medida é dela.
 mod rede_medida;
@@ -12361,6 +12362,40 @@ async fn redefinir_permissao_de_tela(
     ))
 }
 
+/// O que a abertura oferece sobre a gravação de tela, para a primeira página
+/// que perguntar: «Refazer a permissão» quando a assinatura mudou depois de
+/// uma atualização e a permissão que valia não vale mais. `None` nas
+/// seguintes, fora do macOS e quando está tudo certo. Ver
+/// [`gravacao_de_tela::oferta_da_abertura`].
+#[tauri::command]
+async fn oferta_de_refazer_a_permissao(
+    app: AppHandle,
+) -> Option<gravacao_de_tela::OfertaDeRefazer> {
+    let pasta = std::path::PathBuf::from(config_dir(&app));
+    tauri::async_runtime::spawn_blocking(move || gravacao_de_tela::oferta_da_abertura(&pasta))
+        .await
+        .unwrap_or(None)
+}
+
+/// **Refazer a permissão**: apaga a decisão guardada deste app, pede de novo
+/// (para o SEELE voltar à lista dos Ajustes) e abre a página da gravação de
+/// tela. Só por aperto de botão, com a tela dizendo antes o que acontece. O
+/// identificador é o deste app, lido da configuração dele, e nunca vem da
+/// página. Ver [`gravacao_de_tela::refazer_a_permissao`].
+#[tauri::command]
+async fn refazer_permissao_de_tela(
+    app: AppHandle,
+) -> Result<(), gravacao_de_tela::FalhaNaGravacaoDeTela> {
+    let identificador = app.config().identifier.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        gravacao_de_tela::refazer_a_permissao(&identificador)
+    })
+    .await
+    .unwrap_or(Err(
+        gravacao_de_tela::FalhaNaGravacaoDeTela::PermissaoNaoRedefinida,
+    ))
+}
+
 /// Fecha o app e abre de novo.
 ///
 /// O macOS só refaz a resposta sobre gravar a tela quando o app reabre: quem
@@ -12779,6 +12814,80 @@ async fn icone_animado_do_conhecido(app: AppHandle, alvo: String) -> Option<Stri
     .flatten()
 }
 
+/// **A aparência real dos servidores da VPS desta conta**, gravada nos
+/// conhecidos (conserto «banner antes», relato do dono de 05/12): o banner, o
+/// ícone animado, o ícone e o nome de cada servidor da lista cujo código é o
+/// de um servidor na VPS de que a conta é titular, pela leitura do painel
+/// (`GET /v1/servidores-na-vps`). O cartão da inicial passa a mostrar o banner
+/// sem que este aparelho tenha entrado, e o novo quando o dono o troca pelo
+/// painel. Devolve os endereços cujo cartão mudou (a tela só redesenha
+/// então); sem conta, sem rede ou sem servidor na VPS, nenhum.
+#[tauri::command]
+async fn trazer_aparencias_da_vps(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<Vec<String>, ()> {
+    let Ok(aberta) = conta.conta(&config_dir(&app)) else {
+        return Ok(Vec::new());
+    };
+    match aberta
+        .trazer_aparencias_da_vps(&caminho_dos_conhecidos(&app))
+        .await
+    {
+        Ok(mudaram) => Ok(mudaram),
+        Err(erro) => {
+            tracing::debug!(%erro, "a aparência dos servidores da VPS não veio");
+            Ok(Vec::new())
+        }
+    }
+}
+
+/// **A aparência pública dos servidores da lista** (ADR 0080; pedido do dono
+/// de 05/12, «tem que puxar o banner de começo»): o nome, o ícone, o ícone
+/// animado e o banner que cada servidor mostra a quem ainda não entrou,
+/// pedidos ao próprio servidor antes do `Hello` e gravados nos conhecidos,
+/// baixando só o que mudou. Vale para todo servidor da lista: o de casa, o da
+/// VPS de outra pessoa, o cego; sem conta. Cada servidor no máximo a cada
+/// 10 min (6 h depois de um servidor antigo), e o servidor que não atende fica
+/// como estava. Devolve os endereços cujo cartão mudou.
+#[tauri::command]
+async fn trazer_aparencias_publicas(
+    app: AppHandle,
+    agenda: State<'_, std::sync::Arc<seele_ffi::aparencia_publica::Agenda>>,
+) -> Result<Vec<String>, ()> {
+    let agenda = std::sync::Arc::clone(&agenda);
+    match seele_ffi::trazer_aparencias_publicas(
+        &config_dir(&app),
+        &caminho_dos_conhecidos(&app),
+        &agenda,
+    )
+    .await
+    {
+        Ok(mudaram) => Ok(mudaram),
+        Err(erro) => {
+            tracing::debug!(%erro, "a aparência pública não veio");
+            Ok(Vec::new())
+        }
+    }
+}
+
+/// **Mostra ou esconde a aparência pública do servidor** (ADR 0080), de quem
+/// administra.
+///
+/// # Errors
+///
+/// `ServidorAntigo` num servidor 19, `NotConnected`.
+#[tauri::command]
+fn definir_aparencia_publica(
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+    publica: bool,
+) -> Result<(), seele_ffi::perfis::FalhaNoPerfil> {
+    Ok(session
+        .conexao(carimbo)?
+        .definir_aparencia_publica(publica)?)
+}
+
 /// **Os nomes `seele://` dos códigos pedidos**, conferidos pelo serviço de
 /// contas e guardados neste aparelho (`nomes_dos_servidores.rs`): é o que a
 /// tela escreve embaixo do nome do servidor no lugar do IP:porta (pedido do
@@ -13007,7 +13116,7 @@ fn configurar_relay_cloudflare(
     token: String,
 ) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
     let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
-    rede::configurar(&relay, &id, &token)
+    rede::configurar(&relay, &id, &token).inspect(|_| conta::sincronizar_depois_de_salvar(&app))
 }
 
 /// Dá ou retira o aceite do relay da Cloudflare.
@@ -13022,7 +13131,7 @@ fn aceitar_relay_cloudflare(
     aceito: bool,
 ) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
     let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
-    rede::aceitar(&relay, aceito)
+    rede::aceitar(&relay, aceito).inspect(|_| conta::sincronizar_depois_de_salvar(&app))
 }
 
 /// Troca o teto do mês do relay da Cloudflare, em GB.
@@ -13037,7 +13146,7 @@ fn teto_do_relay_cloudflare(
     gb: u32,
 ) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
     let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
-    rede::definir_teto(&relay, gb)
+    rede::definir_teto(&relay, gb).inspect(|_| conta::sincronizar_depois_de_salvar(&app))
 }
 
 /// Apaga a chave da Cloudflare desta máquina.
@@ -13051,7 +13160,7 @@ fn esquecer_relay_cloudflare(
     relay: State<'_, rede::RelayDoApp>,
 ) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
     let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
-    rede::esquecer(&relay)
+    rede::esquecer(&relay).inspect(|_| conta::sincronizar_depois_de_salvar(&app))
 }
 
 /// TESTAR A CHAVE: pede credenciais à Cloudflare e as joga fora.
@@ -13072,6 +13181,11 @@ async fn testar_relay_cloudflare(
 // O SFU da Cloudflare na conta de quem hospeda, no mesmo arquivo e com o mesmo
 // teto do relay (`teto_do_relay_cloudflare` troca os dois). A regra é do
 // núcleo (`seele_core::nuvem`); nunca o segredo nem o token voltam à tela.
+//
+// Com a conta SEELE aberta (desde a 2.0.6), toda mudança aqui e no relay leva
+// a configuração para a conta numa rodada em segundo plano
+// (`conta::sincronizar_depois_de_salvar`), cifrada de ponta a ponta: as outras
+// máquinas da pessoa a recebem sem pedir de novo.
 
 /// A nuvem de voz e tela, como está agora.
 ///
@@ -13101,6 +13215,7 @@ fn configurar_nuvem_cloudflare(
 ) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
     let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
     rede::configurar_nuvem(&relay, &id, &segredo)
+        .inspect(|_| conta::sincronizar_depois_de_salvar(&app))
 }
 
 /// Cria o app do SFU na conta pelo token da API (o token não é guardado).
@@ -13116,7 +13231,9 @@ async fn criar_nuvem_cloudflare(
     token: String,
 ) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
     let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
-    rede::criar_nuvem(&relay, &conta, &token).await
+    rede::criar_nuvem(&relay, &conta, &token)
+        .await
+        .inspect(|_| conta::sincronizar_depois_de_salvar(&app))
 }
 
 /// Dá ou retira o aceite da nuvem.
@@ -13131,7 +13248,7 @@ fn aceitar_nuvem_cloudflare(
     aceito: bool,
 ) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
     let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
-    rede::aceitar_nuvem(&relay, aceito)
+    rede::aceitar_nuvem(&relay, aceito).inspect(|_| conta::sincronizar_depois_de_salvar(&app))
 }
 
 /// Apaga o App ID e o segredo do SFU desta máquina.
@@ -13145,7 +13262,7 @@ fn esquecer_nuvem_cloudflare(
     relay: State<'_, rede::RelayDoApp>,
 ) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
     let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
-    rede::esquecer_nuvem(&relay)
+    rede::esquecer_nuvem(&relay).inspect(|_| conta::sincronizar_depois_de_salvar(&app))
 }
 
 /// TESTAR A NUVEM: uma sessão vazia no SFU, que não gasta nada.
@@ -13362,6 +13479,120 @@ fn escolher_mostrar_selo(app: AppHandle, mostrar: bool) -> Result<(), String> {
         })
 }
 
+/// **Os efeitos Premium que esta conta mostra** (2.0.6, CONFIGURAÇÕES ›
+/// CONTA): o selo no perfil, o brilho e o carimbo nos servidores dela, como o
+/// serviço guarda. O selo fica também neste aparelho (é o que o
+/// [`publicar_selo`] cumpre). Na primeira leitura, um selo escondido só aqui
+/// (antes da 2.0.6) sobe para a conta. Sem conta, sem rede ou com um serviço
+/// de antes, volta o que este aparelho sabe, com `servico: false`.
+#[tauri::command]
+async fn meus_efeitos(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<premium::TelaDosEfeitos, String> {
+    let mostrar = preferencias(&app).is_none_or(|p| p.mostrar_selo());
+    let lido = match conta.conta(&config_dir(&app)) {
+        Ok(aberta) => match aberta.meus_efeitos().await {
+            Ok(lido) if !lido.escolhido && !mostrar => aberta
+                .escolher_meus_efeitos(seele_ffi::conta::efeitos::EscolhaDeEfeitos {
+                    selo: Some(false),
+                    ..Default::default()
+                })
+                .await
+                .ok(),
+            Ok(lido) => Some(lido),
+            Err(_) => None,
+        },
+        Err(_) => None,
+    };
+    Ok(premium::tela_dos_efeitos(&app, lido, mostrar))
+}
+
+/// **Escolhe os efeitos que esta conta mostra** (só o que muda). Guarda o
+/// selo neste aparelho, e esquece os selos dos servidores guardados: a tela
+/// pergunta de novo e o cartão dos servidores desta conta muda na hora.
+///
+/// # Errors
+///
+/// `"nao_entrou"`, `"sem_rede"`, `"sessao_vencida"`, `"pedido_invalido"`,
+/// `"nao_encontrado"` (o serviço de antes da 2.0.6).
+#[tauri::command]
+async fn escolher_meus_efeitos(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    selo: Option<bool>,
+    brilho: Option<bool>,
+    carimbo: Option<bool>,
+) -> Result<premium::TelaDosEfeitos, String> {
+    let config = config_dir(&app);
+    let novo = conta
+        .conta(&config)?
+        .escolher_meus_efeitos(seele_ffi::conta::efeitos::EscolhaDeEfeitos {
+            selo,
+            brilho,
+            carimbo,
+        })
+        .await
+        .map_err(|e| conta::codigo(&e))?;
+    nomes_dos_servidores::NomesDosServidores::em(&config).esquecer_os_selos();
+    let mostrar = preferencias(&app).is_none_or(|p| p.mostrar_selo());
+    Ok(premium::tela_dos_efeitos(&app, Some(novo), mostrar))
+}
+
+/// **A marca dos efeitos andou** (o evento `seele://efeitos-premium` da espera
+/// longa, ou o relógio de reserva da tela): os selos guardados voltam a ser
+/// perguntados na próxima leitura dos nomes.
+#[tauri::command]
+fn esquecer_selos_dos_servidores(app: AppHandle) {
+    nomes_dos_servidores::NomesDosServidores::em(&config_dir(&app)).esquecer_os_selos();
+}
+
+/// **A marca global dos efeitos**, para o relógio de reserva da tela (sem a
+/// espera longa da conta). `None` sem conta, sem rede ou com o serviço de
+/// antes.
+#[tauri::command]
+async fn marca_dos_efeitos(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<Option<i64>, String> {
+    let Ok(aberta) = conta.conta(&config_dir(&app)) else {
+        return Ok(None);
+    };
+    Ok(aberta.marca_dos_efeitos().await.ok())
+}
+
+/// **Os efeitos dos outros que esta pessoa vê** (CONFIGURAÇÕES › APARÊNCIA,
+/// 2.0.6): cada um `null` (automático), `true` ou `false`.
+#[tauri::command]
+fn efeitos_dos_outros(app: AppHandle) -> seele_ffi::preferences::EfeitosDosOutros {
+    preferencias(&app)
+        .and_then(|p| p.efeitos_dos_outros())
+        .unwrap_or_default()
+}
+
+/// **Escolhe os efeitos dos outros**: guarda neste aparelho e, com a conta
+/// aberta, leva à conta numa rodada em segundo plano (os outros aparelhos os
+/// recebem pela espera longa).
+///
+/// # Errors
+///
+/// `"disco"` quando a escolha não foi guardada.
+#[tauri::command]
+fn escolher_efeitos_dos_outros(
+    app: AppHandle,
+    efeitos: seele_ffi::preferences::EfeitosDosOutros,
+) -> Result<(), String> {
+    preferencias(&app)
+        .ok_or_else(|| "disco".to_owned())?
+        .set_efeitos_dos_outros(efeitos)
+        .map_err(|erro| {
+            tracing::warn!(erro = %format!("{erro:#}"), "os efeitos dos outros não foram guardados");
+            "disco".to_owned()
+        })?;
+    conta::sincronizar_depois_de_salvar(&app);
+    Ok(())
+}
+
 /// **«Na VPS do SEELE»**: pede o servidor à frota e devolve o convite de
 /// dono, por onde a tela entra como dono. Só com a chave geral ligada, cota e
 /// frota; sem isso, `"premium_em_breve"` e nada vai à rede.
@@ -13556,22 +13787,44 @@ async fn conta_desistir_da_troca(
     conta::tela(&conta, &config)
 }
 
-/// Sai da conta neste PC. A identidade fica (decisão H).
+/// Se esta máquina tem o Cloudflare configurado (a chave do relay ou o app
+/// da nuvem): com ele, a tela pergunta, ao sair da conta, se ele fica só
+/// nesta máquina ou sai daqui (desde a 2.0.6). Nunca a chave.
 ///
 /// # Errors
 ///
-/// `"disco"`.
+/// `"disco"`, com o arquivo ilegível (`rede::RelayDoApp::relay`).
+#[tauri::command]
+fn conta_tem_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+) -> Result<bool, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    Ok(relay.estado().configurado || rede::estado_da_nuvem(&relay).configurado)
+}
+
+/// Sai da conta neste PC. A identidade fica (decisão H). `cloudflare` é a
+/// escolha da tela para o Cloudflare desta máquina (desde a 2.0.6): nada ou
+/// `"manter"` (fica só nesta máquina), ou `"apagar"` (sai daqui; a conta e as
+/// outras máquinas ficam com ele).
+///
+/// # Errors
+///
+/// `"disco"`; `"formato"` com outra escolha.
 #[tauri::command]
 async fn conta_sair(
     app: AppHandle,
     conta: State<'_, conta::ContaDoApp>,
+    relay: State<'_, rede::RelayDoApp>,
+    cloudflare: Option<String>,
 ) -> Result<conta::TelaDaConta, String> {
     let config = config_dir(&app);
+    let escolha = conta::CloudflareAoSair::da_tela(cloudflare.as_deref())?;
     conta
-        .conta(&config)?
-        .sair()
-        .await
-        .map_err(|e| conta::codigo(&e))?;
+        .sair(&config, escolha, || {
+            relay.relay(std::path::Path::new(&config))
+        })
+        .await?;
     conta::tela(&conta, &config)
 }
 
@@ -13770,6 +14023,26 @@ async fn conta_sincronizar(
     let config = config_dir(&app);
     conta::sincronizar_e_avisar(&app, &conta).await?;
     conta::tela(&conta, &config)
+}
+
+/// **Os servidores da VPS do titular**, para a tela inicial juntar aos
+/// conhecidos (`ui/camada-servidores.js`): um servidor que a frota criou e em
+/// que este aparelho nunca entrou também é dele. Sem conta, a lista vazia, sem
+/// pedido à rede.
+///
+/// # Errors
+///
+/// `"sem_rede"`, `"sessao_vencida"`, e os do serviço.
+#[tauri::command]
+async fn servidores_na_vps_da_conta(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<Vec<seele_ffi::conta::vps::ServidorNaVps>, String> {
+    conta
+        .conta(&config_dir(&app))?
+        .servidores_na_vps()
+        .await
+        .map_err(|e| conta::codigo(&e))
 }
 
 /// Exporta o que o serviço tem da conta (LGPD), como texto JSON.
@@ -14737,6 +15010,17 @@ fn link_do_convite_cego(
         link_curto_do_convite_cego(&completo, connection.codigo_do_servidor().as_deref())
             .unwrap_or(completo),
     )
+}
+
+/// **O link do navegador de um convite cego** (relato do dono, 05/12: «não
+/// consigo pegar o link de navegador»): o `seele://` que o
+/// [`link_do_convite_cego`] devolveu, na forma `https://<origem do navegador>/#…`, para
+/// quem não tem o app. O convite de sempre vira o link completo, e o curto
+/// vira o link curto do navegador, os dois com o `cego=`. `None` para o que
+/// não é convite. Não depende da sessão: é só a escrita do link.
+#[tauri::command]
+fn link_do_navegador_do_convite_cego(link: String) -> Option<String> {
+    seele_ffi::uri::link_do_navegador_do_convite(&link)
 }
 
 /// O link curto de um convite cego completo: o código, o token e o segredo
@@ -16084,6 +16368,9 @@ fn main() {
         .manage(rede::RelayDoApp::default())
         // A conta SEELE deste PC e a troca de pessoa pendente (`conta.rs`).
         .manage(conta::ContaDoApp::default())
+        .manage(std::sync::Arc::new(
+            seele_ffi::aparencia_publica::Agenda::default(),
+        ))
         // A ponte de um amigo: a opção, o atendente da sala e os aceites que
         // esperam a pessoa (`repasse_de_amigo.rs`).
         .manage(std::sync::Arc::new(
@@ -16130,6 +16417,11 @@ fn main() {
             // `seele_ffi::assentar_o_padrao_do_microfone` e o guarda
             // `o_padrao_do_microfone_e_assentado_antes_de_a_janela_existir`.
             assentar_o_padrao_do_microfone(app.handle());
+            // **Se o app já era usado aqui, anotado pelo mesmo motivo**: é a
+            // janela que cria a identidade, e a oferta de refazer a permissão de
+            // gravar a tela depois de uma atualização só vale para quem já
+            // usava. Ver `gravacao_de_tela::anotar_o_uso_anterior`.
+            gravacao_de_tela::anotar_o_uso_anterior(&config_dir(app.handle()));
             app.manage(versoes::EstadoDaPrimeiraAbertura(std::sync::Mutex::new(
                 Some(versoes::PrimeiraAbertura {
                     dados: primeira,
@@ -16300,6 +16592,9 @@ fn main() {
             // CONTA (plano alcance e conta, C3): com sessão aberta, as listas
             // da conta somam às deste PC ao abrir, em segundo plano.
             tauri::async_runtime::spawn(conta::sincronizar_ao_abrir(app.handle().clone()));
+            // Tempo real (2.0.7): a conta que muda no painel ou noutro
+            // aparelho chega aqui na hora, pela espera longa do serviço.
+            tauri::async_runtime::spawn(vigia_da_conta::vigiar(app.handle().clone()));
             tracing::info!(millis = arranque.elapsed().as_millis(), "janela pronta");
             Ok(())
         })
@@ -16366,6 +16661,12 @@ fn main() {
             publicar_selo,
             meu_selo,
             escolher_mostrar_selo,
+            meus_efeitos,
+            escolher_meus_efeitos,
+            esquecer_selos_dos_servidores,
+            marca_dos_efeitos,
+            efeitos_dos_outros,
+            escolher_efeitos_dos_outros,
             turma_beta,
             aceitar_convite_beta,
             agradecimentos_beta,
@@ -16380,6 +16681,7 @@ fn main() {
             conta_confirmar_troca,
             conta_desistir_da_troca,
             conta_sair,
+            conta_tem_cloudflare,
             conta_aparelhos,
             conta_encerrar_aparelho,
             conta_trocar_senha,
@@ -16391,6 +16693,7 @@ fn main() {
             conta_frase_arquivada,
             conta_remover_identidade,
             conta_sincronizar,
+            servidores_na_vps_da_conta,
             conta_exportar,
             conta_apagar,
             ponte_de_amigo,
@@ -16514,6 +16817,9 @@ fn main() {
             banner_do_conhecido,
             icone_animado_do_conhecido,
             nomes_dos_servidores,
+            trazer_aparencias_da_vps,
+            trazer_aparencias_publicas,
+            definir_aparencia_publica,
             selos_dos_servidores,
             mods_instalados,
             mod_request,
@@ -16563,6 +16869,8 @@ fn main() {
             pedir_permissao_de_tela,
             abrir_ajustes_da_gravacao_de_tela,
             redefinir_permissao_de_tela,
+            oferta_de_refazer_a_permissao,
+            refazer_permissao_de_tela,
             reabrir_o_app,
             compartilhar_tela,
             codificacao_da_camera,
@@ -16619,6 +16927,7 @@ fn main() {
             prever_anexo,
             criar_convite_cego,
             link_do_convite_cego,
+            link_do_navegador_do_convite_cego,
             codigo_do_servidor_da_sessao,
             dispensar_aviso_cego,
             regras_de_previa,

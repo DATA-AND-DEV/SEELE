@@ -1630,7 +1630,7 @@
   z-index: -1;
   padding: 2px;
   border-radius: inherit;
-  background: var(--entrada-contorno, var(--entrada-contorno-padrao)) center / cover no-repeat border-box;
+  background: var(--entrada-contorno-padrao) center / cover no-repeat border-box;
   -webkit-mask: linear-gradient(var(--seele-negro-absoluto) 0 0) content-box, linear-gradient(var(--seele-negro-absoluto) 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(var(--seele-negro-absoluto) 0 0) content-box exclude, linear-gradient(var(--seele-negro-absoluto) 0 0);
@@ -1643,11 +1643,38 @@
 #tela-boot .boot-perfil[data-contorno="capa"]::before {
   -webkit-mask: none;
   mask: none;
+  background: none;
 }
 #tela-boot .boot-perfil[data-contorno="capa"]:hover::before {
-  background:
-    linear-gradient(color-mix(in srgb, var(--seele-osso) 16%, transparent), color-mix(in srgb, var(--seele-osso) 16%, transparent)) border-box,
-    var(--entrada-contorno) center / cover no-repeat border-box;
+  background: linear-gradient(color-mix(in srgb, var(--seele-osso) 16%, transparent), color-mix(in srgb, var(--seele-osso) 16%, transparent)) border-box;
+}
+
+/* **A capa e a foto são elementos** (2.0.5; `pintarImagemDaEntrada`, em
+   `tela-boot.js`) — a capa uma camada com o fundo no próprio estilo, a foto um
+   `<img>` —, e não uma variável com `url(data:…)`: o Chromium e o
+   WebView2 descartam em silêncio uma variável acima de 2 MiB, e uma foto de
+   ~1,5 MB sumia do botão no Windows. A capa fica atrás de tudo (inclusive do
+   véu do hover, o `::before`), coberta e recortada pelo arredondado do botão. */
+#tela-boot .boot-perfil > .boot-perfil-capa {
+  position: absolute;
+  inset: -1px;
+  z-index: -2;
+  padding: 2px;
+  border-radius: inherit;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  background-origin: border-box;
+  background-clip: border-box;
+  pointer-events: none;
+}
+#tela-boot .boot-perfil .operador-inicial > .boot-perfil-foto {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
 }
 
 /* A bolinha: a foto coberta, ou a inicial no tom da marca.
@@ -1661,11 +1688,13 @@
   --entrada-miolo-padrao: linear-gradient(
     color-mix(in srgb, var(--seele-laranja-nerv) 18%, transparent),
     color-mix(in srgb, var(--seele-laranja-nerv) 18%, transparent));
+  position: relative;
+  overflow: hidden;
   width: 32px; height: 32px; flex: 0 0 auto;
   display: inline-flex; align-items: center; justify-content: center;
   border: 0;
   border-radius: 50%;
-  background: var(--entrada-miolo, var(--entrada-miolo-padrao)) center / cover no-repeat;
+  background: var(--entrada-miolo-padrao) center / cover no-repeat;
   color: var(--seele-laranja-nerv);
   font-weight: 700;
   font-size: 14px;

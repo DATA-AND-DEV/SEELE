@@ -272,6 +272,17 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
   const saidaEmTexto = () => new TextDecoder().decode(saida());
   const bytesDe = (f32) => new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength);
 
+  /**
+   * **O microfone que o sistema cortou, dito à casca do celular** (design-
+   * celular, D7): o mesmo evento que a ponte do app nativo emite
+   * (`seele:celular-microfone`), para a faixa vermelha de `celular-microfone.js`.
+   * No desktop ninguém escuta, e ele não muda nada.
+   */
+  function dizerAoCelular(estado, motivo) {
+    if (typeof document === "undefined" || typeof CustomEvent !== "function") return;
+    document.dispatchEvent(new CustomEvent("seele:celular-microfone", { detail: { estado, motivo } }));
+  }
+
   function falha(onde, texto) {
     const registro = { onde, texto: String(texto) };
     contas.falhas.push(registro);
@@ -529,15 +540,22 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
     const vista = new DataView(bytes.buffer);
     const alca = vista.getUint32(0, true);
     let opus = bytes.subarray(10);
-    // Num servidor cego, o Opus decifrado; o que não abre não toca, e a carga
-    // de até 2 bytes é a voz calada.
+    // Num servidor cego, o Opus decifrado; o que não abre não toca.
+    //
+    // **A carga de até 2 bytes segue como num servidor comum**: é o quadro de
+    // silêncio do DTX do Opus, que o app numera e manda nas pausas de quem
+    // fala com o portão aberto. O número dele foi gasto; largá-lo aqui abria
+    // no buffer de jitter uma lacuna de sequência, que é perda (M1.9), e o
+    // relato de recepção levava ao servidor uma perda que não houve — o sinal
+    // de quem só ouvia caía para 70 num caminho limpo (relato de 05/12/2026;
+    // `bancada/voz-calada-no-cego.cjs`). Decodificado, ele é silêncio, como
+    // num servidor comum.
     if (vivo.cego) {
       opus = vivo.cego.decifrar(opus);
       if (!opus) {
         contas.cegosQueNaoAbriram = (contas.cegosQueNaoAbriram ?? 0) + 1;
         return;
       }
-      if (opus.length <= 2) return;
     }
     try {
       decodificar(alca, { seq: vista.getUint16(4, true), carimbo: vista.getUint32(6, true), chegada: agora }, opus);
@@ -952,7 +970,20 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
     }
     const ctx = new AudioContext({ sampleRate: cfg.taxa, latencyHint: "interactive" });
     vivo.ctx = ctx;
-    ctx.onstatechange = () => aoAcontecer({ tipo: "contexto", estado: ctx.state });
+    // O `interrupted` é o sistema tirando o áudio da página (uma ligação no
+    // iPhone): o celular diz numa faixa (`celular-microfone.js`), e o `running`
+    // depois dele a tira.
+    let interrompido = false;
+    ctx.onstatechange = () => {
+      aoAcontecer({ tipo: "contexto", estado: ctx.state });
+      if (ctx.state === "interrupted") {
+        interrompido = true;
+        dizerAoCelular("cortado", "sistema");
+      } else if (ctx.state === "running" && interrompido) {
+        interrompido = false;
+        dizerAoCelular("devolvido", "sistema");
+      }
+    };
 
     await ctx.audioWorklet.addModule(cfg.worklet);
     conferir();
@@ -1121,8 +1152,14 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
     const faixa = vivo.faixa;
     const aplicado = faixa.getSettings ? faixa.getSettings() : {};
     vivo.supressaoAplicada = typeof aplicado.noiseSuppression === "boolean" ? aplicado.noiseSuppression : null;
-    faixa.onmute = () => aoAcontecer({ tipo: "captura", estado: "muda" });
-    faixa.onunmute = () => aoAcontecer({ tipo: "captura", estado: "voltou" });
+    faixa.onmute = () => {
+      aoAcontecer({ tipo: "captura", estado: "muda" });
+      dizerAoCelular("cortado", "desconhecido");
+    };
+    faixa.onunmute = () => {
+      aoAcontecer({ tipo: "captura", estado: "voltou" });
+      dizerAoCelular("devolvido", "desconhecido");
+    };
     faixa.onended = () => {
       // **Só a faixa de AGORA**, antes de tudo: a de um áudio já fechado (ou o
       // nosso `stop()`, que o `desligar` faz depois de soltá-la) não escreve o

@@ -491,9 +491,12 @@ const engines = require('./playwright.cjs');
       const sala = r.voice_rooms[0];
       const modelo = sala.people.find(p => !p.is_self);
       const deAntes = sala.people.slice();
-      // Dezessete a mais: a grade passa da janela por mais de uma fileira, e
-      // rolada até o fim, a primeira sai da vista inteira.
-      for (let id = 10; id < 27; id += 1) sala.people.push({ ...modelo, id, nickname: `p${id}`, speaking: false });
+      // Cinquenta a mais: a grade passa da janela por mais de uma fileira, e
+      // rolada até o fim, a primeira sai da vista inteira. (Eram dezessete até
+      // a grade passar a usar o espaço da coluna, em 05/12/2026: com os
+      // quadros calculados para caber, vinte e sete pessoas quase cabiam, e a
+      // primeira não saía da vista.)
+      for (let id = 10; id < 60; id += 1) sala.people.push({ ...modelo, id, nickname: `p${id}`, speaking: false });
       const ids = sala.people.map(p => String(p.id));
       // A de quem usa já está de pé (a seção do núcleo a registrou), e uma
       // segunda seria `contribuicao-ja-existe`.

@@ -234,6 +234,9 @@ const COM_O_DESKTOP_FORA_DO_CELULAR: &[&str] = &[
     // computador) se escreve inteira na forma negativa; a positiva continua
     // reprovada nela (a Chama da página mora em `larga-base.css`).
     "fidelidade-2.css",
+    // O palco da chamada e a grade que usa o espaço (05/12/2026) são só do
+    // computador: o celular tem o arranjo dele (`celular-sessao.css`).
+    "palco-da-chamada.css",
 ];
 
 const LEITURAS_DA_MARCA: &[&str] = &[
@@ -464,8 +467,8 @@ fn o_nucleo_do_celular_so_le_o_nucleo() {
 ///
 /// Por isso cada regra do desktop que declara tamanho de letra ganha um gêmeo
 /// gerado, `:where(<marca>) <o mesmo seletor>`, na mesma ordem:
-/// - o tamanho que escala vem vezes a escala (`calc(<tamanho> *
-///   var(--cel-escala))`);
+/// - o tamanho que escala vem vezes a escala, com o piso de 12 px
+///   (`max(12px, calc(<tamanho> * var(--cel-escala)))`; design-celular, D29);
 /// - o que segue o pai (`inherit`, `em`, `%`, `font: inherit`) vem igual, e
 ///   cresce com o pai;
 /// - o de `NO_TAMANHO_DO_DESKTOP` vem igual, e fica.
@@ -478,7 +481,8 @@ fn o_nucleo_do_celular_so_le_o_nucleo() {
 /// gêmeo do `.botao-fantasma`, e o lápis do canal ia de 14 a 13 px a 1). As
 /// regras escritas à mão nos `celular-*.css`, que pesam a marca, continuam
 /// ganhando (os tetos das abas, do núcleo e da telemetria). A 1, todo nó tem o
-/// mesmo tamanho com e sem o arquivo: a bancada confere (caso `texto-maior`).
+/// mesmo tamanho com e sem o arquivo, a não ser o que o piso de 12 px sobe: a
+/// bancada confere (caso `texto-maior`).
 const TEXTO_GERADO: &str = "celular-texto.css";
 
 /// O que fica no tamanho do desktop com qualquer texto do sistema: o gêmeo
@@ -655,7 +659,13 @@ fn texto_do_celular() -> String {
             let recuo = "  ".repeat(contexto.len());
             let mut regras = String::new();
             for (gemeos, declarado) in [
-                (escalados, format!("calc({valor} * var(--cel-escala))")),
+                // Com o piso de 12 px (design-celular, D29): abaixo disso o texto
+                // de uso corrente não se lê de relance no celular. A escala 1
+                // continua igual ao desktop em tudo que já tinha 12 ou mais.
+                (
+                    escalados,
+                    format!("max(12px, calc({valor} * var(--cel-escala)))"),
+                ),
                 (iguais, valor.clone()),
             ] {
                 if !gemeos.is_empty() {

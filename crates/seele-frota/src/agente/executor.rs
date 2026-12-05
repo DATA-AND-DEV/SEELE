@@ -60,8 +60,9 @@
 //! pasta `ordens-do-dono/` do servidor, um arquivo por ordem. Desde a 2.0.5 o
 //! `seeled` consome as de **aparência** (`*-aparencia.ordem`): confere a
 //! assinatura do dono de novo e aplica como se o dono tivesse mandado pelo
-//! app (ver `seele_server::frota`). As de mods ficam na pasta: os MODs à
-//! distância vão pelo app do dono (protocolo 19).
+//! app (ver `seele_server::frota`). Desde a 2.0.6, também as de **MODs**
+//! (`*-mod.ordem`): o conjunto que o dono quer ligado, aplicado pelo mesmo
+//! código do `DefinirConjuntoDeMods` do app (`seele_server::frota::mods`).
 //!
 //! # A aparência real
 //!
@@ -71,6 +72,8 @@
 //! [`Executor::carimbo_do_banco`] (o `mtime` do banco e do WAL) muda, e anexa o
 //! resumo a cada servidor de `GET /v1/servidores`. Os bytes de uma imagem
 //! saem por `GET /v1/servidores/{id}/imagem/{sha256}`, só de imagem atual.
+//! Junto, [`Executor::mods`] roda `seeled mods --json`: o conjunto ligado, a
+//! identidade dele e a última ordem de MODs (2.0.6).
 //!
 //! # O tráfego de cada servidor e o teto da tela
 //!
@@ -97,7 +100,9 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::ordens::{BytesDaImagem, Disco, IdDoServidor, PortaDoServidor, ResumoDaAparencia};
+use crate::ordens::{
+    BytesDaImagem, Disco, IdDoServidor, PortaDoServidor, ResumoDaAparencia, ResumoDosMods,
+};
 
 /// A unidade-modelo do systemd, uma instância por servidor. O
 /// [`crate::cloud_init`] a escreve em `/etc/systemd/system/seele-cego@.service`.
@@ -272,6 +277,17 @@ pub trait Executor: Send + Sync + 'static {
         let _ = (id, sha256);
         Ok(None)
     }
+    /// O conjunto de MODs: `seeled mods --json`, com o servidor no ar ou não.
+    /// `None` de um executor que não sabe ler.
+    ///
+    /// # Errors
+    ///
+    /// O `seeled` recusou (um de antes da 2.0.6 não tem o subcomando), ou a
+    /// saída não leu.
+    fn mods(&self, id: &IdDoServidor) -> io::Result<Option<ResumoDosMods>> {
+        let _ = id;
+        Ok(None)
+    }
 }
 
 /// A última linha de `saida` que começa com `{`: o `seeled` escreve o
@@ -298,6 +314,21 @@ pub fn resumo_da_saida(saida: &str) -> io::Result<ResumoDaAparencia> {
         Ok(resumo)
     } else {
         Err(io::Error::other("o resumo da aparência veio torto"))
+    }
+}
+
+/// Lê a saída do `seeled mods --json`, conferindo a forma.
+///
+/// # Errors
+///
+/// A saída não é um resumo que sirva.
+pub fn mods_da_saida(saida: &str) -> io::Result<ResumoDosMods> {
+    let resumo: ResumoDosMods = serde_json::from_str(linha_do_json(saida))
+        .map_err(|erro| io::Error::other(format!("a saída do seeled mods não leu: {erro}")))?;
+    if resumo.serve() {
+        Ok(resumo)
+    } else {
+        Err(io::Error::other("o resumo dos MODs veio torto"))
     }
 }
 
@@ -667,6 +698,15 @@ impl Executor for Systemd {
         let saida = self.seeled_como_seele(&pasta, &["aparencia", "--imagem", sha256])?;
         bytes_da_saida(&saida, sha256).map(Some)
     }
+
+    fn mods(&self, id: &IdDoServidor) -> io::Result<Option<ResumoDosMods>> {
+        let pasta = self.pasta(id);
+        if !pasta.join("seele.db").exists() {
+            return Ok(None);
+        }
+        let saida = self.seeled_como_seele(&pasta, &["mods", "--json"])?;
+        mods_da_saida(&saida).map(Some)
+    }
 }
 
 impl Systemd {
@@ -787,6 +827,9 @@ mod mentira {
         pub carimbo: Mutex<Option<std::time::SystemTime>>,
         /// Quantas vezes a aparência foi lida.
         pub leituras_da_aparencia: std::sync::atomic::AtomicU32,
+        /// O conjunto de MODs de cada servidor que [`Executor::mods`]
+        /// responde sem o `seeled` de verdade.
+        pub mods: Mutex<std::collections::BTreeMap<IdDoServidor, ResumoDosMods>>,
         /// O `seeled` de verdade, para a prova ponta a ponta local: com ele,
         /// a aparência e as imagens saem do `seeled aparencia` rodado direto
         /// (sem `runuser`) no banco de `<dados>/<id>/seele.db`, e o carimbo
@@ -1013,6 +1056,19 @@ mod mentira {
                 .get(id)
                 .and_then(|(_, imagens)| imagens.get(sha256).cloned()))
         }
+
+        fn mods(&self, id: &IdDoServidor) -> io::Result<Option<ResumoDosMods>> {
+            if let Some(seeled) = &self.seeled {
+                let saida = self.rodar_seeled(seeled, id, &["mods", "--json"])?;
+                return mods_da_saida(&saida).map(Some);
+            }
+            Ok(self
+                .mods
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(id)
+                .cloned())
+        }
     }
 }
 
@@ -1169,6 +1225,40 @@ mod testes {
         let erro = rodar_com_entrada("sh", &["-c", "cat >/dev/null; exit 3"], None, Some(b"x"))
             .unwrap_err();
         assert!(erro.to_string().contains("sh saiu com"), "{erro}");
+    }
+
+    #[test]
+    fn le_os_mods_da_saida_do_seeled_e_recusa_o_torto() {
+        let hash = "ab".repeat(32);
+        let saida = format!(
+            "2026-12-05T02:02:20Z INFO migration applied version=1\n\
+             {{\"identidade\":\"{}\",\"ligados\":[{{\"id\":\"seele/estilo\",\"versao\":\"5.0.1\",\"hash\":\"{hash}\"}}],\
+             \"ultima_ordem\":{{\"assinatura_sha256\":\"{hash}\",\"resultado\":\"recusada\",\"motivo\":\"catalogo_fora_do_ar\",\"mod_id\":\"seele/estilo\",\"quando\":1}}}}\n",
+            "11".repeat(32)
+        );
+        let lido = mods_da_saida(&saida).unwrap();
+        assert_eq!(lido.ligados[0].id, "seele/estilo");
+        assert_eq!(
+            lido.ultima_ordem.unwrap().motivo.as_deref(),
+            Some("catalogo_fora_do_ar")
+        );
+        for torto in [
+            r#"{"identidade":"x","ligados":[]}"#.to_owned(),
+            format!(
+                "{{\"identidade\":\"{}\",\"ligados\":[{{\"id\":\"a/b\",\"versao\":\"1\",\"hash\":\"zz\"}}]}}",
+                "11".repeat(32)
+            ),
+            format!(
+                "{{\"identidade\":\"{}\",\"ligados\":[],\"ultima_ordem\":{{\"assinatura_sha256\":\"{hash}\",\"resultado\":\"talvez\",\"quando\":1}}}}",
+                "11".repeat(32)
+            ),
+            format!(
+                "{{\"identidade\":\"{}\",\"ligados\":[],\"ultima_ordem\":{{\"assinatura_sha256\":\"{hash}\",\"resultado\":\"recusada\",\"motivo\":\"Com Espaço\",\"quando\":1}}}}",
+                "11".repeat(32)
+            ),
+        ] {
+            assert!(mods_da_saida(&torto).is_err(), "{torto}");
+        }
     }
 
     #[test]

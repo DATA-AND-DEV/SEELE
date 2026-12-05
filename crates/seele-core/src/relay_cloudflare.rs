@@ -5,9 +5,11 @@
 //! módulo é o lado de cá disso, sem a rede da ligação:
 //!
 //! - **a chave** (o ID da chave TURN e o token dela), colada em CONFIGURAÇÕES ›
-//!   REDE e guardada só nesta máquina, num arquivo só do dono (`0o600`, a
+//!   REDE e guardada nesta máquina, num arquivo só do dono (`0o600`, a
 //!   proteção do `identity.key` e dos outros dados locais, por
-//!   [`crate::arquivo_local`]). Ela só sai daqui para a API da Cloudflare;
+//!   [`crate::arquivo_local`]). Ela só sai daqui para a API da Cloudflare e,
+//!   com a conta SEELE aberta, cifrada de ponta a ponta para a lista da conta
+//!   (abaixo, «Na conta»);
 //! - **o aceite**, que diz a verdade sobre o que a Cloudflare vê e quem paga.
 //!   O texto mora em `frases.js`; aqui mora a versão dele
 //!   ([`VERSAO_DO_ACEITE`]), e um aceite dado a outro texto não vale;
@@ -32,12 +34,23 @@
 //! o mesmo cuidado.
 //! Campos desconhecidos são ignorados e campos ausentes são o padrão, então uma
 //! versão mais nova e uma mais velha leem o arquivo uma da outra.
+//!
+//! # Na conta (desde a 2.0.6)
+//!
+//! Com a conta SEELE aberta, a chave, o app do SFU, os aceites e o teto vão
+//! junto com a conta, num item cifrado de ponta a ponta das listas
+//! ([`RelayCloudflare::para_a_conta`], [`RelayCloudflare::aplicar_da_conta`];
+//! a rodada mora em [`crate::conta::sincronia`]): entrar na conta noutra
+//! máquina traz a configuração sem pedi-la de novo, e trocar ou apagar numa
+//! máquina chega às outras. O serviço de contas guarda só o cifrado. Fora
+//! dele, a regra continua: ela só sai daqui para a API da Cloudflare.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use seele_conta::listas::{ChaveDoCloudflare, Cloudflare};
 use serde::{Deserialize, Serialize};
 
 /// O teto de quem nunca escolheu: metade da cota grátis, longe da cobrança. A
@@ -201,6 +214,35 @@ struct ChaveTurn {
     token: String,
 }
 
+impl ChaveTurn {
+    /// Confere e monta. Espaço nas pontas sai (é o que a cópia traz junto);
+    /// no meio, recusa.
+    fn nova(id: &str, token: &str) -> Result<Self, ConfiguracaoRecusada> {
+        let id = id.trim();
+        let token = token.trim();
+        if id.is_empty() {
+            return Err(ConfiguracaoRecusada::IdVazio);
+        }
+        if id.len() > TETO_DO_ID
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            return Err(ConfiguracaoRecusada::IdInvalido);
+        }
+        if token.is_empty() {
+            return Err(ConfiguracaoRecusada::TokenVazio);
+        }
+        if token.len() > TETO_DO_TOKEN || !token.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(ConfiguracaoRecusada::TokenInvalido);
+        }
+        Ok(Self {
+            id: id.to_owned(),
+            token: token.to_owned(),
+        })
+    }
+}
+
 impl std::fmt::Debug for ChaveTurn {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("ChaveTurn(oculta)")
@@ -342,30 +384,92 @@ impl RelayCloudflare {
     ///
     /// A recusa diz o campo e o porquê, nunca o texto recusado.
     pub fn configurar(&self, id: &str, token: &str) -> Result<(), ConfiguracaoRecusada> {
-        let id = id.trim();
-        let token = token.trim();
-        if id.is_empty() {
-            return Err(ConfiguracaoRecusada::IdVazio);
-        }
-        if id.len() > TETO_DO_ID
-            || !id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        {
-            return Err(ConfiguracaoRecusada::IdInvalido);
-        }
-        if token.is_empty() {
-            return Err(ConfiguracaoRecusada::TokenVazio);
-        }
-        if token.len() > TETO_DO_TOKEN || !token.bytes().all(|b| b.is_ascii_graphic()) {
-            return Err(ConfiguracaoRecusada::TokenInvalido);
-        }
-        let chave = ChaveTurn {
-            id: id.to_owned(),
-            token: token.to_owned(),
-        };
+        let chave = ChaveTurn::nova(id, token)?;
         self.mudar(|e| e.chave = Some(chave))
             .map_err(|erro| ConfiguracaoRecusada::Disco(format!("{erro:#}")))
+    }
+
+    /// **A configuração para a conta** (desde a 2.0.6): a chave TURN, o app do
+    /// SFU, os aceites e o teto, para ir à lista da conta SEELE, cifrada de
+    /// ponta a ponta (`seele_conta::listas::Cloudflare`). `None` sem chave e
+    /// sem app: só aceite e teto não são configuração que valha levar. O uso
+    /// do mês nunca vai (é contado por app).
+    #[must_use]
+    pub fn para_a_conta(&self) -> Option<Cloudflare> {
+        let estado = self.travado();
+        if estado.chave.is_none() && estado.sfu.is_none() {
+            return None;
+        }
+        Some(Cloudflare {
+            turn: estado.chave.as_ref().map(|c| ChaveDoCloudflare {
+                id: c.id.clone(),
+                segredo: c.token.clone(),
+            }),
+            sfu: estado.sfu.as_ref().map(|c| ChaveDoCloudflare {
+                id: c.app_id().to_owned(),
+                segredo: c.segredo().to_owned(),
+            }),
+            aceite_relay: estado.aceite,
+            aceite_nuvem: estado.aceite_nuvem,
+            teto_gb: estado.teto_gb,
+        })
+    }
+
+    /// **Aplica a configuração que veio da conta**: com `Some`, ela passa a
+    /// ser a desta máquina (a chave, o app, os aceites e o teto; o uso do mês
+    /// fica); com `None` (ela foi apagada noutra máquina), a chave e o app
+    /// saem daqui, e o aceite e o teto ficam, como em
+    /// [`Self::esquecer_chave`]. Uma chave que não passa na conferência de
+    /// [`Self::configurar`] não entra (fica dito no registro, sem ela).
+    ///
+    /// # Errors
+    ///
+    /// O disco não gravou; a configuração fica como estava.
+    pub fn aplicar_da_conta(&self, da_conta: Option<&Cloudflare>) -> Result<()> {
+        let Some(da_conta) = da_conta else {
+            return self.esquecer_chaves();
+        };
+        let chave = da_conta.turn.as_ref().and_then(|c| {
+            ChaveTurn::nova(&c.id, &c.segredo)
+                .inspect_err(|recusa| {
+                    tracing::warn!(
+                        recusa = recusa.codigo(),
+                        "a chave TURN da conta não passou na conferência"
+                    );
+                })
+                .ok()
+        });
+        let sfu = da_conta.sfu.as_ref().and_then(|c| {
+            seele_nuvem::credencial::CredencialDoSfu::nova(&c.id, &c.segredo)
+                .inspect_err(|recusa| {
+                    tracing::warn!(
+                        recusa = recusa.codigo(),
+                        "o app do SFU da conta não passou na conferência"
+                    );
+                })
+                .ok()
+        });
+        let teto_gb = da_conta.teto_gb.map(|gb| gb.clamp(1, TETO_MAXIMO_GB));
+        self.mudar(|e| {
+            e.chave = chave;
+            e.sfu = sfu;
+            e.aceite = da_conta.aceite_relay;
+            e.aceite_nuvem = da_conta.aceite_nuvem;
+            e.teto_gb = teto_gb;
+        })
+    }
+
+    /// Apaga desta máquina a chave TURN **e** o app do SFU, de uma vez (o
+    /// «apagar daqui» de quem sai da conta). O aceite, o teto e o uso ficam.
+    ///
+    /// # Errors
+    ///
+    /// O disco não gravou; as chaves continuam guardadas.
+    pub fn esquecer_chaves(&self) -> Result<()> {
+        self.mudar(|e| {
+            e.chave = None;
+            e.sfu = None;
+        })
     }
 
     /// Apaga a chave desta máquina. O aceite, o teto e o uso ficam.
@@ -887,6 +991,107 @@ mod testes {
         // O uso tardio de novembro, somado já em dezembro, conta em dezembro.
         relay.somar_uso_em(5, COMECO_DE_DEZEMBRO);
         assert_eq!(relay.estado_em(COMECO_DE_DEZEMBRO).usados_no_mes, 5);
+    }
+
+    /// A configuração para a conta: nada sem chave e sem app; com eles, tudo
+    /// menos o uso do mês.
+    #[test]
+    fn para_a_conta_leva_a_configuracao_e_nao_o_uso() {
+        let dir = pasta();
+        let relay = relay_em(&dir, "http://127.0.0.1:9");
+        relay.aceitar(true).unwrap();
+        relay.definir_teto_gb(42).unwrap();
+        assert_eq!(relay.para_a_conta(), None, "só aceite e teto não vão");
+        relay.configurar(ID, TOKEN).unwrap();
+        relay.somar_uso_em(5 * GB, COMECO_DE_DEZEMBRO);
+        let conta = relay.para_a_conta().unwrap();
+        assert_eq!(conta.turn.as_ref().unwrap().id, ID);
+        assert_eq!(conta.turn.as_ref().unwrap().segredo, TOKEN);
+        assert_eq!(conta.sfu, None);
+        assert_eq!(conta.aceite_relay, Some(VERSAO_DO_ACEITE));
+        assert_eq!(conta.aceite_nuvem, None);
+        assert_eq!(conta.teto_gb, Some(42));
+        relay.esquecer_chave().unwrap();
+        relay.configurar_sfu(ID, TOKEN).unwrap();
+        let conta = relay.para_a_conta().unwrap();
+        assert_eq!(conta.turn, None);
+        assert_eq!(conta.sfu.as_ref().unwrap().id, ID);
+        assert_eq!(conta.sfu.as_ref().unwrap().segredo, TOKEN);
+    }
+
+    /// O que vem da conta passa pela mesma conferência da tela: uma chave
+    /// que não passa não entra, e o teto fica dentro dos limites. O uso do mês
+    /// fica; apagado na conta, saem a chave e o app, e ficam o aceite e o teto.
+    #[test]
+    fn aplicar_da_conta_confere_e_apagar_tira_so_as_chaves() {
+        let dir = pasta();
+        let relay = relay_em(&dir, "http://127.0.0.1:9");
+        relay.somar_uso_em(1234, COMECO_DE_DEZEMBRO);
+        let chave = |id: &str, segredo: &str| {
+            Some(ChaveDoCloudflare {
+                id: id.to_owned(),
+                segredo: segredo.to_owned(),
+            })
+        };
+        relay
+            .aplicar_da_conta(Some(&Cloudflare {
+                turn: chave("id com espaço", TOKEN),
+                sfu: chave(ID, "segredo com espaço"),
+                aceite_relay: Some(VERSAO_DO_ACEITE),
+                aceite_nuvem: Some(7),
+                teto_gb: Some(u32::MAX),
+            }))
+            .unwrap();
+        let estado = relay.estado_em(COMECO_DE_DEZEMBRO);
+        assert!(!estado.configurado, "a chave torta não entrou");
+        assert!(estado.aceito);
+        assert_eq!(estado.teto_gb, TETO_MAXIMO_GB);
+        assert_eq!(estado.usados_no_mes, 1234, "o uso do mês fica");
+        assert!(!relay.estado_da_nuvem().configurado);
+        assert!(!relay.estado_da_nuvem().aceito, "outra versão do texto");
+
+        relay
+            .aplicar_da_conta(Some(&Cloudflare {
+                turn: chave(ID, TOKEN),
+                sfu: chave(ID, TOKEN),
+                aceite_relay: None,
+                aceite_nuvem: None,
+                teto_gb: Some(0),
+            }))
+            .unwrap();
+        let estado = relay.estado_em(COMECO_DE_DEZEMBRO);
+        assert!(estado.configurado);
+        assert!(!estado.aceito, "o aceite retirado noutra máquina sai daqui");
+        assert_eq!(estado.teto_gb, 1);
+        assert_eq!(
+            relay.para_a_conta().unwrap().teto_gb,
+            Some(1),
+            "o teto fora dos limites ficou guardado como veio"
+        );
+        assert!(relay.estado_da_nuvem().configurado);
+
+        relay.aceitar(true).unwrap();
+        relay.aplicar_da_conta(None).unwrap();
+        let estado = relay.estado_em(COMECO_DE_DEZEMBRO);
+        assert!(!estado.configurado);
+        assert!(estado.aceito);
+        assert_eq!(estado.teto_gb, 1);
+        assert!(!relay.estado_da_nuvem().configurado);
+        assert_eq!(relay.para_a_conta(), None);
+    }
+
+    #[test]
+    fn esquecer_chaves_tira_a_chave_e_o_app_de_uma_vez() {
+        let dir = pasta();
+        let relay = relay_em(&dir, "http://127.0.0.1:9");
+        relay.configurar(ID, TOKEN).unwrap();
+        relay.configurar_sfu(ID, TOKEN).unwrap();
+        relay.aceitar(true).unwrap();
+        relay.esquecer_chaves().unwrap();
+        assert_eq!(relay.para_a_conta(), None);
+        assert!(relay.estado().aceito);
+        let reaberto = relay_em(&dir, "http://127.0.0.1:9");
+        assert_eq!(reaberto.para_a_conta(), None);
     }
 
     #[test]

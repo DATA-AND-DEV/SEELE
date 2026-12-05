@@ -140,6 +140,13 @@ const RECUSAS_NOMEADAS = new Map([
   ["selos_dos_servidores", RECUSA_NATIVO],
   ["banner_do_conhecido", RECUSA_NATIVO],
   ["icone_animado_do_conhecido", RECUSA_NATIVO],
+  // A aparência real dos servidores da VPS vai para a lista do app de PC
+  // (o conserto «banner antes»); a página não guarda imagens de servidores.
+  ["trazer_aparencias_da_vps", RECUSA_NATIVO],
+  // A aparência pública (ADR 0080): a sondagem antes do `Hello` grava na
+  // lista do app de PC, e a escolha do dono só é oferecida no app.
+  ["trazer_aparencias_publicas", RECUSA_NATIVO],
+  ["definir_aparencia_publica", RECUSA_NATIVO],
   ["abrir_a_porta_no_firewall", RECUSA_REDE],
   ["abrir_ajustes_da_gravacao_de_tela", RECUSA_GRAVACAO_DE_TELA],
   ["abrir_ajustes_de_acessibilidade", RECUSA_SISTEMA],
@@ -203,6 +210,9 @@ const RECUSAS_NOMEADAS = new Map([
   ["mod_nativo_entregar", RECUSA_NATIVO],
   ["mod_nativo_reservar", RECUSA_NATIVO],
   ["ocupacao_do_deposito", RECUSA_VERSOES],
+  // A oferta da abertura e o refazer (abaixo) são da permissão do macOS, que
+  // o navegador não tem: quem pede a permissão de mostrar a tela é ele.
+  ["oferta_de_refazer_a_permissao", RECUSA_GRAVACAO_DE_TELA],
   ["onde_estou", RECUSA_SALA],
   ["pacotes_no_cache", RECUSA_MODS],
   ["para_entrar_pela_recusa", RECUSA_VERSOES],
@@ -214,6 +224,7 @@ const RECUSAS_NOMEADAS = new Map([
   ["procurar_atualizacao", RECUSA_ATUALIZAR],
   ["reabrir_o_app", RECUSA_GRAVACAO_DE_TELA],
   ["redefinir_permissao_de_tela", RECUSA_GRAVACAO_DE_TELA],
+  ["refazer_permissao_de_tela", RECUSA_GRAVACAO_DE_TELA],
   // A regra da senha de um servidor novo é da tela de preparar, que só existe
   // em quem hospeda.
   ["regras_da_senha_do_server", RECUSA_HOSPEDAR],
@@ -273,8 +284,16 @@ const RECUSAS_NOMEADAS = new Map([
   ["conta_sair", RECUSA_CONTA_DO_APP],
   ["conta_sincronizar", RECUSA_CONTA_DO_APP],
   ["conta_sugerir_palavra", RECUSA_CONTA_DO_APP],
+  ["conta_tem_cloudflare", RECUSA_CONTA_DO_APP],
   ["conta_trocar_senha", RECUSA_CONTA_DO_APP],
   ["escolher_mostrar_selo", RECUSA_CONTA_DO_APP],
+  // Os efeitos Premium que a conta mostra (2.0.6): são da conta do app; na
+  // página, quem escolhe é o painel do site. Com a recusa de
+  // `meus_efeitos`, o bloco some (`desenharMeusEfeitos`).
+  ["meus_efeitos", RECUSA_CONTA_DO_APP],
+  ["escolher_meus_efeitos", RECUSA_CONTA_DO_APP],
+  ["esquecer_selos_dos_servidores", RECUSA_CONTA_DO_APP],
+  ["marca_dos_efeitos", RECUSA_CONTA_DO_APP],
   // O Programa beta (2.0.3, CONFIGURAÇÕES › CONTA › Programa beta): a turma,
   // o convite, o canal e os agradecimentos são da conta do app. Com a recusa
   // de `turma_beta`, o bloco some (`desenharTurmaBeta`).
@@ -359,6 +378,9 @@ const COMANDOS_DA_PAGINA = new Set(["focar_voz"]);
 const COMANDOS_DA_PONTE = new Set([
   // O convite por nome (emenda de 03/12/2026 ao ADR 0069): `resolverONomeNaPagina`.
   "resolver_nome",
+  // Os servidores da VPS da conta aberta na página, para a tela inicial
+  // (`contaDaPagina().servidoresNaVps()`; relato do dono de 05/12).
+  "servidores_na_vps_da_conta",
   "avisos_dos_dados_locais",
   "meu_codigo", "amigos", "contatos_da_agenda", "adicionar_amigo", "tirar_dos_amigos",
   "dar_nome_na_agenda", "bloquear", "estado_da_sala", "receber_ligacoes", "atender", "recusar", "encerrar_a_ligacao",
@@ -409,7 +431,7 @@ const COMANDOS_DA_PONTE = new Set([
   "diagnostico_da_ultima_chamada",
   // O servidor cego (ADR 0076, `cego-web.js`): o convite com a chave, o link
   // dele e o aviso ao dono, pelo chaveiro da sessão, como no app.
-  "criar_convite_cego", "link_do_convite_cego", "dispensar_aviso_cego",
+  "criar_convite_cego", "link_do_convite_cego", "link_do_navegador_do_convite_cego", "dispensar_aviso_cego",
   // O perfil público (0.19, `perfis.js`): a lista e os dois verbos pelo `.wasm`
   // da sessão; as imagens pelo fluxo bidirecional, como no desktop.
   "perfis", "gravar_perfil", "tirar_imagem_do_perfil", "enviar_imagem_do_perfil",
@@ -420,6 +442,10 @@ const COMANDOS_DA_PONTE = new Set([
   // conta, que só tiraria um selo que a página nunca pôs) e `meu_selo` diz
   // «sem selo», que é a resposta do desktop sem conta.
   "selos", "publicar_selo", "meu_selo",
+  // Os efeitos dos outros (2.0.6, CONFIGURAÇÕES › APARÊNCIA): guardados nesta
+  // origem, como as outras preferências do aparelho (a página não tem a
+  // conta do app para levá-los aos outros aparelhos).
+  "efeitos_dos_outros", "escolher_efeitos_dos_outros",
   // O passo de recorte (1.0.1, `camada-recorte.js`): a imagem escolhida fica
   // nesta página, a prévia vai ao diálogo, e o pedaço volta ao comando que a
   // manda ou guarda. Cancelar a solta.
@@ -2434,7 +2460,26 @@ const CHAVES_DA_ORIGEM = Object.freeze({
   tecla: "seele.tecla-de-falar",
   // As notificações do navegador (`sim` ou `nao`); sem valor, desligadas.
   notificacoes: "seele.notificacoes",
+  // Os efeitos dos outros (2.0.6), em JSON; sem valor, tudo automático.
+  efeitos: "seele.efeitos-dos-outros",
 });
+
+/** Um valor de efeito: `true`, `false` ou `null` (automático). */
+function valorDeEfeito(valor) {
+  return valor === true || valor === false ? valor : null;
+}
+
+/** Os efeitos dos outros guardados nesta origem, cada um tri-estado. */
+function efeitosDosOutrosNaOrigem() {
+  let lido = null;
+  try {
+    lido = JSON.parse(guardadoNaOrigem(CHAVES_DA_ORIGEM.efeitos) ?? "null");
+  } catch {
+    lido = null;
+  }
+  const de = (nome) => valorDeEfeito(lido?.[nome]);
+  return { brilho: de("brilho"), carimbo: de("carimbo"), moldura: de("moldura"), selo: de("selo"), banner: de("banner") };
+}
 
 /**
  * A regra da voz que o desktop aplica sem sessão, **JSON estrito**:
@@ -3413,6 +3458,110 @@ async function trocarAImagemDoPadrao(lado, imagem, bytes) {
 }
 
 /**
+ * A assinatura do perfil da conta (`PerfilCompleto` das listas): os textos e o
+ * sha256 de cada imagem. É por ela que a página sabe que já aplicou este perfil.
+ */
+function assinaturaDoPerfilDaConta(perfil) {
+  return JSON.stringify([
+    perfil.nome_exibido ?? "", perfil.pronomes ?? "", perfil.status ?? "", perfil.bio ?? "",
+    String(perfil.cor ?? "").toLowerCase(), perfil.efeito ?? "", perfil.foto?.sha256 ?? null, perfil.capa?.sha256 ?? null,
+  ]);
+}
+
+/**
+ * **Logou, traz o perfil** (pedido do dono de 05/12: entrou na conta pelo
+ * navegador e não veio nem o nome, nem a foto). O perfil da conta
+ * (`PerfilCompleto`, a forma do `perfil` das respostas das listas do `.wasm`)
+ * vira o padrão desta origem: os textos pela regra do servidor, e cada imagem
+ * que a origem ainda não tem pelo sha256 vem de `abrirImagem(imagem)` (o cofre
+ * da conta, aberto e conferido em `conta-web.js`) e é conferida de novo aqui.
+ *
+ * Só quando o perfil da conta mudou desde a última vez que esta origem o
+ * aplicou (a assinatura fica em `padrao/da-conta`): o que a pessoa ajustou aqui
+ * depois não é desfeito a cada sincronia. O perfil feito só do nome antigo (o
+ * do app 2.0.1, revisão zero) troca só o nome. Uma imagem que não veio deixa a
+ * de antes e a assinatura sem gravar: a próxima rodada tenta de novo.
+ *
+ * Devolve `true` quando o padrão mudou (a tela relê, pelo
+ * `seele://perfil-padrao-da-conta`).
+ */
+async function aplicarOPerfilDaContaNaOrigem(perfil, abrirImagem) {
+  if (!perfil || typeof perfil !== "object") return false;
+  const assinatura = assinaturaDoPerfilDaConta(perfil);
+  const jaAplicada = await noBancoDoPadrao(["padrao"], "readonly", (loja) => loja.get("da-conta"));
+  if (jaAplicada === assinatura) return false;
+  const padrao = await padraoGuardado();
+  const regra = await regraDoPadrao();
+  const campos = ["nome_exibido", "pronomes", "status", "bio", "cor", "efeito"];
+  const soONome = !(perfil.revisao > 0);
+  const lido = regra.validar(Object.fromEntries(campos.map((k) => [k, soONome && k !== "nome_exibido" ? padrao[k] : perfil[k]])));
+  if (lido.falha) {
+    console.warn("ponte: o perfil da conta não passou pela regra do servidor:", lido.falha);
+    return false;
+  }
+  const novo = { ...padrao, ...Object.fromEntries(campos.map((k) => [k, lido.ok[k]])) };
+  const chegaram = new Map();
+  let completo = true;
+  if (!soONome) {
+    for (const lado of ["foto", "capa"]) {
+      const daConta = perfil[lado];
+      if (!daConta) {
+        novo[lado] = null;
+        continue;
+      }
+      const hash = String(daConta.sha256 ?? "").toLowerCase();
+      if (padrao.foto?.hash === hash || padrao.capa?.hash === hash) {
+        novo[lado] = padrao.foto?.hash === hash ? padrao.foto : padrao.capa;
+        continue;
+      }
+      try {
+        const { bytes } = await abrirImagem(daConta);
+        const conferido = regra.conferir(bytes);
+        if (conferido.falha) throw conferido.falha;
+        if ((await hashDaImagemDoPadrao(bytes)) !== hash) throw "sha256";
+        chegaram.set(hash, bytes);
+        novo[lado] = { hash, tipo: conferido.tipo, bytes: bytes.length };
+      } catch (falha) {
+        console.warn(`ponte: a ${lado} do perfil da conta não veio:`, falha);
+        completo = false;
+      }
+    }
+  }
+  const mudou = campos.some((k) => padrao[k] !== novo[k]) || padrao.foto?.hash !== novo.foto?.hash || padrao.capa?.hash !== novo.capa?.hash;
+  if (mudou) novo.revisao = padrao.revisao + 1;
+  try {
+    await noBancoDoPadrao(["padrao", "imagens"], "readwrite", (padroes, imagens) => {
+      for (const [hash, bytes] of chegaram) imagens.put(bytes, hash);
+      if (mudou) padroes.put(novo, "padrao");
+      for (const antes of [padrao.foto, padrao.capa]) {
+        if (antes && antes.hash !== novo.foto?.hash && antes.hash !== novo.capa?.hash) imagens.delete(antes.hash);
+      }
+      if (completo) padroes.put(assinatura, "da-conta");
+      return null;
+    });
+  } catch (falha) {
+    console.warn("ponte: o perfil da conta não foi gravado nesta origem:", falha);
+    return false;
+  }
+  // A foto também é o retrato desta origem, como em `guardarAImagemDoPadrao`.
+  const foto = novo.foto && chegaram.get(novo.foto.hash);
+  if (foto) {
+    const png = await encolherAImagem(new Blob([foto], { type: tipoDaImagemDoPerfil(foto) }));
+    if (!png || !gravarNaOrigem(CHAVES_DA_ORIGEM.retrato, dataUriDoPng(png))) {
+      console.warn("ponte: a foto da conta virou o perfil padrão, mas o retrato desta origem não");
+    }
+  }
+  // E o nome é o apelido desta origem: é ele que o «Seu perfil» da tela
+  // inicial escreve (`apelido_local`), como o `levar_o_nome_ao_apelido` do app.
+  const nome = novo.nome_exibido.trim();
+  if (nome && guardadoNaOrigem(CHAVES_DA_ORIGEM.apelido) !== nome) {
+    if (!gravarNaOrigem(CHAVES_DA_ORIGEM.apelido, semQuebras(nome))) console.warn("ponte: o nome da conta não virou o apelido desta origem");
+    return true;
+  }
+  return mudou;
+}
+
+/**
  * `guardar_imagem_do_perfil_padrao`: a imagem que espera sob a `alca`,
  * recortada, conferida pela regra do servidor e guardada pelo hash. A foto
  * também vira o retrato desta origem (o ícone nativo que sobe em cada
@@ -3919,10 +4068,16 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   },
   // Os SERVIDORES DESTE APARELHO da identidade, na forma do `Conhecido` do
   // desktop. Sem identidade, a lista vazia, como o desktop sem o arquivo.
+  // **E os da conta aberta na página** (relato do dono de 05/12: entrar na
+  // conta traz os servidores para a tela inicial, no app e no navegador): os
+  // que a página ainda não conhece (pelo endereço ou pela impressão), sem
+  // «Remover» e entrando pela porta da aba CONTA (`chaveDaConta`, a chave
+  // natural do item: o convite fica na conta da página e não vem ao cartão).
   conhecidos: async () => {
+    let daqui = [];
     try {
       const identidade = await identidadeDaPagina();
-      return (await identidade.conhecidos()).map((servidor) => ({
+      daqui = (await identidade.conhecidos()).map((servidor) => ({
         alvo: servidor.endereco,
         apelido: servidor.apelido ?? "",
         voice_room: null,
@@ -3936,7 +4091,38 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
       }));
     } catch (falha) {
       console.warn("ponte: os servidores deste aparelho não abriram:", falha);
-      return [];
+      daqui = [];
+    }
+    const daConta = typeof servidoresDaContaNaPagina === "function" ? servidoresDaContaNaPagina() : [];
+    const enderecos = new Set(daqui.map((c) => c.alvo));
+    const impressoes = new Set(daqui.map((c) => c.impressao).filter(Boolean));
+    for (const servidor of daConta) {
+      if (enderecos.has(servidor.endereco) || impressoes.has(servidor.chave)) continue;
+      enderecos.add(servidor.endereco);
+      const codigo = servidor.endereco.startsWith("#") ? servidor.endereco.slice(1) : null;
+      daqui.push({
+        alvo: servidor.endereco,
+        apelido: "",
+        voice_room: null,
+        visto_em: 0,
+        nome: servidor.nome || null,
+        caminhos: [],
+        bilhete: null,
+        impressao: null,
+        caminho_bps: null,
+        ...(codigo ? { codigo } : {}),
+        daConta: true,
+        chaveDaConta: servidor.chave,
+      });
+    }
+    return daqui;
+  },
+  servidores_na_vps_da_conta: async () => {
+    if (typeof contaDaPagina !== "function") return [];
+    try {
+      return await contaDaPagina().servidoresNaVps();
+    } catch (falha) {
+      return Promise.reject(falha === "sem-rede" ? "sem_rede" : "servico");
     }
   },
   esquecer: async ({ alvo } = {}) => {
@@ -4131,6 +4317,9 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
     comASessao((sessao) => pelaSessaoDe(sessao, "cego_link_do_convite")({
       endereco: sessao.alvo?.endereco, impressao: sessao.alvo?.impressao, token, segredo,
     })),
+  // A forma do navegador do mesmo convite, pela mesma escrita do app.
+  link_do_navegador_do_convite_cego: ({ link } = {}) =>
+    comASessao((sessao) => pelaSessaoDe(sessao, "cego_link_do_navegador")({ link })),
   dispensar_aviso_cego: pelaSessao("cego_dispensar_aviso"),
   desbanir_pessoa: pelaSessao("desbanir_pessoa"),
   listar_banidos: pelaSessao("listar_banidos"),
@@ -4147,6 +4336,18 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   selos: pelaSessao("selos"),
   publicar_selo: () => null,
   meu_selo: () => ({ tipo: null, nome: "", mostrar: true }),
+  efeitos_dos_outros: () => efeitosDosOutrosNaOrigem(),
+  escolher_efeitos_dos_outros: ({ efeitos } = {}) => {
+    const limpo = {
+      brilho: valorDeEfeito(efeitos?.brilho),
+      carimbo: valorDeEfeito(efeitos?.carimbo),
+      moldura: valorDeEfeito(efeitos?.moldura),
+      selo: valorDeEfeito(efeitos?.selo),
+      banner: valorDeEfeito(efeitos?.banner),
+    };
+    if (!gravarNaOrigem(CHAVES_DA_ORIGEM.efeitos, JSON.stringify(limpo))) throw "disco";
+    return null;
+  },
   gravar_perfil: pelaSessao("gravar_perfil"),
   tirar_imagem_do_perfil: pelaSessao("tirar_imagem_do_perfil"),
   escolher_imagem_para_recortar: () => escolherAImagemParaRecortar(),

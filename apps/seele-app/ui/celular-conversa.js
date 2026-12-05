@@ -77,15 +77,9 @@
   });
 
   // ------------------------------------------------------ o nome do canal
-
-  // No desktop, quem administra renomeia pelo nome. No celular o toque diz onde
-  // isso se faz. A captura vem antes do ouvinte do desktop, no próprio botão.
-  doDesktop("linha-nome").parentElement.addEventListener("click", (evento) => {
-    if (!evento.target.closest("#linha-nome")) return;
-    evento.stopPropagation();
-    evento.preventDefault();
-    CELULAR.ajudante("folhaDeFrase")("cel-folha-renomear", PALAVRAS.renomearTitulo, PALAVRAS.salasECanais, PALAVRAS.foraSalas);
-  }, true);
+  //
+  // Quem administra renomeia pelo nome, como no computador: o ouvinte é o do
+  // desktop (design-celular, 05/12).
 
   let exemploDoCelular = null;
   CASCA.depoisDeDesenhar.push(() => {

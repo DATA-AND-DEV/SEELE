@@ -1,0 +1,469 @@
+/*
+ * SEELE — o palco da chamada e a grade que usa o espaço (pedido do dono em
+ * 05/12/2026: «eu clico e ele fica em evidência, como no Discord»; e os
+ * cartões que ficavam pequenos no canto, com a área inteira vazia).
+ *
+ * Quem decide o tamanho é `arrumarAGrade` (`tela-chamada.js`), pelo espaço que
+ * a coluna do meio tem agora e pela quantidade de quadros: ele escreve o
+ * arranjo na grade (`data-arranjo`) e as medidas em variáveis. Esta folha só
+ * desenha o que ele decidiu — nenhum tamanho de quadro fixo mora aqui.
+ *
+ *   - `grade`: todos os quadros do mesmo tamanho, em 16:9, centrados, com o
+ *     número de colunas que deixa cada um maior;
+ *   - `palco`: o quadro em destaque (`data-destacado`) com a altura toda da
+ *     coluna, e os outros numa faixa ao lado, em trilhas do tamanho exato deles
+ *     — clicar num deles troca o que está no palco;
+ *   - `palco-sozinho`: o destacado e mais nada.
+ *
+ * Só no computador, fora da ligação pessoal (o JS não escreve o arranjo lá) e
+ * sem o palco dos MODs à frente (`data-palco-de-mods`: aí a grade some, pela
+ * regra de `tela-chamada.css`).
+ * Os seletores levam quatro ids (o da grade, repetido) para vencer a grade da
+ * fidelidade (`fidelidade-2.css`), a do redesenho (`redesenho-019-mods.css`)
+ * e a faixa do protótipo (`tela-chamada.css`, que já tem quatro: `… >
+ * #palco-quadro`).
+ */
+
+/* O sinal de que esta casca tem o palco (`naCascaDoCelular`, em
+   `tela-chamada.js`): o script não lê a marca da casca. */
+:root:not([data-casca="celular"]) #chamada-grade { --palco-da-chamada: 1; }
+
+/* A grade fica com o resto da altura da coluna e rola só quando precisa. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) > #chamada-grade[data-arranjo] {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* ---------------------------------------------------------- a grade */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo="grade"] {
+  display: grid;
+  /* Um contêiner do tamanho dela (que vem da coluna, e não do conteúdo): o
+     quadro se mede por ele. */
+  container-type: size;
+  grid-template-columns: repeat(var(--colunas, 1), auto);
+  grid-template-rows: none;
+  grid-auto-rows: max-content;
+  justify-content: center;
+  align-content: center;
+  align-items: start;
+}
+/* Numa janela baixa demais os quadros não cabem: começam do alto e a grade
+   rola (centrados, a primeira linha subiria para fora do alcance da rolagem). */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo="grade"][data-transborda] {
+  align-content: start;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo="grade"] > :is(.chamada-cartao, .chamada-quadro-tela) {
+  grid-column: auto;
+  grid-row: auto;
+  position: relative;
+  top: auto;
+  /* O maior 16:9 que cabe com estas colunas e linhas no espaço de agora; e,
+     numa janela baixa demais, um quinto da largura (160 px no mínimo), com a
+     grade rolando (`data-transborda`). */
+  width: max(
+    min(100cqw, max(160px, 20cqw)),
+    min(
+      (100cqw - var(--vao-coluna, 10px) * (var(--colunas, 1) - 1)) / var(--colunas, 1),
+      (100cqh - var(--vao-linha, 10px) * (var(--linhas, 1) - 1)) / var(--linhas, 1) * 16 / 9
+    )
+  );
+  max-width: none;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  aspect-ratio: 16 / 9;
+}
+
+/* ---------------------------------------------------------- o palco */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] {
+  /* A grade do tamanho do que mostra (`arrumarOPalco`), centrada na coluna:
+     a sobra vai para as margens, e não para dentro do quadro. A faixa que não
+     cabe rola dentro dela. */
+  flex: 0 1 auto;
+  height: var(--altura-da-grade, auto);
+  min-height: 0;
+  margin-block: auto;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade:is([data-arranjo="palco"], [data-arranjo="palco-sozinho"]) {
+  display: grid;
+  grid-template-columns: var(--largura-do-palco, minmax(0, 1fr)) var(--largura-da-fileira, 200px);
+  grid-template-rows: repeat(var(--na-fileira, 1), var(--altura-na-fileira, auto));
+  grid-auto-rows: var(--altura-na-fileira, auto);
+  justify-content: center;
+  align-content: start;
+  align-items: start;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo="palco-sozinho"] {
+  grid-template-columns: var(--largura-do-palco, minmax(0, 1fr));
+}
+/* O destacado: a altura toda da coluna, preso no alto enquanto a faixa rola. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > [data-destacado="sim"] {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  align-self: start;
+  position: sticky;
+  top: 0;
+  /* A proporção do vídeo, centrada no espaço (`arrumarAGrade`): sem moldura
+     sobrando dentro do quadro. */
+  justify-self: center;
+  width: var(--largura-do-palco, 100%);
+  max-width: none;
+  height: var(--altura-do-palco, 60vh);
+  max-height: none;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > :not([data-destacado="sim"]) {
+  grid-column: 2;
+  grid-row: auto;
+  position: relative;
+  top: auto;
+  width: 100%;
+  max-width: none;
+  height: var(--altura-na-fileira, auto);
+  min-height: 0;
+  max-height: none;
+  aspect-ratio: auto;
+  cursor: pointer;
+}
+/* Na faixa o cartão de uma pessoa é pequeno: o retrato e o nome, sem o estado.
+   O nome numa linha, inteiro, e com reticências só quando não cabe mesmo. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-cartao .chamada-cartao-nome {
+  display: block;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  line-height: 18px;
+  -webkit-line-clamp: none;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-cartao .chamada-avatar {
+  width: 40px;
+  height: 40px;
+  font-size: 15px;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-cartao .chamada-cartao-estado { display: none; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-cartao .chamada-cartao-abrir { padding: 0 0 18px; }
+/* Os botões de cima de um quadro com imagem não cabem na faixa: lá, o clique
+   no quadro inteiro é que o leva ao palco. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > :not([data-destacado="sim"]) :is(.chamada-palco-cabeca, .chamada-quadro-camera-cabeca, .chamada-palco-controles) { display: none; }
+
+/* ------------------------------------------------ a própria câmera */
+:root:not([data-casca="celular"]) #quadro-minha-camera {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--seele-negro-absoluto);
+  box-shadow: inset 0 0 0 1px var(--seele-vidro-borda);
+}
+:root:not([data-casca="celular"]) #quadro-minha-camera[hidden] { display: none; }
+:root:not([data-casca="celular"]) #quadro-minha-camera #camera-previa {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+  border: 0;
+  border-radius: 0;
+  background: var(--seele-negro-absoluto);
+  cursor: zoom-in;
+}
+:root:not([data-casca="celular"]) #chamada-grade[data-foco="camera"] #quadro-minha-camera #camera-previa { cursor: zoom-out; }
+/* «Sua câmera», no alto à esquerda, como o rótulo do palco. */
+:root:not([data-casca="celular"]) #quadro-minha-camera .chamada-quadro-rotulo {
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 12px;
+  font-family: var(--seele-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 28px;
+  color: var(--nucleo-texto);
+  background: var(--nucleo-painel);
+  border: 1px solid var(--nucleo-borda);
+  border-radius: 999px;
+}
+/* Os botões embaixo, à direita: em cima o rótulo fica inteiro. */
+:root:not([data-casca="celular"]) #quadro-minha-camera .chamada-quadro-camera-cabeca {
+  position: absolute;
+  z-index: 3;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  gap: 6px;
+}
+:root:not([data-casca="celular"]) #quadro-minha-camera :is(.chamada-palco-foco, .chamada-palco-cheia) {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 12px;
+  font-family: var(--seele-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  color: var(--nucleo-texto);
+  background: var(--nucleo-painel);
+  border: 1px solid var(--nucleo-borda);
+  border-radius: 999px;
+  cursor: pointer;
+}
+:root:not([data-casca="celular"]) #quadro-minha-camera :is(.chamada-palco-foco, .chamada-palco-cheia):is(:hover, :focus-visible) {
+  background: var(--nucleo-vidro-aceso);
+  border-color: var(--nucleo-acento);
+}
+/* A câmera na tela inteira (o caminho é marcado por `marcarCaminhoDoCinema`). */
+body[data-cinema="sim"][data-cinema-alvo="camera-previa"] #camera-previa {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+  background: black;
+  border: none;
+  z-index: 30;
+}
+
+
+/* Na faixa, a tela que não está na imagem mostra só o rótulo: o quadro inteiro
+   é o botão, e a pílula «Ver tela» não cabe junto. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-quadro-outra .chamada-quadro-acao { display: none; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-quadro-outra .chamada-quadro-outra-ver { padding: 0; }
+
+/* A cabeça do palco num quadro estreito (o palco em 1024, a grade com muita
+   gente): o rótulo «Câmera de Ravi» não pode ficar embaixo das pílulas. Some
+   primeiro a contagem de quem assiste (ela continua no nome do palco para o
+   leitor de tela), depois o volume. */
+:root:not([data-casca="celular"]) #palco-quadro { container: quadro-do-palco / inline-size; }
+@container quadro-do-palco (max-width: 760px) {
+  #palco .chamada-palco-razao { display: none !important; }
+}
+@container quadro-do-palco (max-width: 560px) {
+  #palco .chamada-palco-volume { display: none !important; }
+}
+
+/* ------------------------------------------- o cartão com a câmera */
+/* **Um cartão por pessoa** (como no Discord): a própria câmera é o vídeo do
+   cartão de quem usa (`desenharCartoes` põe `#quadro-minha-camera` dentro dele
+   e marca `data-video`). O vídeo enche o cartão; o nome fica numa pílula
+   embaixo à esquerda, e continua sendo o botão que abre o perfil; o retrato
+   sai, e o estado («câmera ligada») também, porque o vídeo já o diz. */
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao[data-video] { position: relative; overflow: hidden; }
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao #quadro-minha-camera {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  box-shadow: none;
+}
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao #quadro-minha-camera-quem { display: none; }
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao[data-video] .chamada-cartao-abrir {
+  position: static;
+  z-index: auto;
+}
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao[data-video] :is(.chamada-avatar, .chamada-cartao-estado) { display: none !important; }
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao[data-video] .chamada-avatar-caixa {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  left: 8px;
+  width: auto;
+  height: auto;
+  pointer-events: none;
+}
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao[data-video] .chamada-barras { z-index: 2; }
+:root:not([data-casca="celular"]) #chamada-grade#chamada-grade .chamada-cartao[data-video] .chamada-cartao-nome {
+  position: absolute;
+  z-index: 2;
+  left: 8px;
+  bottom: 8px;
+  display: block;
+  max-width: calc(100% - 16px);
+  margin: 0;
+  padding: 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--seele-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 24px;
+  text-align: left;
+  color: var(--nucleo-texto);
+  background: var(--nucleo-painel);
+  border: 1px solid var(--nucleo-borda);
+  border-radius: 999px;
+  -webkit-line-clamp: none;
+}
+/* Os botões da câmera no alto à direita: embaixo mora o nome. */
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao #quadro-minha-camera .chamada-quadro-camera-cabeca {
+  top: 8px;
+  right: 8px;
+  bottom: auto;
+}
+/* Quem fala: o anel por cima do vídeo (a borda do cartão fica embaixo dele). */
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao[data-video][data-fala="sim"],
+:root:not([data-casca="celular"]) #palco-quadro[data-fala="sim"] {
+  outline: 2px solid color-mix(in srgb, var(--seele-fosforo) 75%, transparent);
+  outline-offset: -2px;
+}
+
+/* ------------------------------- os botões só com o ponteiro ou o foco */
+/* «Destacar», «Tela cheia», o som e PARAR DE ASSISTIR por cima do vídeo só
+   aparecem com o ponteiro em cima ou o foco dentro do quadro (pedido do
+   coordenador em 05/12/2026). O rótulo de quem é fica. Sem ponteiro (toque),
+   ficam à vista: não há como passar o mouse. */
+@media (hover: hover) {
+  :root:not([data-casca="celular"]) #palco-quadro #palco[data-transmitindo="sim"] :is(.chamada-palco-cabeca, .chamada-palco-controles),
+  :root:not([data-casca="celular"]) #quadro-minha-camera .chamada-quadro-camera-cabeca {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+  :root:not([data-casca="celular"]) #palco-quadro:is(:hover, :focus-within) #palco[data-transmitindo="sim"] :is(.chamada-palco-cabeca, .chamada-palco-controles),
+  :root:not([data-casca="celular"]) :is(#quadro-minha-camera, .chamada-cartao[data-video]):is(:hover, :focus-within) .chamada-quadro-camera-cabeca {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-casca="celular"]) :is(#palco-quadro .chamada-palco-cabeca, #palco-quadro .chamada-palco-controles, #quadro-minha-camera .chamada-quadro-camera-cabeca) { transition: none; }
+}
+
+/* Na tela inteira, o caminho até a imagem (`marcarCaminhoDoCinema`) não guarda
+   nada do palco: nem a largura da proporção, nem a margem que o centra, nem a
+   contenção do quadro — um contêiner prende o `position: fixed` da imagem
+   dentro dele, e a tela cheia abriria do tamanho do quadro. */
+body[data-cinema="sim"] #chamada-grade [data-no-cinema="sim"] {
+  width: 100% !important;
+  max-width: none !important;
+  container-type: normal !important;
+  transform: none !important;
+  filter: none !important;
+  contain: none !important;
+}
+
+/* ------------------------------------------------- o selo «Ao vivo» */
+/* A transmissão de alguém que ninguém assiste, e cujo tipo ainda não chegou
+   (ou que é a câmera dele), mora no cartão da pessoa: um selo «Ao vivo ·
+   assistir» no alto à esquerda, e não um quadro vazio ao lado do cartão
+   (pedido do coordenador em 05/12/2026). Clicar abre no palco. */
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao:has(> .chamada-cartao-selo) { position: relative; }
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao-selo {
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 52px);
+  min-height: 26px;
+  margin: 0;
+  padding: 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--seele-ui);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nucleo-texto);
+  background: var(--nucleo-painel);
+  border: 1px solid var(--nucleo-acento);
+  border-radius: 999px;
+  cursor: pointer;
+}
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao-selo::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--nucleo-perigo);
+}
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao-selo:is(:hover, :focus-visible) {
+  background: var(--nucleo-vidro-aceso);
+  outline: none;
+}
+
+/* ------------------------------------------ a bandeja numa linha só */
+/* Os cinco comandos numa linha, o SAIR vermelho no fim (pedido do
+   coordenador em 05/12/2026: «Sair da chamada» sozinho numa segunda linha
+   desperdiçava altura). A bandeja tinha a largura presa em 600 px sempre que a
+   frase da câmera aparecia (`redesenho-019-mods.css`), e o SAIR caía; agora ela
+   tem a largura dos comandos, e a frase quebra dentro dela. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada #chamada-controles#chamada-controles {
+  width: fit-content;
+  row-gap: 2px;
+}
+@media (min-height: 601px) {
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada #chamada-controles .chamada-controle[data-rotulo] {
+    min-width: 84px;
+    padding: 7px 10px;
+  }
+}
+/* Com a câmera no ar a frase só confirma o que o botão aceso e o próprio
+   vídeo já dizem: pequena, sem a placa. Os avisos (negada, parada) ficam com
+   a placa e a cor deles. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada #chamada-controles .chamada-camera-estado:is([data-estado="no-ar"], [data-estado="ligando"]) {
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 1.35;
+  background: none;
+}
+/* Com um quadro no palco, a sobra da coluna é da grade (centrada): a margem
+   automática da bandeja, que a empurra para baixo quando a grade é curta,
+   ficaria com um terço da sobra e tiraria o palco do centro. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:has(> #chamada-grade[data-arranjo^="palco"]) > #chamada-controles#chamada-controles { margin-top: 0; }
+
+/* Na faixa o cartão é pequeno: o nome numa pílula mais justa (cabe inteiro
+   num cartão de 150 px), e o cartão que leva o selo mostra o selo e o nome,
+   sem o retrato, que ficaria embaixo dele. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-cartao[data-video] .chamada-cartao-nome {
+  left: 6px;
+  bottom: 6px;
+  max-width: calc(100% - 12px);
+  padding: 0 8px;
+  font-size: 12px;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-cartao:has(> .chamada-cartao-selo) .chamada-avatar-caixa { visibility: hidden; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-cartao .chamada-cartao-selo { top: 6px; left: 6px; max-width: calc(100% - 12px); }
+
+/* (No fim da folha: estas vencem as da faixa ao lado, de mesmo peso.)
+   A faixa embaixo, numa fileira só (numa coluna larga e baixa ela deixa o
+   palco maior): o destacado ocupa a primeira linha inteira, os outros a de
+   baixo, centrados. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo="palco-embaixo"] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: flex-start;
+  align-items: flex-start;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo="palco-embaixo"] > [data-destacado="sim"] {
+  order: -1;
+  flex: 0 0 auto;
+  margin-inline: calc((100% - var(--largura-do-palco)) / 2);
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo="palco-embaixo"] > :not([data-destacado="sim"]) {
+  flex: 0 0 auto;
+  width: var(--largura-da-fileira);
+}

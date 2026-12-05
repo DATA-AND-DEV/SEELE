@@ -11,6 +11,10 @@
 //    código do servidor aparece com COPIAR CÓDIGO; CRIAR LINK manda o pedido,
 //    e o link que volta (`ConviteCegoCriado`) aparece no campo LINK DE
 //    CONVITE e na lista dos criados agora, cada um com o seu COPIAR.
+//    Ao lado do link do app, o **link do navegador** do mesmo convite
+//    (`https://<origem do navegador>/#…`), também na lista; no alto, «Você é o dono deste
+//    servidor» quando o servidor diz, e o **link do servidor** (`seele://`
+//    com o código, sem nome conferido). Relato do dono de 05/12.
 // 2. **O aviso ao dono não abre a seção por cima da tela de entrada**: só
 //    com a sessão à vista.
 // 3. **Portaria (servidor no PC)**: o convite criado aparece logo abaixo do
@@ -18,7 +22,10 @@
 // 4. **Membros recolhidos**: cada quadrado é um botão que abre a ficha.
 // 5. **A casinha** volta à tela de boas-vindas sem encerrar a sessão.
 //
-// Rodar:  node apps/seele-app/bancada/convites-e-membros.cjs [pasta] [--antes]
+// Rodar:  node apps/seele-app/bancada/convites-e-membros.cjs [pasta] [--antes] [--webkit]
+//
+// Com `--webkit`, no motor do Safari e do WKWebView do macOS (o padrão é o
+// Chromium).
 //
 // Com `--antes`, só tira as capturas (para rodar contra a árvore anterior).
 
@@ -28,16 +35,25 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { servir, respostas, retrato } = require("./telas.cjs");
+// A origem da página do navegador vem do produto (`seele_proto::uri::ORIGEM_DO_NAVEGADOR`),
+// lida do `uri.rs` como em `link-do-navegador.cjs`: escrita aqui, ela seria a segunda
+// cópia que o guarda `a_origem_do_web_app_e_escrita_num_lugar_so` recusa.
+const ORIGEM_DO_NAVEGADOR = /pub const ORIGEM_DO_NAVEGADOR: &str = "([^"]+)";/.exec(
+  fs.readFileSync(path.join(__dirname, "../../../crates/seele-proto/src/uri.rs"), "utf8"),
+)?.[1];
+if (!ORIGEM_DO_NAVEGADOR) throw new Error("a ORIGEM_DO_NAVEGADOR não foi achada no uri.rs: a leitura desta bancada quebrou");
+const NAVEGADOR = `https://${ORIGEM_DO_NAVEGADOR}/#`;
 
 const argumentos = process.argv.slice(2);
 const so_capturas = argumentos.includes("--antes");
 const saida = argumentos.find((a) => !a.startsWith("--")) ?? fs.mkdtempSync(path.join(os.tmpdir(), "convites-e-membros-"));
 fs.mkdirSync(saida, { recursive: true });
-const sufixo = so_capturas ? "antes" : "depois";
+const no_webkit = argumentos.includes("--webkit");
+const sufixo = `${so_capturas ? "antes" : "depois"}${no_webkit ? "-webkit" : ""}`;
 
 const CODIGO = "7QK2M-9XH4T-PB3NV-C8RJ5";
 
-function ponte({ fixas, retrato1, celular, codigo }) {
+function ponte({ fixas, retrato1, celular, codigo, navegador }) {
   window.__retrato = retrato1;
   window.chamadas = [];
   window.ouvintes = [];
@@ -57,6 +73,11 @@ function ponte({ fixas, retrato1, celular, codigo }) {
         if (cmd === "microfones" || cmd === "saidas") return [];
         if (cmd === "codigo_do_servidor_da_sessao") return codigo;
         if (cmd === "link_do_convite_cego") return `seele://203.0.113.10:9000?fp=4a1c…77d0&convite=${args.token}&cego=SEGREDO${args.token}`;
+        // A escrita de verdade é do Rust (`seele_proto::uri::link_do_navegador_do_convite`,
+        // com testes lá): aqui só a forma, para a tela.
+        if (cmd === "link_do_navegador_do_convite_cego") return `${navegador}${String(args.link).slice("seele://".length)}`;
+        // O que o servidor diz a esta pessoa: a dona (`window.__dono`, sim por padrão).
+        if (cmd === "pedir_cargos") return { quadro: null, suas: { proprietario: window.__dono ?? true, permissoes: [] }, apelidos: {}, ultima_recusa: null };
         return Object.hasOwn(fixas, cmd) ? structuredClone(fixas[cmd]) : null;
       },
     },
@@ -109,6 +130,7 @@ async function abrirSessao(navegador, { viewport, celular, extra = {} }) {
     retrato1: R,
     celular,
     codigo: CODIGO,
+    navegador: NAVEGADOR,
   });
   await aba.goto(`http://127.0.0.1:${servidor.address().port}/`);
   await aba.waitForTimeout(700);
@@ -125,8 +147,8 @@ async function abrirSessao(navegador, { viewport, celular, extra = {} }) {
 const CEGO = { tem_a_chave: true, epoca: 1, epocas: [1], esperando: false, aviso_ao_dono: false, recusa: null, marca_das_chaves: 1, lista: null };
 
 (async () => {
-  const chromium = require("./playwright.cjs").chromium();
-  const navegador = await chromium.launch({ headless: true });
+  const motor = no_webkit ? require("./playwright.cjs").webkit() : require("./playwright.cjs").chromium();
+  const navegador = await motor.launch({ headless: true });
   const casos = {};
   const confere = (nome, ok, dado) => {
     casos[nome] = ok;
@@ -159,11 +181,17 @@ const CEGO = { tem_a_chave: true, epoca: 1, epocas: [1], esperando: false, aviso
           visivel: Boolean(painel && painel.checkVisibility()),
           codigo: document.getElementById("cego-codigo")?.value ?? null,
           codigoVisivel: Boolean(document.getElementById("cego-codigo-linha")?.checkVisibility()),
+          servidor: document.getElementById("cego-servidor-link")?.value ?? null,
+          servidorVisivel: Boolean(document.getElementById("cego-servidor-linha")?.checkVisibility()),
+          dono: Boolean(document.getElementById("cego-dono")?.checkVisibility()),
         };
       });
       confere(`${largura}: o selo abre a seção CONVITES E SEGURANÇA nas Configurações`,
         aberto.naConfiguracao && aberto.telaServer && aberto.visivel, aberto);
       confere(`${largura}: o código do servidor aparece`, aberto.codigoVisivel && aberto.codigo === CODIGO, aberto);
+      confere(`${largura}: o link do servidor aparece, seele:// com o código`,
+        aberto.servidorVisivel && aberto.servidor === `seele://${CODIGO}`, aberto);
+      confere(`${largura}: a seção diz ao dono que ele é o dono`, aberto.dono, aberto);
       await aba.screenshot({ path: path.join(saida, `cego-secao-${largura}-${sufixo}.png`) });
 
       // CRIAR LINK duas vezes; o link que volta aparece e fica listado.
@@ -179,9 +207,13 @@ const CEGO = { tem_a_chave: true, epoca: 1, epocas: [1], esperando: false, aviso
         link: document.getElementById("cego-convite-link")?.value ?? null,
         linkVisivel: Boolean(document.getElementById("cego-convite-link")?.checkVisibility()),
         copiar: Boolean(document.getElementById("cego-convite-link-copiar")?.checkVisibility()),
+        navegador: document.getElementById("cego-convite-navegador")?.value ?? null,
+        navegadorVisivel: Boolean(document.getElementById("cego-convite-navegador")?.checkVisibility()),
+        copiarNavegador: Boolean(document.getElementById("cego-convite-navegador-copiar")?.checkVisibility()),
         lista: [...document.querySelectorAll("#cego-criados-lista .cego-criado")].map((li) => ({
           rotulo: li.querySelector(".rotulo")?.textContent,
           link: li.querySelector("input")?.value,
+          navegador: li.querySelector("input.cego-criado-navegador")?.value ?? null,
           copiar: li.querySelector("button")?.textContent,
         })),
         situacao: document.getElementById("cego-convite-situacao")?.textContent ?? "",
@@ -190,12 +222,32 @@ const CEGO = { tem_a_chave: true, epoca: 1, epocas: [1], esperando: false, aviso
         criado.pedidos.length === 2 && criado.pedidos[0].observacao === "Ana" && criado.pedidos[0].entraDireto === true, criado.pedidos);
       confere(`${largura}: o link criado aparece no campo, com COPIAR`,
         criado.linkVisivel && criado.copiar && /convite=T2&cego=SEGREDOT2/.test(criado.link), criado);
+      confere(`${largura}: ao lado do link do app, o link do navegador do mesmo convite, com COPIAR`,
+        criado.navegadorVisivel && criado.copiarNavegador &&
+        criado.navegador === NAVEGADOR + "203.0.113.10:9000?fp=4a1c…77d0&convite=T2&cego=SEGREDOT2", criado);
+      confere(`${largura}: cada convite da lista leva também o link do navegador`,
+        criado.lista.length === 2 && criado.lista.every((i) => i.navegador?.startsWith(NAVEGADOR) && i.navegador.endsWith(i.link.slice("seele://".length))),
+        criado.lista);
       confere(`${largura}: os links criados agora ficam listados, o mais novo primeiro, cada um com COPIAR`,
         criado.lista.length === 2 && criado.lista[0].rotulo === "Bruno" && /convite=T2/.test(criado.lista[0].link) &&
         criado.lista[1].rotulo === "Ana" && /convite=T1/.test(criado.lista[1].link) && criado.lista.every((i) => /Copiar/.test(i.copiar)), criado.lista);
       await aba.evaluate(() => document.getElementById("cego-criados")?.scrollIntoView({ block: "center" }));
       await aba.waitForTimeout(150);
       await aba.screenshot({ path: path.join(saida, `cego-link-${largura}-${sufixo}.png`) });
+
+      // Quem administra e não é dono não lê «Você é o dono».
+      const naoDono = await aba.evaluate(async () => {
+        window.__dono = false;
+        donoDoServidorCego = { sessao: undefined, dono: false, tentativas: 0, noAr: false };
+        desenharPainelCego(retratoCego);
+        await new Promise((ok) => setTimeout(ok, 300));
+        const visivel = Boolean(document.getElementById("cego-dono")?.checkVisibility());
+        window.__dono = true;
+        donoDoServidorCego = { sessao: undefined, dono: false, tentativas: 0, noAr: false };
+        desenharPainelCego(retratoCego);
+        return visivel;
+      });
+      confere(`${largura}: quem não é dono não lê que é o dono`, !naoDono, naoDono);
 
       // SAIBA MAIS aberto: o texto longo continua lá.
       await aba.evaluate(() => {

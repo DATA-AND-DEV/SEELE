@@ -92,6 +92,15 @@ pub(crate) fn atender(servico: &Servico, pedido: &Pedido) -> Option<Saida> {
                 .trim_end_matches("/aparencia");
             aparencia(servico, pedido, id)
         }
+        // Os MODs pelo painel (2.0.6).
+        ("POST", _)
+            if caminho.starts_with("/v1/servidores-na-vps/") && caminho.ends_with("/mods") =>
+        {
+            let id = caminho
+                .trim_start_matches("/v1/servidores-na-vps/")
+                .trim_end_matches("/mods");
+            crate::mods_pelo_painel::pedir(servico, pedido, id)
+        }
         _ => return None,
     };
     Some(saida)
@@ -758,9 +767,15 @@ fn ler_codigo(texto: &str) -> Result<CodigoDoServidor, Resposta> {
 
 /// `POST /v1/nomes {nome, codigo}`: reserva com a cota incluída do plano; sem
 /// cota, começa a compra avulsa pela cobrança.
+///
+/// **A cota incluída não depende do Premium ligado** (2.0.6): quem tem
+/// assinatura em vigor, concessão do administrador incluída, reserva os nomes
+/// do plano mesmo com `--premium-ligado` desligado. Só a compra além do plano
+/// (202 `url_de_pagamento`) exige a chave; sem ela, 403 `premium_em_breve`.
+/// Sem assinatura a cota é zero, então cai na compra: com a chave desligada,
+/// 403 como antes (depois de conferir o corpo, o nome e se está em uso).
 fn reservar(servico: &Servico, pedido: &Pedido) -> Saida {
     let s = sessao(servico, pedido)?;
-    exigir_premium_ligado(servico)?;
     let r: Reserva = ler(pedido)?;
     let nome = NomeDoServidor::ler(&r.nome).map_err(|erro| {
         Resposta::json(
@@ -789,6 +804,7 @@ fn reservar(servico: &Servico, pedido: &Pedido) -> Saida {
     if incluidos >= u32::from(direitos.nomes) {
         drop(tx);
         drop(banco);
+        exigir_premium_ligado(servico)?;
         let conta = chave_da_conta(&s.chave_publica).ok_or_else(invalido)?;
         return match servico
             .cobranca
@@ -1016,10 +1032,16 @@ fn selo_do_codigo(
     drop(consulta);
     let mut tipos = Vec::new();
     for conta in contas {
-        if let Some(tipo) =
+        // O que o dono escolheu mostrar (`efeitos.rs`): o selo sai rebaixado,
+        // sem o efeito que ele desligou.
+        let Some(tipo) =
             tipo_do_selo_da_conta(&banco, planos(servico), &conta, agora).map_err(interno)?
-        {
-            tipos.push(tipo);
+        else {
+            continue;
+        };
+        let (efeitos, _) = crate::efeitos::da_conta(&banco, &conta).map_err(interno)?;
+        if let Some(visivel) = crate::efeitos::visivel(tipo, efeitos) {
+            tipos.push(visivel);
         }
     }
     Ok(melhor_selo(&tipos).map(|tipo| SeloDoServidor::novo(codigo, tipo, agora)))
@@ -1158,15 +1180,17 @@ pub(crate) fn aparencia_em_json(texto: Option<String>) -> Option<Value> {
 }
 
 /// `GET /v1/servidores-na-vps` → `{servidores:[{id, codigo_do_servidor,
-/// estado, aparencia_pendente?, aparencia_atual?}]}`: os servidores de que a
-/// conta é titular, menos os apagados. `aparencia_atual` (2.0.5): o que o
-/// servidor tem de fato, ver [`crate::aparencia_real`].
+/// estado, aparencia_pendente?, aparencia_atual?, mods_pendente?,
+/// mods_atuais?}]}`: os servidores de que a conta é titular, menos os
+/// apagados. `aparencia_atual` (2.0.5): o que o servidor tem de fato, ver
+/// [`crate::aparencia_real`]; os MODs (2.0.6), [`crate::mods_pelo_painel`].
 fn servidores_na_vps(servico: &Servico, pedido: &Pedido) -> Saida {
     let s = sessao(servico, pedido)?;
     let banco = servico.banco();
     let mut consulta = banco
         .prepare(
-            "SELECT id, codigo_do_servidor, estado, aparencia_pendente, aparencia_atual
+            "SELECT id, codigo_do_servidor, estado, aparencia_pendente, aparencia_atual,
+                    mods_pendente, mods_atuais
              FROM servidores_na_vps
              WHERE conta_titular = ?1 AND estado != 'apagado' ORDER BY criado_em, id",
         )
@@ -1186,6 +1210,13 @@ fn servidores_na_vps(servico: &Servico, pedido: &Pedido) -> Saida {
             if let Some(atual) = crate::aparencia_real::aparencia_atual_em_json(linha.get(4)?) {
                 if let Some(campos) = servidor.as_object_mut() {
                     campos.insert("aparencia_atual".to_owned(), atual);
+                }
+            }
+            for (coluna, campo) in [(5, "mods_pendente"), (6, "mods_atuais")] {
+                if let Some(valor) = crate::mods_pelo_painel::em_json(linha.get(coluna)?) {
+                    if let Some(campos) = servidor.as_object_mut() {
+                        campos.insert(campo.to_owned(), valor);
+                    }
                 }
             }
             Ok(servidor)
@@ -1348,5 +1379,6 @@ pub(crate) fn exportar(banco: &Connection, conta: &str) -> rusqlite::Result<Valu
         "nomes": nomes_da_conta(banco, conta)?,
         "beta_tester": e_beta_tester(banco, conta)?,
         "beta": crate::beta::exportar(banco, conta)?,
+        "efeitos": crate::efeitos::exportar(banco, conta)?,
     }))
 }

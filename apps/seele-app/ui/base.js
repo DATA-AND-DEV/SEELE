@@ -1984,6 +1984,92 @@ if (typeof matchMedia === "function") {
   }
 }
 
+// ---------------------------------------------- os efeitos dos outros (2.0.6)
+//
+// **Quem vê escolhe** (pedido do dono de 05/12, CONFIGURAÇÕES › APARÊNCIA): o
+// brilho e o carimbo nos cartões de servidor, a moldura animada, o selo no
+// perfil das pessoas e o banner dos servidores. Cada um é `null` (nunca escolhido: ligado), `true` ou
+// `false`. **O sistema vence no que se mexe**: com `prefers-reduced-motion`,
+// o brilho e a moldura animada ficam desligados, escolha a pessoa o que
+// escolher (é a regra do produto, `acessibilidade.css`, que vem por último).
+// A escolha mora no Rust (`efeitos_dos_outros`) e viaja pela conta; aqui ela
+// vira atributos na raiz (para as folhas) e o evento
+// `seele:efeitos-dos-outros` (para quem desenha: os cartões, os perfis).
+
+/** Os efeitos dos outros desta pessoa, como o Rust os guarda. */
+let efeitosDosOutros = Object.freeze({ brilho: null, carimbo: null, moldura: null, selo: null, banner: null });
+
+/** Os que se mexem: o movimento reduzido do sistema os desliga. */
+const EFEITOS_QUE_SE_MEXEM = new Set(["brilho", "moldura"]);
+
+/** Se o efeito `nome` some pelo movimento reduzido do sistema. */
+function efeitoParadoPeloSistema(nome) {
+  return EFEITOS_QUE_SE_MEXEM.has(nome) && movimentoReduzido();
+}
+
+/** Se o efeito `nome` dos outros aparece agora. */
+function efeitoDosOutrosLigado(nome) {
+  return !efeitoParadoPeloSistema(nome) && efeitosDosOutros[nome] !== false;
+}
+
+/**
+ * Leva a escolha às folhas e a quem desenha: `data-sem-moldura-animada` na
+ * raiz (o anel fica, parado: `perfis.css`) e o evento.
+ */
+function aplicarEfeitosDosOutros() {
+  const raiz = document.documentElement;
+  raiz.toggleAttribute("data-sem-moldura-animada", !efeitoDosOutrosLigado("moldura"));
+  document.dispatchEvent(new CustomEvent("seele:efeitos-dos-outros", { detail: { ...efeitosDosOutros } }));
+}
+
+/** Um valor de efeito como a tela o guarda: `true`, `false` ou `null`. */
+function umEfeito(valor) {
+  return valor === true || valor === false ? valor : null;
+}
+
+/** Relê a escolha no Rust e aplica. Sem o comando, fica o automático. */
+async function lerEfeitosDosOutros() {
+  try {
+    const lido = (await invoke("efeitos_dos_outros")) ?? {};
+    efeitosDosOutros = Object.freeze({
+      brilho: umEfeito(lido.brilho),
+      carimbo: umEfeito(lido.carimbo),
+      moldura: umEfeito(lido.moldura),
+      selo: umEfeito(lido.selo),
+      banner: umEfeito(lido.banner),
+    });
+  } catch (falha) {
+    console.debug("efeitos_dos_outros:", falha);
+  }
+  aplicarEfeitosDosOutros();
+  return efeitosDosOutros;
+}
+
+/**
+ * Escolhe um efeito dos outros (`valor`: `true`, `false` ou `null`) e guarda.
+ * A tela muda na hora; se o Rust não guardar, volta ao que era e a falha sobe.
+ */
+async function escolherEfeitoDosOutros(nome, valor) {
+  const antes = efeitosDosOutros;
+  efeitosDosOutros = Object.freeze({ ...antes, [nome]: umEfeito(valor) });
+  aplicarEfeitosDosOutros();
+  try {
+    await invoke("escolher_efeitos_dos_outros", { efeitos: { ...efeitosDosOutros } });
+  } catch (falha) {
+    efeitosDosOutros = antes;
+    aplicarEfeitosDosOutros();
+    throw falha;
+  }
+}
+
+if (typeof matchMedia === "function") {
+  const pouco = matchMedia("(prefers-reduced-motion: reduce)");
+  if (typeof pouco.addEventListener === "function") pouco.addEventListener("change", aplicarEfeitosDosOutros);
+}
+// Outro aparelho escolheu: chegou pela conta.
+listen("seele://efeitos-dos-outros", () => lerEfeitosDosOutros());
+lerEfeitosDosOutros();
+
 /**
  * **A imagem de pessoa que um MOD contribui** — o avatar ou a capa —, com a
  * carga, o cache por contribuição e a troca do `atualizar`. Devolve o estado
@@ -3937,8 +4023,22 @@ function ligarOFechoDosTuneis(mod, instancia) {
 /** Nome público de um retrato específico; a tag e o alias ficam internos. */
 function apelidoNoRetrato(id, legado, mapa) {
   const detalhe = mapa?.[String(id)];
-  return Array.isArray(detalhe) && /^[0-9A-Z]{4}$/.test(detalhe[1])
-    ? detalhe[0] : legado;
+  const apresentada = Array.isArray(detalhe) && /^[0-9A-Z]{4}$/.test(detalhe[1]);
+  const nome = apresentada ? detalhe[0] : legado;
+  // **Nunca um buraco no lugar do nome** (relato do dono em 05/12/2026: «Cria
+  // de GRU e  estão falando», «A internet de  está instável», o cartão sem
+  // nome). Uma conta nascida com o apelido vazio — a entrada do navegador do
+  // celular deixava o campo passar, e o servidor gravava a base vazia — chega
+  // com a base `""` e o alias `#TAG`. A tag é interna (ver acima), e o vazio
+  // não é nome: quem é uma pessoa de verdade (um id) e não tem nome ganha o
+  // rótulo que diz isso, e não uma frase com um espaço no meio.
+  // (O alias sozinho só conta quando a apresentação não chegou: com ela, a
+  // base é o que a pessoa escolheu, mesmo que se pareça com um alias.)
+  const vazio = String(nome ?? "").trim() === "" || (!apresentada && /^#[0-9A-Z]{4}$/.test(String(nome).trim()));
+  if (typeof id === "number" && vazio) {
+    return typeof NOME_DE_QUEM_NAO_TEM_NOME === "string" ? NOME_DE_QUEM_NAO_TEM_NOME : "Pessoa sem nome";
+  }
+  return nome;
 }
 
 function projetarORetrato(snapshot, casca) {

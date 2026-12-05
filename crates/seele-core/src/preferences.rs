@@ -97,6 +97,86 @@ const NOTIFICACOES_DO_SISTEMA: &str = "notificacoes_do_sistema";
 const MOSTRAR_SELO: &str = "mostrar_selo";
 /// Se o atualizador procura no canal beta (2.0.3, só da turma). `sim` ou `nao`.
 const CANAL_BETA: &str = "canal_beta";
+/// Os efeitos dos outros que esta pessoa vê (2.0.6): ver [`EfeitosDosOutros`].
+const EFEITOS_DOS_OUTROS: &str = "efeitos_dos_outros";
+
+/// **Os efeitos especiais dos outros que esta pessoa quer ver** (2.0.6,
+/// CONFIGURAÇÕES › APARÊNCIA, pedido do dono de 05/12): o brilho e o carimbo
+/// nos cartões de servidor, a moldura animada, o selo no perfil das pessoas e
+/// o banner dos servidores.
+///
+/// Cada um é `None` («automático»), `Some(true)` ou `Some(false)`. O
+/// automático liga, menos o que se mexe (o brilho e a moldura) quando o
+/// sistema pede menos movimento: quem decide isso é a tela, que lê
+/// `prefers-reduced-motion`. Viaja entre os aparelhos pela conta (o item
+/// `Preferencia` de nome [`EfeitosDosOutros::NOME`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct EfeitosDosOutros {
+    /// O brilho no cartão de um servidor Premium.
+    #[serde(default)]
+    pub brilho: Option<bool>,
+    /// O carimbo «bancada beta» no cartão do servidor de quem é da turma.
+    #[serde(default)]
+    pub carimbo: Option<bool>,
+    /// A moldura animada em volta da foto (Aurora, Brilho, Pulso, Prisma).
+    /// Desligada, o anel fica, parado.
+    #[serde(default)]
+    pub moldura: Option<bool>,
+    /// O selo no perfil das pessoas (Premium, Beta tester).
+    #[serde(default)]
+    pub selo: Option<bool>,
+    /// O banner dos servidores, nos cartões da inicial e no alto da lista de
+    /// canais. Acrescentado depois: quem não o conhece o ignora (o `serde`
+    /// não recusa campo a mais, e [`Self::ler`] pula nome desconhecido).
+    #[serde(default)]
+    pub banner: Option<bool>,
+}
+
+impl EfeitosDosOutros {
+    /// O nome do item `Preferencia` na conta.
+    pub const NOME: &'static str = "efeitos_dos_outros";
+
+    /// A linha no arquivo: `brilho:auto carimbo:sim moldura:nao selo:auto banner:auto`.
+    fn escrever(&self) -> String {
+        let um = |v: Option<bool>| match v {
+            None => "auto",
+            Some(true) => "sim",
+            Some(false) => "nao",
+        };
+        format!(
+            "brilho:{} carimbo:{} moldura:{} selo:{} banner:{}",
+            um(self.brilho),
+            um(self.carimbo),
+            um(self.moldura),
+            um(self.selo),
+            um(self.banner)
+        )
+    }
+
+    /// Lê a linha do arquivo. O que não se entende fica automático.
+    fn ler(texto: &str) -> Self {
+        let mut efeitos = Self::default();
+        for par in texto.split_whitespace() {
+            let Some((nome, valor)) = par.split_once(':') else {
+                continue;
+            };
+            let valor = match valor {
+                "sim" => Some(true),
+                "nao" => Some(false),
+                _ => None,
+            };
+            match nome {
+                "brilho" => efeitos.brilho = valor,
+                "carimbo" => efeitos.carimbo = valor,
+                "moldura" => efeitos.moldura = valor,
+                "selo" => efeitos.selo = valor,
+                "banner" => efeitos.banner = valor,
+                _ => {}
+            }
+        }
+        efeitos
+    }
+}
 
 /// The local settings, on disk.
 #[derive(Debug, Clone, Default)]
@@ -194,6 +274,9 @@ pub struct Preferences {
     /// «Receber as versões beta» (2.0.3): `None` é «não escolhido», que é não
     /// receber. Ver [`Preferences::canal_beta`].
     canal_beta: Option<bool>,
+    /// Os efeitos dos outros (2.0.6). `None` é «nunca escolhido»: tudo
+    /// automático, e nada vai à conta daqui.
+    efeitos_dos_outros: Option<EfeitosDosOutros>,
 }
 
 impl Preferences {
@@ -229,6 +312,7 @@ impl Preferences {
             notificacoes_do_sistema: None,
             mostrar_selo: None,
             canal_beta: None,
+            efeitos_dos_outros: None,
         };
         if let Some(bytes) = crate::arquivo_local::ler(&settings.path, arquivo_valido)? {
             settings.havia_arquivo = true;
@@ -330,6 +414,9 @@ impl Preferences {
                             Some("nao") => Some(false),
                             _ => None,
                         }
+                    }
+                    EFEITOS_DOS_OUTROS => {
+                        settings.efeitos_dos_outros = value.as_deref().map(EfeitosDosOutros::ler);
                     }
                     _ => {}
                 }
@@ -862,6 +949,24 @@ impl Preferences {
         self.write()
     }
 
+    /// **Os efeitos dos outros que esta pessoa vê** (CONFIGURAÇÕES ›
+    /// APARÊNCIA). `None`: nunca escolheu (tudo automático).
+    #[must_use]
+    pub fn efeitos_dos_outros(&self) -> Option<EfeitosDosOutros> {
+        self.efeitos_dos_outros
+    }
+
+    /// Escreve os efeitos dos outros (os escolhidos aqui, ou os que vieram de
+    /// outro aparelho pela conta).
+    ///
+    /// # Errors
+    ///
+    /// Falha se o arquivo não puder ser escrito.
+    pub fn set_efeitos_dos_outros(&mut self, efeitos: EfeitosDosOutros) -> Result<()> {
+        self.efeitos_dos_outros = Some(efeitos);
+        self.write()
+    }
+
     fn write(&self) -> Result<()> {
         // Every setting, not only the one that just changed: this rewrites the
         // whole file, so a line left out here is a line deleted from disk. That
@@ -898,6 +1003,7 @@ impl Preferences {
         let canal_beta = self
             .canal_beta
             .map(|sim| if sim { "sim" } else { "nao" }.to_owned());
+        let efeitos = self.efeitos_dos_outros.map(|e| e.escrever());
         for (name, value) in [
             (CAPTURE, &self.capture),
             (PLAYBACK, &self.playback),
@@ -916,6 +1022,7 @@ impl Preferences {
             (NOTIFICACOES_DO_SISTEMA, &notificacoes),
             (MOSTRAR_SELO, &selo),
             (CANAL_BETA, &canal_beta),
+            (EFEITOS_DOS_OUTROS, &efeitos),
         ] {
             let Some(value) = value else {
                 continue;
@@ -1497,6 +1604,63 @@ mod tests {
             p.set_mostrar_selo(true).expect("mostrar");
         }
         assert!(Preferences::open(caminho).expect("reabrir").mostrar_selo());
+    }
+
+    /// Os efeitos dos outros (2.0.6): nunca escolhidos é `None`; a escolha
+    /// atravessa o processo com o automático, o sim e o não de cada um, e
+    /// escrevê-la não apaga o selo nem o canal beta. Uma linha torta lê
+    /// automático, sem derrubar o arquivo.
+    #[test]
+    fn os_efeitos_dos_outros_atravessam_o_processo_sem_apagar_vizinhos() {
+        let caminho = scratch("efeitos-dos-outros");
+        assert_eq!(
+            Preferences::open(caminho.clone())
+                .expect("abrir")
+                .efeitos_dos_outros(),
+            None
+        );
+        let escolha = EfeitosDosOutros {
+            brilho: Some(false),
+            carimbo: None,
+            moldura: Some(true),
+            selo: Some(false),
+            banner: Some(false),
+        };
+        {
+            let mut p = Preferences::open(caminho.clone()).expect("abrir");
+            p.set_mostrar_selo(false).expect("esconder");
+            p.set_efeitos_dos_outros(escolha).expect("efeitos");
+            p.set_canal_beta(true).expect("canal");
+        }
+        let p = Preferences::open(caminho.clone()).expect("reabrir");
+        assert_eq!(p.efeitos_dos_outros(), Some(escolha));
+        assert!(!p.mostrar_selo());
+        assert!(p.canal_beta());
+        assert_eq!(
+            EfeitosDosOutros::ler("brilho:talvez moldura:nao lixo selo:sim:x"),
+            EfeitosDosOutros {
+                moldura: Some(false),
+                ..EfeitosDosOutros::default()
+            }
+        );
+        assert_eq!(EfeitosDosOutros::ler(&escolha.escrever()), escolha);
+        // A linha de antes do banner (2.0.6 sem ele) lê com o banner automático.
+        assert_eq!(
+            EfeitosDosOutros::ler("brilho:nao carimbo:auto moldura:auto selo:sim"),
+            EfeitosDosOutros {
+                brilho: Some(false),
+                selo: Some(true),
+                ..EfeitosDosOutros::default()
+            }
+        );
+        // E o JSON que viaja pela conta, com e sem o campo novo.
+        let antigo: EfeitosDosOutros =
+            serde_json::from_str(r#"{"brilho":false,"carimbo":null,"moldura":null,"selo":true}"#)
+                .expect("json de antes");
+        assert_eq!(antigo.banner, None);
+        let novo: EfeitosDosOutros = serde_json::from_str(r#"{"banner":false,"futuro":true}"#)
+            .expect("json com campo a mais");
+        assert_eq!(novo.banner, Some(false));
     }
 
     /// O canal beta: quem nunca escolheu fica no estável, a escolha atravessa

@@ -102,8 +102,14 @@ function desenharFraseEmBlocos(alvo, blocos) {
 /** Desenha a seção a partir da tela do Rust. */
 function pintarConta(tela) {
   if (!tela) return;
+  const antes = contaEmMaos?.estado;
   contaEmMaos = tela;
   const { estado } = tela;
+  // Entrou, trocou de pessoa, saiu ou sincronizou: a tela inicial, que está
+  // atrás destas CONFIGURAÇÕES, relê os servidores (`camada-servidores.js`).
+  if (antes?.entrou !== estado.entrou || antes?.codigo !== estado.codigo || antes?.sincronizado_em !== estado.sincronizado_em) {
+    document.dispatchEvent(new Event("seele:servidores-da-conta"));
+  }
   const entrou = Boolean(estado.entrou);
   const faltaConfirmar = !entrou && Boolean(estado.email);
 
@@ -115,7 +121,7 @@ function pintarConta(tela) {
       }`
     : faltaConfirmar
       ? FRASES_DA_CONTA.faltaConfirmar(estado.email)
-      : FRASES_DA_CONTA.semConta;
+      : FRASES_DA_CONTA.semConta();
   $("conta-formulario").hidden = entrou;
   $("conta-confirmar").hidden = !faltaConfirmar;
   // Uma ação principal por vez: esperando a confirmação, é colar o link; sem
@@ -177,8 +183,8 @@ function pintarConta(tela) {
 
 /** Desenha a seção: chamada ao abrir (`abrirSecao`, `tela-server.js`). */
 async function desenharConta() {
-  $("conta-criar-nota").textContent = FRASES_DA_CONTA.criarNota;
-  $("conta-sair-nota").textContent = FRASES_DA_CONTA.sairNota;
+  $("conta-criar-nota").textContent = FRASES_DA_CONTA.criarNota();
+  $("conta-sair-nota").textContent = FRASES_DA_CONTA.sairNota();
   $("conta-frase-aviso").textContent = FRASES_DA_CONTA.avisoDaFrase;
   $("conta-esqueci-nota").textContent = FRASES_DA_CONTA.esqueciNota;
   $("conta-remover-nota").textContent = FRASES_DA_CONTA.removerNota;
@@ -201,10 +207,24 @@ async function desenharConta() {
 }
 
 /**
- * **O selo do perfil** (2.0.2): qual é, e a escolha «Mostrar o selo no
- * perfil». Sem selo (sem Premium, ou o serviço sem resposta e nenhum guardado)
- * o bloco não aparece: não há o que esconder.
+ * **Os seus efeitos especiais** (2.0.2; 2.0.6, pedido do dono de 05/12): qual
+ * selo a conta tem e o que os outros veem dela — o selo no perfil, o brilho e
+ * o carimbo nos cartões dos servidores dela —, guardado na conta
+ * (`meus_efeitos`). Sem selo (sem Premium, ou o serviço sem resposta e nenhum
+ * guardado) o bloco não aparece: não há o que esconder. Cada linha só aparece
+ * com o selo que dá aquele efeito: o brilho é dos tipos Premium, o carimbo,
+ * da turma beta. Sem o serviço, só o selo se escolhe, neste aparelho.
  */
+const TIPOS_COM_BRILHO = new Set(["premium", "premium_beta"]);
+const TIPOS_COM_CARIMBO = new Set(["premium_beta", "beta"]);
+let meusEfeitos = null;
+
+function notaDosMeusEfeitos(efeitos, tipo) {
+  if (!efeitos.servico) return FRASES_DA_CONTA.efeitosSemServico;
+  const ligados = [efeitos.selo, TIPOS_COM_BRILHO.has(tipo) && efeitos.brilho, TIPOS_COM_CARIMBO.has(tipo) && efeitos.carimbo];
+  return ligados.some(Boolean) ? FRASES_DA_CONTA.efeitosNota : FRASES_DA_CONTA.efeitosEscondidos;
+}
+
 async function desenharSeloDaConta() {
   const selo = typeof lerMeuSelo === "function" ? await lerMeuSelo() : await invoke("meu_selo");
   const bloco = $("conta-selo");
@@ -212,26 +232,123 @@ async function desenharSeloDaConta() {
   if (!selo?.tipo) return;
   const marca = marcaDoSelo(selo);
   $("conta-selo-qual").replaceChildren(...(marca ? [marca] : []));
-  $("conta-selo-mostrar").checked = Boolean(selo.mostrar);
-  $("conta-selo-nota").textContent = selo.mostrar ? FRASES_DA_CONTA.seloNota : FRASES_DA_CONTA.seloEscondido;
+  try {
+    meusEfeitos = await invoke("meus_efeitos");
+  } catch (falha) {
+    console.debug("meus_efeitos:", falha);
+    meusEfeitos = { selo: Boolean(selo.mostrar), brilho: true, carimbo: true, servico: false };
+  }
+  bloco.dataset.tipo = selo.tipo;
+  $("conta-selo-mostrar").checked = Boolean(meusEfeitos.selo);
+  const linhas = [
+    ["conta-efeito-brilho", TIPOS_COM_BRILHO, meusEfeitos.brilho],
+    ["conta-efeito-carimbo", TIPOS_COM_CARIMBO, meusEfeitos.carimbo],
+  ];
+  for (const [id, tipos, ligado] of linhas) {
+    $(`${id}-linha`).hidden = !tipos.has(selo.tipo);
+    $(id).checked = Boolean(ligado);
+    $(id).disabled = !meusEfeitos.servico;
+  }
+  $("conta-selo-nota").textContent = notaDosMeusEfeitos(meusEfeitos, selo.tipo);
 }
 
-$("conta-selo-mostrar").addEventListener("change", async (evento) => {
-  const mostrar = evento.target.checked;
+/**
+ * Uma chave dos seus efeitos mudou: vai à conta (ou, sem o serviço, o selo
+ * fica neste aparelho). O selo é republicado nos servidores abertos e os
+ * cartões perguntam os selos de novo: o seu servidor muda na hora.
+ */
+async function escolherMeuEfeito(nome, ligado, chave) {
+  const tipo = $("conta-selo").dataset.tipo;
   try {
-    await invoke("escolher_mostrar_selo", { mostrar });
+    if (meusEfeitos?.servico) {
+      meusEfeitos = await invoke("escolher_meus_efeitos", { [nome]: ligado });
+    } else if (nome === "selo") {
+      await invoke("escolher_mostrar_selo", { mostrar: ligado });
+      meusEfeitos = { ...(meusEfeitos ?? {}), selo: ligado };
+    } else {
+      throw new Error("sem o serviço");
+    }
   } catch (falha) {
-    console.warn("escolher_mostrar_selo:", falha);
-    evento.target.checked = !mostrar;
-    $("conta-selo-nota").textContent = FRASES_DA_CONTA.seloNaoGuardado;
+    console.warn("escolher_meus_efeitos:", falha);
+    chave.checked = !ligado;
+    $("conta-selo-nota").textContent = meusEfeitos?.servico ? FRASES_DA_CONTA.efeitosNaoGuardados : FRASES_DA_CONTA.seloNaoGuardado;
     return;
   }
-  $("conta-selo-nota").textContent = mostrar ? FRASES_DA_CONTA.seloNota : FRASES_DA_CONTA.seloEscondido;
-  // O servidor da vista recebe a escolha agora; os outros, na próxima leitura
+  $("conta-selo-nota").textContent = notaDosMeusEfeitos(meusEfeitos, tipo);
+  // O servidor da vista recebe o selo agora; os outros, na próxima leitura
   // dos perfis de cada um (ou na publicação de hora em hora).
+  if (nome === "selo") {
+    if (typeof lerMeuSelo === "function") lerMeuSelo();
+    if (typeof publicarOSelo === "function") publicarOSelo();
+  } else if (typeof renovarOsSelos === "function") {
+    renovarOsSelos();
+  }
+}
+
+for (const [id, nome] of [["conta-selo-mostrar", "selo"], ["conta-efeito-brilho", "brilho"], ["conta-efeito-carimbo", "carimbo"]]) {
+  $(id).addEventListener("change", (evento) => escolherMeuEfeito(nome, evento.target.checked, evento.target));
+}
+
+/**
+ * **A escolha mudou noutro lugar** (o painel do site, outro aparelho): a
+ * espera longa da conta avisa — `seele://conta-mudou` com `conta`, ou a marca
+ * dos efeitos (`seele://efeitos-premium`). O Rust relê e guarda o selo; o
+ * bloco aberto se redesenha e o selo vai de novo aos servidores.
+ */
+async function relerOsMeusEfeitos() {
+  try {
+    meusEfeitos = await invoke("meus_efeitos");
+  } catch (falha) {
+    console.debug("meus_efeitos:", falha);
+    return;
+  }
+  if (!$("conta-selo").hidden) desenharSeloDaConta().catch((falha) => console.warn("selo:", falha));
   if (typeof lerMeuSelo === "function") lerMeuSelo();
   if (typeof publicarOSelo === "function") publicarOSelo();
+}
+listen("seele://conta-mudou", (mensagem) => {
+  if (mensagem?.payload?.conta) relerOsMeusEfeitos();
 });
+listen("seele://efeitos-premium", () => relerOsMeusEfeitos());
+
+// ------------------------------------------- os efeitos especiais dos outros
+
+/**
+ * **Os efeitos especiais dos outros** (2.0.6, CONFIGURAÇÕES › APARÊNCIA): uma
+ * chave por efeito, com o que vale agora (`efeitoDosOutrosLigado`, `base.js`).
+ * Com o movimento reduzido do sistema, o brilho e a moldura ficam desligados e
+ * a chave deles também, com a frase que diz por quê.
+ */
+function desenharEfeitosDosOutros() {
+  let peloSistema = false;
+  for (const chave of document.querySelectorAll("[data-efeito-dos-outros]")) {
+    const nome = chave.dataset.efeitoDosOutros;
+    const parado = efeitoParadoPeloSistema(nome);
+    peloSistema ||= parado;
+    chave.checked = efeitoDosOutrosLigado(nome);
+    chave.disabled = parado;
+  }
+  $("efeitos-dos-outros-nota").textContent = peloSistema
+    ? FRASES_DOS_EFEITOS_DOS_OUTROS.pelosistema
+    : FRASES_DOS_EFEITOS_DOS_OUTROS.nota;
+}
+
+for (const chave of document.querySelectorAll("[data-efeito-dos-outros]")) {
+  chave.addEventListener("change", async (evento) => {
+    const nome = evento.target.dataset.efeitoDosOutros;
+    try {
+      await escolherEfeitoDosOutros(nome, evento.target.checked);
+    } catch (falha) {
+      console.warn("escolher_efeitos_dos_outros:", falha);
+      $("efeitos-dos-outros-nota").textContent = FRASES_DOS_EFEITOS_DOS_OUTROS.naoGuardado;
+      evento.target.checked = efeitoDosOutrosLigado(nome);
+      return;
+    }
+    desenharEfeitosDosOutros();
+  });
+}
+document.addEventListener("seele:efeitos-dos-outros", desenharEfeitosDosOutros);
+desenharEfeitosDosOutros();
 
 // ------------------------------------------------------- o programa beta
 
@@ -441,8 +558,49 @@ $("conta-sincronizar").addEventListener("click", () => {
   });
 });
 
-$("conta-sair").addEventListener("click", () => {
-  mexerNaConta(() => invoke("conta_sair"), FRASES_DA_CONTA.saiu);
+/** Esconde a pergunta do Cloudflare ao sair e devolve os botões de sempre. */
+function fecharSairComCloudflare() {
+  $("conta-sair-cloudflare").hidden = true;
+  $("conta-sair").disabled = false;
+}
+
+/**
+ * **Sair da conta** (decisão H). Com a configuração da Cloudflare neste
+ * computador (desde a 2.0.6 ela vem junto com a conta), a tela pergunta antes
+ * se ela fica só aqui ou sai daqui; sem ela, sai direto, como sempre. Uma
+ * falha ao perguntar não segura ninguém na conta: sai mantendo, que é como
+ * era antes.
+ */
+$("conta-sair").addEventListener("click", async () => {
+  let temCloudflare = false;
+  try {
+    temCloudflare = (await invoke("conta_tem_cloudflare")) === true;
+  } catch (falha) {
+    console.warn("conta: não deu para saber da Cloudflare deste computador:", falha);
+  }
+  if (!temCloudflare) {
+    mexerNaConta(() => invoke("conta_sair"), FRASES_DA_CONTA.saiu());
+    return;
+  }
+  $("conta-sair-cloudflare-texto").textContent = FRASES_DA_CONTA.sairCloudflare;
+  $("conta-sair-cloudflare").hidden = false;
+  $("conta-sair").disabled = true;
+  $("conta-sair-manter").focus();
+});
+
+$("conta-sair-cancelar").addEventListener("click", () => {
+  fecharSairComCloudflare();
+  $("conta-sair").focus();
+});
+
+$("conta-sair-manter").addEventListener("click", () => {
+  fecharSairComCloudflare();
+  mexerNaConta(() => invoke("conta_sair", { cloudflare: "manter" }), FRASES_DA_CONTA.saiuMantendoCloudflare);
+});
+
+$("conta-sair-apagar").addEventListener("click", () => {
+  fecharSairComCloudflare();
+  mexerNaConta(() => invoke("conta_sair", { cloudflare: "apagar" }), FRASES_DA_CONTA.saiuApagandoCloudflare);
 });
 
 $("conta-trocar-senha").addEventListener("click", () => {

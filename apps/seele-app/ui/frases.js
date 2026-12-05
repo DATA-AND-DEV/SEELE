@@ -306,6 +306,7 @@ const PEDIDOS_RECUSADOS = {
   SetPersonIcon: "trocar a sua imagem",
   SetServerIcon: "trocar a imagem do servidor",
   RemoveServerBanner: "tirar o banner do servidor",
+  DefinirAparenciaPublica: "trocar a aparência pública do servidor",
   // «Essa»: o fio leva só o ordinal do pedido, e não quem; aponta para quem
   // a pessoa acabou de tentar banir.
   BanPerson: "banir essa pessoa",
@@ -2387,7 +2388,8 @@ const FRASES_DA_ESPERA = Object.freeze({
   titulo: "Esperando a aprovação do dono do servidor",
   naoEErro: "Não é carregamento nem erro: o seu pedido chegou ao servidor, e só falta o dono do servidor aprovar.",
   // A «ENTRAR EM» do celular não confere sozinha.
-  naoEErroCelular: "Não é erro: o pedido chegou ao servidor, e o convite não foi gasto. Quando o dono do servidor aprovar, toque «Entrar» de novo.",
+  // O que fazer quando o dono aprovar fica na linha embaixo (`FRASES_DO_CELULAR.entrada.entrarEm.aoAprovar`).
+  naoEErroCelular: "Não é erro: o pedido chegou ao servidor, e o convite não foi gasto.",
   // A caixa de sair.
   tituloSair: "Você só está esperando a aprovação",
   nadaErrado: "Nada deu errado. O pedido chegou, e o dono do servidor só ainda não decidiu.",
@@ -2717,6 +2719,61 @@ const FRASES_DA_GRAVACAO_DE_TELA = Object.freeze({
 });
 
 /**
+ * **Refazer a permissão de gravar a tela** (relato do dono em 05/12/2026, com a
+ * 2.0.5: «em Privacidade está permitido, mas não compartilha»). A caixa
+ * `#refazer-tela` (`camada-refazer-tela.js`) abre sozinha na primeira abertura
+ * depois de uma atualização que trocou a assinatura do app, e pela caixa de
+ * compartilhar quando a pessoa diz que já permitiu. `diz` tem uma frase por
+ * motivo, com os nomes que `gravacao_de_tela.rs` (`MotivoDeRefazer`) manda,
+ * mais o da caixa de compartilhar.
+ */
+const FRASES_DO_REFAZER_A_PERMISSAO = Object.freeze({
+  marca: "macOS · Gravação de tela",
+  titulo: "Refaça a permissão de gravar a tela",
+  diz: Object.freeze({
+    AssinaturaMudou:
+      "O SEELE foi atualizado, e o macOS não passou para a versão nova a permissão de gravar a tela. " +
+      "Ela pode continuar aparecendo ligada nos Ajustes, mas não vale mais: compartilhar a tela não " +
+      "funciona até ela ser refeita.",
+    PrimeiraVersaoQueLembra:
+      "Esta versão do SEELE chega com uma assinatura nova. Se você já tinha deixado o SEELE gravar a " +
+      "tela, essa permissão não vale para ela, mesmo aparecendo ligada nos Ajustes. Refaça uma vez: " +
+      "nas próximas atualizações ela continua valendo.",
+    PedidoDaPessoa:
+      "Se o SEELE aparece ligado nos Ajustes e mesmo assim não compartilha a tela, a permissão ficou " +
+      "presa a uma versão anterior. Refazê-la resolve.",
+  }),
+  oQueFaz:
+    "«Refazer a permissão» apaga só a decisão do macOS sobre o SEELE gravar a tela (nenhuma permissão " +
+    "de outro app muda), pede de novo e abre os Ajustes na página certa.",
+  // Uma versão que saiu sem o certificado do SEELE volta a ter um requisito
+  // por versão: a próxima atualização pede de novo, e dizer isso agora evita
+  // a surpresa.
+  semAssinaturaFixa:
+    "Esta versão saiu sem a assinatura fixa do SEELE: na próxima atualização o macOS vai pedir de novo.",
+  refazer: "Refazer a permissão",
+  refazendo: "Refazendo…",
+  agoraNao: "Agora não",
+  fechar: "Fechar",
+  reabrir: "Reabrir o SEELE",
+  feito: Object.freeze({
+    titulo: "Agora é nos Ajustes",
+    diz:
+      "A permissão antiga foi apagada, e os Ajustes do Sistema abriram na página da gravação de tela.",
+    passos: Object.freeze([
+      "Se o macOS mostrar um aviso sobre gravar a tela, escolha «Abrir Ajustes do Sistema».",
+      "Em Privacidade e Segurança › Gravação do Áudio do Sistema e da Tela («Gravação de Tela» em " +
+        "versões anteriores do macOS), ligue a opção ao lado do SEELE.",
+      "Quando o macOS oferecer «Sair e Reabrir», aceite, ou aperte «Reabrir o SEELE» aqui. " +
+        "A permissão só vale depois de reabrir.",
+    ]),
+    nota: "Se o SEELE não aparecer na lista, ponha-o com o «+»: ele fica na pasta Aplicativos.",
+  }),
+  // O link da caixa de compartilhar, para quem já permitiu e não funciona.
+  jaPermiti: "Já permiti nos Ajustes e não funciona",
+});
+
+/**
  * **A câmera** (1.0, protocolo 13): no lugar da tela, pelo mesmo caminho dela.
  *
  * Cada estado do controle tem a frase dele, e nenhum é mudo: pedindo a
@@ -2733,12 +2790,18 @@ const FRASES_DA_GRAVACAO_DE_TELA = Object.freeze({
  */
 const FRASES_DA_TELA_NA_GRADE = Object.freeze({
   ver: "Ver tela",
+  // A câmera (a de alguém no palco, ou a própria, no quadro dela).
+  verCamera: "Destacar",
   verTodos: "Ver todos na sala",
-  dicaDeVer: "ampliar esta tela dentro da chamada (clique na imagem ou Esc para voltar)",
+  dicaDeVer: "pôr no palco da chamada (clique na imagem de novo ou Esc para voltar à grade)",
   dicaDeVerTodos: "voltar para a grade com todos na sala (Esc)",
   // O quadro de uma tela que a sala oferece e que não está na imagem agora:
   // uma pessoa assiste a uma por vez (`palco-imagem.js`).
   verOutra: "Ver tela",
+  // O selo no cartão de quem transmite e ninguém assiste aqui (o tipo ainda
+  // não chegou, ou é a câmera da pessoa): clicar abre no palco.
+  seloAoVivo: "Ao vivo · assistir",
+  seloCamera: "Câmera · assistir",
   nomeDaOutra: (rotulo) => `${rotulo}: não está na imagem agora`,
 });
 
@@ -3941,16 +4004,6 @@ const SO_NO_APP_DO_SEELE = (aparelho) => Object.freeze({
   telaEntrePessoas: ["A tela entre pessoas", `No navegador, a tela de quem transmite vem só pelo servidor: ${aparelho} não a repassa a ninguém.`],
 });
 
-/** O que é pelo SEELE no computador: a outra metade da lista do celular. */
-const NO_COMPUTADOR = Object.freeze({
-  moderar: ["Moderar", "Expulsar, banir, mover pessoas e remover mensagens de outros é pelo SEELE no computador."],
-  salasECanais: ["Salas e canais", "Criar, renomear e apagar salas de voz e canais é pelo SEELE no computador."],
-  nomeEImagem: ["Nome e imagem do servidor", "Pelo SEELE no computador. A aparência do servidor se edita aqui, em «Este servidor»."],
-  compartilhar: ["Compartilhar a tela", "Compartilhar é pelo SEELE no computador. A tela de quem compartilha aparece na chamada."],
-  testeDoMicrofone: ["Testar o microfone fora da sala", "Fora de sala, o teste é pelo SEELE no computador. O celular só abre o microfone numa sala de voz."],
-  saidaDeSom: ["Escolher a saída de som", "O navegador do celular não escolhe a saída: troque entre fone, Bluetooth e alto-falante pelo controle de som do celular."],
-});
-
 /**
  * O que acontece com as conversas quando um servidor de outra versão abre noutra
  * janela do SEELE: uma frase só, para as três telas que a dizem.
@@ -3964,6 +4017,29 @@ const SERVIDOR_ANTIGO = Object.freeze({
 });
 
 const FRASES_DO_CELULAR = Object.freeze({
+  // A tela do fim, no celular (design-celular, D8).
+  fim: Object.freeze({ voltarAoInicio: "Voltar ao início", entrarDeNovo: "Entrar de novo" }),
+  // O microfone de quem joga no celular (design-celular, jornada 3;
+  // `celular-microfone.js`). Sem jargão: «o celular desligou», e o porquê em
+  // palavras de todo dia.
+  microfone: Object.freeze({
+    cortado: "O celular desligou seu microfone",
+    motivos: Object.freeze({
+      ligacao: "Por causa de uma ligação. Ele volta quando ela acabar.",
+      "outro-app": "Outro app está usando o microfone.",
+      sistema: "O sistema pausou o som. Volte ao SEELE para religar.",
+      desconhecido: "Ele volta sozinho quando o celular deixar.",
+    }),
+    voltou: "Seu microfone voltou",
+    continuou: (sala) => `Você continuou em ${sala}`,
+    pedirTitulo: "O SEELE vai pedir o microfone",
+    pedirCorpo: "É para as pessoas da sala ouvirem você. Dá para ficar no mudo quando quiser.",
+    continuar: "Continuar",
+    bloqueadoTitulo: "O microfone está bloqueado",
+    bloqueadoCorpo: "Para falar, libere o microfone do SEELE nos ajustes do celular. Você também pode entrar só ouvindo.",
+    abrirAjustes: "Abrir ajustes do celular",
+    entrarOuvindo: "Entrar só ouvindo",
+  }),
   // A tela cheia do celular é o cinema em CSS (a ponte recusa a Fullscreen API):
   // a saída é um botão sempre à vista, e não o Esc, que o iPhone não tem.
   cinema: Object.freeze({
@@ -3979,9 +4055,15 @@ const FRASES_DO_CELULAR = Object.freeze({
     secoes: "seções",
     mic: "Microfone",
     mudo: "Microfone desligado",
+    mudoCurto: "Mudo",
+    conexaoFraca: (servidor) => (servidor ? `${servidor} · Conexão fraca` : "Conexão fraca"),
     som: "Som",
     surdo: "Sem som",
     sair: "Sair",
+    // Mostrar a tela, só no app nativo que pode (design-celular; t19c): o
+    // pedido do sistema vem depois do toque, e o rótulo diz para quem vai.
+    tela: "Tela",
+    mostrarTela: "Mostrar a sua tela para a sala",
     salaDeVoz: (nome) => `Sala de voz ${nome}`,
     // A chamada noutro servidor (Interface 2.0): a faixa diz onde, e o toque
     // leva até lá.
@@ -3989,13 +4071,16 @@ const FRASES_DO_CELULAR = Object.freeze({
     abrirChamada: (nome) => `${nome}: abrir a chamada`,
     abrirChamadaEm: (nome, servidor) => `${nome}, em ${servidor}: ir até a chamada`,
     sairDaSala: "Sair da sala de voz",
-    micAberto: "Microfone aberto. Tocar fecha.",
-    micFechado: "Microfone fechado. Tocar abre.",
+    // O nome lido começa pela palavra que se vê no botão (WCAG 2.5.3).
+    micAberto: "Microfone ligado. Tocar deixa no mudo.",
+    micFechado: "Mudo. Tocar liga o microfone.",
     somLigado: "Som ligado. Tocar desliga.",
     somDesligado: "Som desligado. Tocar liga.",
     segure: "Segure",
     noAr: "Falando",
-    segurarParaFalar: "Segurar para falar",
+    segurarParaFalar: "Segure para falar",
+    falandoSolte: "Falando. Solte para parar.",
+    vozAoFalar: "O microfone liga sozinho quando você fala. Dá para mudar em Ajustes › Áudio.",
     fala: (quem) => `${quem} fala`,
     naSala: (n) => `${n} na sala`,
     // A linha de estado da CHAMADA, como no protótipo («3 na chamada»).
@@ -4007,25 +4092,32 @@ const FRASES_DO_CELULAR = Object.freeze({
     recolherChamada: "Recolher a chamada e voltar à conversa",
   }),
   servidor: Object.freeze({
+    // O selo do topo (núcleo de confiança): o nome do servidor com o ponto da
+    // cor do estado. O estado bom não é dito (como no desktop desde a 0.19.1);
+    // os dois ruins continuam escritos, que são o aviso (design-celular).
+    selo: (servidor, padrao) => {
+      const nome = servidor || "Servidor";
+      if (padrao === "Offline") return `${nome} · Sem conexão`;
+      if (padrao === "Unverified") return `${nome} · Ainda não confirmado`;
+      return nome;
+    },
     ajustes: "Ajustes",
     aqui: "Você está aqui",
     comSenha: "Pede senha",
     lotada: "Cheia",
     mudo: "Mudo",
-    entrarMudo: (sala) => `Entrar sem microfone em ${sala}`,
-    salasECanais: NO_COMPUTADOR.salasECanais[0],
-    foraSalas: NO_COMPUTADOR.salasECanais[1],
+    entrarMudo: (sala) => `Mudo: entrar em ${sala} sem microfone`,
+    entrarNaChamada: "Entrar na chamada",
+    entrarNaChamadaDe: (sala) => `Entrar na chamada: ${sala}`,
     mudoNaoRespondeu: "O botão «Mudo» não respondeu, e a entrada na sala não foi feita.",
     // A gaveta dos canais (protótipo aprovado, `main.tsx`): o X e o véu fecham.
     fecharCanais: "Fechar canais",
     canaisDeTexto: "Canais de texto",
+    personalizarPerfil: "Tocar para mudar o seu perfil",
   }),
   conversa: Object.freeze({
     escrever: (canal) => `Escrever em #${canal}`,
     anexar: "Anexar uma foto, um vídeo ou um arquivo",
-    renomearTitulo: "Renomear o canal",
-    salasECanais: NO_COMPUTADOR.salasECanais[0],
-    foraSalas: NO_COMPUTADOR.salasECanais[1],
   }),
   folhas: Object.freeze({
     // A prévia do tema (D-estilo-1): o diálogo recolhido num selo do núcleo.
@@ -4044,13 +4136,12 @@ const FRASES_DO_CELULAR = Object.freeze({
     editarMinha: "Editar minha mensagem",
     apagarMinha: "Apagar minha mensagem",
     remover: "Remover",
-    foraRemover: "Remover a mensagem de outra pessoa é pelo SEELE no computador.",
+    removerDeOutro: "Remover a mensagem",
     sinal: "Qualidade da conexão",
     volume: (n) => `Volume desta pessoa: ${n}%`,
     volumeDe: (quem) => `volume de ${quem}`,
     moderar: "Moderar",
     verPerfil: "Ver perfil",
-    foraModerar: "Expulsar, banir e mover pessoas é pelo SEELE no computador.",
     anexar: "Anexar",
     midia: "Foto ou vídeo",
     arquivo: "Arquivo",
@@ -4061,14 +4152,37 @@ const FRASES_DO_CELULAR = Object.freeze({
     inicio: "Início",
     voltarAoInicio: "Fechar os ajustes e voltar ao início",
     seuPerfil: "Seu perfil",
+    conta: "Conta",
+    entrarNaConta: "Entrar",
     editarPerfil: "Editar perfil",
     audio: "Áudio",
     esteServidor: "Este servidor",
-    modsDesteServidor: "Mods deste servidor",
-    foraDoCelular: "Disponível só no computador",
-    foraDoCelularSub: "O que fica no app do SEELE, e o que é pelo SEELE no computador.",
-    baixar: "Baixar o SEELE",
-    grupos: Object.freeze([["Só no app do SEELE", SO_NO_APP_DO_SEELE("este aparelho")], ["No SEELE para computador", NO_COMPUTADOR]]),
+    // Os nomes do glossário do celular (design-celular): o que a pessoa vê.
+    modsDesteServidor: "Jogos e ferramentas (mods)",
+    seuPerfilAqui: "Seu perfil neste aparelho",
+    seuNome: "Seu nome",
+    // A frase do desktop sobre o nome (`tela-server.js`), dita sem
+    // «identidade»: [servidor que reserva o nome, servidor que não reserva].
+    nomeReservado: "Neste servidor, seu nome fica reservado para você: ninguém mais pode usá-lo.",
+    nomeLivre: "Seu perfil fica neste aparelho e é o mesmo em todos os servidores. O nome que aparece pode mudar de um servidor para outro.",
+    perfilAquiNota: "Seu perfil fica guardado neste aparelho. Se ele se perder, o SEELE cria outro, e cada servidor vai precisar liberar seus acessos de novo.",
+    // **O que o celular não faz** (design-celular, 05/12, regra do dono): só
+    // hospedar. Mostrar a tela depende do aparelho: o Android nativo mostra
+    // quando a ponte diz `podeMostrarTela`; o iPhone ainda não; o navegador do
+    // celular não deixa. Moderar, salas, canais, cargos e MODs são do celular.
+    foraDoCelular: "O que o celular não faz",
+    foraDoCelularSub: "Criar um servidor seu",
+    baixar: "Baixar o SEELE para computador",
+    gruposFora: (plataforma, podeMostrarTela) => Object.freeze([
+      ["No computador", Object.freeze({
+        hospedar: ["Criar um servidor seu", "O servidor funciona num computador, que fica ligado enquanto as pessoas usam. Entrar, conversar, falar, moderar e cuidar das salas e dos canais dá pelo celular.", true],
+      })],
+      ...(podeMostrarTela ? [] : [["Neste celular", Object.freeze({
+        tela: ["Mostrar a sua tela", plataforma
+          ? "Neste celular, mostrar a tela chega numa próxima versão. A tela dos outros você vê normalmente."
+          : "O navegador do celular não deixa mostrar a tela. A tela dos outros você vê normalmente."],
+      })]]),
+    ]),
     instalar: "Adicionar à tela inicial",
     instalarSub: "O SEELE com ícone próprio no celular, sem loja.",
     instalarAgora: "Instalar",
@@ -4077,19 +4191,25 @@ const FRASES_DO_CELULAR = Object.freeze({
     instalarDesistiu: "Nada foi instalado. Dá para tentar de novo quando quiser.",
     instalarNoIos: "No Safari, toque em Compartilhar e depois em «Adicionar à Tela de Início». O ícone abre o SEELE no Safari, onde a voz segue com a tela bloqueada.",
     instalarPeloMenu: "No menu do navegador, escolha «Instalar app» ou «Adicionar à tela inicial».",
-    comoAbre: "Versão desta página",
-    comoAbreSub: "Como celular ou como computador, na próxima vez que ela abrir.",
+    comoAbre: "Versão para computador",
+    comoAbreSub: "Abrir o SEELE como no computador, na próxima vez.",
     abrirComoComputador: "Usar a versão para computador",
     pelaTela: "Automático pelo tamanho da tela",
     valeNaProxima: "Vale na próxima vez que a página abrir. Abrir de novo agora sai do servidor.",
     naoGuardou: "Este navegador não deixou guardar a escolha: a página continua abrindo pelo tamanho da tela.",
     sobre: "Sobre",
     // A camada dos cargos (G): quem pode o quê neste servidor, e por quê.
-    cargos: "Cargos e permissões",
+    cargos: "Quem pode o quê",
     // O diretório dos perfis (0.19): a folha com a grade de cartões.
     perfis: "Perfis",
     sairDoServidor: "Sair do servidor",
     segurarParaFalar: "Segurar para falar",
+    // O modo VOZ, dito pelo que acontece (design-celular, D17).
+    aoFalar: "Liga sozinho quando você fala",
+    // A Aparência dita sem jargão (design-celular, D16): o tema e o contraste.
+    temaNome: "Cores do SEELE",
+    temaNota: "Laranja sobre fundo escuro, fácil de ler.",
+    contrasteNota: "Liga junto com o «Aumentar contraste» dos ajustes do celular.",
     // Na faixa de contexto de CONFIGURAÇÕES, no lugar do «segura ESPAÇO».
     modoSegurar: "o microfone liga só enquanto o dedo está em «Segure para falar»",
   }),
@@ -4099,6 +4219,11 @@ const FRASES_DO_CELULAR = Object.freeze({
   // não cobria, da matriz (N-10, N-11, N-12 e a PA-53).
   entrada: Object.freeze({
     inicio: Object.freeze({
+      // Remover da lista pede um segundo toque (design-celular, D13): o
+      // primeiro troca a palavra, e ela volta sozinha se ninguém tocar.
+      removerConfirmar: "Tocar para confirmar",
+      removerConfirmarDe: (nome) => `Tocar para confirmar: tirar ${nome} da lista`,
+      removerDe: (nome) => `Remover ${nome} da lista`,
       titulo: "Servidores deste aparelho",
       vazio: "Nenhum servidor salvo.",
       entrar: "Entrar",
@@ -4109,7 +4234,7 @@ const FRASES_DO_CELULAR = Object.freeze({
       conversar: "Conversar por link",
       campoDoLink: "Link recebido",
       continuar: "Continuar",
-      identidade: "Sua identidade mora neste navegador, neste aparelho.",
+      identidade: "Seu perfil mora neste navegador, neste aparelho.",
       hospedarRotulo: "Hospedar",
       hospedar: "Só no computador.",
     }),
@@ -4128,6 +4253,13 @@ const FRASES_DO_CELULAR = Object.freeze({
         "Ele não abre no navegador. Abra-o no app, ou peça ao dono do servidor o link do navegador."]),
     }),
     entrarEm: Object.freeze({
+      // A espera da aprovação (t6f): o formulário sai, e fica o que fazer.
+      // A ENTRAR EM do celular não bate sozinha (a do desktop bate a cada 15 s).
+      aoAprovar: (apelido) => apelido
+        ? `Quando o dono aprovar, toque em «Entrar agora»: você entra como ${apelido}, sem pedir de novo.`
+        : "Quando o dono aprovar, toque em «Entrar agora»: você entra sem pedir de novo.",
+      entrarAgora: "Entrar agora",
+      sairDaEspera: "Sair da espera",
       titulo: "Entrar em",
       endereco: "Endereço do servidor",
       impressao: "Identificação do servidor",
@@ -4139,14 +4271,18 @@ const FRASES_DO_CELULAR = Object.freeze({
       // a caixa do navegador. O título continua com o endereço: antes de
       // conectar o app não sabe o nome do servidor.
       sobre: "Você recebeu um convite",
-      ondeMora: "Funciona no computador de quem hospeda o servidor.",
+      // O título com o nome do servidor quando o link o traz (design-celular).
+      tituloDe: (nome) => (nome ? `Entrar em ${nome}` : "Entrar no servidor"),
+      ondeMora: "Conversa por voz e por texto. Sem cadastro: basta um nome.",
+      temConta: "Já tem conta no SEELE?",
+      entrarNaConta: "Entrar na conta",
       detalhes: "Detalhes técnicos",
       pergunta: "Como você quer aparecer?",
       apelido: "Seu nome",
-      apelidoAjuda: "É o nome que as pessoas do servidor vão ver. Não pedimos e-mail nem cadastro.",
+      apelidoAjuda: "É o nome que as pessoas do servidor vão ver.",
       noNavegador: "No navegador você entra por convite.",
       paraHospedar: "Para hospedar um servidor seu, use o app do SEELE no computador.",
-      primeiraEntrada: "Sua identidade fica guardada neste navegador, neste aparelho. Apagar os dados do site apaga a identidade junto.",
+      primeiraEntrada: "Sem conta, seu perfil fica guardado só neste aparelho.",
       entrar: "Entrar",
       // A senha do servidor, pedida depois de uma credencial recusada: as
       // mesmas palavras da entrada do app (`FRASES_DA_SENHA_NA_ENTRADA`).
@@ -4159,15 +4295,15 @@ const FRASES_DO_CELULAR = Object.freeze({
     // **O endereço novo do SEELE no navegador começa identidades novas.** Dita uma vez na tela de início, até a pessoa dispensar, sem prometer
     // migração: a identidade do navegador mora na origem, e a anterior não vem junto.
     novaOrigem: Object.freeze({
-      titulo: "Sobre sua identidade",
+      titulo: "Sobre seu perfil",
       // A explicação fica no disclosure de identidade, fechado por padrão.
       detalhes: "Detalhes",
       ocultar: "Ocultar",
       linhas: Object.freeze([
-        "Neste endereço, sua identidade é nova.",
-        "Cargos e acessos ligados à identidade anterior do navegador não vêm com ela.",
+        "Neste endereço, seu perfil é novo.",
+        "Cargos e acessos ligados ao perfil anterior do navegador não vêm com ele.",
         "Quem administra o servidor pode aprovar você de novo, com um convite novo.",
-        "O aplicativo de computador mantém a identidade local dele.",
+        "O aplicativo de computador mantém o perfil próprio dele.",
       ]),
     }),
     // O botão do aviso da resposta na sessão: o mesmo dos avisos do pé ao lado
@@ -4175,21 +4311,21 @@ const FRASES_DO_CELULAR = Object.freeze({
     dispensar: "dispensar",
     // A resposta do `navigator.storage.persist()` (ADR 0057), dita.
     persistencia: Object.freeze({
-      concedida: "Este navegador guarda a sua identidade neste aparelho.",
-      negada: "Este navegador pode apagar a sua identidade se faltar espaço. Instalado na Tela de Início, ele guarda.",
-      "sem-suporte": "Este navegador não diz se guarda a sua identidade neste aparelho.",
+      concedida: "Este navegador guarda o seu perfil neste aparelho.",
+      negada: "Este navegador pode apagar o seu perfil se faltar espaço. Instalado na Tela de Início, ele guarda.",
+      "sem-suporte": "Este navegador não diz se guarda o seu perfil neste aparelho.",
     }),
     // Os estados da tentativa, antes do ENTRAR: [título, corpo].
     estados: Object.freeze({
       "armazenamento-indisponivel": Object.freeze({
-        titulo: "O navegador não conseguiu abrir a sua identidade",
+        titulo: "O navegador não conseguiu abrir o seu perfil",
         corpo: "Toque em «Tentar de novo» antes de entrar. Nada foi perdido nem criado de novo.",
         tentar: "Tentar de novo",
       }),
       "numa-aba": Object.freeze({
-        titulo: "Continuar nesta aba",
-        comoInstalar: "Como instalar (opcional)",
-        corpo: "Sua identidade nesta aba pode ser diferente da Tela de Início; mudar entre os dois pode pedir um novo convite.",
+        titulo: "Você está numa aba do navegador",
+        comoInstalar: "Pôr o SEELE na tela inicial (opcional)",
+        corpo: "Dá para usar assim. Se depois puser o SEELE na tela inicial, abra este link por lá.",
         passos: Object.freeze(["Se preferir instalar: Compartilhar, Adicionar à Tela de Início.", "Abra pelo ícone e cole este link antes de usá-lo nesta aba."]),
         copiar: "Copiar o link",
         copiado: "Link copiado. Cole na tela de início do SEELE instalado.",
@@ -4210,21 +4346,21 @@ const FRASES_DO_CELULAR = Object.freeze({
       }),
       "outra-origem": Object.freeze({
         titulo: "Este link é de outro endereço do SEELE no navegador",
-        corpo: "Cada endereço guarda uma identidade diferente: entrando pelo outro, você seria outra pessoa, sem os seus acessos daqui.",
+        corpo: "Cada endereço guarda um perfil diferente: entrando pelo outro, você seria outra pessoa, sem os seus acessos daqui.",
       }),
       "ja-conhecido": Object.freeze({
         titulo: "Este aparelho já tem acesso a este servidor",
-        corpo: "Você entra com a identidade que já tem aqui, e o convite não é usado.",
+        corpo: "Você entra com o perfil que já tem aqui, e o convite não é usado.",
       }),
     }),
     // Os desfechos do ENTRAR que não abrem a sessão: [título, corpo].
     desfechos: Object.freeze({
       "preparacao-expirada": Object.freeze(["A entrada demorou demais",
         "A preparação da entrada demorou demais. Tente de novo nesta página."]),
-      "armazenamento-indisponivel": Object.freeze(["O navegador não salvou a sua identidade",
-        "A entrada parou para não perder a sua identidade. Mantenha esta página aberta e toque em «Entrar» de novo."]),
+      "armazenamento-indisponivel": Object.freeze(["O navegador não salvou o seu perfil",
+        "A entrada parou para não perder o seu perfil. Mantenha esta página aberta e toque em «Entrar» de novo."]),
       "apelido-tomado": Object.freeze(["Este apelido já está em uso neste servidor",
-        "Escolha outro. Se o apelido era seu, este aparelho perdeu a sua identidade: peça ao dono do servidor para liberar o apelido. O link continua valendo."]),
+        "Escolha outro. Se o apelido era seu, este aparelho perdeu o seu perfil: peça ao dono do servidor para liberar o apelido. O link continua valendo."]),
       // O servidor recusa igual o convite já usado e a senha errada (spec 08),
       // e a tela não sabe qual foi: diz as duas, e o campo da senha vem junto.
       // Era «ESTE CONVITE JÁ FOI USADO», que num servidor com senha era falso.
@@ -4244,6 +4380,10 @@ const FRASES_DO_CELULAR = Object.freeze({
       "sem-rede": Object.freeze(["Não foi possível conectar ao servidor",
         "Ele pode estar desligado, ou o link ser antigo. Tente de novo; se continuar, peça um link novo ao dono do servidor."]),
       recusado: Object.freeze(["O servidor recusou a entrada", "O motivo que ele deu:"]),
+      // O motivo que o SEELE não sabe dizer em palavras (design-celular, D5):
+      // o caminho, e o motivo cru fica em «Detalhes técnicos».
+      recusadoSemFrase: Object.freeze(["O servidor recusou a entrada",
+        "Tente de novo daqui a pouco. Se continuar, peça um convite novo a quem convidou você."]),
       // A portaria de quem hospeda (ADR 0030): a batida ficou na fila dele. A
       // espera NÃO encerra a tentativa: o convite não foi gasto, e o ENTRAR
       // continua na tela.
@@ -4254,7 +4394,7 @@ const FRASES_DO_CELULAR = Object.freeze({
       // Um servidor da lista cujo apelido este aparelho não guardou: a entrada
       // não conecta com o nome vazio, e pede o apelido no mesmo campo da «ENTRAR EM».
       "pede-apelido": Object.freeze(["Escolha um apelido para entrar",
-        "Este aparelho não guardou o seu apelido neste servidor. Digite o que quer usar e toque em «Entrar»: a sua identidade é a mesma."]),
+        "Este aparelho não guardou o seu apelido neste servidor. Digite o que quer usar e toque em «Entrar»: o seu perfil é o mesmo."]),
       // Os hashes guardados de um servidor deste aparelho venceram (os
       // certificados do navegador são curtos), e a sessão não trouxe novos.
       "link-vencido": Object.freeze(["O link deste servidor venceu",
@@ -4267,6 +4407,7 @@ const FRASES_DO_CELULAR = Object.freeze({
         "Recarregue a página e tente de novo; se continuar, entre pelo app do SEELE."]),
     }),
     conectando: "Conectando a",
+    conectandoA: (nome) => (nome ? `Entrando em ${nome}…` : "Entrando…"),
     // Na espera da portaria, o que o celular faz com ela (spec §2.1).
     esperaPausa: "Com a página fora da tela, a verificação para e volta quando você volta.",
     // O registro e o anúncio da entrada sem o aperto (D-celular-3, P11).
@@ -4953,7 +5094,6 @@ const FRASES_DA_FICHA = Object.freeze({
   volumeDe: (quem) => `Volume de ${quem}`,
   moderar: "Moderar",
   moderarDe: (quem) => `Moderar ${quem}: expulsar, banir ou mover`,
-  moderarFora: "Moderar é pelo SEELE no computador.",
   // O estado na ficha de um membro que não está conectado (1.0.1): o nome do
   // grupo da lista, e não um estado que ninguém mediu.
   foraDoAr: "Desconectado",
@@ -4972,19 +5112,58 @@ const FRASES_DA_FICHA = Object.freeze({
  * A linha de estado da chamada, sob o nome da sala (protótipo aprovado da
  * 2.0): quantos estão na chamada e quem fala.
  */
+/**
+ * O nome de quem não tem nome (`apelidoNoRetrato`, em `base.js`): uma conta que
+ * nasceu com o apelido vazio. Diz o que se sabe — é uma pessoa, e ela não se
+ * nomeou —, em vez de deixar um buraco na frase.
+ */
+const NOME_DE_QUEM_NAO_TEM_NOME = "Pessoa sem nome";
+
 const FRASES_DA_SITUACAO_DA_CHAMADA = Object.freeze({
   quantos: (n) => (n === 1 ? "1 na chamada" : `${n} na chamada`),
   falando: (nomes) =>
     nomes.length === 1
       ? `${nomes[0]} está falando`
       : `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]} estão falando`,
-  // O estado de cada pessoa, embaixo do nome no cartão.
+  // O estado de cada pessoa, embaixo do nome no cartão, **pelo tipo do que ela
+  // transmite** (relato do dono em 05/12/2026: a própria câmera aparecia como
+  // «compartilhando a tela», com o COMPARTILHAR TELA apagado). Sem o tipo — a
+  // abertura do fluxo é que o declara, e quem não assiste não a recebe —, a
+  // frase não afirma tela nem câmera.
   compartilhando: "compartilhando a tela",
+  camera: "câmera ligada",
+  aoVivo: "ao vivo",
   fala: "falando",
   mudo: "microfone silenciado",
   semSom: "som desligado",
   // O estado do enlace, que abre os detalhes técnicos.
   detalhes: "ver os detalhes técnicos da conexão",
+});
+
+/**
+ * O visualizador de imagens (`visualizador.js`): a camada que abre ao clicar
+ * numa imagem da conversa.
+ */
+const FRASES_DO_VISUALIZADOR = Object.freeze({
+  titulo: "Imagem em tela cheia",
+  // O nome acessível da figura no cartão, que abre a camada.
+  ampliar: (nome) => `Ver ${nome} em tela cheia`,
+  ocultar: "Ocultar",
+  ocultarRotulo: "Ocultar a imagem (mostrar de novo não baixa outra vez)",
+  verImagem: "Ver imagem",
+  fechar: "Fechar (Esc)",
+  anterior: "Imagem anterior (←)",
+  proxima: "Próxima imagem (→)",
+  aumentar: "Ampliar (+)",
+  diminuir: "Reduzir (−)",
+  ajustar: "Ajustar à tela (0)",
+  copiar: "Copiar",
+  copiarRotulo: "Copiar a imagem",
+  salvar: "Salvar",
+  salvarRotulo: "Salvar no computador",
+  posicao: (qual, de) => `${qual} de ${de}`,
+  copiada: "Imagem copiada.",
+  naoCopiou: "Não deu para copiar a imagem nesta janela. Use Salvar.",
 });
 
 const FRASES_DA_CONVERSA = Object.freeze({
@@ -5109,6 +5288,19 @@ const FRASES_DO_BANNER = Object.freeze({
   servidorAntigo: "Este servidor ainda não tem banner: ele precisa ser atualizado para a 2.0.2.",
 });
 
+/** A aparência pública do servidor (ADR 0080), nas Configurações. */
+const FRASES_DA_APARENCIA_PUBLICA = Object.freeze({
+  titulo: "Aparência pública",
+  explicacao:
+    "Quem tem o código, o nome seele:// ou um convite vê o nome, a imagem e o banner deste servidor no cartão antes de entrar. As conversas, as salas e quem está dentro continuam só para quem entra.",
+  rotulo: "Mostrar a aparência a quem ainda não entrou",
+  mostrando: "Aparecendo para quem ainda não entrou.",
+  escondida: "Escondida: quem não entrou vê só o que já sabia.",
+  trocando: "Salvando…",
+  servidorAntigo: "Este servidor precisa ser atualizado para escolher isto.",
+  recusada: "Não deu para trocar agora. Tente de novo.",
+});
+
 function fraseDaImagemDoPerfil(erro) {
   const f = FRASES_DOS_PERFIS.imagem;
   if (typeof erro === "string") return f[erro] ?? fraseDeErro(erro);
@@ -5181,7 +5373,14 @@ const FRASES_DO_RELAY = Object.freeze({
     "O uso da conta inteira está no painel da Cloudflare.",
   onde:
     "No painel da Cloudflare, em Realtime › TURN, crie uma chave e copie o identificador dela e o código de acesso (API token). " +
-    "Os dois ficam só neste computador e só vão à Cloudflare.",
+    "Os dois ficam neste computador e só vão à Cloudflare e, com a sua conta SEELE aberta, à sua conta, cifrados.",
+  // A configuração na conta (2.0.6): `conta_estado` diz se a conta está aberta.
+  naConta:
+    "Com a sua conta SEELE aberta, a chave, o aceite e o limite vão junto com a conta, cifrados de ponta a ponta: " +
+    "nos seus outros computadores, basta entrar na conta. O serviço de contas guarda só o cifrado e não consegue lê-los.",
+  soAqui:
+    "A chave fica só neste computador. Entre na sua conta SEELE (em Conta) para levá-la aos seus outros computadores sem colar de novo.",
+  chegouDaConta: "A configuração da sua Cloudflare chegou da sua conta: este computador já usa a mesma.",
   semChave: "Nenhuma chave guardada. Sem ela, a ligação que não abre direto não usa o retransmissor.",
   comChave: (final) => `Chave guardada neste computador, terminada em ${final}. O código de acesso não aparece de novo.`,
   aceito: "Aceito: quando a conexão direta não abrir, o retransmissor da sua conta é usado.",
@@ -5201,6 +5400,7 @@ const FRASES_DO_RELAY = Object.freeze({
     `Em ${mes}, o uso chegou ao limite de ${teto} GB: o SEELE parou de usar o retransmissor até o mês virar, ou até você aumentar o limite.`,
   guardada: "Chave guardada neste computador.",
   esquecida: "Chave apagada deste computador.",
+  esquecidaDaConta: "Chave apagada deste computador e da sua conta: os seus outros computadores também deixam de usá-la.",
   aceiteGuardado: "Aceite guardado.",
   aceiteRetirado: "Aceite retirado: o retransmissor não é usado.",
   tetoGuardado: (gb) => `Limite guardado: ${gb} GB por mês.`,
@@ -5370,11 +5570,19 @@ const FRASES_DA_CONTA_WEB = Object.freeze({
  * Desenhada por `camada-conta.js`. A página do navegador tem as dela
  * (`FRASES_DA_CONTA_WEB`).
  */
+/**
+ * **O aparelho, pelo nome que ele tem** (design-celular, D18): o app do celular
+ * usa as mesmas frases da conta que o desktop, e lá «este computador» é um
+ * telefone. Lido na hora de dizer (as frases abaixo são funções): este arquivo carrega
+ * antes da casca do celular, e o desktop não lê a marca dela.
+ */
+const esteAparelho = () => (globalThis.CELULAR ? "aparelho" : "computador");
+
 const FRASES_DA_CONTA = Object.freeze({
-  semConta: "Sem conta. Este computador funciona como sempre: a conta só serve para ser a mesma pessoa em outros aparelhos.",
+  semConta: () => `Sem conta. Este ${esteAparelho()} funciona como sempre: a conta só serve para ser a mesma pessoa em outros aparelhos.`,
   faltaConfirmar: (email) =>
     `Conta criada para ${email}. Abra o e-mail que mandamos e cole aqui o link de confirmação; depois, entre.`,
-  entrou: (email, aparelho) => `Conectado como ${email}, neste computador (${aparelho}).`,
+  entrou: (email, aparelho) => `Conectado como ${email}, neste ${esteAparelho()} (${aparelho}).`,
   sincronizadoEm: (quando) => `Última sincronização: ${quando}.`,
   nuncaSincronizou: "Ainda não sincronizou.",
   // Decisão M, até o ponto de encontro novo entrar no ar.
@@ -5382,15 +5590,28 @@ const FRASES_DA_CONTA = Object.freeze({
     `Esta conta já está aberta em ${n === 1 ? "outro aparelho" : `${n} outros aparelhos`}. ` +
     "Só um aparelho deve ficar recebendo ligações: nos outros, desligue «Receber ligações».",
   // Decisão D.
-  criarNota: "Criar a conta usa a identidade deste computador: o seu código continua o mesmo.",
+  criarNota: () => `Criar a conta usa a identidade deste ${esteAparelho()}: o seu código continua o mesmo.`,
   // Decisão H.
-  sairNota: "Sair da conta para a sincronização. A sua identidade e o seu código continuam neste computador.",
+  sairNota: () => `Sair da conta para a sincronização. A sua identidade e o seu código continuam neste ${esteAparelho()}.`,
   // O selo do perfil (2.0.2), com o nome que o núcleo dá («Premium» ou
   // «Premium · Beta tester»).
   seloNota: "Quem estiver nos seus servidores vê o selo ao lado do seu nome. Vale neste aparelho.",
   seloEscondido: "O selo não aparece para ninguém. Ele continua seu.",
   seloNaoGuardado: "Não deu para guardar a escolha neste aparelho.",
-  saiu: "Você saiu da conta. Este computador continua sendo você.",
+  // Os seus efeitos especiais (2.0.6): guardados na conta.
+  efeitosNota: "O que os outros veem de você. Vale em todos os seus aparelhos e no painel do site.",
+  efeitosEscondidos: "Nada disso aparece para ninguém agora. Continua seu: ligue quando quiser.",
+  efeitosSemServico: "Sem o serviço de contas agora: o selo vale neste aparelho, e o brilho e o carimbo voltam quando ele responder.",
+  efeitosNaoGuardados: "Não deu para guardar a escolha na conta. Tente de novo.",
+  saiu: () => `Você saiu da conta. Este ${esteAparelho()} continua sendo você.`,
+  // O Cloudflare ao sair (2.0.6): a conta leva a configuração do Cloudflare
+  // entre os computadores; sair pergunta o que fica neste.
+  sairCloudflare:
+    "A configuração da sua Cloudflare veio junto com a conta. Ao sair, ela pode ficar só neste computador " +
+    "(as ligações daqui continuam usando a sua Cloudflare) ou ser apagada daqui. " +
+    "Nos dois casos, a conta e os seus outros computadores continuam com ela.",
+  saiuMantendoCloudflare: "Você saiu da conta. A configuração da Cloudflare ficou só neste computador.",
+  saiuApagandoCloudflare: "Você saiu da conta. A configuração da Cloudflare foi apagada deste computador; a conta continua com ela.",
   criada: "Conta criada. Mandamos um e-mail de confirmação.",
   confirmado: "E-mail confirmado. Agora é só entrar.",
   entrouAgora: "Pronto, você entrou.",
@@ -5481,6 +5702,15 @@ const FRASES_DA_CONTA = Object.freeze({
 // --- o programa beta (CONFIGURAÇÕES › CONTA, 2.0.3) ---
 
 /** **O programa beta**: o convite, a turma e as escolhas dela. */
+/**
+ * **Os efeitos especiais dos outros** (2.0.6, CONFIGURAÇÕES › APARÊNCIA).
+ */
+const FRASES_DOS_EFEITOS_DOS_OUTROS = Object.freeze({
+  nota: "Vale em todos os seus aparelhos com a conta. Quem tem o efeito continua tendo.",
+  pelosistema: "O sistema pede menos movimento: o brilho e a moldura animada ficam desligados.",
+  naoGuardado: "Não deu para guardar a escolha neste aparelho.",
+});
+
 const FRASES_DO_BETA = Object.freeze({
   conviteNota: "Recebeu um convite para a turma beta? Cole o código ou o link aqui.",
   numero: (n) => `Beta tester nº ${n}`,
@@ -5836,15 +6066,30 @@ const FRASES_DO_CEGO = Object.freeze({
   copiarCodigo: "Copiar código",
   copiarLink: "Copiar link",
   copiado: "Copiado",
-  linkRotulo: "Link de convite",
+  linkRotulo: "Link para o app",
   linkDe: (observacao) => (observacao ? `Link de convite para ${observacao}` : "Link de convite"),
+  // **Os links prontos** do convite com a chave (relato do dono, 05/12: «não
+  // consigo pegar o link rápido nem o link de navegador»): o do app e o do
+  // navegador, para quem não tem o app, os dois do mesmo convite.
+  linkDoNavegador: "Link para o navegador",
+  linkDoNavegadorDe: (observacao) =>
+    (observacao ? `Link para o navegador, convite para ${observacao}` : "Link para o navegador"),
+  copiarLinkDoNavegador: "Copiar link",
+  linkDoNavegadorNota: "Quem não tem o app entra por este, no navegador, com a mesma chave.",
+  // O endereço do servidor (`seele://nome`, ou o código): é por onde quem já
+  // é membro volta. Quem ainda não entrou precisa de um convite.
+  linkDoServidor: "Link do servidor",
+  copiarLinkDoServidor: "Copiar link",
+  linkDoServidorNota: "Por ele volta quem já é membro. Quem nunca entrou precisa de um link de convite, abaixo.",
+  // Quem é o dono (o `proprietario` que o servidor diz a esta pessoa).
+  voceEDono: "Você é o dono deste servidor.",
   convidarExplicacao:
     "Cada link leva a chave do grupo e vale para uma pessoa entrar. Mande só para quem vai entrar.",
   paraQuem: "Para quem",
   paraQuemExemplo: "Ex.: Ana",
   criarLink: "Criar link",
   criando: "Criando o link…",
-  linkPronto: "Link criado. Copie e mande para quem vai entrar.",
+  linkPronto: "Link criado e copiado. Mande para quem vai entrar: o do app, ou o do navegador para quem não tem o app.",
   criadosAgora: "Links criados agora",
   semObservacao: "Sem nome",
   // Por que a lista é só desta sessão: o segredo do `cego=` não vai a disco.
@@ -5912,4 +6157,34 @@ const FRASES_DO_CEGO = Object.freeze({
     EnvelopeTrocado: "A chave que este aparelho recebeu não é a que foi registrada.",
     IdentidadeTrocada: "A mesma pessoa aparece com identidades diferentes.",
   }),
+});
+
+/**
+ * **Um lugar na chamada** (`camada-outro-aparelho.js`; protocolo 20). A mesma
+ * conta entra no servidor por vários aparelhos ao mesmo tempo, como no
+ * Discord, e na chamada fica em um só. Pedido do dono: entrar por este
+ * aparelho com a conta na chamada noutro pergunta antes («avisa que o outro
+ * vai ser desconectado da chamada»), e o aparelho tirado diz que foi tirado,
+ * com o caminho de volta.
+ *
+ * `aparelho` é o nome que o servidor deu ao outro («app no Mac»,
+ * «navegador»); sem nome, a frase fica sem os parênteses.
+ */
+const FRASES_DO_OUTRO_APARELHO = Object.freeze({
+  rotulo: "Chamada",
+  titulo: (aparelho) =>
+    aparelho ? `Você está na chamada em outro aparelho (${aparelho}).` : "Você está na chamada em outro aparelho.",
+  explicacao: "Entrar aqui tira o outro da chamada.",
+  entrarAqui: "Entrar aqui",
+  cancelar: "Cancelar",
+  // A faixa do aparelho que foi tirado.
+  tirada: "Você entrou na chamada em outro aparelho.",
+  voltarParaCa: "Voltar para cá",
+  dispensar: "dispensar",
+  // A entrada sozinha da ligação não tira a conta de outro aparelho: quem
+  // decide é a pessoa, pelo ENTRAR NA SALA (que pergunta).
+  entradaSozinha: (aparelho) =>
+    aparelho
+      ? `Você já está nesta chamada em outro aparelho (${aparelho}). Toque em «Entrar na sala» para trazê-la para cá.`
+      : "Você já está nesta chamada em outro aparelho. Toque em «Entrar na sala» para trazê-la para cá.",
 });

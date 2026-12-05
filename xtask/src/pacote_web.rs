@@ -870,10 +870,28 @@ pub(crate) const PERFIL_DA_PAGINA: [&str; 4] = [
 ///   deixa a mesma folga relativa (0,24%), por decisão do coordenador, e não
 ///   autoriza o próximo crescimento sem nova medida. Brotli não medido, nem o
 ///   download no aparelho.
+/// - **05/12/2026 (a 2.0.7, uma subida só depois de juntar as frentes, por
+///   decisão do coordenador), medido antes de subir, em `entrega/2.0.7`:** a
+///   página **já passava do teto na 2.0.6** (`df37e731`): 2 762 102 bytes
+///   (+23 688 sobre os 2 738 414 da linha de cima, das 2.0.3 a 2.0.6, que não
+///   rodaram o `pacote-web`). Esta linha dá **2 782 106** (+20 004, 0,72%
+///   sobre a 2.0.6). Comprimido nesta máquina, a 2.0.6 dá gzip -9 798 038 e
+///   brotli 11 583 815; esta, gzip -9 800 875 (+2 837) e brotli 11 586 929
+///   (+3 114). É o serde do protocolo 20 (`ChamadaNoutroAparelho`,
+///   `AparenciaPublica`, `AparenciaPublicaDefinida` e o vocabulário), o
+///   assento e o retrato da chamada noutro aparelho no `seele-sessao`, e a voz
+///   calada descontada da sequência (`seele-web/src/voz.rs`). Nenhum crate
+///   novo no grafo (`seele-proto`, `seele-sessao`, `seele-voz`). O perfil é
+///   o de sempre ([`PERFIL_DA_PAGINA`]: `opt-level="z"`, LTO, `strip`,
+///   `codegen-units=1`); o pacote nunca passou o `wasm-opt`, que não está
+///   instalado aqui, e o ganho dele não foi medido. O teto deixa a mesma
+///   folga relativa (0,24%), arredondada ao milhar para cima, e não autoriza
+///   o próximo crescimento sem nova medida. O download no aparelho não foi
+///   medido.
 ///
 /// Passar dele é a hora de medir de novo o que chega ao celular, e não de
 /// subir o número calado.
-pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_745_000;
+pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_789_000;
 
 /// **O teto do `.wasm` da conta** (`seele_web_conta.wasm`, a feature `conta`
 /// do `seele-web`; C4), em bytes, com o [`PERFIL_DA_PAGINA`].
@@ -961,7 +979,20 @@ pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_745_000;
 ///   cima, e não autoriza o próximo crescimento sem nova medida. Na mesma
 ///   rodada, a página (`seele_web.wasm`) deu 2 732 293 (gzip -9 790 450) e o
 ///   cego 522 153 (gzip -9 196 194), sob os tetos deles.
-pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 3_178_000;
+/// - **05/12/2026 (a 2.0.7, a mesma subida única da página), medido antes de
+///   subir, em `entrega/2.0.7`:** a conta **já passava do teto na 2.0.6**
+///   (`df37e731`): 3 192 339 bytes (+29 843 sobre os 3 162 496 da linha de
+///   cima). Esta linha dá **3 222 817** (+30 478, 0,95% sobre a 2.0.6).
+///   Comprimido nesta máquina, a 2.0.6 dá gzip -9 973 995 e brotli 11
+///   713 706; esta, gzip -9 979 565 (+5 570) e brotli 11 717 590 (+3 884). É
+///   o que a página da conta soma ao da página (acima) mais o item cifrado do
+///   Cloudflare nas listas (`seele-conta/src/listas.rs`, que a página lê para
+///   não o receber), a preferência dos efeitos dos outros e a espera longa
+///   (`api.rs`). Nenhum crate novo no grafo. O teto deixa a mesma folga
+///   relativa (0,46%), arredondada ao milhar para cima, e não autoriza o
+///   próximo crescimento sem nova medida. Na mesma rodada, o cego deu 523 022
+///   (teto 533 000) e a cifra 71 698 (teto 72 000: sobram 302 bytes).
+pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 3_238_000;
 
 /// A exportação que só o `.wasm` da conta tem.
 const EXPORTACAO_DA_CONTA: &str = "conta_operar";

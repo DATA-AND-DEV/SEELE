@@ -58,9 +58,9 @@ pub enum OrdemRecusada {
 impl std::fmt::Display for OrdemRecusada {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::Forma => "a ordem de aparência veio torta",
-            Self::NaoEODono => "a ordem de aparência não é do dono do servidor",
-            Self::Assinatura => "a assinatura da ordem de aparência não bate",
+            Self::Forma => "a ordem do dono veio torta",
+            Self::NaoEODono => "a ordem não é do dono do servidor",
+            Self::Assinatura => "a assinatura da ordem não bate",
         })
     }
 }
@@ -110,6 +110,21 @@ pub fn mensagem(ordem: &Value, id: &IdDoServidor) -> Result<Vec<u8>, OrdemRecusa
 ///
 /// A [`OrdemRecusada`].
 pub fn conferir(ordem: &Value, id: &IdDoServidor, dono: &[u8; 32]) -> Result<(), OrdemRecusada> {
+    conferir_assinatura(ordem, dono, &mensagem(ordem, id)?)
+}
+
+/// A prova de dono de uma ordem do painel: a `chave_publica` é a do `dono` e
+/// a `assinatura` (base64url) bate com a `mensagem` já refeita. Serve à
+/// aparência e aos MODs ([`crate::mods_do_dono`]).
+///
+/// # Errors
+///
+/// A [`OrdemRecusada`].
+pub fn conferir_assinatura(
+    ordem: &Value,
+    dono: &[u8; 32],
+    mensagem: &[u8],
+) -> Result<(), OrdemRecusada> {
     let chave: [u8; 32] = URL_SAFE_NO_PAD
         .decode(texto(ordem, "chave_publica")?.trim_end_matches('='))
         .ok()
@@ -125,7 +140,7 @@ pub fn conferir(ordem: &Value, id: &IdDoServidor, dono: &[u8; 32]) -> Result<(),
         .ok_or(OrdemRecusada::Forma)?;
     let chave = VerifyingKey::from_bytes(&chave).map_err(|_| OrdemRecusada::Assinatura)?;
     chave
-        .verify_strict(&mensagem(ordem, id)?, &Signature::from_bytes(&assinatura))
+        .verify_strict(mensagem, &Signature::from_bytes(&assinatura))
         .map_err(|_| OrdemRecusada::Assinatura)
 }
 

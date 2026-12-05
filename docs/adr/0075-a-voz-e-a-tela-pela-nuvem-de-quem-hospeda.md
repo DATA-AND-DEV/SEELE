@@ -168,7 +168,11 @@ A Cloudflare só assina uma faixa que já tem pacotes (achado 3 da prova). Com o
 portão da voz fechado, o app e a página mandam um quadro Opus mínimo (só o
 TOC, 1 byte antes da cifra) a cada 200 ms (`INTERVALO_DA_VOZ_CALADA_MS`);
 quem ouve ignora, para «quem fala» e para o nível, uma carga decifrada de até
-2 bytes (decisão do coordenador, 02/12/2026). Eram 400 ms, o intervalo do DTX;
+2 bytes (decisão do coordenador, 02/12/2026). **Ela gastou um número de
+sequência do RTP**, e quem a ignora desconta esse número da voz que vem depois
+(o app, a página e a ponte): uma lacuna de sequência é perda (M1.9), e sem o
+desconto cada pausa de quem fala ia ao relato de recepção como a internet ruim
+de quem ouvia (relato de 05/12/2026). Eram 400 ms, o intervalo do DTX;
 caiu para 200 ms porque com o limiar de queda de 800 ms (abaixo) um único
 pacote perdido já fazia uma queda falsa, e a 200 ms são precisos quatro
 seguidos (~1 em um milhão a 3% de perda).
@@ -225,7 +229,7 @@ eles assistem. Decifra com a chave do grupo e entrega pelo caminho de hoje:
 
 - a voz vai à sala de voz (`VoiceRoomCommand::VozDaPonte`) como datagrama de
   hoje, com o `ssrc` de quem fala, **só aos antigos** daquela sala; a voz
-  calada (até 2 bytes) não vai;
+  calada (até 2 bytes) não vai, e a sequência desconta as caladas (acima);
 - a tela vai à entrada da transmissão que a sessão de quem transmite abriu
   com o `TelaPorMidia` dela (`EntradaPorMidia::da_nuvem`), e dali à sala
   como qualquer transmissão (canal `u` ou mídia RTP de quem assiste); o

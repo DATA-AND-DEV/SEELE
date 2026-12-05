@@ -20,6 +20,13 @@
 #
 # Sem ela sai o `.dmg` de sempre, para baixar à mão.
 # `docs/assinatura-e-atualizacao.md` diz de onde a chave vem.
+#
+# O `.app` sai assinado com o certificado «SEELE Assinatura» quando ele está no
+# chaveiro desta máquina (ou com a identidade de `APPLE_SIGNING_IDENTITY`), e
+# ad-hoc, com um AVISO em negrito, quando não está. É o que faz a permissão de
+# gravar a tela atravessar as atualizações: `empacotar/assinatura-do-mac.sh`
+# diz por quê, e `empacotar/certificado/criar-certificado-seele.zsh` cria o
+# certificado, uma vez, sem custo.
 
 set -eu
 
@@ -37,6 +44,22 @@ fi
 
 RAIZ="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 cd "$RAIZ"
+. "$RAIZ/empacotar/assinatura-do-mac.sh"
+
+# A identidade **antes** de qualquer compilação: uma variável que nomeia uma
+# identidade que não existe para aqui, e não depois de vinte minutos de build.
+if ! IDENTIDADE_DO_MAC=$(escolher_identidade_do_mac); then
+    echo "APPLE_SIGNING_IDENTITY=«${APPLE_SIGNING_IDENTITY}» não está em nenhum chaveiro desta máquina." >&2
+    echo "Confira com: security find-identity -p codesigning" >&2
+    echo "Ou tire a variável para usar «${IDENTIDADE_DO_MAC_PADRAO}» (ou ad-hoc, sem ele)." >&2
+    exit 1
+fi
+export IDENTIDADE_DO_MAC
+if [ "$IDENTIDADE_DO_MAC" = "-" ]; then
+    aviso_ad_hoc_do_mac
+else
+    echo "→ o .app será assinado com «${IDENTIDADE_DO_MAC}»"
+fi
 
 ALVO="$(rustc -vV | sed -n 's/^host: //p')"
 echo "→ alvo desta máquina: $ALVO"
@@ -84,6 +107,14 @@ elif privada or publica:
         print("→   export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=…")
     print("→ Este .dmg funciona normal; ele só não serve de origem para atualização.")
 
+# A identidade escolhida acima (`assinatura-do-mac.sh`). Escrita no arquivo, e
+# não só na variável de ambiente, pelo mesmo motivo do `release.yml`:
+# explícito não tem precedência para errar. Com `-` fica o ad-hoc que já está
+# no arquivo.
+identidade = os.environ.get("IDENTIDADE_DO_MAC", "-")
+if identidade != "-":
+    config["bundle"].setdefault("macOS", {})["signingIdentity"] = identidade
+
 caminho.write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n")
 print("→ versão gravada:", config["version"])
 PY
@@ -110,11 +141,13 @@ if ! command -v cargo-tauri >/dev/null 2>&1; then
     cargo install tauri-cli --version "^2" --locked
 fi
 
-# `signingIdentity: "-"` já está no `tauri.conf.json`: é assinatura ad-hoc, que
+# `signingIdentity: "-"` está no `tauri.conf.json`: é assinatura ad-hoc, que
 # não vale para o Gatekeeper — só a notarização vale — mas **é o que faz a
-# permissão de microfone grudar**. Sem assinatura de bundle o macOS não tem a
-# que identidade prender a autorização, e pergunta de novo a cada abertura sem
-# nunca lembrar.
+# permissão de microfone grudar** dentro de uma versão. Sem assinatura de bundle
+# o macOS não tem a que identidade prender a autorização, e pergunta de novo a
+# cada abertura sem nunca lembrar. Entre versões o ad-hoc não basta (o
+# requisito é o hash do código), e por isso, quando há o certificado, a
+# identidade dele entra no lugar do `-` (ver o começo deste arquivo).
 #
 # `app,dmg` e não só `dmg`, pela mesma razão do workflow: o `.app` sempre é
 # construído — o `.dmg` é uma imagem com ele dentro —, mas pedi-lo por nome é o
@@ -123,7 +156,19 @@ echo "→ empacotando o .dmg"
 # A mesma versão que foi para o seeled, e pelo mesmo motivo: o `Hello` do
 # cliente se apresenta com ela. Sem isto o app empacotado aqui diria
 # "connection/local" — ver `quem_sou_eu` em seele-core/src/client.rs.
+if [ "$IDENTIDADE_DO_MAC" != "-" ]; then
+    APPLE_SIGNING_IDENTITY="$IDENTIDADE_DO_MAC"
+    export APPLE_SIGNING_IDENTITY
+fi
 (cd apps/seele-app && SEELE_VERSAO="$VERSAO" cargo tauri build --config tauri.release.conf.json --bundles app,dmg)
+
+# A assinatura que saiu, conferida antes de qualquer coisa ir para entrega/: o
+# requisito designado do app (identificador + certificado) e o `seeled` de
+# dentro com o mesmo certificado. Um pacote assinado errado é o defeito do
+# relato de volta, e ele só aparece depois da atualização, na máquina de quem
+# usa.
+echo "→ conferindo a assinatura do .app"
+conferir_assinatura_do_mac "$RAIZ/target/release/bundle/macos/SEELE.app" "$IDENTIDADE_DO_MAC"
 
 DESTINO=entrega
 mkdir -p "$DESTINO"
@@ -193,6 +238,10 @@ echo "--- entrega ---"
 (cd "$DESTINO" && shasum -a 256 *)
 echo
 echo "Este .dmg roda só em $ALVO. Para Mac Intel, o workflow é o caminho."
+if [ "$IDENTIDADE_DO_MAC" = "-" ]; then
+    echo
+    aviso_ad_hoc_do_mac
+fi
 if [ -n "$tarball" ]; then
     echo
     echo "Depois de reunir os três sistemas em entrega/, monte o manifesto:"

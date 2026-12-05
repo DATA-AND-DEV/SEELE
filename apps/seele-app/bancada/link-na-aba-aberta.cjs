@@ -31,7 +31,10 @@ const {origemDoProduto} = require('./origem-do-produto.cjs');
       await page.waitForFunction(() => typeof identidadeDaPagina === 'function');
       await page.evaluate(async () => { await identidadeDaPagina(); window.entradas = []; const original = invocarNaPonte; invocarNaPonte = async (comando, args) => { if (comando !== 'connect') return original(comando, args); entradas.push({ endereco: args.alvo.endereco, apelido: args.nickname, token: args.joinSecret }); throw { Refused: { reason: 'AdmissionPending' } }; }; });
       const consentimento = async n => {
-        if (celular) await page.locator('#cel-entrada-titulo').filter({ hasText: `192.0.2.${n}:8383` }).waitFor();
+        // O endereço mora em «Detalhes técnicos» desde a 2.0.7 (design-celular:
+        // o título do convite é o servidor, não o endereço).
+        if (celular) await page.waitForFunction((alvo) => document.querySelector('.cel-entrada .cel-entrada-detalhes')?.textContent.includes(alvo)
+          && document.getElementById('cel-entrada-titulo')?.checkVisibility(), `192.0.2.${n}:8383`, { timeout: 5000 });
         else {
           await page.locator('#servidores').waitFor({ state: 'visible' });
           await page.waitForFunction(n => document.getElementById('servidores-endereco').value === `192.0.2.${n}:8383`, n);

@@ -89,7 +89,51 @@ struct Ponte {
     /// As faixas de vídeo em que um quadro se perdeu (não decifrou): o
     /// próximo vai como não contíguo, e a entrada espera a chave.
     perdidas: HashSet<String>,
+    /// As vozes caladas que cada faixa de voz já trouxe: ver [`CaladasDaVoz`].
+    caladas: CaladasDaVoz,
     canais: HashMap<VoiceRoomId, mpsc::Sender<VoiceRoomCommand>>,
+}
+
+/// **A voz calada gasta um número de sequência do RTP**, e não vai à sala:
+/// quem fala pela nuvem a manda a cada 200 ms com o portão fechado
+/// (`seele_proto::nuvem::INTERVALO_DA_VOZ_CALADA_MS`). A sequência que vai ao
+/// datagrama é a do RTP menos as caladas que vieram antes, por faixa — a
+/// mesma conta do app (`seele_core::nuvem::membro::sequencia_da_voz`), que
+/// este crate não pode ver (ADR 0002).
+///
+/// Sem o desconto, cada pausa de quem fala abria no buffer de jitter do membro
+/// antigo uma lacuna, que é perda (M1.9), e o relato de recepção dele levava
+/// a este servidor uma perda que não houve: o sinal dele caía num caminho
+/// limpo (relato de 05/12/2026).
+#[derive(Debug, Default)]
+struct CaladasDaVoz(HashMap<String, u64>);
+
+impl CaladasDaVoz {
+    /// Uma voz calada chegou pela faixa `mid`.
+    fn calou(&mut self, mid: &str) {
+        let caladas = self.0.entry(mid.to_owned()).or_insert(0);
+        *caladas = caladas.wrapping_add(1);
+    }
+
+    /// A sequência do datagrama de uma voz da faixa `mid` com esta sequência
+    /// (estendida) do RTP: os 16 bits de baixo, menos as caladas de antes.
+    fn sequencia(&self, mid: &str, rtp: u64) -> u16 {
+        let caladas = self.0.get(mid).copied().unwrap_or(0);
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a sequência do cabeçalho da voz é de 16 bits e dá a volta"
+        )]
+        let seq = rtp.wrapping_sub(caladas) as u16;
+        seq
+    }
+
+    fn esquecer(&mut self, mid: &str) {
+        self.0.remove(mid);
+    }
+
+    fn limpar(&mut self) {
+        self.0.clear();
+    }
 }
 
 async fn rodar(
@@ -102,6 +146,7 @@ async fn rodar(
         decifrador: Decifrador::default(),
         assinadas: HashMap::new(),
         perdidas: HashSet::new(),
+        caladas: CaladasDaVoz::default(),
         canais: HashMap::new(),
     };
     let mut conexao: Option<ConexaoDaNuvem> = None;
@@ -147,6 +192,7 @@ impl Ponte {
                     velha.remetente().fechar();
                 }
                 self.assinadas.clear();
+                self.caladas.limpar();
                 let nova = match ConexaoDaNuvem::abrir().await {
                     Ok(nova) => nova,
                     Err(erro) => {
@@ -195,6 +241,7 @@ impl Ponte {
                 for mid in &mids {
                     self.assinadas.remove(mid);
                     self.perdidas.remove(mid);
+                    self.caladas.esquecer(mid);
                 }
             }
             ServerMessage::NuvemDesligada { .. } => {
@@ -203,6 +250,7 @@ impl Ponte {
                 }
                 self.assinadas.clear();
                 self.perdidas.clear();
+                self.caladas.limpar();
             }
             _ => {}
         }
@@ -248,6 +296,7 @@ impl Ponte {
         match tipo {
             TipoDeFaixa::Voz => {
                 if e_voz_calada(&claro) {
+                    self.caladas.calou(mid);
                     return;
                 }
                 let Some((sala, para)) = self.partes.ouvintes.borrow().get(&pessoa).cloned() else {
@@ -263,12 +312,12 @@ impl Ponte {
                 };
                 // O relógio da voz é de 48 kHz e a sequência, estendida; o fio
                 // de hoje leva os 32 e os 16 bits de baixo, que voltam a zero
-                // como os de qualquer cliente.
+                // como os de qualquer cliente. A sequência desconta as caladas.
                 #[allow(clippy::cast_possible_truncation)]
                 let comando = VoiceRoomCommand::VozDaPonte {
                     from: pessoa,
                     para,
-                    seq: sequencia as u16,
+                    seq: self.caladas.sequencia(mid, sequencia),
                     timestamp: tempo as u32,
                     carga: claro,
                 };
@@ -296,5 +345,37 @@ impl Ponte {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::CaladasDaVoz;
+
+    /// **A pausa pela nuvem não é perda para o membro antigo.** Três caladas
+    /// no meio da fala, a sequência estendida passando da volta dos 16 bits:
+    /// a fala que volta segue sem lacuna; a perda de verdade continua sendo
+    /// lacuna; cada faixa conta as suas; e uma faixa fechada recomeça.
+    #[test]
+    fn a_voz_calada_nao_abre_lacuna_na_sequencia_da_ponte() {
+        let mut caladas = CaladasDaVoz::default();
+        assert_eq!(caladas.sequencia("0", 65_535), 65_535);
+        for _ in 0..3 {
+            caladas.calou("0");
+        }
+        // RTP 65 536..=65 538 foram as caladas; a fala volta no 65 539.
+        assert_eq!(caladas.sequencia("0", 65_539), 0);
+        assert_eq!(caladas.sequencia("0", 65_540), 1);
+        assert_eq!(
+            caladas.sequencia("0", 65_542),
+            3,
+            "a perda de verdade sumiu"
+        );
+        assert_eq!(caladas.sequencia("1", 10), 10, "as caladas de outra faixa");
+        caladas.esquecer("0");
+        assert_eq!(caladas.sequencia("0", 7), 7);
+        caladas.calou("1");
+        caladas.limpar();
+        assert_eq!(caladas.sequencia("1", 10), 10);
     }
 }

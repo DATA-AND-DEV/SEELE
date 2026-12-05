@@ -221,6 +221,14 @@ pub const fn desde(mensagem: &ServerMessage) -> u8 {
         // respostas só vão a quem pediu, e um par 18 nem tem como pedir.
         ServerMessage::ConjuntoDeModsDefinido { .. }
         | ServerMessage::ConjuntoDeModsRecusado { .. } => 19,
+        // Um lugar na chamada (protocolo 20): um par 19 tirado da chamada lê a
+        // frase num `Alert`, e o informado não recebe nada.
+        ServerMessage::ChamadaNoutroAparelho { .. } => 20,
+        // A aparência pública (ADR 0080): o 20. A resposta ao pedido sai antes
+        // de qualquer sessão, a quem a pediu; a escolha do dono, só a quem
+        // administra e negociou o 20.
+        ServerMessage::AparenciaPublica { .. }
+        | ServerMessage::AparenciaPublicaDefinida { .. } => 20,
     }
 }
 
@@ -368,6 +376,10 @@ pub const fn desde_do_cliente(mensagem: &ClientMessage) -> u8 {
         // diante de um servidor 18 não manda, e a tela diz que o servidor
         // precisa ser atualizado.
         ClientMessage::DefinirConjuntoDeMods { .. } => 19,
+        // A aparência pública (ADR 0080): o 20. O pedido é a conversa de antes
+        // da sessão, no lugar do `Hello`, e nunca passa por este portão numa
+        // sessão; esconder ou mostrar, só a um servidor 20.
+        ClientMessage::PedirAparencia { .. } | ClientMessage::DefinirAparenciaPublica { .. } => 20,
     }
 }
 

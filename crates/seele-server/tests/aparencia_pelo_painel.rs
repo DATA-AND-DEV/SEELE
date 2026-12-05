@@ -312,7 +312,9 @@ async fn a_ordem_do_painel_chega_a_quem_esta_conectado_na_hora() -> Result<()> {
         &ordem(DONA, ID, "Casa da Ana", Some(&icone), Some(&banner), "d1"),
     );
     // Um arquivo de outro tipo na caixa não é deste módulo: fica.
-    let de_mod = caixa.join("1-mod.ordem");
+    // Um tipo que ninguém lê (as de MODs, desde a 2.0.6, são da vigia
+    // também: `frota::mods`).
+    let de_mod = caixa.join("1-outra-coisa.ordem");
     std::fs::write(&de_mod, "de outro")?;
 
     // A vigia do próprio daemon (a cada 5 s) aplica, e todos ouvem.

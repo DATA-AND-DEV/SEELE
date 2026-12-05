@@ -620,7 +620,10 @@ async function quemAssiste(navegador, servidor, motor) {
     await new Promise((ok) => setTimeout(ok, 120));
   });
   visto = await ler();
-  assert.equal(visto.quem, "Câmera de Lia");
+  // A câmera de alguém no palco é o cartão dela (um cartão por pessoa, desde
+  // 05/12/2026): o rótulo à vista é o nome, como no Discord, e o tipo fica no
+  // título do palco, que o nomeia para o leitor de tela.
+  assert.equal(visto.quem, "Lia");
   assert.equal(visto.titulo, "Câmera");
   await captura(pagina, `camera-assistindo-camera-${motor}-1280x800`);
   // A de outra pessoa não é a minha: a prévia não aparece, e o palco arma o decodificador.

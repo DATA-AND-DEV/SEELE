@@ -241,6 +241,8 @@ function pintar(quadro) {
     if (tela.width !== quadro.displayWidth || tela.height !== quadro.displayHeight) {
       tela.width = quadro.displayWidth;
       tela.height = quadro.displayHeight;
+      // O palco em destaque toma a proporção do vídeo (`arrumarAGrade`).
+      if (typeof arrumarAGrade === "function") arrumarAGrade();
     }
     const pincel = tela.getContext("2d");
     if (pincel) pincel.drawImage(quadro, 0, 0);
@@ -773,6 +775,13 @@ function podarOPalco(carimbos) {
  */
 let noCinema = false;
 
+/**
+ * **O que vai para a tela inteira**: o canvas do palco (a imagem que chega) ou
+ * a prévia da própria câmera, que desde 05/12/2026 é um quadro dela na grade.
+ * O caminho marcado (`marcarCaminhoDoCinema`) sobe deste elemento.
+ */
+let alvoDoCinema = "palco-imagem";
+
 // O compartilhamento é decodificado no canvas. Só quando a pessoa pede tela
 // cheia, e o navegador oferece apenas fullscreen de vídeo, nasce esta cópia.
 // Ela não captura microfone/áudio nem altera a transmissão recebida.
@@ -793,6 +802,9 @@ function soltarVideoDaTelaCheia() {
 
 function prepararVideoDaTelaCheia() {
   if (videoDaTelaCheia) return videoDaTelaCheia;
+  // A cópia em `<video>` é do canvas: a câmera já é um vídeo, e sem a tela
+  // cheia genérica ela fica no corte da página.
+  if (alvoDoCinema !== "palco-imagem") return null;
   const canvas = $("palco-imagem");
   const video = document.createElement("video");
   if (!video.webkitEnterFullscreen || !canvas?.captureStream || !canvas.width || !canvas.height) return null;
@@ -889,7 +901,7 @@ for (const evento of ["fullscreenchange", "webkitfullscreenchange"]) {
  * regra de novo, e quebraria em silêncio.
  */
 function marcarCaminhoDoCinema(ligada) {
-  const imagem = $("palco-imagem");
+  const imagem = $(alvoDoCinema);
   if (!imagem) return;
   for (let no = imagem; no && no !== document.body; no = no.parentElement) {
     const pai = no.parentElement;
@@ -907,10 +919,21 @@ function marcarCaminhoDoCinema(ligada) {
   }
 }
 
-/** Entra ou sai da tela cheia, nos dois lados. */
-async function trocarCinema(ligada) {
+/**
+ * Entra ou sai da tela cheia, nos dois lados. `alvo` é o id do que vai para a
+ * tela inteira (`palco-imagem`, o padrão, ou `camera-previa`); na saída, é o
+ * que entrou.
+ */
+async function trocarCinema(ligada, alvo = "palco-imagem") {
   const minha = ++vezDoCinema;
   const mudou = noCinema !== ligada;
+  // Trocar de alvo com a tela cheia aberta desmarca o caminho do anterior.
+  if (ligada && noCinema && alvo !== alvoDoCinema) {
+    marcarCaminhoDoCinema(false);
+    alvoDoCinema = alvo;
+    marcarCaminhoDoCinema(true);
+  }
+  if (ligada && !noCinema) alvoDoCinema = alvo;
   noCinema = ligada;
   if (ligada) {
     document.body.dataset.cinema = "sim";
@@ -919,6 +942,8 @@ async function trocarCinema(ligada) {
     delete document.body.dataset.cinemaModo;
   }
   if (mudou) marcarCaminhoDoCinema(ligada);
+  if (ligada) document.body.dataset.cinemaAlvo = alvoDoCinema;
+  else delete document.body.dataset.cinemaAlvo;
   // No computador a cabeça do palco fica escondida durante o cinema, e este botão
   // é a saída. A casca móvel tem a dela (`celular-cinema.js`) e avisa por
   // `cinemaComSaidaPropria`: o desktop não lê a marca da casca, quem a lê é ela.
@@ -934,8 +959,10 @@ async function trocarCinema(ligada) {
       document.body.append(sair);
     } else if (!ligada) sair?.remove();
   }
-  const botao = $("palco-cheia");
-  if (botao) botao.textContent = ligada ? "Sair da tela cheia" : "Tela cheia";
+  const botao = $(alvoDoCinema === "camera-previa" ? "quadro-minha-camera-cheia" : "palco-cheia");
+  for (const outro of [$("palco-cheia"), $("quadro-minha-camera-cheia")]) {
+    if (outro) outro.textContent = ligada && outro === botao ? "Sair da tela cheia" : "Tela cheia";
+  }
   try {
     const resultado = await invoke("tela_cheia", { ligada });
     if (minha !== vezDoCinema) {
@@ -983,10 +1010,10 @@ function botaoDeCinema(temImagem) {
   // de quem transmitia foi reaberta duas vezes nos primeiros seis segundos).
   // Sair ali tirava da tela cheia quem só estava assistindo. A saída espera o
   // tempo de uma reabertura; se a imagem voltar, não acontece.
-  if (noCinema && saidaDoCinemaSemImagem === null) {
+  if (noCinema && alvoDoCinema === "palco-imagem" && saidaDoCinemaSemImagem === null) {
     saidaDoCinemaSemImagem = setTimeout(() => {
       saidaDoCinemaSemImagem = null;
-      if (noCinema && $("palco-cheia")?.hidden) {
+      if (noCinema && alvoDoCinema === "palco-imagem" && $("palco-cheia")?.hidden) {
         trocarCinema(false).catch((falha) => console.warn("sair do cinema:", falha));
       }
     }, ESPERA_DA_REABERTURA_MS);
@@ -1002,12 +1029,20 @@ window.addEventListener("seele:parar-de-assistir", () => {
 });
 
 $("palco-cheia").addEventListener("click", () => {
-  trocarCinema(!noCinema).catch((falha) => console.warn("cinema:", falha));
+  trocarCinema(!noCinema, "palco-imagem").catch((falha) => console.warn("cinema:", falha));
 });
 
 // Duplo clique na imagem, que é o gesto que todo mundo já tem no dedo.
 $("palco-imagem").addEventListener("dblclick", () => {
-  trocarCinema(!noCinema).catch((falha) => console.warn("cinema:", falha));
+  trocarCinema(!noCinema, "palco-imagem").catch((falha) => console.warn("cinema:", falha));
+});
+
+// O mesmo para a própria câmera, no quadro dela.
+$("quadro-minha-camera-cheia")?.addEventListener("click", () => {
+  trocarCinema(!noCinema, "camera-previa").catch((falha) => console.warn("cinema:", falha));
+});
+$("camera-previa")?.addEventListener("dblclick", () => {
+  trocarCinema(!noCinema, "camera-previa").catch((falha) => console.warn("cinema:", falha));
 });
 
 // `Escape` sai, e **antes** de qualquer outro ouvinte de `Escape` desta janela:

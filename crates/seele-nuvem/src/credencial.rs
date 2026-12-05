@@ -128,6 +128,21 @@ impl CredencialDoSfu {
         })
     }
 
+    /// O App ID inteiro. Só para levar a credencial à conta SEELE da pessoa,
+    /// cifrada de ponta a ponta (`seele_core::relay_cloudflare`); a tela e o
+    /// registro usam [`Self::final_do_app`].
+    #[must_use]
+    pub fn app_id(&self) -> &str {
+        &self.app_id
+    }
+
+    /// O segredo. Só para levar a credencial à conta SEELE da pessoa, cifrada
+    /// de ponta a ponta; nunca para a tela nem para o registro.
+    #[must_use]
+    pub fn segredo(&self) -> &str {
+        &self.segredo
+    }
+
     /// Os quatro últimos caracteres do App ID, para a pessoa reconhecer qual
     /// app é. Nunca o App ID inteiro.
     #[must_use]

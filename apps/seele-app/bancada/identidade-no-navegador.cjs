@@ -46,6 +46,9 @@
 //     e é solta. E dois links abertos fora de ordem: o token do segundo não vai
 //     ao servidor do primeiro; nem o servidor deste aparelho, procurado no
 //     banco enquanto um link abre, entra no lugar dele.
+// 13. **uma conta nova não entra sem nome** (05/12/2026): o apelido vazio ou
+//     em branco volta `pede-apelido`, nada chega ao servidor, e com um nome a
+//     mesma tentativa entra.
 //
 // Sai com 1 no primeiro caso que falhar, dizendo qual.
 
@@ -615,6 +618,28 @@ async function principal() {
       versao: "2.0",
       bilhete: null,
     };
+    // 13. (Por último entre os da mesma página: o servidor que ele guarda
+    // entraria na lista do caso 10.) Uma conta nova não entra sem nome (relato do dono em 05/12/2026: quem
+    // entrou pelo link no navegador do celular com o campo vazio apareceu sem
+    // nome para todo mundo). A tentativa fica aberta, nada chega ao servidor,
+    // e com um nome ela entra.
+    const semNome = await rodar(async (l) => {
+      window.servidor.roteiro = ["ok"];
+      const identidade = await window.criar();
+      await identidade.abrir(l);
+      const vazio = await identidade.entrar("");
+      const branco = await identidade.entrar("   ");
+      const antes = window.servidor.entradas.length;
+      const comNome = await identidade.entrar("lia");
+      return { vazio, branco, antes, comNome };
+    // Um servidor que este aparelho nunca viu: o conhecido pode voltar sem
+    // nome (o servidor mantém o da conta).
+    }, link({ fp: "13".repeat(32) }));
+    const hellosSemNome = await rodar(() => window.servidor.entradas.splice(0));
+    confere("13", semNome.vazio.erro === "pede-apelido" && semNome.branco.erro === "pede-apelido", `o apelido vazio entrou: ${JSON.stringify(semNome)}`);
+    confere("13", semNome.antes === 0, `o apelido vazio chegou ao servidor: ${semNome.antes} entrada(s)`);
+    confere("13", semNome.comNome.ok === true && hellosSemNome.length === 1 && hellosSemNome[0].apelido === "lia" && hellosSemNome[0].token === TOKEN, `com o nome, a entrada: ${JSON.stringify({ comNome: semNome.comNome, hellosSemNome })}`);
+
     for (const [casca, esperado, opcoes] of [
       ["celular", "numa-aba", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }],
       ["larga", "pronto", { viewport: { width: 1280, height: 860 } }],

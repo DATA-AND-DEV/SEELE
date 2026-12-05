@@ -1063,3 +1063,228 @@ async fn um_par_18_entra_e_nao_muda_nada() {
         .pacote_de(&o_jogo().hash)
         .exists());
 }
+
+// ---------------------------------------------------------------------------
+// Pelo painel (2.0.6): a ordem `*-mod.ordem` da caixa `ordens-do-dono/`
+// ---------------------------------------------------------------------------
+
+/// O identificador do servidor na frota, que entra na mensagem assinada.
+const ID_NA_FROTA: &str = "0123456789abcdef0123456789abcdef";
+
+/// A ordem de MODs como o painel a assina (`pedirMods` do `painel.ts`): a
+/// mensagem refeita aqui à mão, sem o código do servidor.
+fn ordem_de_mods(semente: u8, id: &str, ligados: &[ModDoConjunto], base: &str) -> String {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine as _;
+    use sha2::{Digest as _, Sha256};
+    let resumo = |s: &str| {
+        Sha256::digest(s.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    let mut corpo = format!("{id}\n{base}\n{}\n", ligados.len());
+    for l in ligados {
+        corpo.push_str(&format!("{}\n{}\n{}\n", l.id, l.versao, l.hash));
+    }
+    let desafio = format!("desafio-{}", resumo(&corpo));
+    let mensagem = format!(
+        "SEELE-CONTA-v1\nmods-do-servidor\n{desafio}\n{}",
+        resumo(&corpo)
+    );
+    serde_json::json!({
+        "ligados": ligados,
+        "base": base,
+        "chave_publica": URL_SAFE_NO_PAD.encode(assinante(semente).verifying_key().as_bytes()),
+        "desafio": desafio,
+        "assinatura": URL_SAFE_NO_PAD.encode(assinante(semente).sign(mensagem.as_bytes()).to_bytes()),
+    })
+    .to_string()
+}
+
+/// Deixa a ordem na caixa, com o nome que o agente dá.
+fn na_caixa(caixa: &Path, carimbo: u128, ordem: &str) -> std::path::PathBuf {
+    std::fs::create_dir_all(caixa).unwrap();
+    let arquivo = caixa.join(format!("{carimbo}-mod.ordem"));
+    std::fs::write(&arquivo, ordem).unwrap();
+    arquivo
+}
+
+async fn uma_volta(casa: &Casa, caixa: &Path) -> Vec<seele_server::frota::mods::Desfecho> {
+    seele_server::frota::mods::processar_a_caixa(
+        casa.daemon.server(),
+        caixa,
+        ID_NA_FROTA,
+        &impressao(DONO),
+    )
+    .await
+    .into_iter()
+    .map(|(_, d)| d)
+    .collect()
+}
+
+async fn resumo(casa: &Casa) -> serde_json::Value {
+    let banco = casa.daemon.server().persistence.lock().await;
+    seele_server::frota::mods::resumo_em_json(&banco).unwrap()
+}
+
+/// **O dono instala e remove pelo painel**, pelo mesmo caminho do fio: o
+/// catálogo assinado, o hash, o cache pelo hash e o banco numa transação. A
+/// mesma ordem de novo não faz nada, e o `seeled mods` diz o que vale.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pelo_painel_o_dono_instala_e_remove_e_a_repetida_nao_faz_nada() {
+    use seele_server::frota::mods::{Desfecho, Recusa};
+    let catalogo = catalogo_local(&[o_jogo()], &[]).await;
+    let casa = subir(true, true, catalogo.fonte()).await;
+    let caixa = casa._pasta.path().join("ordens-do-dono");
+    let antes = identidade(&casa).await;
+
+    let instalar = ordem_de_mods(DONO, ID_NA_FROTA, &[pedido(&o_jogo())], &antes);
+    let arquivo = na_caixa(&caixa, 1, &instalar);
+    let desfechos = uma_volta(&casa, &caixa).await;
+    let nova = identidade(&casa).await;
+    assert_eq!(desfechos, vec![Desfecho::Aplicada(nova.clone())]);
+    assert_ne!(nova, antes);
+    assert!(!arquivo.exists(), "a ordem aplicada ficou na caixa");
+    assert_eq!(
+        ligados(&casa).await,
+        vec![("prova/jogo".to_owned(), o_jogo().hash)]
+    );
+    let lido = resumo(&casa).await;
+    assert_eq!(lido["identidade"], nova.as_str());
+    assert_eq!(
+        lido["ligados"],
+        serde_json::json!([{"id": "prova/jogo", "versao": "1.1.0", "hash": o_jogo().hash}])
+    );
+    assert_eq!(lido["ultima_ordem"]["resultado"], "aplicada");
+    assert!(lido["ultima_ordem"].get("motivo").is_none());
+
+    // A mesma ordem de novo: repetida, nada muda.
+    na_caixa(&caixa, 2, &instalar);
+    assert_eq!(
+        uma_volta(&casa, &caixa).await,
+        vec![Desfecho::Descartada(Recusa::Repetida)]
+    );
+    assert_eq!(identidade(&casa).await, nova);
+
+    // Remover, com o catálogo trocado por lixo: tirar não depende dele.
+    catalogo.trocar("/catalogo.json", b"lixo".to_vec());
+    na_caixa(&caixa, 3, &ordem_de_mods(DONO, ID_NA_FROTA, &[], &nova));
+    let desfechos = uma_volta(&casa, &caixa).await;
+    assert!(
+        matches!(desfechos.as_slice(), [Desfecho::Aplicada(_)]),
+        "{desfechos:?}"
+    );
+    assert!(ligados(&casa).await.is_empty());
+    assert_eq!(resumo(&casa).await["ligados"], serde_json::json!([]));
+}
+
+/// **As recusas, com o motivo e nada pela metade**: o catálogo fora do ar, a
+/// base velha, a ordem de outra chave, a de outro servidor, e de duas na
+/// caixa só a mais nova vale.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pelo_painel_as_recusas_dizem_o_motivo_e_nada_muda() {
+    use seele_server::frota::mods::{Desfecho, Recusa};
+    let casa = subir(true, true, catalogo_fora_do_ar()).await;
+    let caixa = casa._pasta.path().join("ordens-do-dono");
+
+    // O catálogo fora: recusa com o motivo e o MOD, anotada para o painel.
+    na_caixa(
+        &caixa,
+        1,
+        &ordem_de_mods(DONO, ID_NA_FROTA, &[pedido(&o_jogo())], ""),
+    );
+    assert_eq!(
+        uma_volta(&casa, &caixa).await,
+        vec![Desfecho::Descartada(Recusa::Conjunto(
+            RecusaDoConjunto::CatalogoForaDoAr,
+            "prova/jogo".into()
+        ))]
+    );
+    let lido = resumo(&casa).await;
+    assert_eq!(lido["ultima_ordem"]["resultado"], "recusada");
+    assert_eq!(lido["ultima_ordem"]["motivo"], "catalogo_fora_do_ar");
+    assert_eq!(lido["ultima_ordem"]["mod_id"], "prova/jogo");
+    assert!(ligados(&casa).await.is_empty());
+    assert!(!casa
+        .raizes
+        .as_ref()
+        .unwrap()
+        .pacote_de(&o_jogo().hash)
+        .exists());
+
+    // A base velha: o conjunto mudou desde que o painel o leu.
+    na_caixa(
+        &caixa,
+        2,
+        &ordem_de_mods(DONO, ID_NA_FROTA, &[], &"e".repeat(64)),
+    );
+    assert_eq!(
+        uma_volta(&casa, &caixa).await,
+        vec![Desfecho::Descartada(Recusa::Conjunto(
+            RecusaDoConjunto::ConjuntoMudou,
+            String::new()
+        ))]
+    );
+    assert_eq!(
+        resumo(&casa).await["ultima_ordem"]["motivo"],
+        "conjunto_mudou"
+    );
+
+    // De outra chave, ou de outro servidor: descartadas, e não anotadas (não
+    // são ordens do dono deste servidor).
+    let anotada = resumo(&casa).await["ultima_ordem"].clone();
+    na_caixa(&caixa, 3, &ordem_de_mods(OUTRA, ID_NA_FROTA, &[], ""));
+    assert_eq!(
+        uma_volta(&casa, &caixa).await,
+        vec![Desfecho::Descartada(Recusa::NaoEODono)]
+    );
+    na_caixa(&caixa, 4, &ordem_de_mods(DONO, &"f".repeat(32), &[], ""));
+    assert_eq!(
+        uma_volta(&casa, &caixa).await,
+        vec![Desfecho::Descartada(Recusa::Assinatura)]
+    );
+    assert_eq!(resumo(&casa).await["ultima_ordem"], anotada);
+
+    // Duas na caixa: a mais velha sai vencida, a mais nova vale.
+    let velha = na_caixa(
+        &caixa,
+        5,
+        &ordem_de_mods(DONO, ID_NA_FROTA, &[pedido(&o_jogo())], ""),
+    );
+    na_caixa(&caixa, 6, &ordem_de_mods(DONO, ID_NA_FROTA, &[], ""));
+    let desfechos = uma_volta(&casa, &caixa).await;
+    assert_eq!(desfechos[0], Desfecho::Descartada(Recusa::Vencida));
+    assert!(
+        matches!(desfechos[1], Desfecho::Aplicada(_)),
+        "{desfechos:?}"
+    );
+    assert!(!velha.exists());
+    // E os arquivos de aparência ficam onde estão.
+    let aparencia = caixa.join("7-aparencia.ordem");
+    std::fs::write(&aparencia, "{}").unwrap();
+    assert!(uma_volta(&casa, &caixa).await.is_empty());
+    assert!(aparencia.exists());
+}
+
+/// **Sem `--mods`** a ordem é recusada com `sem_mods`, e o painel sabe.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pelo_painel_sem_a_pasta_dos_mods_a_recusa_e_sem_mods() {
+    use seele_server::frota::mods::{Desfecho, Recusa};
+    let catalogo = catalogo_local(&[o_jogo()], &[]).await;
+    let casa = subir(true, false, catalogo.fonte()).await;
+    let caixa = casa._pasta.path().join("ordens-do-dono");
+    na_caixa(
+        &caixa,
+        1,
+        &ordem_de_mods(DONO, ID_NA_FROTA, &[pedido(&o_jogo())], ""),
+    );
+    assert_eq!(
+        uma_volta(&casa, &caixa).await,
+        vec![Desfecho::Descartada(Recusa::Conjunto(
+            RecusaDoConjunto::SemMods,
+            String::new()
+        ))]
+    );
+    assert_eq!(resumo(&casa).await["ultima_ordem"]["motivo"], "sem_mods");
+}

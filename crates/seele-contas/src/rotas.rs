@@ -11,7 +11,7 @@ use crate::http::{Pedido, Resposta};
 use crate::servico::{
     enfileirar, Servico, PRAZO_DA_CONFIRMACAO, PRAZO_DA_SESSAO, PRAZO_DO_DESAFIO,
 };
-use crate::{beta, cripto, interno, limites, plataforma};
+use crate::{beta, cripto, efeitos, interno, limites, plataforma};
 
 /// O resultado de uma rota: a resposta de sucesso ou a de erro.
 pub(crate) type Saida = Result<Resposta, Resposta>;
@@ -51,6 +51,7 @@ pub(crate) fn atender(servico: &Servico, pedido: &Pedido) -> Resposta {
         // a rota interna da frota têm os roteadores delas.
         _ => plataforma::atender(servico, pedido)
             .or_else(|| beta::atender(servico, pedido))
+            .or_else(|| efeitos::atender(servico, pedido))
             .or_else(|| interno::atender(servico, pedido))
             .unwrap_or_else(|| Err(Resposta::erro(404, "nao_encontrado"))),
     };
@@ -493,12 +494,23 @@ pub(crate) struct Sessao {
 
 /// A sessão do `Authorization: Bearer`, dada por vista agora; sem ela, 401.
 pub(crate) fn sessao(servico: &Servico, pedido: &Pedido) -> Result<Sessao, Resposta> {
-    limitar_ip(
+    sessao_com_limite(
         servico,
         pedido,
         "sessao",
         servico.config.limites.sessao_por_ip,
-    )?;
+    )
+}
+
+/// [`sessao`], contando o pedido noutra chave de limite por IP (a espera
+/// longa, `crate::eventos`, tem a dela).
+pub(crate) fn sessao_com_limite(
+    servico: &Servico,
+    pedido: &Pedido,
+    chave_do_limite: &str,
+    maximo: u32,
+) -> Result<Sessao, Resposta> {
+    limitar_ip(servico, pedido, chave_do_limite, maximo)?;
     let nao = || Resposta::erro(401, "nao_autorizado");
     let token = pedido
         .sessao
@@ -914,6 +926,7 @@ fn gravar_listas(servico: &Servico, pedido: &Pedido) -> Saida {
     )
     .map_err(interno)?;
     tx.commit().map_err(interno)?;
+    servico.sinos.tocar(&s.chave_publica);
     ok(json!({ "versao": versao, "itens": gravados }))
 }
 
@@ -1131,5 +1144,7 @@ fn apagar_conta(servico: &Servico, pedido: &Pedido) -> Saida {
     )
     .map_err(interno)?;
     tx.commit().map_err(interno)?;
+    // Quem esperava esta conta acorda e recebe 401: ela não existe mais.
+    servico.sinos.tocar(&a.chave_publica);
     ok(json!({}))
 }

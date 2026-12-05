@@ -29,7 +29,7 @@ use tokio::net::TcpListener;
 use crate::http::{corpo_json, Pedido, Resposta};
 use crate::ordens::{
     BytesDaImagem, Carga, EstadoNoHost, IdDoServidor, Ordem, Registro, RespostaDoAgente,
-    ResumoDaAparencia, ServidorNoHost, TETO_DA_ORDEM_DO_DONO, TETO_DO_ROTULO,
+    ResumoDaAparencia, ResumoDosMods, ServidorNoHost, TETO_DA_ORDEM_DO_DONO, TETO_DO_ROTULO,
 };
 use crate::tls::{self, Alfinete, Identidade};
 use executor::{Criacao, Executor};
@@ -140,16 +140,18 @@ pub struct Agente<E: Executor> {
     /// O relógio da banda e do tráfego do mês: o do sistema, ou um de teste
     /// ([`Agente::usar_relogio`]).
     relogio: Mutex<Option<crate::controlador::Relogio>>,
-    /// A aparência lida de cada servidor e o carimbo do banco de quando foi
-    /// lida: o `seeled aparencia` só roda de novo quando o banco muda.
+    /// A aparência e os MODs lidos de cada servidor e o carimbo do banco de
+    /// quando foram lidos: o `seeled aparencia` e o `seeled mods` só rodam de
+    /// novo quando o banco muda.
     aparencias: Mutex<std::collections::HashMap<IdDoServidor, AparenciaLida>>,
 }
 
-/// A aparência de um servidor, como foi lida da última vez.
+/// A aparência e os MODs de um servidor, como foram lidos da última vez.
 #[derive(Debug, Clone)]
 struct AparenciaLida {
     carimbo: Option<std::time::SystemTime>,
     resumo: Option<ResumoDaAparencia>,
+    mods: Option<ResumoDosMods>,
 }
 
 impl<E: Executor> std::fmt::Debug for Agente<E> {
@@ -318,18 +320,24 @@ impl<E: Executor> Agente<E> {
             eprintln!("seele-frota-agente: o estado não foi gravado: {erro}");
         }
         drop(e);
-        // A aparência depois de soltar o estado: o `seeled aparencia` não
+        // A aparência e os MODs depois de soltar o estado: o `seeled` não
         // segura as ordens.
         for s in &mut lista {
-            s.aparencia = self.aparencia_de(&s.id);
+            let (aparencia, mods) = self.aparencia_de(&s.id);
+            s.aparencia = aparencia;
+            s.mods = mods;
         }
         lista
     }
 
-    /// A aparência de um servidor: a lida da última vez, se o banco não mudou
-    /// desde então; senão, o `seeled aparencia --json` de novo. Se a leitura
-    /// falha, fica a anterior.
-    fn aparencia_de(&self, id: &IdDoServidor) -> Option<ResumoDaAparencia> {
+    /// A aparência e os MODs de um servidor: os lidos da última vez, se o
+    /// banco não mudou desde então; senão, o `seeled aparencia --json` e o
+    /// `seeled mods --json` de novo. Se uma leitura falha, fica a anterior
+    /// dela, e o carimbo não é guardado (relê no próximo passo).
+    fn aparencia_de(
+        &self,
+        id: &IdDoServidor,
+    ) -> (Option<ResumoDaAparencia>, Option<ResumoDosMods>) {
         let carimbo = self.executor.carimbo_do_banco(id);
         let anterior = self
             .aparencias
@@ -339,28 +347,32 @@ impl<E: Executor> Agente<E> {
             .cloned();
         if let Some(lida) = &anterior {
             if carimbo.is_some() && lida.carimbo == carimbo {
-                return lida.resumo.clone();
+                return (lida.resumo.clone(), lida.mods.clone());
             }
         }
-        match self.executor.aparencia(id) {
-            Ok(resumo) => {
-                self.aparencias
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .insert(
-                        id.clone(),
-                        AparenciaLida {
-                            carimbo,
-                            resumo: resumo.clone(),
-                        },
-                    );
-                resumo
-            }
-            Err(erro) => {
-                eprintln!("seele-frota-agente: a aparência de {id} não se leu: {erro}");
-                anterior.and_then(|lida| lida.resumo)
-            }
-        }
+        let mut leu = true;
+        let resumo = self.executor.aparencia(id).unwrap_or_else(|erro| {
+            eprintln!("seele-frota-agente: a aparência de {id} não se leu: {erro}");
+            leu = false;
+            anterior.as_ref().and_then(|lida| lida.resumo.clone())
+        });
+        let mods = self.executor.mods(id).unwrap_or_else(|erro| {
+            eprintln!("seele-frota-agente: os MODs de {id} não se leram: {erro}");
+            leu = false;
+            anterior.as_ref().and_then(|lida| lida.mods.clone())
+        });
+        self.aparencias
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(
+                id.clone(),
+                AparenciaLida {
+                    carimbo: if leu { carimbo } else { None },
+                    resumo: resumo.clone(),
+                    mods: mods.clone(),
+                },
+            );
+        (resumo, mods)
     }
 
     /// Os bytes de uma imagem atual da aparência de `id`. Bloqueia (roda o
@@ -461,6 +473,7 @@ impl<E: Executor> Agente<E> {
                         trafego_do_mes: 0,
                         teto_da_tela: false,
                         aparencia: None,
+                        mods: None,
                     },
                 );
                 RespostaDoAgente::Criado {

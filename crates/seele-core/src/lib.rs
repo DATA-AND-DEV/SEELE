@@ -26,6 +26,7 @@
 
 pub mod aceites;
 pub mod aceites_de_maquina;
+pub mod aparencia_publica;
 /// O aparelho de mentira do `seele-audio` (só de teste), para a casca o ver pela
 /// cadeia app -> ffi -> core -> audio. Só com o recurso; o `seele-audio` recusa
 /// compilá-lo num build otimizado.

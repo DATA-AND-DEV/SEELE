@@ -7703,10 +7703,14 @@ fn a_lista_de_banidos_e_de_quem_pode_banir_e_nunca_fica_muda() {
         tag_with_id(&read("ui/index.html"), "abrir-banidos").contains(" hidden"),
         "a porta dos banidos nasce à vista, antes de o retrato dizer quem pode banir"
     );
+    // O celular modera como o computador (design-celular, 05/12): a porta
+    // aparece lá também, e só quando o retrato a revela (`[hidden]` vence).
+    let css_do_celular = without_comments(&read("ui/celular-sessao.css"));
     assert!(
-        without_comments(&read("ui/celular-sessao.css"))
-            .contains(":root[data-casca=\"celular\"] .roster-banidos {\n  display: none;"),
-        "a porta dos banidos aparece no celular, onde moderar é pelo computador"
+        css_do_celular.contains(":root[data-casca=\"celular\"] .roster-banidos:not([hidden]) {")
+            && !css_do_celular
+                .contains(":root[data-casca=\"celular\"] .roster-banidos {\n  display: none;"),
+        "a porta dos banidos não aparece no celular para quem pode banir, ou aparece sem o retrato"
     );
 
     let abrir = body_of(&script, "async function abrirBanidos()");
@@ -10239,10 +10243,21 @@ fn the_reason_a_picture_was_not_drawn_is_written_where_it_can_be_seen() {
         "a preview that produced no picture writes no sentence into the block: \
          {desenho}"
     );
+    // Since 2.0.5 the whole card is redrawn (`desenharMensagens`), because an
+    // open picture changes the card's shape — the figure on top, OCULTAR beside
+    // SALVAR — and that shape belongs to `blocoDeAnexo`, which `desenhoDaPrevia`
+    // above still feeds.
     let ver = js_function(&read("ui/tela-sessao.js"), "async function verPrevia(");
     assert!(
-        ver.contains("replaceWith(") || ver.contains("append("),
+        ver.contains("replaceWith(")
+            || ver.contains("append(")
+            || ver.contains("desenharMensagens()"),
         "the drawing is never put into the page: {ver}"
+    );
+    let bloco = js_function(&read("ui/tela-sessao.js"), "function blocoDeAnexo(");
+    assert!(
+        bloco.contains("desenhoDaPrevia("),
+        "the card no longer draws the preview, so redrawing it shows nothing: {bloco}"
     );
 
     // And the region it lands in is not one of the clipped ones. Read as a
@@ -13489,7 +13504,15 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
     // `icone_animado_do_servidor`, a referência da versão animada do ícone (o
     // SHA-256 em hexadecimal, o tipo e o tamanho), na forma do banner. Os
     // bytes não vêm no retrato.
-    const CAMPOS_DO_SNAPSHOT: usize = 48;
+    // 49 em 05/12/2026 (protocolo 20, ADR 0080): `aparencia_publica`, um
+    // booleano que só quem administra recebe (se o servidor mostra o nome e
+    // as imagens a quem ainda não entrou). Nenhum segredo.
+    // 51 em 05/12/2026 (protocolo 20, um lugar na chamada):
+    // `chamada_noutro_aparelho`, a sala e o nome do tipo de aparelho («app no
+    // Mac», «navegador») em que a mesma conta está na chamada, e
+    // `chamada_tirada`, a sala de onde este aparelho foi tirado. Nenhuma
+    // chave, endereço ou identificador do outro aparelho.
+    const CAMPOS_DO_SNAPSHOT: usize = 51;
     let fora_da_leitura: Vec<&str> = retrato
         .lines()
         .map(str::trim)
@@ -23529,15 +23552,40 @@ fn o_fora_do_ar_mostra_so_o_nome_e_nunca_um_horario() {
         1,
         "a linha do FORA DO AR tem mais de um controle: ela abre a ficha, e só isso:\n{linha}"
     );
+    // **A foto e o nome exibido** (2.0.5, pedido do dono: «os perfis das
+    // pessoas devem ser possíveis de ver quando estão offline: os ícones
+    // delas, porque só aparece o nome»). O id escolhe também o quadrado da
+    // foto — `vestirAvatar`, a mesma precedência das linhas de quem está aqui,
+    // decoração para o leitor de tela — e o nome exibido do perfil
+    // (`nomeNaLinha`). Os dois, uma vez cada; nada de horário, estado ou MOD.
+    const A_FOTO: &str = "vestirAvatar(avatar, membro.id)";
+    const O_NOME_EXIBIDO: &str = "nomeNaLinha({ id: membro.id,";
+    assert_eq!(
+        linha.matches(A_FOTO).count(),
+        1,
+        "a linha do FORA DO AR não veste a foto do membro uma vez:\n{linha}"
+    );
+    assert_eq!(
+        linha.matches(O_NOME_EXIBIDO).count(),
+        1,
+        "a linha do FORA DO AR não lê o nome exibido uma vez:\n{linha}"
+    );
+    assert!(
+        linha.contains("avatar.setAttribute(\"aria-hidden\", \"true\")"),
+        "a foto da linha do FORA DO AR é lida pelo leitor de tela, que ouviria as iniciais antes do nome:\n{linha}"
+    );
     let sem_usos_internos = linha
         .replace("`membro:${membro.id}`", "")
         .replace("apelidoApresentado(membro.id, membro.nickname)", "")
-        .replace(ABRIR_A_FICHA, "");
+        .replace(ABRIR_A_FICHA, "")
+        .replace(A_FOTO, "")
+        .replace(O_NOME_EXIBIDO, "");
     assert!(
         !sem_usos_internos.contains("membro.id"),
         "o id só pode escolher a apresentação, a chave da linha e a ficha que ela abre, nunca o \
          texto:\n{linha}"
     );
+    let linha = linha.replace("\"pessoa-avatar membro-fora-do-ar-avatar\"", "");
     for proibido in [
         "Date",
         "at_seconds",
@@ -26611,7 +26659,8 @@ const identidadeFalsa = { ler: () => lido, abrir: async () => lido, entrar: asyn
 await entrada.usar(identidadeFalsa, { conhecidos: async () => [], entrarNoConhecido: null });
 await tick();
 const tela = boot.children[0], corpo = tela.children[1], pe = tela.children[2];
-const entrar = () => pe.children.find((b) => b && b.onclick && b.texto() === "Entrar");
+// Na espera, o ENTRAR vira ENTRAR AGORA (design-celular, t6f: o formulário sai e o botão bate de novo com o mesmo nome).
+const entrar = () => pe.children.find((b) => b && b.onclick && (b.texto() === "Entrar" || b.texto() === "Entrar agora"));
 confere("a entrada não mostra o ENTRAR antes de tocar", Boolean(entrar()));
 
 await entrar().onclick({});
@@ -26619,7 +26668,7 @@ await tick(); await tick();
 confere("a espera da portaria caiu em «RECUSOU A ENTRADA»: " + corpo.texto().slice(0, 120), !/recusou a entrada/.test(corpo.texto()));
 // Desde 31/10 (decisão do dono), o título da espera diz que só falta a aprovação.
 confere("a espera não diz que só espera a aprovação do dono do servidor: " + corpo.texto().slice(0, 160), /Esperando a aprovação do dono do servidor/.test(corpo.texto()));
-confere("a espera não diz que ENTRAR de novo entra: " + corpo.texto().slice(0, 240), /«Entrar» de novo/.test(corpo.texto()) && /convite não foi gasto/.test(corpo.texto()));
+confere("a espera não diz que ENTRAR de novo entra: " + corpo.texto().slice(0, 240), /«Entrar agora»: você entra sem pedir de novo/.test(corpo.texto()) && /convite não foi gasto/.test(corpo.texto()));
 confere("a espera tirou o ENTRAR", Boolean(entrar()));
 
 desfecho = { erro: "admissao-recusada" };

@@ -2426,6 +2426,34 @@ pub enum ClientMessage {
         /// A identidade do conjunto que a tela leu, ou vazia.
         base: String,
     },
+
+    // ---- a aparência pública (protocolo 20, ADR 0080) ----
+    /// **Pede a aparência pública do servidor, no lugar do `Hello`** (ordinal
+    /// 82). É o primeiro e único quadro de quem quer só desenhar o cartão de
+    /// um servidor em que ainda não entrou: sai carimbado com a mínima da
+    /// faixa, como o `Hello`, e o servidor responde
+    /// [`ServerMessage::AparenciaPublica`]. Não abre sessão.
+    ///
+    /// Um servidor 19 ou anterior não conhece o ordinal e recusa com
+    /// `Disconnecting { ProtocolViolation }` no mesmo carimbo: é assim que
+    /// quem pediu sabe que ele é antigo. Ver [`crate::aparencia_publica`].
+    PedirAparencia {
+        /// A faixa de números que quem pede fala, como no `Hello`.
+        faixa: crate::version::Faixa,
+        /// Os SHA-256 das imagens que quem pede já guarda, até
+        /// [`crate::aparencia_publica::MAX_JA_TEM`]: o ícone PNG cujo hash
+        /// está aqui vem sem os bytes.
+        ja_tem: Vec<[u8; 32]>,
+    },
+    /// **Mostra ou esconde a aparência pública** (ordinal 83), de quem tem
+    /// `AdministerServer`. O servidor guarda a escolha e difunde
+    /// [`ServerMessage::AparenciaPublicaDefinida`] a quem administra.
+    ///
+    /// Só a um servidor que negociou 20 ou acima.
+    DefinirAparenciaPublica {
+        /// `true`: o servidor responde a aparência a quem ainda não entrou.
+        publica: bool,
+    },
 }
 
 /// Server to client.
@@ -3723,7 +3751,62 @@ pub enum ServerMessage {
         /// A identidade de agora, ou vazia.
         atual: String,
     },
+
+    // ---- um lugar na chamada (protocolo 20, SEELE 2.0.6) ----
+    /// **A chamada desta conta está noutro aparelho** (ordinal 94), só às
+    /// conexões da mesma chave que **não** estão nela.
+    ///
+    /// A conta pode estar no servidor por vários aparelhos ao mesmo tempo, e
+    /// para os outros ela é uma pessoa só; na voz, na câmera e na tela ela
+    /// está num aparelho só, como no Discord. Este quadro diz a cada um dos
+    /// outros onde a chamada da conta está agora, para que entrar por ele
+    /// pergunte antes («Entrar aqui tira o outro da chamada.»):
+    ///
+    /// - no começo da sessão, quando a conta já está numa sala por outra
+    ///   conexão;
+    /// - quando a chamada muda de aparelho ou de sala;
+    /// - com `voice_room: None` quando a conta saiu da chamada de vez.
+    ///
+    /// `tirou_esta` é `true` só para a conexão que estava na chamada e acabou
+    /// de ser tirada dela porque a mesma conta entrou por outro aparelho: o
+    /// servidor já a tirou da sala (ela continua no servidor), e o cliente
+    /// deixa a sala sem refazê-la numa reconexão e diz «Você entrou na
+    /// chamada em outro aparelho.».
+    ///
+    /// Só a quem negociou 20 ou acima. Um par 19 tirado da chamada recebe um
+    /// `Alert` `OperatorNotice` com a frase, e nada quando é só informado.
+    ChamadaNoutroAparelho {
+        /// A sala em que a conta está pela outra conexão, ou `None` se ela já
+        /// não está em sala nenhuma.
+        voice_room: Option<VoiceRoomId>,
+        /// Como chamar o outro aparelho («app no Mac», «navegador»), como o
+        /// servidor o deduz do que ele disse no `Hello`. Vazio quando não se
+        /// sabe. Até [`MAX_NOME_DO_APARELHO_LEN`] bytes.
+        aparelho: String,
+        /// Esta conexão estava na chamada e foi tirada dela agora.
+        tirou_esta: bool,
+    },
+
+    // ---- a aparência pública (protocolo 20, ADR 0080) ----
+    /// **A aparência pública do servidor** (ordinal 95), resposta ao
+    /// [`ClientMessage::PedirAparencia`], antes de qualquer sessão. `None`
+    /// quando o dono a escondeu. Ver [`crate::aparencia_publica`].
+    AparenciaPublica {
+        /// O que o servidor mostra de si, ou `None`.
+        aparencia: Option<crate::aparencia_publica::AparenciaPublica>,
+    },
+    /// **Se a aparência deste servidor é pública** (ordinal 96), a quem
+    /// administra: logo depois do `Session` e a cada mudança.
+    ///
+    /// Só a quem negociou 20 ou acima.
+    AparenciaPublicaDefinida {
+        /// `true`: o servidor responde a aparência a quem ainda não entrou.
+        publica: bool,
+    },
 }
+
+/// O teto do nome do aparelho em [`ServerMessage::ChamadaNoutroAparelho`].
+pub const MAX_NOME_DO_APARELHO_LEN: usize = 64;
 
 /// Serialises a message into a frame, version byte first.
 ///
@@ -3862,8 +3945,9 @@ pub trait ListaDeCima: for<'de> Deserialize<'de> + Validate {
 impl ListaDeCima for ClientMessage {
     // 74–77: reservado: importador do Discord, adiado — ADR 0077. 78: o
     // `CegoRegistrar` (17). 79: o `RemoveServerBanner` (18). 80: o
-    // `PublicarSelo` (18). 81: o `DefinirConjuntoDeMods` (19).
-    const CONHECIDAS: u32 = 82;
+    // `PublicarSelo` (18). 81: o `DefinirConjuntoDeMods` (19). 82 e 83: o
+    // `PedirAparencia` e o `DefinirAparenciaPublica` (20, ADR 0080).
+    const CONHECIDAS: u32 = 84;
     const RESERVADAS: &'static [u32] = &[74, 75, 76, 77];
 }
 
@@ -3872,8 +3956,10 @@ impl ListaDeCima for ServerMessage {
     // `CegoLista` (17). 88: o `ServerBannerChanged` (18). 89: o
     // `TetoDaTela` (18). 90: o `SeloDoMembro` (18). 91: o
     // `ServerIconImageChanged` (18). 92 e 93: o `ConjuntoDeModsDefinido` e o
-    // `ConjuntoDeModsRecusado` (19).
-    const CONHECIDAS: u32 = 94;
+    // `ConjuntoDeModsRecusado` (19). 94: o `ChamadaNoutroAparelho` (20, um
+    // lugar na chamada). 95 e 96: a `AparenciaPublica` e a
+    // `AparenciaPublicaDefinida` (20, ADR 0080).
+    const CONHECIDAS: u32 = 97;
     const RESERVADAS: &'static [u32] = &[86];
 }
 
@@ -4162,6 +4248,12 @@ fn check_name(field: &'static str, name: &str) -> Result<(), ControlError> {
 /// describe it. The lower one is [`check_name`]'s, word for word: a header with
 /// nothing in it is a thing nobody can refer to out loud.
 fn check_server_name(name: &str) -> Result<(), ControlError> {
+    conferir_nome_do_servidor(name)
+}
+
+/// As regras do nome de um servidor ([`check_server_name`]), para a aparência
+/// pública (ADR 0080) conferir com a mesma função.
+pub(crate) fn conferir_nome_do_servidor(name: &str) -> Result<(), ControlError> {
     if name.trim().is_empty() {
         return Err(ControlError::FieldOutOfRange { field: "name" });
     }
@@ -4567,6 +4659,13 @@ impl Validate for ClientMessage {
             Self::DefinirConjuntoDeMods { ligados, base } => {
                 crate::conjunto_de_mods::conferir_pedido(ligados, base)
             }
+            Self::PedirAparencia { faixa, ja_tem } => {
+                if !faixa.valida() {
+                    return Err(ControlError::FieldOutOfRange { field: "faixa" });
+                }
+                crate::aparencia_publica::conferir_pedido(ja_tem)
+            }
+            Self::DefinirAparenciaPublica { .. } => Ok(()),
             Self::NuvemPublicar { oferta, faixas } => {
                 crate::nuvem::check_sdp(oferta)?;
                 crate::nuvem::check_faixas(faixas.iter().map(|f| f.mid.as_str()), faixas.len())
@@ -4975,6 +5074,10 @@ impl Validate for ServerMessage {
                 crate::quem_tem_a_chave::conferir_entradas(entradas)
             }
             Self::ReservadoAoImportador86 => Err(ControlError::Reservado),
+            Self::AparenciaPublica { aparencia } => aparencia
+                .as_ref()
+                .map_or(Ok(()), crate::aparencia_publica::conferir),
+            Self::AparenciaPublicaDefinida { .. } => Ok(()),
             Self::ServerBannerChanged { banner } => check_imagem_do_banner(banner.as_ref()),
             Self::TetoDaTela {
                 altura,
@@ -4991,6 +5094,9 @@ impl Validate for ServerMessage {
             }
             Self::ConjuntoDeModsRecusado { mod_id, atual, .. } => {
                 crate::conjunto_de_mods::conferir_recusa(mod_id, atual)
+            }
+            Self::ChamadaNoutroAparelho { aparelho, .. } => {
+                check("aparelho", aparelho.len(), MAX_NOME_DO_APARELHO_LEN)
             }
         }
     }
@@ -7066,8 +7172,10 @@ mod o_vocabulario_e_a_versao {
             // de quem tem a chave). 79: o `SetServerBanner`, no 18. 80: o
             // `PublicarSelo`, também no 18 (o selo do perfil). 81: o
             // `DefinirConjuntoDeMods`, no 19 (o dono muda os MODs à distância).
+            // 82 e 83: o `PedirAparencia` e o `DefinirAparenciaPublica`, no 20
+            // (a aparência pública, ADR 0080).
             ultima_variante::<ClientMessage>(),
-            81,
+            83,
             "a lista do cliente mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número: a pergunta é sobre `PROTOCOL_VERSION`, e não \
              sobre esta linha"
@@ -7081,8 +7189,11 @@ mod o_vocabulario_e_a_versao {
             // `SeloDoMembro`, também no 18 (o selo do perfil). 91: o
             // `ServerIconImageChanged`, também no 18 (o ícone animado). 92 e
             // 93: o `ConjuntoDeModsDefinido` e o `ConjuntoDeModsRecusado`, no 19.
+            // 94: o `ChamadaNoutroAparelho`, no 20 (um lugar na chamada). 95
+            // e 96: a `AparenciaPublica` e a `AparenciaPublicaDefinida`, no 20
+            // (ADR 0080).
             ultima_variante::<ServerMessage>(),
-            93,
+            96,
             "a lista do servidor mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número"
         );
@@ -7252,9 +7363,15 @@ mod o_vocabulario_e_a_versao {
         // publicado, v2.0.3 e v2.0.4): o `DefinirConjuntoDeMods` (81) e as
         // duas respostas, `ConjuntoDeModsDefinido` (92) e
         // `ConjuntoDeModsRecusado` (93).
+        //
+        // **20 em 05/12/2026: a aparência pública e um lugar na chamada** (o
+        // 19 está publicado, v2.0.5 e v2.0.6): o `PedirAparencia` (82) e o
+        // `DefinirAparenciaPublica` (83); o `ChamadaNoutroAparelho` (94), só
+        // às outras conexões da mesma chave; a `AparenciaPublica` (95) e a
+        // `AparenciaPublicaDefinida` (96).
         assert_eq!(
             crate::version::PROTOCOL_VERSION,
-            19,
+            20,
             "a versão do protocolo mudou; confira se os ordinais acima, a faixa \
              de `version::FAIXA` e `mods::VERSAO_DO_ANUNCIO` continuam contando \
              a mesma história"
@@ -7916,7 +8033,10 @@ mod mesa_de_texto {
                     // O 18: o selo do perfil.
                     "PublicarSelo",
                     // O 19: o dono muda os MODs à distância.
-                    "DefinirConjuntoDeMods"
+                    "DefinirConjuntoDeMods",
+                    // O 20: a aparência pública (ADR 0080).
+                    "PedirAparencia",
+                    "DefinirAparenciaPublica"
                 ][..]
             )
         );
@@ -7960,7 +8080,11 @@ mod mesa_de_texto {
                     "ServerIconImageChanged",
                     // O 19: o dono muda os MODs à distância.
                     "ConjuntoDeModsDefinido",
-                    "ConjuntoDeModsRecusado"
+                    "ConjuntoDeModsRecusado",
+                    // O 20: um lugar na chamada e a aparência pública (ADR 0080).
+                    "ChamadaNoutroAparelho",
+                    "AparenciaPublica",
+                    "AparenciaPublicaDefinida"
                 ][..]
             )
         );
@@ -9061,8 +9185,9 @@ mod a_nuvem {
     fn todas_sao_do_15_e_o_15_e_o_desta_build() {
         // O 15 nunca saiu: a 2.0 fala o 16, que o contém (ADR 0076), e a
         // lista de quem tem a chave, o 17, o banner do servidor, o 18, e o
-        // dono mudando os MODs à distância, o 19.
-        assert_eq!(PROTOCOL_VERSION, 19);
+        // dono mudando os MODs à distância, o 19, e a aparência pública e um
+        // lugar na chamada, o 20.
+        assert_eq!(PROTOCOL_VERSION, 20);
         for m in do_cliente() {
             assert_eq!(desde_do_cliente(&m), 15, "{m:?}");
         }

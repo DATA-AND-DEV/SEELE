@@ -1025,6 +1025,9 @@ impl Controlador {
                 }
                 continue;
             }
+            if let (Some(ordem), EstadoNaConta::NoAr) = (&na_conta.mods_pendente, s.estado) {
+                self.entregar_os_mods(ordem, &s, r).await;
+            }
             if let (Some(aparencia), EstadoNaConta::NoAr) = (&na_conta.aparencia_pendente, s.estado)
             {
                 let texto = aparencia.to_string();
@@ -1088,6 +1091,7 @@ impl Controlador {
                 // A aparência real vai às contas em qualquer estado (o painel
                 // mostra a última vista de quem dorme); o uso justo, só no ar.
                 self.levar_a_aparencia(&agente, sn, &s, r).await;
+                self.levar_os_mods(sn, &s, r).await;
                 if sn.estado != crate::ordens::EstadoNoHost::NoAr {
                     continue;
                 }
@@ -1123,6 +1127,83 @@ impl Controlador {
 }
 
 impl Controlador {
+    /// **A ordem de MODs do painel ao host** (2.0.6): a pendente das contas,
+    /// conferida (a chave é a do titular e a assinatura bate,
+    /// [`crate::mods_do_dono`]), vai como [`Ordem::InstalarMod`]. Entregue ou
+    /// recusada aqui, o resumo dela fica anotado e ela não vai de novo; se o
+    /// agente não respondeu, vai no próximo passo. O `seeled` confere de novo
+    /// e aplica; o desfecho volta pelo `seeled mods` ([`Self::levar_os_mods`]).
+    async fn entregar_os_mods(&self, ordem: &serde_json::Value, s: &Servidor, r: &mut Relatorio) {
+        let texto = ordem.to_string();
+        let resumo = tls::hex(&Sha256::digest(texto.as_bytes()));
+        if s.mods_aplicados.as_deref() == Some(resumo.as_str()) {
+            return;
+        }
+        let dono = tls::de_hex::<32>(&s.conta).unwrap_or_default();
+        if let Err(motivo) = crate::mods_do_dono::conferir(ordem, &s.id, &dono) {
+            let _ = self.banco().mods_aplicados(&s.id, &resumo);
+            r.acoes.push(format!(
+                "servidor {}: ordem de MODs recusada ({motivo})",
+                s.id
+            ));
+            return;
+        }
+        let Some(agente) = self.agente_do_servidor(s) else {
+            return;
+        };
+        let ordem = Ordem::InstalarMod {
+            id: s.id.clone(),
+            ordem_do_dono: texto,
+        };
+        match agente.ordem(&ordem).await {
+            Ok(_) => {
+                let _ = self.banco().mods_aplicados(&s.id, &resumo);
+                r.acoes
+                    .push(format!("servidor {}: ordem de MODs entregue ao host", s.id));
+            }
+            Err(erro) => r.acoes.push(format!(
+                "servidor {}: a ordem de MODs não foi ({erro}); fica para o próximo passo",
+                s.id
+            )),
+        }
+    }
+
+    /// **O conjunto de MODs real às contas** (2.0.6): quando o resumo que o
+    /// agente leu do `seeled mods` muda, grava nas contas. Sem contas, sem
+    /// resumo ou com o mesmo de antes, nada; contas de antes (404), de novo no
+    /// próximo passo.
+    async fn levar_os_mods(
+        &self,
+        sn: &crate::ordens::ServidorNoHost,
+        s: &Servidor,
+        r: &mut Relatorio,
+    ) {
+        let (Some(contas), Some(resumo)) = (self.contas.as_ref(), sn.mods.as_ref()) else {
+            return;
+        };
+        let Ok(texto) = serde_json::to_string(resumo) else {
+            return;
+        };
+        let marca = tls::hex(&Sha256::digest(texto.as_bytes()));
+        if s.mods_atuais_enviados.as_deref() == Some(marca.as_str()) {
+            return;
+        }
+        match contas.gravar_mods_atuais(&s.id, resumo).await {
+            Ok(()) => {
+                let _ = self.banco().mods_atuais_enviados(&s.id, &marca);
+                r.acoes.push(format!(
+                    "servidor {}: MODs atuais gravados nas contas",
+                    s.id
+                ));
+            }
+            Err(erro) => r.acoes.push(format!(
+                "servidor {}: os MODs atuais não foram às contas ({erro}); fica para o próximo \
+                 passo",
+                s.id
+            )),
+        }
+    }
+
     /// **A aparência real às contas** (2.0.5): quando o resumo que o agente
     /// leu do `seeled` muda (a marca, o SHA-256 do JSON dele, difere da
     /// gravada), grava nas contas; se elas pedem imagens que não têm, busca

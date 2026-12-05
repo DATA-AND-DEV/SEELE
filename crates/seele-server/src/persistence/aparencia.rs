@@ -67,6 +67,12 @@ pub const CHAVE_BANNER: &str = "server_banner";
 /// ([`CHAVE_ICONE`]) que ela anima. Nenhuma migração, pela razão do banner.
 pub const CHAVE_ICONE_ANIMADO: &str = "server_icone_animado";
 
+/// Onde mora a **escolha do dono sobre a aparência pública** (ADR 0080): se o
+/// servidor mostra o nome e as imagens a quem ainda não entrou. Linha ausente
+/// é «pública», o padrão; o dono que esconde grava `"0"`. Nenhuma migração,
+/// pela razão do banner.
+pub const CHAVE_APARENCIA_PUBLICA: &str = "server_aparencia_publica";
+
 /// **A versão animada do ícone, como está guardada**: a imagem e o PNG que
 /// ela acompanha.
 ///
@@ -319,6 +325,48 @@ pub fn definir_icone_animado(
     Ok(anterior)
 }
 
+/// Se a aparência deste servidor é pública (ADR 0080). Sem linha, sim: é o
+/// padrão. Qualquer valor além de `"0"` também é sim, para uma linha escrita
+/// à mão não esconder o servidor por engano de digitação.
+///
+/// # Errors
+///
+/// Falha se o banco não responder.
+pub fn aparencia_publica(persistence: &Persistence) -> Result<bool> {
+    let guardado: Option<String> = persistence
+        .connection()
+        .query_row(
+            "SELECT valor FROM configuracao WHERE chave = ?1",
+            params![CHAVE_APARENCIA_PUBLICA],
+            |linha| linha.get(0),
+        )
+        .optional()?;
+    Ok(guardado.as_deref() != Some("0"))
+}
+
+/// Grava a escolha do dono. Mostrar apaga a linha (volta ao padrão);
+/// esconder grava `"0"`.
+///
+/// # Errors
+///
+/// Falha se o banco não responder.
+pub fn definir_aparencia_publica(persistence: &Persistence, publica: bool) -> Result<()> {
+    let conexao = persistence.connection();
+    if publica {
+        conexao.execute(
+            "DELETE FROM configuracao WHERE chave = ?1",
+            params![CHAVE_APARENCIA_PUBLICA],
+        )?;
+    } else {
+        conexao.execute(
+            "INSERT INTO configuracao (chave, valor) VALUES (?1, '0')
+             ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor",
+            params![CHAVE_APARENCIA_PUBLICA],
+        )?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,
@@ -547,5 +595,28 @@ mod testes {
             )
             .unwrap();
         assert_eq!(banner(&persistence).unwrap(), None);
+    }
+
+    /// A aparência é pública por padrão, o dono a esconde e a mostra de novo,
+    /// e a escolha sobrevive a reabrir o banco (ADR 0080).
+    #[test]
+    fn a_aparencia_publica_e_o_padrao_e_o_dono_a_esconde() {
+        let persistence = memoria();
+        assert!(aparencia_publica(&persistence).unwrap());
+        definir_aparencia_publica(&persistence, false).unwrap();
+        assert!(!aparencia_publica(&persistence).unwrap());
+        definir_aparencia_publica(&persistence, false).unwrap();
+        assert!(!aparencia_publica(&persistence).unwrap());
+        definir_aparencia_publica(&persistence, true).unwrap();
+        assert!(aparencia_publica(&persistence).unwrap());
+
+        let pasta = tempfile::tempdir().unwrap();
+        let arquivo = Location::File(pasta.path().join("seele.db"));
+        {
+            let persistence = Persistence::open(&arquivo).unwrap();
+            definir_aparencia_publica(&persistence, false).unwrap();
+        }
+        let persistence = Persistence::open(&arquivo).unwrap();
+        assert!(!aparencia_publica(&persistence).unwrap());
     }
 }

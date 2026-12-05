@@ -160,8 +160,10 @@ function vestirOSelo(botao) {
   const vale = Boolean(selo) && selo.valido_ate > Date.now() / 1000;
   if (vale) botao.dataset.selo = selo.tipo;
   else delete botao.dataset.selo;
-  pintarOCarimbo(botao, vale ? selo.tipo : null);
-  const brilha = vale && TIPOS_QUE_BRILHAM.has(selo.tipo);
+  // O dono já tirou do selo o que desligou (o serviço o rebaixa); aqui sai o
+  // que quem vê desligou (`efeitoDosOutrosLigado`, CONFIGURAÇÕES › APARÊNCIA).
+  pintarOCarimbo(botao, vale && efeitoDosOutrosLigado("carimbo") ? selo.tipo : null);
+  const brilha = vale && TIPOS_QUE_BRILHAM.has(selo.tipo) && efeitoDosOutrosLigado("brilho");
   botao.classList.toggle("premium", brilha);
   const antes = botao.querySelector(".servidor-brilho");
   if (!brilha) {
@@ -174,8 +176,32 @@ function vestirOSelo(botao) {
   if (antes) return;
   const brilho = elemento("span", "servidor-brilho");
   brilho.setAttribute("aria-hidden", "true");
-  (botao.querySelector(":scope > .servidor-banner") ?? botao).append(brilho);
+  (botao.querySelector(":scope > .servidor-banner:not([hidden])") ?? botao).append(brilho);
   vigiarOBrilho(botao);
+}
+
+/**
+ * **Mostra ou esconde o banner do cartão** (2.0.6): só o que já carregou, e
+ * só se quem vê não desligou os banners (`efeitoDosOutrosLigado("banner")`,
+ * CONFIGURAÇÕES › APARÊNCIA). O brilho e o carimbo moram no banner quando ele
+ * aparece, e no cartão quando não: mudando, eles saem e o selo os veste de
+ * novo no lugar certo.
+ */
+function vestirOBanner(botao) {
+  const faixa = botao.querySelector(":scope > .servidor-banner");
+  if (!faixa) return;
+  const mostra = faixa.dataset.carregado !== undefined && efeitoDosOutrosLigado("banner");
+  if (faixa.hidden === !mostra) return;
+  faixa.hidden = !mostra;
+  if (mostra) botao.dataset.banner = "";
+  else delete botao.dataset.banner;
+  const brilho = botao.querySelector(".servidor-brilho");
+  if (brilho) {
+    vigiaDosBrilhos?.unobserve(botao);
+    brilho.remove();
+  }
+  botao.querySelector(".servidor-carimbo")?.remove();
+  if (botao.dataset.codigo) vestirOSelo(botao);
 }
 
 /** Os selos de dono que ganham o carimbo da bancada (2.0.3): os da turma. */
@@ -203,7 +229,7 @@ function pintarOCarimbo(botao, tipo) {
     novo.append(glifo("selo-turma"), elemento("span", null, "bancada beta"));
     // No banner, o canto de baixo; sem banner, embaixo do nome, no fluxo do
     // texto (no canto, ele disputaria o lugar do «Abrir →»).
-    (botao.querySelector(":scope > .servidor-banner") ?? botao.querySelector(":scope > .servidor-texto") ?? botao).append(novo);
+    (botao.querySelector(":scope > .servidor-banner:not([hidden])") ?? botao.querySelector(":scope > .servidor-texto") ?? botao).append(novo);
   }
   if (!barras) {
     const novas = elemento("span", "servidor-barras");
@@ -259,6 +285,96 @@ async function conhecerOsSelos(codigos) {
 }
 
 /**
+ * **Os selos de novo, ao vivo** (2.0.6): um dono ligou ou desligou o brilho
+ * ou o carimbo. Quem avisa é a espera longa da conta
+ * (`seele://efeitos-premium`, com a marca global dos efeitos), a escolha
+ * feita aqui mesmo (`camada-conta.js`) ou, sem a espera, o relógio de reserva
+ * abaixo. O Rust esquece os selos guardados, a pergunta dos nomes os traz de
+ * novo, e os cartões se vestem com o que veio. Os à vista vão primeiro.
+ */
+async function renovarOsSelos() {
+  const aVista = [...document.querySelectorAll(".servidor-linha[data-codigo]")]
+    .map((botao) => botao.dataset.codigo)
+    .filter(Boolean);
+  const codigos = [...new Set([...aVista, ...SELOS_DOS_CODIGOS.keys()])];
+  try {
+    await invoke("esquecer_selos_dos_servidores");
+  } catch (falha) {
+    console.debug("esquecer_selos_dos_servidores:", falha);
+    return;
+  }
+  if (codigos.length === 0) return;
+  const pedido = invoke("nomes_dos_servidores", { codigos });
+  nomesEmVoo = Promise.resolve(pedido).catch(() => null);
+  try {
+    await pedido;
+  } catch (falha) {
+    console.debug("nomes_dos_servidores:", falha);
+  }
+  SELOS_DOS_CODIGOS.clear();
+  await conhecerOsSelos(codigos);
+}
+
+/** A última marca dos efeitos vista; `null` antes da primeira. */
+let marcaDosEfeitosVista = null;
+
+/** A marca andou: os selos de novo. A primeira só é guardada. */
+function marcaDosEfeitosChegou(marca) {
+  if (!Number.isFinite(marca)) return;
+  const antes = marcaDosEfeitosVista;
+  marcaDosEfeitosVista = marca;
+  if (antes !== null && antes !== marca) renovarOsSelos();
+}
+
+/**
+ * **O relógio de reserva** (provisório, escolha do coordenador): enquanto a
+ * espera longa da conta não traz `seele://efeitos-premium`, a marca pública é
+ * perguntada a cada minuto, só com a janela à vista e cartões na tela. Um
+ * pedido pequeno, sem cache, sem sessão. Desde a junção com o tempo real
+ * (2.0.7), a primeira resposta da espera já avisa (`alinhou`), e o relógio
+ * para ali: ele fica só para quem não tem conta aberta ou fala com um serviço
+ * sem a espera.
+ */
+const RELOGIO_DA_MARCA_MS = 60_000;
+let relogioDaMarca = null;
+let esperaLongaDosEfeitos = false;
+function armarORelogioDaMarca() {
+  if (relogioDaMarca !== null || esperaLongaDosEfeitos || typeof setInterval !== "function") return;
+  relogioDaMarca = setInterval(async () => {
+    if (document.visibilityState === "hidden") return;
+    if (!document.querySelector(".servidor-linha[data-codigo]")) return;
+    try {
+      marcaDosEfeitosChegou(await invoke("marca_dos_efeitos"));
+    } catch (falha) {
+      console.debug("marca_dos_efeitos:", falha);
+    }
+  }, RELOGIO_DA_MARCA_MS);
+}
+
+// A espera longa da conta (o tempo real): a marca andou, agora. Com ela, o
+// relógio de reserva para.
+listen("seele://efeitos-premium", (mensagem) => {
+  esperaLongaDosEfeitos = true;
+  clearInterval(relogioDaMarca);
+  relogioDaMarca = null;
+  const marca = Number(mensagem?.payload?.marca);
+  // A primeira resposta da espera só alinha: guarda a marca, e renova só se
+  // o relógio já tinha visto outra.
+  if (mensagem?.payload?.alinhou === true) {
+    marcaDosEfeitosChegou(marca);
+    return;
+  }
+  if (Number.isFinite(marca) && marca === marcaDosEfeitosVista) return;
+  marcaDosEfeitosVista = Number.isFinite(marca) ? marca : marcaDosEfeitosVista;
+  renovarOsSelos();
+});
+// Quem vê mudou a escolha: os cartões se vestem de novo, sem rede.
+document.addEventListener("seele:efeitos-dos-outros", () => {
+  for (const botao of document.querySelectorAll(".servidor-linha")) vestirOBanner(botao);
+  vestirOsSelos();
+});
+
+/**
  * **As imagens grandes de um servidor guardado** — o banner e o ícone
  * animado —, que não vêm na lista: cada uma pode ter centenas de KiB, e a
  * lista é lida mais de uma vez por desenho. Pedidas uma vez por visita (a
@@ -272,8 +388,17 @@ const PEDIDOS_DE_IMAGEM_DO_CONHECIDO = Object.freeze({
   icone_animado_do_conhecido: (alvo) => invoke("icone_animado_do_conhecido", { alvo }),
 });
 
+/**
+ * **A versão das imagens de cada endereço**, que entra na chave do cache
+ * acima: anda quando a aparência real de um servidor da VPS trocou o banner
+ * ou o ícone animado guardados (`trazerAsAparenciasDaVps`) sem que ninguém
+ * entrasse nele — aí o `visto_em` não anda, e o cache daria a imagem velha.
+ */
+const VERSAO_DAS_IMAGENS = new Map();
+
 function imagemDoConhecido(comando, conhecido) {
-  const chave = `${comando}|${conhecido.alvo}|${conhecido.visto_em ?? 0}`;
+  const versao = VERSAO_DAS_IMAGENS.get(conhecido.alvo) ?? 0;
+  const chave = `${comando}|${conhecido.alvo}|${conhecido.visto_em ?? 0}|${versao}`;
   let pedido = IMAGENS_DOS_CONHECIDOS.get(chave);
   if (!pedido) {
     pedido = Promise.resolve()
@@ -343,6 +468,97 @@ function conhecidoDaSessao(s) {
   };
 }
 
+// ---------------------------------------------- os servidores da conta e da VPS
+//
+// **Entrar na conta traz os servidores para cá** (relato do dono de 05/12:
+// «entrei na minha máquina Windows, coloquei minha conta, e ele não puxou os
+// servidores para a lista de servidores da tela inicial»). A rodada da conta
+// grava os servidores que chegaram nos conhecidos, e o Rust avisa
+// (`seele://servidores-da-conta`, `conta::sincronizar_e_avisar`); a CONTA
+// avisa também quando a pessoa entra, troca ou sai (`seele:servidores-da-conta`,
+// `camada-conta.js`). Antes, a lista só era relida quando a `#tela-boot`
+// trocava de `hidden`, e as CONFIGURAÇÕES são um diálogo sobre ela: os
+// servidores estavam no disco e só apareciam ao reabrir o app.
+//
+// **Os da VPS do titular** vêm do serviço de contas
+// (`servidores_na_vps_da_conta`): um servidor que a frota criou e em que este
+// aparelho nunca entrou também é da pessoa. Ganha cartão o que ainda não está
+// entre os conhecidos (pelo código), entra por `#CÓDIGO` (ADR 0069) e não tem
+// «Remover»: não está na lista deste aparelho, e apagá-lo é no painel.
+
+/** Os servidores da VPS da conta, da última leitura que deu certo. */
+let servidoresDaVps = [];
+/** A leitura da VPS em curso: a de antes não pinta por cima da nova. */
+let vezDosDaVps = 0;
+
+/** O código na forma de comparar: sem espaço, em maiúsculas. */
+function codigoComparavel(codigo) {
+  return typeof codigo === "string" ? codigo.trim().toUpperCase() : "";
+}
+
+/**
+ * Os conhecidos e, depois deles, os da VPS que faltam, como cartões. Um da VPS
+ * que já está entre os conhecidos (o mesmo código, ou o alvo `#CÓDIGO`) não
+ * repete.
+ */
+function juntarOsDaVps(conhecidos, daVps) {
+  const lista = Array.isArray(conhecidos) ? conhecidos : [];
+  const vistos = new Set();
+  for (const c of lista) {
+    if (c.codigo) vistos.add(codigoComparavel(c.codigo));
+    if (typeof c.alvo === "string" && c.alvo.startsWith("#")) vistos.add(codigoComparavel(c.alvo.slice(1)));
+  }
+  const novos = [];
+  for (const s of Array.isArray(daVps) ? daVps : []) {
+    const codigo = codigoComparavel(s?.codigo);
+    if (!codigo || vistos.has(codigo)) continue;
+    vistos.add(codigo);
+    novos.push({
+      alvo: `#${s.codigo.trim()}`,
+      apelido: "",
+      voice_room: null,
+      nome: (s.nome ?? "").trim() || "Servidor na VPS",
+      codigo: s.codigo.trim(),
+      visto_em: null,
+      caminhos: [],
+      daVps: true,
+    });
+  }
+  return [...lista, ...novos];
+}
+
+/**
+ * Pergunta à conta os servidores da VPS e, se mudaram, redesenha. Sem conta o
+ * Rust devolve a lista vazia sem ir à rede; sem rede, ficam os da última vez
+ * (os cartões não somem por uma queda); com a sessão vencida, nenhum.
+ */
+async function atualizarOsDaVps() {
+  const minha = ++vezDosDaVps;
+  let lidos;
+  try {
+    lidos = await invoke("servidores_na_vps_da_conta");
+  } catch (falha) {
+    if (falha !== "sessao_vencida") return;
+    lidos = [];
+  }
+  if (minha !== vezDosDaVps) return;
+  const novos = Array.isArray(lidos) ? lidos : [];
+  if (JSON.stringify(novos) === JSON.stringify(servidoresDaVps)) return;
+  servidoresDaVps = novos;
+  if (conhecidosDaEntrada !== undefined) desenharServidoresNaEntrada(conhecidosDaEntrada);
+  if (!$("servidores").hidden) desenharServidores().catch((falha) => console.warn("servidores:", falha));
+}
+
+/** A conta mudou: a lista à vista é relida, e os da VPS perguntados de novo. */
+function relerOsServidoresDaConta() {
+  if (!$("tela-boot").hidden) {
+    lerOsServidoresDaEntrada().catch((falha) => console.warn("servidores da conta:", falha));
+  } else {
+    atualizarOsDaVps().catch((falha) => console.warn("servidores da VPS:", falha));
+  }
+  if (!$("servidores").hidden) desenharServidores().catch((falha) => console.warn("servidores:", falha));
+}
+
 /** Uma linha de servidor conhecido: a que entra, e o esquecer ao lado. */
 function linhaDoServidor(conhecido, aberta = null) {
   const item = elemento("li");
@@ -354,6 +570,10 @@ function linhaDoServidor(conhecido, aberta = null) {
   if (conhecido.nome) botao.dataset.nome = conhecido.nome;
   // Conectado: o clique volta à sessão aberta, e não disca.
   if (aberta) botao.dataset.sessao = String(aberta.carimbo.sessao);
+  // Da VPS ou da conta, e não deste aparelho: no navegador, entra pela porta
+  // da aba CONTA (`abrirOServidorDaConta`), e não pela chave guardada.
+  if (conhecido.daVps) botao.dataset.daVps = "";
+  if (conhecido.chaveDaConta) botao.dataset.chaveDaConta = conhecido.chaveDaConta;
 
   const nome = conhecido.nome || conhecido.alvo;
   // **O ladrilho traz a imagem do servidor quando há uma.**
@@ -401,8 +621,8 @@ function linhaDoServidor(conhecido, aberta = null) {
     imagemDoConhecido("banner_do_conhecido", conhecido).then((uri) => {
       if (!uri) return;
       porImagemQueSeMexe(imagem, uri);
-      faixa.hidden = false;
-      botao.dataset.banner = "";
+      faixa.dataset.carregado = "";
+      vestirOBanner(botao);
     });
   }
   const apoio = conhecido.ligacao ? FRASES_DAS_SESSOES.ligacaoNoCartao : apoioDoConhecido(conhecido);
@@ -440,8 +660,9 @@ function linhaDoServidor(conhecido, aberta = null) {
   vestirOSelo(botao);
   item.append(botao);
 
-  // O cartão de uma sessão que não está na lista não tem o que esquecer.
-  if (conhecido.daSessao) return item;
+  // O cartão de uma sessão que não está na lista não tem o que esquecer, nem
+  // o de um servidor da VPS ou da conta que este aparelho ainda não conhece.
+  if (conhecido.daSessao || conhecido.daVps || conhecido.daConta) return item;
 
   // O esquecer, **fora** do botão que entra: um `<button>` dentro de outro
   // não é marcação válida, e o alvo de cada gesto tem de ser só o seu.
@@ -458,7 +679,7 @@ function linhaDoServidor(conhecido, aberta = null) {
 async function desenharServidores() {
   let conhecidos = [];
   try {
-    conhecidos = await invoke("conhecidos");
+    conhecidos = juntarOsDaVps(await invoke("conhecidos"), servidoresDaVps);
   } catch (falha) {
     console.warn("conhecidos:", falha);
     $("servidores-vazio").textContent = "Não deu para ler a lista de servidores. Nenhum arquivo foi apagado.";
@@ -503,7 +724,7 @@ function desenharServidoresNaEntrada(conhecidos) {
   const bloco = $("boot-servidores");
   const abertas = sessoesAbertas();
   assinaturaDasSessoesNosCartoes = assinaturaDasSessoes(abertas);
-  const lista = Array.isArray(conhecidos) ? conhecidos : [];
+  const lista = juntarOsDaVps(conhecidos, servidoresDaVps);
   const cartoes = lista.map((c) => linhaDoServidor(c, sessaoDoConhecido(c, abertas)));
   // As sessões que nenhum cartão casou ganham o seu, menos a do servidor
   // desta máquina (o «Você continua hospedando» já leva a ela).
@@ -520,6 +741,7 @@ function desenharServidoresNaEntrada(conhecidos) {
   if (Array.isArray(conhecidos)) redesenharQuandoCarregar(conhecidos);
   const codigos = [...lista.map((c) => c.codigo), ...soltas.map((s) => s.codigo)];
   conhecerOsNomes(codigos).finally(() => conhecerOsSelos(codigos));
+  armarORelogioDaMarca();
 }
 
 function assinaturaDasSessoes(abertas) {
@@ -550,7 +772,108 @@ async function lerOsServidoresDaEntrada() {
     }
   }
   desenharServidoresNaEntrada(conhecidos);
+  void trazerAsAparenciasDaVps();
+  void trazerAsAparenciasPublicas();
   await avisarDadosLocais();
+  await atualizarOsDaVps();
+}
+
+/**
+ * **O banner antes da primeira entrada** (relato do dono de 05/12, app 2.0.4:
+ * «Ele não puxa o banner. Tem que entrar a primeira vez para ele puxar»).
+ *
+ * O cartão desenha o que a lista guarda, e o banner e o ícone animado só eram
+ * guardados por uma sessão aberta. Para os servidores da VPS de que a conta é
+ * titular, o serviço de contas tem a aparência real (a mesma do painel), e o
+ * Rust a grava na lista (`trazer_aparencias_da_vps`), baixando só a imagem
+ * cujo hash mudou. O desenho de antes, do disco, fica na tela enquanto isso
+ * (nada pisca); os cartões se redesenham só quando algum mudou.
+ *
+ * Uma vez a cada `INTERVALO_DAS_APARENCIAS_DA_VPS`, no máximo: a entrada é
+ * relida a cada volta à tela inicial, e a troca pelo painel não tem pressa
+ * de segundos. Sem conta, sem servidor na VPS ou sem rede, nada muda. O
+ * navegador não guarda imagens de servidores (`ponte-web.js`).
+ */
+const INTERVALO_DAS_APARENCIAS_DA_VPS = 60_000;
+let aparenciasDaVpsEm = -Infinity;
+let aparenciasDaVpsEmVoo = null;
+
+function trazerAsAparenciasDaVps({ agora = false } = {}) {
+  if (PONTE_NO_LUGAR_DO_TAURI) return Promise.resolve();
+  if (aparenciasDaVpsEmVoo) return aparenciasDaVpsEmVoo;
+  // `agora`: quem sabe que a aparência mudou (um aviso do serviço) pula o
+  // intervalo.
+  if (!agora && Date.now() - aparenciasDaVpsEm < INTERVALO_DAS_APARENCIAS_DA_VPS) return Promise.resolve();
+  aparenciasDaVpsEm = Date.now();
+  aparenciasDaVpsEmVoo = (async () => {
+    let mudaram = [];
+    try {
+      mudaram = (await invoke("trazer_aparencias_da_vps")) ?? [];
+    } catch (falha) {
+      console.debug("trazer_aparencias_da_vps:", falha);
+      return;
+    }
+    if (!Array.isArray(mudaram) || mudaram.length === 0) return;
+    for (const alvo of mudaram) VERSAO_DAS_IMAGENS.set(alvo, (VERSAO_DAS_IMAGENS.get(alvo) ?? 0) + 1);
+    if (!$("tela-boot").hidden) await lerOsServidoresDaEntrada();
+    if (!$("servidores").hidden) await desenharServidores();
+  })().finally(() => {
+    aparenciasDaVpsEmVoo = null;
+  });
+  return aparenciasDaVpsEmVoo;
+}
+
+// **Ao fim de cada rodada da conta** (`seele://servidores-da-conta`, que a
+// sincronia emite; a espera longa do serviço roda uma rodada quando a
+// aparência de um servidor da conta na VPS anda): a aparência real vem na
+// hora, sem esperar o intervalo. Numa versão que não emite o evento, nada
+// acontece aqui, e o intervalo continua valendo.
+if (!PONTE_NO_LUGAR_DO_TAURI) {
+  listen("seele://servidores-da-conta", () => {
+    void trazerAsAparenciasDaVps({ agora: true });
+  });
+}
+
+/**
+ * **A aparência pública de qualquer servidor, antes da primeira entrada**
+ * (ADR 0080; pedido do dono de 05/12: «tem que puxar o banner de começo»).
+ *
+ * O Rust pergunta a cada servidor da lista, antes do `Hello`, o nome, o
+ * ícone, o ícone animado e o banner, e grava nos conhecidos só o que mudou
+ * (`trazer_aparencias_publicas`). Vale para o servidor de casa, o da VPS de
+ * outra pessoa e o cego, sem conta. O desenho do disco fica na tela enquanto
+ * isso (nada pisca), e os cartões se redesenham só quando algum mudou.
+ *
+ * O Rust já espaça cada servidor (10 min, e 6 h para um servidor antigo);
+ * aqui, só não se pergunta de novo enquanto uma rodada está no ar ou antes de
+ * `INTERVALO_DAS_APARENCIAS_PUBLICAS`. A página não guarda imagens de
+ * servidores (`ponte-web.js`).
+ */
+const INTERVALO_DAS_APARENCIAS_PUBLICAS = 30_000;
+let aparenciasPublicasEm = -Infinity;
+let aparenciasPublicasEmVoo = null;
+
+function trazerAsAparenciasPublicas() {
+  if (PONTE_NO_LUGAR_DO_TAURI) return Promise.resolve();
+  if (aparenciasPublicasEmVoo) return aparenciasPublicasEmVoo;
+  if (Date.now() - aparenciasPublicasEm < INTERVALO_DAS_APARENCIAS_PUBLICAS) return Promise.resolve();
+  aparenciasPublicasEm = Date.now();
+  aparenciasPublicasEmVoo = (async () => {
+    let mudaram = [];
+    try {
+      mudaram = (await invoke("trazer_aparencias_publicas")) ?? [];
+    } catch (falha) {
+      console.debug("trazer_aparencias_publicas:", falha);
+      return;
+    }
+    if (!Array.isArray(mudaram) || mudaram.length === 0) return;
+    for (const alvo of mudaram) VERSAO_DAS_IMAGENS.set(alvo, (VERSAO_DAS_IMAGENS.get(alvo) ?? 0) + 1);
+    if (!$("tela-boot").hidden) await lerOsServidoresDaEntrada();
+    if (!$("servidores").hidden) await desenharServidores();
+  })().finally(() => {
+    aparenciasPublicasEmVoo = null;
+  });
+  return aparenciasPublicasEmVoo;
 }
 
 async function avisarDadosLocais() {
@@ -650,6 +973,16 @@ async function cliqueNaListaDeServidores(evento, doDialogo) {
     verSessao(Number(linha.dataset.sessao)).catch((falha) => console.warn("ver sessão:", falha));
     return;
   }
+  // No navegador, um servidor da conta ou da VPS que esta página ainda não
+  // conhece não tem chave guardada: entra pelo link, como na aba CONTA.
+  if (PONTE_NO_LUGAR_DO_TAURI && linha.dataset.chaveDaConta && typeof abrirOServidorDaContaPelaChave === "function") {
+    abrirOServidorDaContaPelaChave(linha.dataset.chaveDaConta);
+    return;
+  }
+  if (PONTE_NO_LUGAR_DO_TAURI && "daVps" in linha.dataset && typeof abrirOServidorDaConta === "function") {
+    abrirOServidorDaConta(linha.dataset.alvo);
+    return;
+  }
   irParaOServidor(linha.dataset.alvo, linha.dataset.apelido, null, linha.dataset.nome);
 }
 
@@ -660,6 +993,10 @@ new MutationObserver(() => {
   if (!$("tela-boot").hidden) lerOsServidoresDaEntrada();
 }).observe($("tela-boot"), { attributes: true, attributeFilter: ["hidden"] });
 lerOsServidoresDaEntrada();
+listen("seele://servidores-da-conta", relerOsServidoresDaConta);
+document.addEventListener("seele:servidores-da-conta", relerOsServidoresDaConta);
+// A conta da página (`conta-web.js`) entrou, sincronizou ou saiu.
+document.addEventListener("seele:conta-web", relerOsServidoresDaConta);
 
 /**
  * **O que um texto colado pede**, para o campo deste diálogo e para o do `+`
@@ -1606,10 +1943,29 @@ const NUVEM_NO_APP = false;
 
 for (const bloco of document.querySelectorAll("[data-nuvem-no-app]")) bloco.hidden = !NUVEM_NO_APP;
 
+/**
+ * Se a conta SEELE está aberta: com ela, a configuração da Cloudflare vai
+ * junto com a conta (desde a 2.0.6, `seele_core::relay_cloudflare`, «Na
+ * conta»), e apagar a chave aqui a apaga dos outros computadores também.
+ */
+let contaAbertaNaRede = false;
+
+/** Diz se a chave vai junto com a conta ou fica só neste computador. */
+async function desenharContaDoRelay() {
+  try {
+    const tela = await invoke("conta_estado");
+    contaAbertaNaRede = Boolean(tela?.estado?.entrou);
+  } catch {
+    contaAbertaNaRede = false;
+  }
+  $("rede-relay-conta").textContent = contaAbertaNaRede ? FRASES_DO_RELAY.naConta : FRASES_DO_RELAY.soAqui;
+}
+
 /** Desenha a seção REDE a partir do estado do Rust. */
 async function desenharRede() {
   desenharPonteDeAmigo().catch((falha) => console.warn("ponte de amigo:", falha));
   desenharNuvem().catch((falha) => console.warn("nuvem:", falha));
+  desenharContaDoRelay().catch((falha) => console.warn("rede:", falha));
   desenharAceiteDoRelay();
   $("rede-relay-onde").textContent = FRASES_DO_RELAY.onde;
   $("rede-relay-por-app").textContent = FRASES_DO_RELAY.porApp;
@@ -1668,9 +2024,20 @@ $("rede-relay-guardar").addEventListener("click", async () => {
 });
 
 $("rede-relay-esquecer").addEventListener("click", () => {
-  mexerNoRelay(() => invoke("esquecer_relay_cloudflare"), FRASES_DO_RELAY.esquecida).catch((falha) =>
-    console.warn("rede:", falha),
-  );
+  mexerNoRelay(
+    () => invoke("esquecer_relay_cloudflare"),
+    contaAbertaNaRede ? FRASES_DO_RELAY.esquecidaDaConta : FRASES_DO_RELAY.esquecida,
+  ).catch((falha) => console.warn("rede:", falha));
+});
+
+// **A configuração chegou da conta** (outro computador a guardou, trocou ou
+// apagou): a seção se redesenha com o estado novo, e diz de onde veio.
+listen("seele://cloudflare-da-conta", () => {
+  desenharRede()
+    .then(() => {
+      $("rede-relay-status").textContent = FRASES_DO_RELAY.chegouDaConta;
+    })
+    .catch((falha) => console.warn("rede:", falha));
 });
 
 $("rede-relay-aceitar").addEventListener("click", () => {

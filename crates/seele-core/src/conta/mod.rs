@@ -21,14 +21,17 @@
 //! atômica, como a identidade): o endereço do serviço, o e-mail, a sessão e a
 //! lista sincronizada (decisão L: só a linha 1, que é a dona do `home`).
 
+pub mod aparencia_da_vps;
 pub mod beta;
 mod cliente;
+pub mod efeitos;
 pub mod identidades;
 pub mod nomes;
 pub mod premium;
 #[cfg(test)]
 pub(crate) mod servidor_falso;
 pub mod sincronia;
+pub mod vps;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -43,7 +46,7 @@ use seele_conta::listas::Lista;
 use seele_conta::senha::{self, Parametros};
 use seele_conta::{cofre, frase, Aleatorio};
 
-pub use seele_conta::api::Aparelho;
+pub use seele_conta::api::{Aparelho, MarcasDaConta};
 pub use seele_conta::frase::{sugerir as sugerir_palavra, Frase, PALAVRAS_NA_FRASE};
 pub use seele_conta::senha::PARAMETROS;
 pub use seele_conta::{listas, Aleatorio as FonteDeAcaso};
@@ -660,6 +663,26 @@ impl Conta {
         self.vencida(resposta).map(|r| r.aparelhos)
     }
 
+    /// **A espera longa da conta** (`GET /v1/eventos`, desde a 2.0.7): sem
+    /// marcas, as de agora, na hora; com elas, as de agora assim que alguma
+    /// andar (o perfil trocado no painel ou noutro aparelho, a aparência de um
+    /// servidor na VPS, o plano), ou as mesmas depois de 25 s. Quem chama
+    /// compara e sincroniza; o serviço não lê as listas.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDaConta::NaoEntrou`], [`ErroDaConta::SessaoVencida`] (a sessão
+    /// é esquecida, como nas outras rotas), e os de rede; um serviço antigo,
+    /// sem a rota, responde `http_404`.
+    pub async fn esperar_mudanca(
+        &self,
+        tem: Option<&MarcasDaConta>,
+    ) -> Result<MarcasDaConta, ErroDaConta> {
+        let sessao = self.sessao()?;
+        let resposta = self.cliente()?.eventos(&sessao, tem).await;
+        self.vencida(resposta)
+    }
+
     /// Encerra um aparelho pela lista: só corta a sincronização dele (decisão
     /// H). Quem tem o aparelho continua com a chave.
     ///
@@ -927,6 +950,8 @@ impl Conta {
             perfil,
             perfil_completo,
             perfil_falhou,
+            cloudflare: fontes.cloudflare_mudou(),
+            preferencias: fontes.preferencias_que_chegaram(),
         })
     }
 

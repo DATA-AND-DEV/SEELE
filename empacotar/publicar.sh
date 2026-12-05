@@ -191,6 +191,9 @@ PONTO_DO_PORTAO="${SEELE_ENCONTRO_DO_PORTAO:-$PONTO_PADRAO_DO_PORTAO}"
 PARCIAL=nao
 SEM_ASSINATURA=nao
 SO_CONFERIR=nao
+# Se o .app do macOS vai sair ad-hoc (`conferir_identidade_do_mac`): o AVISO
+# volta no fim.
+MAC_AD_HOC=nao
 SO_ATIVACAO=nao
 LINHA_LEGADA=nao
 
@@ -1347,7 +1350,7 @@ prazo_dos_roteiros() {
 bancadas_de_navegador() {
     etapa_da_bateria --prazo prazo_das_bancadas \
         "uma bancada de navegador reprovou, ou falta nesta máquina o Playwright, o Chromium, o WebKit ou o Pillow." \
-        "Leia o fim da saída: ele diz quais reprovaram. Sem o Playwright de Node: «npm install --no-save playwright@1.62.1 && npx playwright install chromium webkit» (a versão do ci.yml), ou PLAYWRIGHT=<pasta do pacote>. Para a do celular: «python3 -m pip install playwright pillow && python3 -m playwright install chromium webkit»." \
+        "Leia o fim da saída: ele diz quais reprovaram. Sem o Playwright de Node: «npm install --no-save playwright@1.62.1 && npx playwright install chromium webkit» (a versão do ci.yml), ou PLAYWRIGHT=<pasta do pacote>. As jornadas do celular pedem também o axe-core: «npm install --no-save axe-core@4.14.1», ou AXE_CORE=<caminho do axe.min.js>. Para a do celular: «python3 -m pip install playwright pillow && python3 -m playwright install chromium webkit»." \
         todas_as_bancadas_de_navegador
 }
 
@@ -1379,6 +1382,9 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/tela-na-grade.cjs
     uma_bancada node apps/seele-app/bancada/convite-vip.cjs
     uma_bancada node apps/seele-app/bancada/relay-da-cloudflare.cjs
+    uma_bancada node apps/seele-app/bancada/cloudflare-na-conta.cjs
+    uma_bancada node apps/seele-app/bancada/servidores-da-conta.cjs
+    uma_bancada node apps/seele-app/bancada/mods-do-dono-a-distancia.cjs
     uma_bancada node apps/seele-app/bancada/nuvem-na-rede.cjs
     uma_bancada node apps/seele-app/bancada/caminho-na-tela.cjs
     uma_bancada node apps/seele-app/bancada/ponte-no-servidor.cjs
@@ -1406,11 +1412,13 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/executor-no-navegador.cjs target/wasm32-wasip1/release/seele_motor_web.wasm
     uma_bancada node apps/seele-app/bancada/voz-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     uma_bancada node apps/seele-app/bancada/recepcao-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
+    uma_bancada node apps/seele-app/bancada/voz-calada-no-cego.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     uma_bancada node apps/seele-app/bancada/identidade-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     # A conta na página (C4), contra o `seele-contas` de verdade.
     cargo build --quiet --package seele-contas ||
         BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS seele-contas"
     uma_bancada node apps/seele-app/bancada/conta-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_conta.wasm target/debug/seele-contas
+    uma_bancada node apps/seele-app/bancada/conta-traz-tudo.cjs target/debug/seele-contas
     uma_bancada node apps/seele-app/bancada/recorte-do-perfil.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     uma_bancada node apps/seele-app/bancada/recorte-da-imagem-do-servidor.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     # O servidor de verdade da bancada da sessão pelo navegador (Tarefa 2.6 da F4).
@@ -1418,6 +1426,13 @@ todas_as_bancadas_de_navegador() {
         BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS servidor_da_bancada"
     uma_bancada node apps/seele-app/bancada/sessao-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/wasm32-wasip1/release/seele_motor_web.wasm
     uma_bancada node apps/seele-app/bancada/varias-vozes-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/wasm32-wasip1/release/seele_motor_web.wasm
+    uma_bancada node apps/seele-app/bancada/tempo-real-da-conta.cjs
+    uma_bancada node apps/seele-app/bancada/tempo-real-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada chromium
+    uma_bancada node apps/seele-app/bancada/tempo-real-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada webkit
+    cargo build --quiet --package seele-conformance --example aparelho_da_mesma_conta ||
+        BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS aparelho_da_mesma_conta"
+    uma_bancada node apps/seele-app/bancada/um-lugar-na-chamada.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/debug/examples/aparelho_da_mesma_conta chromium
+    uma_bancada node apps/seele-app/bancada/um-lugar-na-chamada.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/debug/examples/aparelho_da_mesma_conta webkit
     # A voz e a tela pela nuvem (N7, ADR 0075), contra o SFU de teste que o
     # mesmo servidor sobe com `--nuvem-de-teste`: nada chama a Cloudflare.
     uma_bancada node apps/seele-app/bancada/nuvem-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_cifra.wasm target/debug/examples/servidor_da_bancada chromium
@@ -1465,11 +1480,14 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/banner-do-servidor.cjs
     uma_bancada node apps/seele-app/bancada/servidores-na-inicial.cjs
     uma_bancada node apps/seele-app/bancada/banner-largura.cjs
+    uma_bancada node apps/seele-app/bancada/banner-antes.cjs
+    uma_bancada node apps/seele-app/bancada/aparencia-publica.cjs
     uma_bancada node apps/seele-app/bancada/conectados-no-cartao.cjs
     uma_bancada node apps/seele-app/bancada/convites-e-membros.cjs
     uma_bancada node apps/seele-app/bancada/alto-da-conversa.cjs
     uma_bancada node apps/seele-app/bancada/selo-do-perfil.cjs
     uma_bancada node apps/seele-app/bancada/turma-beta.cjs
+    uma_bancada node apps/seele-app/bancada/efeitos-opcionais.cjs
     uma_bancada node apps/seele-app/bancada/pessoal-web.cjs
     uma_bancada node apps/seele-app/bancada/pessoal-web-layout-0181.cjs
     uma_bancada node apps/seele-app/bancada/pessoal-web-entrada.cjs
@@ -1519,12 +1537,18 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/transmissao-que-cai.cjs
     uma_bancada node apps/seele-app/bancada/previas-de-tela.cjs
     uma_bancada node apps/seele-app/bancada/gravacao-de-tela-negada.cjs
+    uma_bancada node apps/seele-app/bancada/refazer-permissao-de-tela.cjs
     uma_bancada node apps/seele-app/bancada/apoio-na-ajuda.cjs
     uma_bancada node apps/seele-app/bancada/teste-de-conexao.cjs
     uma_bancada node apps/seele-app/bancada/instalavel.cjs
     uma_bancada node apps/seele-app/bancada/conversa-longa.cjs
     uma_bancada node apps/seele-app/bancada/ficha-de-quem-esta-fora.cjs
+    uma_bancada node apps/seele-app/bancada/palco-em-destaque.cjs
     uma_bancada node apps/seele-app/bancada/anexo-com-previa-aberta.cjs
+    uma_bancada node apps/seele-app/bancada/visualizador-de-imagens.cjs
+    uma_bancada node apps/seele-app/bancada/perfis-de-quem-esta-fora.cjs
+    uma_bancada node apps/seele-app/bancada/perfil-com-gif-grande.cjs
+    uma_bancada node apps/seele-app/bancada/barra-da-mensagem.cjs
     uma_bancada node apps/seele-app/bancada/navegacao-estreita.cjs
     uma_bancada node apps/seele-app/bancada/notificacao-do-sistema.cjs
     uma_bancada node apps/seele-app/bancada/hotfix-0195.cjs
@@ -1541,6 +1565,7 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/visual-0174.cjs target/visual-0174-extras --extras
     uma_bancada node apps/seele-app/bancada/hospedagem-config-0174.cjs target/hospedagem-config-0174
     uma_bancada node apps/seele-app/bancada/area-util.cjs target/area-util --webkit
+    uma_bancada node apps/seele-app/bancada/jornadas-do-celular.cjs target/jornadas-do-celular
     uma_bancada node apps/seele-app/bancada/cargos-pela-tela.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada
     uma_bancada node apps/seele-app/bancada/cargos-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada chromium playwright
     uma_bancada node apps/seele-app/bancada/ficou-para-tras-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada chromium playwright
@@ -1559,6 +1584,14 @@ todas_as_bancadas_de_navegador() {
     cargo build --quiet --package seele-server --bin seeled ||
         BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS seeled"
     uma_bancada python3 tools/bancada-cega.py
+    # O convite com a chave de um servidor cego da VPS, pelo link do navegador
+    # (2.0.6): o seeled montado como a frota monta, o dono pela ponte do app e
+    # a página do pacote-web acima.
+    cargo build --quiet --package seele-encontro ||
+        BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS seele-encontro"
+    cargo build --quiet --package seele-conformance --example dono_cego_da_bancada ||
+        BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS dono_cego_da_bancada"
+    uma_bancada python3 tools/bancada-convite-cego-da-vps.py --navegador ambos
     if [ -n "$BANCADAS_VERMELHAS" ]; then
         printf 'bancadas que reprovaram:%s\n' "$BANCADAS_VERMELHAS"
         return 1
@@ -1622,6 +1655,22 @@ bateria() {
     fi
     export SEELE_OPENH264
     export SEELE_EXIGE_CODEC=1
+
+    # **A tela, exigida e não suposta** — pela mesma razão que o codec.
+    #
+    # «Fui compartilhar a tela com um amigo e ele estava escutando a própria
+    # voz» (2.0.4), depois de o dono já ter pedido isso antes. Os testes que
+    # provam o som da tela — inclusive `seele-core/tests/eco_da_tela.rs`, que
+    # toca um tom pela saída da voz e exige que ele **não** esteja no som da
+    # tela inteira — precisam de Gravação de Tela, e esta bateria roda de um
+    # terminal que não a tinha: todos saíam verdes com um `PULADO` que ninguém
+    # lia. Com isto, pular vira reprovação, e a mensagem diz como conceder.
+    #
+    # Só no Mac: é lá que a permissão existe. No Windows a mesma prova roda sem
+    # permissão nenhuma.
+    if [ "$(uname -s)" = Darwin ]; then
+        export SEELE_EXIGE_TELA=1
+    fi
 
     # `--all` porque a raiz é um workspace virtual, e um workspace virtual não
     # tem alvo nenhum para formatar.
@@ -2146,6 +2195,31 @@ print(config.get("plugins", {}).get("updater", {}).get("pubkey", "").strip())' \
         "" \
         "A pública já está no repositório, então este release **deveria** atualizar." \
         "Para empacotar assim mesmo, e sem botão de atualizar: --sem-assinatura"
+}
+
+# Com que identidade o `.app` do macOS vai sair, dito **antes** de compilar.
+#
+# Sem o certificado «SEELE Assinatura» no chaveiro (nem `APPLE_SIGNING_IDENTITY`),
+# o pacote sai ad-hoc, e depois desta atualização quem usa o Mac refaz a
+# permissão de gravar a tela (relato do dono em 05/12/2026). Não reprova: o
+# pacote funciona, e o app oferece «Refazer a permissão» ao abrir. Mas o AVISO
+# vem aqui, em negrito, onde ainda dá para parar e rodar o script do
+# certificado. Uma `APPLE_SIGNING_IDENTITY` que não existe reprova: quem a pôs
+# pediu aquela. `empacotar/assinatura-do-mac.sh` diz o resto.
+conferir_identidade_do_mac() {
+    pedido macos || return 0
+    . "$RAIZ/empacotar/assinatura-do-mac.sh"
+    if ! cim_identidade=$(escolher_identidade_do_mac); then
+        morrer "APPLE_SIGNING_IDENTITY=«${APPLE_SIGNING_IDENTITY}» não está em nenhum chaveiro desta máquina." \
+            "Confira com: security find-identity -p codesigning" \
+            "Ou tire a variável: sem ela vale «${IDENTIDADE_DO_MAC_PADRAO}», ou ad-hoc sem ele."
+    fi
+    if [ "$cim_identidade" = "-" ]; then
+        MAC_AD_HOC=sim
+        aviso_ad_hoc_do_mac
+    else
+        passo "macOS: o .app será assinado com «${cim_identidade}» (a permissão de gravar a tela atravessa as versões)"
+    fi
 }
 
 conferir_docker() {
@@ -2764,6 +2838,7 @@ conferir_ponto_de_encontro
 preflight_de_ativacao
 limpar_entrega
 conferir_chave
+conferir_identidade_do_mac
 conferir_docker
 conferir_windows
 conferir_github
@@ -3458,6 +3533,11 @@ printf '%s\n' \
 "arquivo chegou inteiro» e os .sig continuam respondendo «veio de quem tem a" \
 "chave do projeto». «Veio daquele código» é a pergunta que fica sem resposta, e" \
 "ela está escrita no corpo do release para quem baixar não descobrir sozinho."
+
+if [ "${MAC_AD_HOC:-nao}" = sim ] && pedido macos; then
+    printf '\n'
+    aviso_ad_hoc_do_mac
+fi
 
 if [ -n "$FALHAS" ]; then
     printf '\n'

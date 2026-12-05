@@ -276,6 +276,26 @@
   color: var(--seele-osso);
 }
 
+/* «Já permiti nos Ajustes e não funciona» (`camada-refazer-tela.js`): uma
+   linha só dela, embaixo da nota, com cara de link. Não disputa o lado direito
+   com o PEDIR, que é a ação deste aviso; é a saída de quem já tentou. */
+#compartilhar-ja-permiti {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  justify-self: start;
+  min-height: 32px;
+  margin: 4px 0 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--seele-laranja-claro);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#compartilhar-ja-permiti:hover { color: var(--seele-osso); }
+
 .compartilhar-permissao-diz,
 .compartilhar-modulo-diz {
   font-family: var(--seele-ui);

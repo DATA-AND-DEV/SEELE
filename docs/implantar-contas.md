@@ -163,6 +163,30 @@ com o nome, para o app 2.0.1.
   NOT EXISTS`), sem passo de migração à mão. Ela mora no mesmo SQLite, então o
   backup de baixo a leva junto; conte até 25 MiB por conta no tamanho dele.
 
+### A espera longa da conta (desde a 2.0.7)
+
+`GET /v1/eventos?listas=<n>&aparencia=<hex>&conta=<hex>&efeitos=<n>`, com a
+sessão: responde `{"listas", "aparencia", "conta", "efeitos"}` **na hora** se
+alguma marca difere da que veio (ou se faltou alguma: é como o aparelho
+aprende as de agora), **quando a conta muda** enquanto espera, ou depois de
+25 s com as mesmas marcas. É o que leva ao app aberto, sem F5 e sem sair, o
+perfil trocado no painel ou noutro aparelho e a aparência de um servidor na
+VPS (`crates/seele-contas/src/eventos.rs`, onde está a conta do custo contra
+o relógio curto e o SSE).
+
+- `listas` é a versão das listas (a do `GET /v1/listas`); `aparencia` resume
+  os servidores da conta na VPS (id, estado, código e aparência real, sem a
+  hora do relato); `conta` resume o plano e a marca beta; `efeitos` é a
+  marca global `meta.marca_dos_efeitos`.
+- Quem espera não segura vaga de rota (o teto dos Argon2id); o acordar é por
+  conta, em memória: um reinício só faz cada aparelho pedir de novo.
+- Limites: por IP, a chave `eventos`, com 6 × `sessao_por_ip` (NAT de
+  operadora); por conta, 16 esperas ao mesmo tempo (a 17ª é `429 devagar`).
+- Erros: `401 nao_autorizado` (sem sessão, ou a conta foi apagada enquanto
+  esperava), `400 invalido` (marca torta).
+- Proxy: o `reverse_proxy` do Caddy não corta resposta lenta por padrão; um
+  proxy com prazo de leitura precisa de mais de 25 s.
+
 ### A plataforma: Premium, família, nomes (desde a 2.0.2, desligada)
 
 O desenho de hospedagem, nomes e Premium
@@ -175,8 +199,11 @@ funciona **atrás da chave geral desligada**, com o pagamento numa tomada vazia
 
 **A chave geral** (`--premium-ligado`, desligada por padrão). Desligada, as
 rotas de leitura funcionam e toda rota que **contrata, compra ou cria**
-responde `403 premium_em_breve`: `POST /v1/assinatura`, `POST /v1/nomes`,
-`POST /v1/familia/convites` e `POST /v1/familia/aceitar`. Gerir o que já existe
+responde `403 premium_em_breve`: `POST /v1/assinatura`, `POST /v1/nomes` além
+da cota do plano (a compra avulsa), `POST /v1/familia/convites` e
+`POST /v1/familia/aceitar`. Desde a 2.0.6, **os nomes incluídos no plano** de
+quem tem assinatura em vigor (a concessão do administrador incluída) se
+reservam mesmo com a chave desligada. Gerir o que já existe
 continua valendo (apontar ou largar um nome, sair da família, pedir a
 credencial), para o dono testar com a concessão manual (abaixo).
 
@@ -330,7 +357,8 @@ Todas com a sessão de sempre (`Authorization: Bearer`), salvo onde se diz
 - **`POST /v1/nomes {nome, codigo}`** → `201 {nome, codigo, origem, estado}`
   pela cota incluída; sem cota, `202 {url_de_pagamento}` (compra avulsa) ou
   `503 cobranca_indisponivel`; `400 {erro: "nome_invalido", motivo}`; `400
-  codigo_invalido`; `409 em_uso`; `403 premium_em_breve`.
+  codigo_invalido`; `409 em_uso`; `403 premium_em_breve` (com a chave geral
+  desligada, só quando não há cota: sem assinatura, ou acima dos incluídos).
 - **`PUT /v1/nomes/{nome} {codigo}`** → `200 {nome, codigo}`; **`DELETE
   /v1/nomes/{nome}`** → `200 {}` (o nome fica livre na hora). `404
   nao_encontrado` para nome que não é da conta.
@@ -346,7 +374,8 @@ Todas com a sessão de sempre (`Authorization: Bearer`), salvo onde se diz
 - **`POST /v1/aviso-de-cobranca`**: o webhook do provedor; com `SemCobranca`,
   404.
 - **`GET /v1/servidores-na-vps`** → `{servidores:[{id, codigo_do_servidor|null,
-  estado, aparencia_pendente?, aparencia_atual?}]}`, os de que a conta é
+  estado, aparencia_pendente?, aparencia_atual?, mods_pendente?,
+  mods_atuais?}]}`, os de que a conta é
   titular, menos os apagados. **`POST /v1/servidores-na-vps/{id}/aparencia`**
   com um objeto JSON (a ordem que o navegador do dono assinou; o serviço só a
   guarda) → `200 {}`. Desde a 2.0.5 a `imagem` e o `banner` (data URL em
@@ -366,6 +395,27 @@ Todas com a sessão de sempre (`Authorization: Bearer`), salvo onde se diz
   titular, com o `Content-Type` guardado (PNG, JPEG, GIF ou WebP) e
   `Cache-Control: private, max-age=31536000, immutable`. Outra conta, servidor
   apagado, hash não citado ou grande demais: `404 nao_encontrado`.
+- **`POST /v1/servidores-na-vps/{id}/mods`** (2.0.6, com a sessão, só o
+  titular): o conjunto **inteiro** de MODs que o dono quer ligado (instalar e
+  remover são o mesmo pedido), `{ligados: [{id, versao, hash}], base,
+  chave_publica, desafio, assinatura}`, na forma do protocolo (até 12 MODs, id
+  até 96 bytes, versão até 32, hash em 64 hex, sem repetir; `base` vazia ou a
+  `identidade` do conjunto que o painel viu). A assinatura é a da chave da
+  sessão (a identidade do titular, a de dono do servidor) sobre a ação
+  `mods-do-servidor` e os campos `[id, base, quantos, id₁, versão₁, hash₁,
+  …]`, com um desafio deste serviço, **que é gasto**. → `200 {}`; `404
+  nao_encontrado` (não é titular, apagado); `403 nao_e_o_dono` (a chave da
+  ordem não é a da sessão), `desafio_invalido`, `assinatura_invalida`; `400`
+  fora da forma. Fica em `mods_pendente` até o servidor tratar. **O catálogo
+  não é conferido aqui**: quem baixa e confere (catálogo assinado, hash
+  publicado, revogação) é o `seeled`, e a recusa volta em `mods_atuais`.
+- **`mods_atuais`** (2.0.6): o conjunto real, como o `seeled mods --json` diz
+  pela frota: `{identidade, ligados: [{id, versao, hash}], ultima_ordem,
+  visto_em}`; `ultima_ordem` `{assinatura_sha256, resultado:
+  "aplicada"|"recusada", motivo?, mod_id?, quando}` ou `null`. O `motivo` é o
+  código do `seeled` (`catalogo_fora_do_ar`, `conteudo_divergente`,
+  `revogada`, `conjunto_mudou`, `nao_serve`…). Quando ela trata a
+  `mods_pendente` (o SHA-256 do texto da `assinatura`), a pendente sai.
 
 Os nomes seguem `seele_proto::nome_do_servidor::NomeDoServidor::ler`: 3 a 32
 caracteres de `[a-z0-9-]` (maiúsculas viram minúsculas), sem hífen nas pontas,
@@ -402,6 +452,11 @@ fora dos reservados (`seele`, `admin`, `suporte`, `localhost`, `www`, `api`,
   `404`; falta alguma imagem de até 4 MiB: `409 {"erro": "imagens_ausentes",
   "faltam": [sha256…]}` (a frota manda e repete). Um servidor que vira
   `apagado` perde a aparência real.
+- **`PUT /interno/v1/servidores-na-vps/{id}/mods-atuais`** (2.0.6):
+  `{identidade, ligados, ultima_ordem}` como o `seeled mods --json` imprime →
+  `204`; servidor que não existe ou apagado: `404`; fora da forma: `400`. Um
+  servidor que vira `apagado` perde os MODs reais e o pedido guardado. A lista
+  interna (`GET /interno/v1/servidores-na-vps`) traz `mods_pendente?`.
 - **Autenticação:** `Seele-Frota-Carimbo` (segundos Unix em decimal, até
   ±300 s do relógio do serviço) e `Seele-Frota-Assinatura`: base64url sem `=`
   (com `=` também passa) da Ed25519 da frota sobre `seele/frota/interno/v1\n`
@@ -551,7 +606,10 @@ contas.seele.sh {
 O `reverse_proxy` passa todos os caminhos, inclusive a imagem dos e-mails
 (`/email/chama@2x.png`, ver abaixo): nada a mais no Caddy. Valide antes de
 aplicar (`caddy validate --config <arquivo> --adapter caddyfile`) e guarde a cópia de antes, como no `docs/ponto-de-encontro.md`. O
-serviço não fala TLS, e só ouve no loopback.
+serviço não fala TLS, e só ouve no loopback. A espera longa
+(`GET /v1/eventos`) segura a resposta por até 25 s: não ponha
+`response_header_timeout`/`read_timeout` abaixo disso no `transport` do
+`reverse_proxy`.
 
 ### O e-mail
 

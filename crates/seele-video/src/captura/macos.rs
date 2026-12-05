@@ -1074,6 +1074,30 @@ fn montar_i420(
     QuadroI420::novo(largura, altura, y, u, v).map_err(ErroDeCaptura::PlanosRecusados)
 }
 
+/// Sem Gravação de Tela, um teste de captura pula — **a não ser que a bateria
+/// exija a tela**.
+///
+/// A bateria do `publicar.sh` rodava de um terminal sem Gravação de Tela, e
+/// todo teste daqui saía verde com um `PULADO` que ninguém lia. Foi assim que o
+/// eco da tela inteira voltou na 2.0.4 sem nenhum teste ficar vermelho. Com
+/// `SEELE_EXIGE_TELA=1`, que o `publicar.sh` liga no Mac, pular vira
+/// reprovação, com a instrução de como conceder.
+#[cfg(test)]
+fn sem_tela_no_teste() {
+    assert!(
+        std::env::var_os("SEELE_EXIGE_TELA").is_none(),
+        "SEELE_EXIGE_TELA está ligado e o TCC não concedeu Gravação de Tela a \
+         este processo. Conceda ao terminal que roda a bateria (Ajustes do \
+         Sistema > Privacidade e Segurança > Gravação de Tela e Áudio do \
+         Sistema), abra-o de novo e rode outra vez."
+    );
+    eprintln!(
+        "PULADO: o TCC não concedeu gravação de tela a este processo. Num app \
+         não assinado a concessão morre a cada build (§4); em terminal, quem a \
+         tem é o terminal."
+    );
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -1307,11 +1331,7 @@ mod testes {
     #[test]
     fn captura_um_quadro_da_tela_de_verdade() {
         if !permissao().concedida() {
-            eprintln!(
-                "PULADO: o TCC não concedeu gravação de tela a este processo. \
-                 Num app não assinado a concessão morre a cada build (§4); em \
-                 terminal, quem a tem é o terminal."
-            );
+            super::sem_tela_no_teste();
             return;
         }
         let lista = match fontes() {
@@ -1764,7 +1784,7 @@ mod testes {
     #[test]
     fn a_captura_entrega_quadros_ao_longo_do_tempo() {
         if !permissao().concedida() {
-            eprintln!("PULADO: o TCC não concedeu gravação de tela a este processo.");
+            super::sem_tela_no_teste();
             return;
         }
         let lista = match fontes() {
@@ -1813,7 +1833,7 @@ mod testes {
     #[test]
     fn o_som_do_sistema_chega_junto_com_a_imagem() {
         if !permissao().concedida() {
-            eprintln!("PULADO: o TCC não concedeu gravação de tela a este processo.");
+            super::sem_tela_no_teste();
             return;
         }
         let lista = match fontes() {

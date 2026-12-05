@@ -283,6 +283,25 @@ async fn o_audio_abre_e_fecha_pelos_cinco_caminhos_da_sala() {
             true,
         ),
         (
+            "tirado da chamada por outro aparelho da mesma conta",
+            Box::new(|room| {
+                room.apply(&ServerMessage::ChamadaNoutroAparelho {
+                    voice_room: Some(SALA),
+                    aparelho: "navegador".into(),
+                    tirou_esta: true,
+                });
+            }),
+            false,
+        ),
+        (
+            "«Voltar para cá»: a entrada pedida e aceita",
+            Box::new(|room| {
+                room.enter_voice_room(SALA);
+                decidida(room);
+            }),
+            true,
+        ),
+        (
             "a sala apagada",
             Box::new(|room| {
                 room.apply(&ServerMessage::VoiceRoomDeleted { voice_room: SALA });

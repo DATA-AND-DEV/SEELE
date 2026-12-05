@@ -943,7 +943,19 @@ async function abrirServer(origem, porta = origem === "tela-sessao" ? "pessoal" 
   } finally {
     abrindoOServer = false;
   }
-  abrirTela("tela-server");
+  // **O foco vai para a seção ABERTA** (2.0.7, revisão das capturas): o
+  // `data-foco` da camada é MICROFONE E SOM, a primeira da lista, e quem
+  // entrava por CONTA (ou clicava noutra seção antes de a lista de aparelhos
+  // chegar) via o anel em MICROFONE E SOM com CONTA aberta. O anel em si é só
+  // do teclado (`.server-secao:focus-visible`): aberta com o ponteiro, a
+  // seção recebe o foco sem anel.
+  const ativa = document.querySelector('.server-secao[aria-current="true"]');
+  if (focavel(ativa)) {
+    ativa.focus();
+    anunciar($("tela-server").dataset.anuncio ?? "");
+  } else {
+    abrirTela("tela-server");
+  }
 }
 
 /**
@@ -1055,12 +1067,21 @@ function desenharContextoDaSessao() {
     Open: "microfone aberto",
   }[retrato.voice_mode] ?? "microfone aberto");
   const partes = [
-    sala ? `Na sala ${sala.name}` : "Fora das salas",
+    sala ? naSala(sala.name) : "Fora das salas",
     retrato.muted ? "microfone mudo" : comoAbre,
 
   ];
   faixa.textContent = partes.join(" · ");
   faixa.hidden = false;
+}
+
+/**
+ * «Na sala X», sem a palavra duas vezes (2.0.7, revisão das capturas): a sala
+ * que já se chama «Sala principal» ou «SALA 1» dizia «Na sala Sala
+ * principal». Quando o nome começa pela palavra, ele vai sozinho.
+ */
+function naSala(nome) {
+  return /^sala(\s|$)/i.test(String(nome).trim()) ? `Na ${nome}` : `Na sala ${nome}`;
 }
 
 /** Fecha e devolve para a tela que a abriu. */

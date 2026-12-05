@@ -32,8 +32,20 @@
 //!   **apaga** do cofre as que o item novo deixou de usar, depois de gravado.
 //!   O perfil que chegou volta para a casca ([`Sincronizou::perfil_completo`]),
 //!   que o aplica ao perfil padrão.
-//! - Preferências: nenhuma nesta entrega. As que fazem sentido entre aparelhos
-//!   (tema, idioma) ainda moram na webview, não no núcleo.
+//! - **O Cloudflare da pessoa** (desde a 2.0.6, [`Cloudflare`]): a chave TURN
+//!   do relay, o app do SFU da nuvem, os aceites e o teto, de
+//!   [`crate::relay_cloudflare::RelayCloudflare`], quando a casca o dá
+//!   ([`FontesDaLinha::com_cloudflare`]). O que chega da conta passa a ser o
+//!   desta máquina (num aparelho que acabou de entrar, o da conta vence o que
+//!   ele tinha); apagado na conta, a chave e o app saem daqui; apagados aqui
+//!   (os dois), viram marca de apagado e saem das outras máquinas. Sair da
+//!   conta não mexe nele: a casca pergunta se fica só nesta máquina ou sai
+//!   daqui ([`crate::relay_cloudflare::RelayCloudflare::esquecer_chaves`]).
+//! - **Preferências** (desde a 2.0.6): só as que a casca diz conhecer
+//!   ([`FontesDaLinha::com_preferencias`]), e só depois de escolhidas uma vez
+//!   neste aparelho (quem nunca escolheu não leva o padrão por cima da
+//!   escolha de outro aparelho). A primeira é a dos efeitos dos outros
+//!   (`EfeitosDosOutros`). Uma preferência nunca é apagada por faltar aqui.
 //!
 //! # «Sumiu daqui» só vale para o que este aparelho representa inteiro
 //!
@@ -45,17 +57,20 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use base64::Engine as _;
 use serde::Serialize;
 
 use seele_conta::listas::{
-    Amigo, ChaveDasListas, Conteudo, Lista, Perfil, PerfilCompleto, Servidor,
+    Amigo, ChaveDasListas, Cloudflare, Conteudo, Lista, Perfil, PerfilCompleto, Preferencia,
+    Servidor,
 };
 
 use crate::agenda::Agenda;
 use crate::conhecidos::Conhecidos;
+use crate::relay_cloudflare::RelayCloudflare;
 use crate::Codigo;
 
 /// O que este aparelho tem, e onde aplicar o que vem da conta.
@@ -113,6 +128,11 @@ pub trait FontesLocais {
         None
     }
 
+    /// As preferências que chegaram da conta e mudaram: a casca as aplica.
+    fn preferencias_que_chegaram(&self) -> Vec<Preferencia> {
+        Vec::new()
+    }
+
     /// Este aparelho já tem a imagem de `sha256`? Uma que ele tem não se
     /// baixa.
     fn tem_imagem(&self, sha256: &str) -> bool {
@@ -136,6 +156,12 @@ pub trait FontesLocais {
         let _ = (sha256, bytes);
         Ok(())
     }
+
+    /// A configuração do Cloudflare desta máquina mudou pela conta (chegou,
+    /// trocou ou foi apagada): a casca avisa a tela.
+    fn cloudflare_mudou(&self) -> bool {
+        false
+    }
 }
 
 /// O que uma rodada fez.
@@ -157,6 +183,12 @@ pub struct Sincronizou {
     /// O perfil inteiro daqui não subiu nesta rodada (o código da falha: uma
     /// imagem que não coube na cota, ou que sumiu do disco). O resto subiu.
     pub perfil_falhou: Option<String>,
+    /// A configuração do Cloudflare desta máquina mudou pela conta (chegou,
+    /// trocou ou foi apagada): a casca avisa a tela. Nunca leva a chave.
+    pub cloudflare: bool,
+    /// As preferências que mudaram na conta (2.0.6): a casca aplica cada uma
+    /// e avisa a tela.
+    pub preferencias: Vec<Preferencia>,
 }
 
 /// O perfil inteiro como ele vai para a conta: cada imagem com o id dela no
@@ -280,6 +312,14 @@ pub struct FontesDaLinha {
     /// aparelho nunca salvou um) e a pasta das imagens por sha256.
     perfil_completo: Option<(Option<PerfilCompleto>, PathBuf)>,
     perfil_completo_que_chegou: Option<PerfilCompleto>,
+    /// O relay da Cloudflare deste app, se a configuração dele entra nas
+    /// rodadas.
+    cloudflare: Option<Arc<RelayCloudflare>>,
+    cloudflare_mudou: bool,
+    /// As preferências que esta casca conhece (pelo nome), cada uma com o
+    /// valor daqui, ou `None` se nunca foi escolhida neste aparelho.
+    preferencias: BTreeMap<String, Option<serde_json::Value>>,
+    preferencias_que_chegaram: Vec<Preferencia>,
 }
 
 impl FontesDaLinha {
@@ -296,7 +336,34 @@ impl FontesDaLinha {
             perfil_que_chegou: None,
             perfil_completo: None,
             perfil_completo_que_chegou: None,
+            cloudflare: None,
+            cloudflare_mudou: false,
+            preferencias: BTreeMap::new(),
+            preferencias_que_chegaram: Vec::new(),
         }
+    }
+
+    /// A configuração do Cloudflare entra nas rodadas: `relay` é **a**
+    /// instância do app (a mesma da tela e das ligações, para a configuração
+    /// que chega valer na hora). Sem isto, o item do Cloudflare da conta não
+    /// é aplicado aqui nem apagado por faltar aqui.
+    #[must_use]
+    pub fn com_cloudflare(mut self, relay: Arc<RelayCloudflare>) -> Self {
+        self.cloudflare = Some(relay);
+        self
+    }
+
+    /// As preferências que entram nas rodadas: cada nome que esta casca
+    /// conhece, com o valor daqui (`None`: nunca escolhida neste aparelho, e
+    /// nada sobe; a da conta chega). Só as daqui viram marca de nada: uma
+    /// preferência nunca é apagada por faltar.
+    #[must_use]
+    pub fn com_preferencias(
+        mut self,
+        preferencias: impl IntoIterator<Item = (String, Option<serde_json::Value>)>,
+    ) -> Self {
+        self.preferencias = preferencias.into_iter().collect();
+        self
     }
 
     /// O perfil inteiro entra nas rodadas: `perfil` é o deste aparelho
@@ -365,6 +432,19 @@ impl FontesDaLinha {
         }
     }
 
+    /// A configuração do Cloudflare que chegou (ou saiu) da conta vira a
+    /// desta máquina.
+    fn aplicar_cloudflare(&mut self, da_conta: Option<&Cloudflare>) -> Result<()> {
+        let Some(relay) = &self.cloudflare else {
+            return Ok(());
+        };
+        relay
+            .aplicar_da_conta(da_conta)
+            .context("a configuração do Cloudflare da conta não gravou")?;
+        self.cloudflare_mudou = true;
+        Ok(())
+    }
+
     fn icone(texto: Option<&str>) -> Option<Vec<u8>> {
         let dados = texto?.split_once("base64,")?.1;
         base64::engine::general_purpose::STANDARD.decode(dados).ok()
@@ -396,6 +476,17 @@ impl FontesLocais for FontesDaLinha {
         if let Some((Some(perfil), _)) = &self.perfil_completo {
             itens.push(Conteudo::PerfilCompleto(perfil.clone()));
         }
+        if let Some(cloudflare) = self.cloudflare.as_ref().and_then(|r| r.para_a_conta()) {
+            itens.push(Conteudo::Cloudflare(cloudflare));
+        }
+        for (nome, valor) in &self.preferencias {
+            if let Some(valor) = valor {
+                itens.push(Conteudo::Preferencia(Preferencia {
+                    nome: nome.clone(),
+                    valor: valor.clone(),
+                }));
+            }
+        }
         Ok(itens)
     }
 
@@ -408,7 +499,9 @@ impl FontesLocais for FontesDaLinha {
             },
             Conteudo::Perfil(_) => self.perfil.is_some(),
             Conteudo::PerfilCompleto(_) => self.perfil_completo.is_some(),
-            Conteudo::Preferencia(_) | Conteudo::Desconhecido => false,
+            Conteudo::Cloudflare(_) => self.cloudflare.is_some(),
+            Conteudo::Preferencia(p) => self.preferencias.contains_key(&p.nome),
+            Conteudo::Desconhecido => false,
         }
     }
 
@@ -428,6 +521,7 @@ impl FontesLocais for FontesDaLinha {
                     hospedado_em: None,
                     ..
                 }) => conhecidos.esquecer(alvo)?,
+                Conteudo::Cloudflare(_) => self.aplicar_cloudflare(None)?,
                 _ => {}
             }
         }
@@ -454,6 +548,26 @@ impl FontesLocais for FontesDaLinha {
                     if conhecidos.buscar(alvo).is_none() {
                         conhecidos.registrar(alvo, "", None)?;
                     }
+                    // **A impressão vem junto** (conserto «banner antes»): a
+                    // chave natural do item é a impressão do servidor quando o
+                    // outro aparelho a conhecia, e sem ela o servidor chegava
+                    // aqui sem código, e nada o casava com o servidor da VPS
+                    // de mesmo código (a aparência real, `aparencia_da_vps`),
+                    // nem com o nome `seele://` e o selo. Uma chave que não é
+                    // impressão (o endereço) não anota nada, e uma impressão
+                    // que esta lista já tinha fica como estava.
+                    let impressao = servidor.chave.as_str();
+                    let e_impressao =
+                        seele_proto::codigo_do_servidor::CodigoDoServidor::da_impressao_hex(
+                            impressao,
+                        )
+                        .is_some();
+                    let sem_impressao = conhecidos
+                        .buscar(alvo)
+                        .is_some_and(|c| c.impressao.is_none());
+                    if e_impressao && sem_impressao {
+                        conhecidos.anotar_caminhos(alvo, &[], None, Some(impressao))?;
+                    }
                     let icone = Self::icone(servidor.icone.as_deref());
                     conhecidos.anotar_aparencia(alvo, Some(&servidor.nome), icone.as_deref())?;
                 }
@@ -466,6 +580,14 @@ impl FontesLocais for FontesDaLinha {
                         *daqui = Some(perfil.clone());
                     }
                     self.perfil_completo_que_chegou = Some(perfil.clone());
+                }
+                Conteudo::Cloudflare(cloudflare) => self.aplicar_cloudflare(Some(cloudflare))?,
+                Conteudo::Preferencia(p) => {
+                    if let Some(daqui) = self.preferencias.get_mut(&p.nome) {
+                        *daqui = Some(p.valor.clone());
+                        self.preferencias_que_chegaram.retain(|v| v.nome != p.nome);
+                        self.preferencias_que_chegaram.push(p.clone());
+                    }
                 }
                 _ => {}
             }
@@ -498,7 +620,14 @@ impl FontesLocais for FontesDaLinha {
     }
 
     fn apaga_se_sumir(&self, conteudo: &Conteudo) -> bool {
-        !matches!(conteudo, Conteudo::PerfilCompleto(_)) && self.representa(conteudo)
+        !matches!(
+            conteudo,
+            Conteudo::PerfilCompleto(_) | Conteudo::Preferencia(_)
+        ) && self.representa(conteudo)
+    }
+
+    fn preferencias_que_chegaram(&self) -> Vec<Preferencia> {
+        self.preferencias_que_chegaram.clone()
     }
 
     fn perfil_completo(&self) -> Option<PerfilCompleto> {
@@ -513,6 +642,10 @@ impl FontesLocais for FontesDaLinha {
 
     fn perfil_completo_que_chegou(&self) -> Option<PerfilCompleto> {
         self.perfil_completo_que_chegou.clone()
+    }
+
+    fn cloudflare_mudou(&self) -> bool {
+        self.cloudflare_mudou
     }
 
     fn tem_imagem(&self, sha256: &str) -> bool {

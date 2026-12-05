@@ -194,7 +194,7 @@
   }
 
   const fora = secaoNova("cel-secao-fora", PALAVRAS.foraDoCelular, PALAVRAS.foraDoCelularSub, "desligar",
-    PALAVRAS.grupos.map(([grupo, itens]) => h("section", { class: "cel-fora-grupo" },
+    PALAVRAS.gruposFora(document.documentElement.dataset.nativo, globalThis.CELULAR_NATIVO?.podeMostrarTela === true).map(([grupo, itens]) => h("section", { class: "cel-fora-grupo" },
       h("h3", { class: "rotulo", text: grupo }),
       h("ul", {}, Object.values(itens).map(([nome, frase, comLink]) => h("li", {},
         h("strong", { text: nome }),
@@ -302,11 +302,73 @@
   renomear("secao-audio", PALAVRAS.audio);
   renomear("secao-servidor", PALAVRAS.esteServidor);
   renomear("secao-mods", PALAVRAS.modsDesteServidor);
+  renomear("secao-identidade", PALAVRAS.seuPerfilAqui);
+  // A seção do perfil, com as palavras do celular: o título do bloco e a
+  // frase fixa de baixo (o glossário: «identidade» é «seu perfil neste
+  // aparelho»).
+  const blocoDoPerfil = document.getElementById("server-identidade-frase")?.closest(".server-bloco");
+  if (blocoDoPerfil) {
+    blocoDoPerfil.querySelector(".server-bloco-nome").textContent = PALAVRAS.seuNome;
+    const fixa = document.getElementById("server-identidade-frase").nextElementSibling;
+    if (fixa?.classList.contains("server-frase")) fixa.textContent = PALAVRAS.perfilAquiNota;
+  }
+  // A frase do nome é escrita pelo desktop a cada abertura da seção
+  // (`tela-server.js`); aqui ela é trocada pela do celular, pelo sentido.
+  const fraseDoNome = document.getElementById("server-identidade-frase");
+  if (fraseDoNome) {
+    const trocar = () => {
+      const texto = fraseDoNome.textContent;
+      if (!texto.includes("identidade")) return;
+      porOTexto(fraseDoNome, texto.includes("reservado") ? PALAVRAS.nomeReservado : PALAVRAS.nomeLivre);
+    };
+    new MutationObserver(trocar).observe(fraseDoNome, { childList: true, characterData: true, subtree: true });
+    trocar();
+  }
+
+  // A frase do estado da conta nasce «—» até o desktop a escrever; no celular
+  // o traço solto parecia um campo vazio no alto do cartão (t6f). Ela só
+  // aparece com texto.
+  const estadoDaConta = document.getElementById("conta-estado");
+  if (estadoDaConta) {
+    const mostrarSeTiver = () => {
+      const vazio = ["", "—"].includes(estadoDaConta.textContent.trim());
+      if (estadoDaConta.hidden !== vazio) estadoDaConta.hidden = vazio;
+    };
+    new MutationObserver(mostrarSeTiver).observe(estadoDaConta, { childList: true, characterData: true, subtree: true });
+    mostrarSeTiver();
+  }
 
   const doDesktop = (id) => document.getElementById(id).closest("li");
-  // Em três cartões de vidro (Cel-ajustes.dc), na mesma ordem de sempre: o
-  // aparelho e o servidor, o que a página faz e não faz, e a saída.
+
+  // **A CONTA, primeira da lista** (design-celular, D1 e D2; o dono: «quem
+  // tem conta pode entrar estando na tela inicial OU dentro de um servidor»).
+  // No navegador é a aba de entrar da página (`conta-web.js`, que a revela);
+  // no app nativo, a do app (`secao-conta`). A mesma seção nos dois lugares:
+  // a lista de AJUSTES é a mesma no início e dentro do servidor.
+  const idDaConta = typeof PONTE_NO_LUGAR_DO_TAURI !== "undefined" && PONTE_NO_LUGAR_DO_TAURI ? "secao-conta-web" : "secao-conta";
+  renomear(idDaConta, PALAVRAS.conta);
+  function abrirConta() {
+    if (!sessao.hidden && sessao.checkVisibility()) CELULAR.ajudante("abrirAba")("ajustes");
+    else if (camada.hidden) document.getElementById("botao-server").click();
+    // Depois que a camada abriu (o observador da aba a abre numa microtarefa).
+    setTimeout(() => document.getElementById(idDaConta)?.click(), 0);
+  }
+  CELULAR.registrar("abrirConta", abrirConta);
+  // No alto do início, ao lado da engrenagem: ENTRAR (ou CONTA, já dentro).
+  const entrarNaConta = h("button", { id: "cel-entrar-conta", class: "botao-fantasma cel-entrar-conta", type: "button", onclick: abrirConta },
+    PALAVRAS.entrarNaConta);
+  document.getElementById("botao-server").before(entrarNaConta);
+  function desenharEntrarNaConta() {
+    const dentro = typeof contaDaPagina === "function" && contaDaPagina().ler().estado === "dentro";
+    porOTexto(entrarNaConta, dentro ? PALAVRAS.conta : PALAVRAS.entrarNaConta);
+  }
+  document.addEventListener("seele:conta-web", desenharEntrarNaConta);
+  document.addEventListener("DOMContentLoaded", desenharEntrarNaConta);
+
+  // Em três cartões de vidro (Cel-ajustes.dc), na mesma ordem de sempre: a
+  // conta, o aparelho e o servidor; o que a página faz e não faz; e a saída.
   coluna.append(h("ul", { class: "cel-ajustes-lista" },
+    doDesktop(idDaConta),
     doDesktop("secao-audio"),
     doDesktop("secao-aparencia"),
     doDesktop("secao-servidor"),
@@ -363,6 +425,14 @@
 
   const tecla = document.getElementById("server-modo-tecla");
   tecla.querySelector(".server-modo-nome").textContent = PALAVRAS.segurarParaFalar;
+  document.getElementById("server-modo-voz").querySelector(".server-modo-nome").textContent = PALAVRAS.aoFalar;
+  // A Aparência, com as palavras do celular (D16): os dois cartões fixos.
+  const [tema, contraste] = document.querySelectorAll("#painel-aparencia .aparencia-cartao");
+  if (tema) {
+    tema.querySelector(".aparencia-nome").textContent = PALAVRAS.temaNome;
+    tema.querySelector(".nota").textContent = PALAVRAS.temaNota;
+  }
+  if (contraste) contraste.querySelector(".nota").textContent = PALAVRAS.contrasteNota;
 
   CASCA.depoisDeDesenhar.push((snapshot) => {
     // O nome exibido do perfil oficial, quando há; o apelido segue o do operador.

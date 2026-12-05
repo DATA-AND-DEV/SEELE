@@ -444,6 +444,28 @@ pub fn permissao_de_microfone() -> PermissaoDeMicrofone {
     seele_core::consentimento_do_microfone().into()
 }
 
+/// O que o sistema responde sobre gravar a tela, **sem sessão**.
+///
+/// A mesma consulta de [`Connection::permissao_de_tela`], livre pelo mesmo
+/// motivo de [`permissao_de_microfone`]: a abertura do app quer saber se a
+/// permissão de gravar a tela ainda vale depois de uma atualização, e a tela
+/// inicial não tem `Connection` para perguntar. Só olha, e não pede nada.
+#[must_use]
+pub fn permissao_de_tela_sem_sessao() -> PermissaoDeTela {
+    permissao_daqui(seele_core::permissao_de_tela())
+}
+
+/// Pede ao sistema a permissão de gravar a tela, **sem sessão**.
+///
+/// O mesmo pedido de [`Connection::pedir_permissao_de_tela`], para a saída de
+/// «Refazer a permissão» da abertura: depois de apagar a decisão velha, é o
+/// pedido que põe o app de novo na lista dos Ajustes, para a pessoa ligar.
+/// Só por aperto de botão, como o outro.
+#[must_use]
+pub fn pedir_permissao_de_tela_sem_sessao() -> PermissaoDeTela {
+    permissao_daqui(seele_core::pedir_permissao_de_tela())
+}
+
 /// A impressão digital da identidade desta máquina.
 ///
 /// A mesma chave com que este computador entra em qualquer servidor, e a mesma
@@ -582,6 +604,31 @@ fn ponto_do_codigo_do_servidor(home: &str) -> Option<String> {
             .ok()
             .as_deref(),
     )
+}
+
+/// A agenda e a sondagem da aparência pública (ADR 0080), para a casca.
+pub use seele_core::aparencia_publica;
+
+/// **A aparência pública dos servidores da lista em `conhecidos`** (ADR
+/// 0080), com o ponto de quem liga pelo código desta casa: grava nos
+/// conhecidos o que mudou e devolve os endereços cujo cartão mudou. Ver
+/// [`seele_core::aparencia_publica::trazer_aparencias_publicas`].
+///
+/// # Errors
+///
+/// O disco que recusou ler ou gravar a lista, em texto.
+pub async fn trazer_aparencias_publicas(
+    home: &str,
+    conhecidos: &std::path::Path,
+    agenda: &aparencia_publica::Agenda,
+) -> Result<Vec<String>, String> {
+    aparencia_publica::trazer_aparencias_publicas(
+        conhecidos,
+        ponto_do_codigo_do_servidor(home).as_deref(),
+        agenda,
+    )
+    .await
+    .map_err(|erro| format!("{erro:#}"))
 }
 
 /// O mesmo, com o valor de `SEELE_IDENTIDADE` dito por quem chama.
@@ -766,6 +813,23 @@ pub fn assentar_o_padrao_do_microfone(
         std::env::var(VARIAVEL_DA_IDENTIDADE).ok().as_deref(),
         ajustes,
     )
+}
+
+/// Se esta máquina já tinha a identidade do SEELE: é a janela que a cria, então
+/// perguntado **antes** de a janela existir, sim quer dizer que o app já era
+/// usado aqui.
+///
+/// Só diz se o arquivo existe, e não o abre: a chave é desta FFI, e o app
+/// recebe dela só o que precisa. Serve à abertura do app no macOS, que oferece
+/// refazer a permissão de gravar a tela a quem já usava, depois de uma
+/// atualização que trocou a assinatura (`gravacao_de_tela.rs` do app).
+#[must_use]
+pub fn ja_usava_esta_maquina(home: &str) -> bool {
+    arquivo_da_identidade_com(
+        Path::new(home),
+        std::env::var(VARIAVEL_DA_IDENTIDADE).ok().as_deref(),
+    )
+    .exists()
 }
 
 /// O mesmo, com o valor de `SEELE_IDENTIDADE` dito por quem chama, pela razão
@@ -1450,6 +1514,8 @@ enum Command {
     },
     /// Tira o banner do servidor (protocolo 18).
     TirarBannerDoServidor,
+    /// Mostra ou esconde a aparência pública do servidor (protocolo 20).
+    DefinirAparenciaPublica(bool),
     /// Publica (ou tira) o selo do perfil de quem usa esta conexão
     /// (protocolo 18).
     PublicarSelo(Option<String>),
@@ -3024,7 +3090,9 @@ impl Connection {
     /// **O link de um convite cego** (`CegoConviteCriado` →
     /// [`Event::ConviteCegoCriado`]): o endereço por onde esta sessão entrou,
     /// a impressão do certificado, o token e o `cego=` com o segredo. O
-    /// segredo só existe neste link: o servidor nunca o viu.
+    /// segredo só existe neste link: o servidor nunca o viu. Quem entrou pelo
+    /// código (`#CÓDIGO`) recebe o link curto
+    /// ([`seele_core::uri::link_do_convite_cego`]).
     #[must_use]
     pub fn link_do_convite_cego(
         &self,
@@ -3032,13 +3100,12 @@ impl Connection {
         token: &str,
         segredo: Option<&str>,
     ) -> String {
-        let mut convite = seele_core::uri::Convite::novo(endereco);
-        convite.impressao_digital = self.impressao_do_servidor();
-        convite.token = Some(token.to_owned());
-        if let Some(segredo) = segredo.and_then(|s| seele_core::cego::segredo_do_link(s).ok()) {
-            convite = convite.com_segredo_cego(segredo);
-        }
-        convite.to_string()
+        seele_core::uri::link_do_convite_cego(
+            endereco,
+            self.impressao_do_servidor(),
+            token,
+            segredo.and_then(|s| seele_core::cego::segredo_do_link(s).ok()),
+        )
     }
 
     /// O dono leu o aviso da primeira época («se todos os aparelhos com a
@@ -5439,7 +5506,10 @@ impl Connection {
             cego: sala.cego,
             banner_do_servidor: sala.banner_do_servidor,
             icone_animado_do_servidor: sala.icone_animado_do_servidor,
+            aparencia_publica: sala.aparencia_publica,
             teto_da_tela: sala.teto_da_tela,
+            chamada_noutro_aparelho: sala.chamada_noutro_aparelho,
+            chamada_tirada: sala.chamada_tirada,
             telemetry: Telemetry {
                 rtt_ms,
                 // O jitter que a pessoa quer saber é o de chegada, medido
@@ -9801,6 +9871,12 @@ async fn run_command(client: &Enlace, shared: &Arc<Shared>, command: Command) ->
         }
         Command::TirarBannerDoServidor => {
             if client.tirar_banner_do_servidor().await.is_err() {
+                return false;
+            }
+        }
+        // A escolha volta pelo `AparenciaPublicaDefinida` do servidor.
+        Command::DefinirAparenciaPublica(publica) => {
+            if client.definir_aparencia_publica(publica).await.is_err() {
                 return false;
             }
         }
