@@ -32,6 +32,7 @@ use seele_proto::ids::VoiceRoomId;
 
 pub mod admissao;
 pub mod alcance;
+pub mod aparencia_publica;
 pub mod autorizacao;
 pub mod campainha;
 pub mod cargos;

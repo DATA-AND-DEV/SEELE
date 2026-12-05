@@ -306,6 +306,7 @@ const PEDIDOS_RECUSADOS = {
   SetPersonIcon: "trocar a sua imagem",
   SetServerIcon: "trocar a imagem do servidor",
   RemoveServerBanner: "tirar o banner do servidor",
+  DefinirAparenciaPublica: "trocar a aparência pública do servidor",
   // «Essa»: o fio leva só o ordinal do pedido, e não quem; aponta para quem
   // a pessoa acabou de tentar banir.
   BanPerson: "banir essa pessoa",
@@ -5188,6 +5189,19 @@ const FRASES_DO_BANNER = Object.freeze({
   enviado: "Banner trocado.",
   removido: "Banner removido.",
   servidorAntigo: "Este servidor ainda não tem banner: ele precisa ser atualizado para a 2.0.2.",
+});
+
+/** A aparência pública do servidor (ADR 0080), nas Configurações. */
+const FRASES_DA_APARENCIA_PUBLICA = Object.freeze({
+  titulo: "Aparência pública",
+  explicacao:
+    "Quem tem o código, o nome seele:// ou um convite vê o nome, a imagem e o banner deste servidor no cartão antes de entrar. As conversas, as salas e quem está dentro continuam só para quem entra.",
+  rotulo: "Mostrar a aparência a quem ainda não entrou",
+  mostrando: "Aparecendo para quem ainda não entrou.",
+  escondida: "Escondida: quem não entrou vê só o que já sabia.",
+  trocando: "Salvando…",
+  servidorAntigo: "Este servidor precisa ser atualizado para escolher isto.",
+  recusada: "Não deu para trocar agora. Tente de novo.",
 });
 
 function fraseDaImagemDoPerfil(erro) {

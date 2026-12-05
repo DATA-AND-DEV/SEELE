@@ -656,6 +656,7 @@ async function lerOsServidoresDaEntrada() {
   }
   desenharServidoresNaEntrada(conhecidos);
   void trazerAsAparenciasDaVps();
+  void trazerAsAparenciasPublicas();
   await avisarDadosLocais();
   await atualizarOsDaVps();
 }
@@ -714,6 +715,48 @@ if (!PONTE_NO_LUGAR_DO_TAURI) {
   listen("seele://servidores-da-conta", () => {
     void trazerAsAparenciasDaVps({ agora: true });
   });
+}
+
+/**
+ * **A aparência pública de qualquer servidor, antes da primeira entrada**
+ * (ADR 0080; pedido do dono de 05/12: «tem que puxar o banner de começo»).
+ *
+ * O Rust pergunta a cada servidor da lista, antes do `Hello`, o nome, o
+ * ícone, o ícone animado e o banner, e grava nos conhecidos só o que mudou
+ * (`trazer_aparencias_publicas`). Vale para o servidor de casa, o da VPS de
+ * outra pessoa e o cego, sem conta. O desenho do disco fica na tela enquanto
+ * isso (nada pisca), e os cartões se redesenham só quando algum mudou.
+ *
+ * O Rust já espaça cada servidor (10 min, e 6 h para um servidor antigo);
+ * aqui, só não se pergunta de novo enquanto uma rodada está no ar ou antes de
+ * `INTERVALO_DAS_APARENCIAS_PUBLICAS`. A página não guarda imagens de
+ * servidores (`ponte-web.js`).
+ */
+const INTERVALO_DAS_APARENCIAS_PUBLICAS = 30_000;
+let aparenciasPublicasEm = -Infinity;
+let aparenciasPublicasEmVoo = null;
+
+function trazerAsAparenciasPublicas() {
+  if (PONTE_NO_LUGAR_DO_TAURI) return Promise.resolve();
+  if (aparenciasPublicasEmVoo) return aparenciasPublicasEmVoo;
+  if (Date.now() - aparenciasPublicasEm < INTERVALO_DAS_APARENCIAS_PUBLICAS) return Promise.resolve();
+  aparenciasPublicasEm = Date.now();
+  aparenciasPublicasEmVoo = (async () => {
+    let mudaram = [];
+    try {
+      mudaram = (await invoke("trazer_aparencias_publicas")) ?? [];
+    } catch (falha) {
+      console.debug("trazer_aparencias_publicas:", falha);
+      return;
+    }
+    if (!Array.isArray(mudaram) || mudaram.length === 0) return;
+    for (const alvo of mudaram) VERSAO_DAS_IMAGENS.set(alvo, (VERSAO_DAS_IMAGENS.get(alvo) ?? 0) + 1);
+    if (!$("tela-boot").hidden) await lerOsServidoresDaEntrada();
+    if (!$("servidores").hidden) await desenharServidores();
+  })().finally(() => {
+    aparenciasPublicasEmVoo = null;
+  });
+  return aparenciasPublicasEmVoo;
 }
 
 async function avisarDadosLocais() {

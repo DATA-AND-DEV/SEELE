@@ -662,6 +662,21 @@ fn clientes() -> Vec<(&'static str, ClientMessage)> {
                 base: String::new(),
             },
         ),
+        // O 20: a aparência pública (ADR 0080).
+        (
+            "PedirAparencia",
+            ClientMessage::PedirAparencia {
+                faixa: seele_proto::version::Faixa {
+                    minima: 10,
+                    maxima: 20,
+                },
+                ja_tem: vec![[0x11; 32]],
+            },
+        ),
+        (
+            "DefinirAparenciaPublica",
+            ClientMessage::DefinirAparenciaPublica { publica: false },
+        ),
     ]
 }
 
@@ -1640,6 +1655,33 @@ fn servidores() -> Vec<(&'static str, ServerMessage)> {
                 atual: String::new(),
             },
         ),
+        // O 20: a aparência pública (ADR 0080).
+        (
+            "AparenciaPublica",
+            ServerMessage::AparenciaPublica {
+                aparencia: Some(seele_proto::aparencia_publica::AparenciaPublica {
+                    nome: "esquiz0boys".into(),
+                    icone: Some(seele_proto::aparencia_publica::IconePublico {
+                        hash: [0x11; 32],
+                        png: None,
+                    }),
+                    icone_animado: None,
+                    banner: Some(seele_proto::perfil::ImagemDoPerfil {
+                        hash: [0x22; 32],
+                        tipo: seele_proto::perfil::TipoDaImagem::Gif,
+                        bytes: 300_000,
+                    }),
+                }),
+            },
+        ),
+        (
+            "AparenciaPublica.Escondida",
+            ServerMessage::AparenciaPublica { aparencia: None },
+        ),
+        (
+            "AparenciaPublicaDefinida",
+            ServerMessage::AparenciaPublicaDefinida { publica: true },
+        ),
         (
             "MessageRejected.ServidorCego",
             ServerMessage::MessageRejected {
@@ -2517,7 +2559,7 @@ fn o_banner_entra_no_18_nos_proximos_ordinais() {
     assert_eq!(posicao(do_cliente, "RemoveServerBanner"), 79);
     assert_eq!(posicao(do_servidor, "ServerBannerChanged"), 88);
     assert_eq!(ClientMessage::RESERVADAS, &[74, 75, 76, 77]);
-    assert_eq!(ServerMessage::RESERVADAS, &[86]);
+    assert_eq!(ServerMessage::RESERVADAS, &[86, 94]);
     const { assert!(seele_proto::version::PROTOCOL_VERSION >= 18) };
 }
 
@@ -2576,11 +2618,56 @@ fn o_conjunto_a_distancia_entra_no_19_no_fim_das_listas() {
     assert_eq!(posicao(do_cliente, "DefinirConjuntoDeMods"), 81);
     assert_eq!(posicao(do_servidor, "ConjuntoDeModsDefinido"), 92);
     assert_eq!(posicao(do_servidor, "ConjuntoDeModsRecusado"), 93);
-    assert_eq!(do_cliente.len(), 82);
-    assert_eq!(do_servidor.len(), 94);
+    const { assert!(seele_proto::version::PROTOCOL_VERSION >= 19) };
+}
+
+/// **A aparência pública entra no 20** (ADR 0080): o `PedirAparencia` e o
+/// `DefinirAparenciaPublica` nos ordinais 82 e 83 do cliente, a
+/// `AparenciaPublica` e a `AparenciaPublicaDefinida` nos 95 e 96 do servidor.
+/// O 94 fica reservado ao `ChamadaNoutroAparelho`, do ramo «um lugar na
+/// chamada», que divide o 20: a junção troca a reserva por ele sem renumerar.
+#[test]
+fn a_aparencia_publica_entra_no_20_no_fim_das_listas() {
+    let posicao = |nomes: &[&str], nome: &str| nomes.iter().position(|n| *n == nome).unwrap();
+    let do_cliente = seele_proto::vocabulario::variantes::<ClientMessage>().unwrap();
+    let do_servidor = seele_proto::vocabulario::variantes::<ServerMessage>().unwrap();
+    assert_eq!(posicao(do_cliente, "PedirAparencia"), 82);
+    assert_eq!(posicao(do_cliente, "DefinirAparenciaPublica"), 83);
+    assert_eq!(posicao(do_servidor, "ReservadoAoUmLugar94"), 94);
+    assert_eq!(posicao(do_servidor, "AparenciaPublica"), 95);
+    assert_eq!(posicao(do_servidor, "AparenciaPublicaDefinida"), 96);
+    assert_eq!(do_cliente.len(), 84);
+    assert_eq!(do_servidor.len(), 97);
     assert_eq!(ClientMessage::RESERVADAS, &[74, 75, 76, 77]);
-    assert_eq!(ServerMessage::RESERVADAS, &[86]);
-    assert_eq!(seele_proto::version::PROTOCOL_VERSION, 19);
+    assert_eq!(ServerMessage::RESERVADAS, &[86, 94]);
+    assert_eq!(seele_proto::version::PROTOCOL_VERSION, 20);
+}
+
+/// **Um servidor 19 recusa o pedido de aparência, e é assim que o app sabe.**
+/// O quadro sai carimbado com a mínima da linha (10), como o `Hello`: um
+/// servidor 19 passa o carimbo e não conhece o ordinal 82, então o `decode`
+/// dele falha (e ele responde `ProtocolViolation`, no mesmo carimbo). A
+/// escolha do dono só vai a quem negociou o 20.
+#[test]
+fn o_19_nao_le_o_pedido_de_aparencia() {
+    use seele_proto::vocabulario::{desde, desde_do_cliente};
+    let pedido = ClientMessage::PedirAparencia {
+        faixa: seele_proto::version::Faixa {
+            minima: 10,
+            maxima: 20,
+        },
+        ja_tem: vec![],
+    };
+    let quadro = encode_em(10, &pedido).unwrap();
+    assert_eq!(quadro[0], 10);
+    assert_eq!(quadro[1], 82, "o ordinal que um servidor 19 não tem");
+    assert_eq!(desde_do_cliente(&pedido), 20);
+    assert_eq!(
+        desde(&ServerMessage::AparenciaPublicaDefinida { publica: true }),
+        20
+    );
+    // A reserva nunca vai ao fio.
+    assert!(encode_em(20, &ServerMessage::ReservadoAoUmLugar94).is_err());
 }
 
 /// **Os dois sentidos com o 18**: um servidor 19 não manda as respostas a um

@@ -143,6 +143,10 @@ const RECUSAS_NOMEADAS = new Map([
   // A aparência real dos servidores da VPS vai para a lista do app de PC
   // (o conserto «banner antes»); a página não guarda imagens de servidores.
   ["trazer_aparencias_da_vps", RECUSA_NATIVO],
+  // A aparência pública (ADR 0080): a sondagem antes do `Hello` grava na
+  // lista do app de PC, e a escolha do dono só é oferecida no app.
+  ["trazer_aparencias_publicas", RECUSA_NATIVO],
+  ["definir_aparencia_publica", RECUSA_NATIVO],
   ["abrir_a_porta_no_firewall", RECUSA_REDE],
   ["abrir_ajustes_da_gravacao_de_tela", RECUSA_GRAVACAO_DE_TELA],
   ["abrir_ajustes_de_acessibilidade", RECUSA_SISTEMA],

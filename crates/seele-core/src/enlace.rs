@@ -787,6 +787,10 @@ enum Comando {
     },
     /// Tira o banner do servidor (protocolo 18).
     TirarBannerDoServidor,
+    /// Mostra ou esconde a aparência pública do servidor (protocolo 20).
+    DefinirAparenciaPublica {
+        publica: bool,
+    },
     /// Publica (ou tira) o selo do perfil de quem está usando este cliente
     /// (protocolo 18).
     PublicarSelo {
@@ -1001,6 +1005,7 @@ impl Comando {
             Self::TirarImagemDoPerfil { .. } => "TirarImagemDoPerfil",
             Self::IconeDoServer { .. } => "IconeDoServer",
             Self::TirarBannerDoServidor => "TirarBannerDoServidor",
+            Self::DefinirAparenciaPublica { .. } => "DefinirAparenciaPublica",
             Self::PublicarSelo { .. } => "PublicarSelo",
             Self::Expulsar { .. } => "Expulsar",
             Self::Cargo(_) => "Cargo",
@@ -3437,6 +3442,17 @@ impl Enlace {
     /// Falha se a sessão já tiver acabado.
     pub async fn tirar_banner_do_servidor(&self) -> Result<(), Fechado> {
         self.mandar(Comando::TirarBannerDoServidor).await
+    }
+
+    /// Mostra ou esconde a aparência pública do servidor (protocolo 20, ADR
+    /// 0080).
+    ///
+    /// # Errors
+    ///
+    /// Falha se a sessão já tiver acabado.
+    pub async fn definir_aparencia_publica(&self, publica: bool) -> Result<(), Fechado> {
+        self.mandar(Comando::DefinirAparenciaPublica { publica })
+            .await
     }
 
     /// Publica (ou tira) **o seu** selo do perfil (protocolo 18).
@@ -5903,6 +5919,9 @@ impl Motor {
             Comando::RenomearServer { nome } => cliente.rename_server(&nome).await,
             Comando::IconeDoServer { icone } => cliente.set_server_icon(icone).await,
             Comando::TirarBannerDoServidor => cliente.tirar_banner_do_servidor().await,
+            Comando::DefinirAparenciaPublica { publica } => {
+                cliente.definir_aparencia_publica(publica).await
+            }
             Comando::PublicarSelo { selo } => cliente.publicar_selo(selo).await,
             Comando::MinhaImagem { icone } => cliente.set_person_icon(icone).await,
             Comando::MeuApelido { nome } => cliente.set_nickname(nome).await,

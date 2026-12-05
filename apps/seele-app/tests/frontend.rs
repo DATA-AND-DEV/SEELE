@@ -13489,7 +13489,10 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
     // `icone_animado_do_servidor`, a referência da versão animada do ícone (o
     // SHA-256 em hexadecimal, o tipo e o tamanho), na forma do banner. Os
     // bytes não vêm no retrato.
-    const CAMPOS_DO_SNAPSHOT: usize = 48;
+    // 49 em 05/12/2026 (protocolo 20, ADR 0080): `aparencia_publica`, um
+    // booleano que só quem administra recebe (se o servidor mostra o nome e
+    // as imagens a quem ainda não entrou). Nenhum segredo.
+    const CAMPOS_DO_SNAPSHOT: usize = 49;
     let fora_da_leitura: Vec<&str> = retrato
         .lines()
         .map(str::trim)
