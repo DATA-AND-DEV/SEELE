@@ -3503,6 +3503,12 @@
   display: none;
 }
 
+/* Sem a lista e sem aviso, o campo inteiro sai: ficava o vão dele entre
+   «Microfone» e «Volume do microfone» (revisão das capturas). */
+:root[data-casca="celular"] #tela-server .server-campo:has(> #lista-microfones):not(:has(#lista-microfones > li:nth-child(3))):not(:has(> #server-erro:not([hidden]))) {
+  display: none;
+}
+
 /* A caixa de marcar: a linha inteira é o alvo (o rótulo é dela), com 44 de
    altura, e a caixa em 24 (era 18). */
 :root[data-casca="celular"] #tela-server .server-marcar {

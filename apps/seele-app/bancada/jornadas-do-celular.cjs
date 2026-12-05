@@ -173,8 +173,10 @@ const CENAS = [
       const folha = $("#cel-folha-microfone");
       exige(vis(folha) && /Abrir ajustes do celular/.test(texto(folha)) && /Entrar só ouvindo/.test(texto(folha)), "o microfone bloqueado não oferece os ajustes do celular e entrar só ouvindo");` },
   { nome: "j3-cortado", jornada: 3, resposta: { messages: CONVERSA }, espera: 500,
-    passos: `document.dispatchEvent(new CustomEvent('seele:celular-microfone',{detail:{estado:'cortado',motivo:'ligacao'}}));`,
+    passos: `document.dispatchEvent(new CustomEvent('seele:celular-microfone',{detail:{estado:'cortado',motivo:'ligacao'}}));
+      window.__faixaNaHora = document.getElementById('cel-mic-cortado')?.hidden === false;`,
     confere: `
+      exige(window.__faixaNaHora, "a faixa do microfone cortado só aparece no quadro seguinte, e não na hora do corte");
       const faixa = $("#cel-mic-cortado");
       exige(vis(faixa) && faixa.getAttribute("role") === "alert", "o microfone cortado não aparece numa faixa de alerta");
       exige(faixa && $("#voz") && faixa.getBoundingClientRect().bottom <= $("#voz").getBoundingClientRect().top + 1, "a faixa do microfone cortado não fica acima da faixa de voz");` },
@@ -218,6 +220,7 @@ const CENAS = [
       exige(!vis($("#server-contexto")), "a linha de contexto repete a faixa de voz no alto da seção");
       exige(!vis($("#tela-sessao .cel-topo-titulo")), "a seção tem dois títulos (o «Ajustes» do topo e o dela)");
       exige(!vis($("#lista-microfones")), "com um microfone só, a lista mostra o mesmo aparelho duas vezes");
+      exige(!vis($("#lista-microfones")?.closest(".server-campo")), "com um microfone só, o campo vazio deixa um vão em Áudio");
       const caixa = $("#server-reducao-de-ruido"); exige(caixa && caixa.getBoundingClientRect().width >= 24, "a caixa de reduzir ruído tem menos de 24 px");` },
   { nome: "j6-aparencia", jornada: 6, passos: abrirAjustes + `document.getElementById('secao-aparencia').click();`, espera: 700,
     confere: `exige(/Cores do SEELE/.test(document.body.innerText), "a aparência não diz «Cores do SEELE»");` },
