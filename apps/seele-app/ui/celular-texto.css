@@ -544,6 +544,17 @@
   :where(:root[data-casca="celular"]) .travessia-titulo { font-size: calc(26px * var(--cel-escala)); }
 }
 
+/* camada-refazer-tela.css */
+:where(:root[data-casca="celular"]) .refazer-tela-marca { font-size: calc(11px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .refazer-tela-titulo { font-size: calc(30px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .refazer-tela-diz { font-size: calc(15px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .refazer-tela-passos { font-size: calc(14px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .refazer-tela-nota { font-size: calc(13px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .refazer-tela-o-que-faz { font-size: calc(13px * var(--cel-escala)); }
+@media (max-width: 560px) {
+  :where(:root[data-casca="celular"]) .refazer-tela-titulo { font-size: calc(26px * var(--cel-escala)); }
+}
+
 /* camada-ajuda.css */
 :where(:root[data-casca="celular"]) .ajuda-titulo { font-size: calc(32px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .ajuda-dica { font-size: calc(12px * var(--cel-escala)); }
@@ -859,6 +870,7 @@
 :where(:root[data-casca="celular"]) .compartilhar-sub { font-size: calc(14px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .compartilhar-pilula { font-size: calc(14px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .compartilhar-permissao-passos { font-size: calc(13px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) #compartilhar-ja-permiti { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .compartilhar-permissao-diz,
 :where(:root[data-casca="celular"]) .compartilhar-modulo-diz { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .compartilhar-modulo-onde { font-size: calc(12px * var(--cel-escala)); }
