@@ -39,11 +39,16 @@
 //! testes do fim deste arquivo a exercitam com um sistema de mentira. A cola
 //! ([`TeclaGlobal`], [`iniciar`], [`conferir`]) é o que sobra.
 
+#[cfg(desktop)]
 use std::str::FromStr as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use tauri::{AppHandle, Emitter as _, Manager as _, Runtime};
+// O plugin de atalho global não existe no celular (o casco de
+// `apps/seele-app/celular`): lá não há tecla, e o que segue atrás de
+// `cfg(desktop)` tem um substituto que responde «indisponível».
+#[cfg(desktop)]
 use tauri_plugin_global_shortcut::{Code, GlobalShortcut, Shortcut, ShortcutState};
 
 /// O canal por onde a janela fica sabendo que o estado mudou.
@@ -146,7 +151,19 @@ pub(crate) fn serve_de_atalho(tecla: &str) -> bool {
     {
         return false;
     }
+    codigo_conhecido(tecla)
+}
+
+/// Se o plugin conhece o código.
+#[cfg(desktop)]
+fn codigo_conhecido(tecla: &str) -> bool {
     Code::from_str(tecla).is_ok()
+}
+
+/// No celular não há tecla a pedir ao sistema.
+#[cfg(mobile)]
+fn codigo_conhecido(_tecla: &str) -> bool {
+    false
 }
 
 /// A tecla que tem de estar registrada no sistema nesta situação, se alguma.
@@ -239,6 +256,9 @@ impl Porta {
     /// a tecla e o sistema devolvê-la, um aperto ainda pode chegar, e ele
     /// abriria o microfone de quem já saiu da sala. Soltar fecha sempre que foi
     /// daqui que abriu, valendo ou não: uma soltura nunca é recusada.
+    ///
+    /// No celular ninguém chama: o sistema não tem tecla a relatar.
+    #[cfg_attr(mobile, allow(dead_code))]
     pub(crate) fn ao_evento(&mut self, apertou: bool) -> Option<bool> {
         if apertou {
             if !self.valendo || self.apertada {
@@ -411,15 +431,18 @@ pub(crate) fn iniciar<R: Runtime>(app: &AppHandle<R>, ligada: bool, tecla: Optio
         return;
     };
     estado.anotar(ligada, tecla);
-    let plugin = tauri_plugin_global_shortcut::Builder::new()
-        .with_handler(|app, _atalho, evento| {
-            ao_evento_do_sistema(app, evento.state == ShortcutState::Pressed);
-        })
-        .build();
-    match app.plugin(plugin) {
-        Ok(()) => estado.disponivel.store(true, Ordering::Release),
-        Err(erro) => {
-            tracing::warn!(%erro, "o serviço de atalhos do sistema não subiu: a tecla de falar fora da janela fica indisponível");
+    #[cfg(desktop)]
+    {
+        let plugin = tauri_plugin_global_shortcut::Builder::new()
+            .with_handler(|app, _atalho, evento| {
+                ao_evento_do_sistema(app, evento.state == ShortcutState::Pressed);
+            })
+            .build();
+        match app.plugin(plugin) {
+            Ok(()) => estado.disponivel.store(true, Ordering::Release),
+            Err(erro) => {
+                tracing::warn!(%erro, "o serviço de atalhos do sistema não subiu: a tecla de falar fora da janela fica indisponível");
+            }
         }
     }
     // A primeira conferida: o `Notify` guarda o aviso até a tarefa abaixo
@@ -534,6 +557,7 @@ const JANELA_PRINCIPAL: &str = "main";
 ///
 /// O microfone é mexido **com a porta na mão**, e é o que impede uma conferida
 /// de fechar a porta entre a decisão de abrir e a abertura.
+#[cfg(desktop)]
 fn ao_evento_do_sistema<R: Runtime>(app: &AppHandle<R>, apertou: bool) {
     let Some(estado) = app.try_state::<TeclaGlobal>() else {
         return;
@@ -548,6 +572,7 @@ fn ao_evento_do_sistema<R: Runtime>(app: &AppHandle<R>, apertou: bool) {
 
 /// O atalho do plugin para um `KeyboardEvent.code`: a tecla sozinha, sem
 /// modificador.
+#[cfg(desktop)]
 fn atalho_de(tecla: &str) -> Result<Shortcut, String> {
     Code::from_str(tecla)
         .map(|codigo| Shortcut::new(None, codigo))
@@ -557,6 +582,7 @@ fn atalho_de(tecla: &str) -> Result<Shortcut, String> {
 /// O [`Sistema`] de verdade: o plugin, e o microfone da sessão.
 struct DoSistema<'a, R: Runtime>(&'a AppHandle<R>);
 
+#[cfg(desktop)]
 impl<R: Runtime> DoSistema<'_, R> {
     fn atalhos(&self) -> Result<tauri::State<'_, GlobalShortcut<R>>, String> {
         self.0
@@ -565,6 +591,7 @@ impl<R: Runtime> DoSistema<'_, R> {
     }
 }
 
+#[cfg(desktop)]
 impl<R: Runtime> Sistema for DoSistema<'_, R> {
     fn registrar(&self, tecla: &str) -> Result<(), String> {
         self.atalhos()?
@@ -576,6 +603,24 @@ impl<R: Runtime> Sistema for DoSistema<'_, R> {
         self.atalhos()?
             .unregister(atalho_de(tecla)?)
             .map_err(|erro| erro.to_string())
+    }
+
+    fn fechar_o_microfone(&self) {
+        if let Some(sessao) = self.0.try_state::<crate::Session>() {
+            crate::segurar_a_fala(&sessao, false);
+        }
+    }
+}
+
+/// No celular, o sistema recusa toda tecla, e o microfone é o da sessão.
+#[cfg(mobile)]
+impl<R: Runtime> Sistema for DoSistema<'_, R> {
+    fn registrar(&self, _tecla: &str) -> Result<(), String> {
+        Err("o celular não tem tecla de falar fora do app".to_owned())
+    }
+
+    fn desregistrar(&self, _tecla: &str) -> Result<(), String> {
+        Ok(())
     }
 
     fn fechar_o_microfone(&self) {

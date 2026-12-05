@@ -7078,6 +7078,13 @@
 <script src="mods-contribuicoes.js"></script>
 <script src="base.js"></script>
 <!--
+  A ponte do casco nativo do celular (Android e iOS): as permissões da voz e os
+  avisos do sistema (o botão da notificação, o microfone cortado, o app no
+  fundo). Depois de base.js, de quem usa o `invocarNaJanela`. Fora do app
+  nativo ela carrega e não faz nada.
+-->
+<script src="ponte-celular.js"></script>
+<!--
   O executor dos MODs no navegador (ADR 0057): o mesmo motor do desktop, num
   Worker de um `iframe` opaco. Na carga ele só declara, nas duas cascas: o
   `iframe` nasce na primeira subida de um MOD pelo `executorNoNavegador`, que o

@@ -30,5 +30,9 @@ fn main() {
             panic!("{erro}. Rode `cargo xtask wasm-nativo` antes de compilar o desktop.")
         });
     }
+    // A marca que esvazia a biblioteca do celular fora do Android e do iOS
+    // (`celular/build.rs`). Declarada aqui também porque o arquivo é o mesmo:
+    // sem isto, o binário do desktop avisaria de uma `cfg` desconhecida.
+    println!("cargo::rustc-check-cfg=cfg(seele_celular_vazio)");
     tauri_build::build();
 }

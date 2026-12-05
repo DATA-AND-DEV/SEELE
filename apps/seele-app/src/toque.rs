@@ -142,6 +142,10 @@ impl<R: Runtime> AlarmeDaJanela<R> {
         let Some(janela) = self.app.get_webview_window("main") else {
             return;
         };
+        // No celular a janela não pede atenção: quem avisa é a notificação.
+        #[cfg(mobile)]
+        let _ = (janela, tipo);
+        #[cfg(desktop)]
         if let Err(erro) = janela.request_user_attention(tipo) {
             tracing::warn!(%erro, "o pedido de atenção do toque não chegou ao sistema");
         }

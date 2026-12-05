@@ -204,14 +204,25 @@ fn registered_commands(source: &str) -> BTreeSet<String> {
     let Some(block) = source.split("tauri::generate_handler![").nth(1) else {
         panic!("no generate_handler! block in main.rs");
     };
-    let Some(block) = block.split(']').next() else {
+    // O bloco fecha em `])`: um `]` sozinho também fecha o `#[cfg(...)]` de
+    // uma entrada, e cortar nele perdia a lista inteira.
+    let Some(block) = block.split("])").next() else {
         panic!("unterminated generate_handler! block");
     };
+    // **Sem o `#[cfg(...)]` e sem o caminho do módulo.** Os comandos do casco
+    // do celular (`#[cfg(mobile)] celular::celular_permissoes`) só existem no
+    // Android e no iOS, e a página os chama pelo nome solto.
     block
         .split(',')
-        .map(str::trim)
+        .map(|entrada| {
+            entrada
+                .lines()
+                .map(str::trim)
+                .filter(|linha| !linha.starts_with("#["))
+                .collect::<String>()
+        })
+        .map(|nome| nome.rsplit("::").next().unwrap_or_default().to_owned())
         .filter(|name| !name.is_empty())
-        .map(str::to_owned)
         .collect()
 }
 
@@ -32640,11 +32651,9 @@ console.log(JSON.stringify({ antes, depois, fechada: dizer(7) }));
 #[test]
 fn a_camera_esta_registrada_chamada_e_ligada_a_tela() {
     let rust = without_comments(&read("src/main.rs"));
-    let registrados = rust
-        .split("tauri::generate_handler![")
-        .nth(1)
-        .and_then(|resto| resto.split(']').next())
-        .expect("o `generate_handler!` saiu do main.rs");
+    // O mesmo leitor do resto do arquivo: a lista tem entradas com
+    // `#[cfg(mobile)]`, e cortar no primeiro `]` a perdia.
+    let registrados = registered_commands(&rust);
     let camera = without_comments(&read("ui/camera.js"));
     for (comando, chamada) in [
         ("codificacao_da_camera", "invoke(\"codificacao_da_camera\""),
@@ -32655,7 +32664,7 @@ fn a_camera_esta_registrada_chamada_e_ligada_a_tela() {
         ),
     ] {
         assert!(
-            registrados.split(',').any(|nome| nome.trim() == comando),
+            registrados.contains(comando),
             "o comando `{comando}` não está registrado: a casca o chamaria e o Tauri responderia \
              que ele não existe"
         );

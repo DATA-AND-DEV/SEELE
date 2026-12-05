@@ -17,10 +17,13 @@
 //! Cada leitura chama um programa do sistema com prazo curto; quem pergunta é
 //! uma tarefa de fundo, de minuto em minuto, e nunca o caminho de um pedido.
 
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 use std::process::Command;
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 use std::time::Duration;
 
 /// Quanto se espera cada programa do sistema.
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 const PRAZO: Duration = Duration::from_secs(3);
 
 /// Mede agora. Bloqueia (chama programas do sistema): use numa tarefa de
