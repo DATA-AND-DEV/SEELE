@@ -432,7 +432,8 @@ async function rodar(motor, tipo, pagina0, servico, conta, { celular = false, po
       console.log(`conta-traz-tudo: ${nome}: 5. o ponto voltou e, ${((Date.now() - voltou) / 1000).toFixed(1)} s depois, «${FRASE_RECEBENDO}» sem tocar no botão`);
     }
     if (capturas && volta !== "relogio") {
-      await pagina.evaluate(() => scrollTo(0, 0));
+      // O app rola dentro do contêiner da inicial: volta ao alto pelo botão da conta (ou o perfil).
+      await pagina.locator(celular ? "#cel-entrar-conta" : "#boot-perfil").scrollIntoViewIfNeeded();
       if (celular) await pagina.screenshot({ path: path.join(capturas, `celular-inicio-com-a-conta-390-${motor}.png`), fullPage: true });
       else await pagina.screenshot({ path: path.join(capturas, `${motor}-tela-inicial.png`) });
     }
