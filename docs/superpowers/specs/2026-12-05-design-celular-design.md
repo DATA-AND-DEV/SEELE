@@ -311,15 +311,44 @@ Estados: `j-pessoas` (contagem certa), `e-sem-rede` (faixa no alto, não a tela 
 9. Queda como faixa; fim com «Voltar ao início»; folhas uniformes; foco sem anel programático.
 10. Início: nomes inteiros, «Remover» fora da linha, sem «Amigos» sem conta.
 
-Prova: bancada `jornadas-do-celular.cjs` (as oito jornadas × 4 medidas × Chromium e WebKit), axe-core
-sem violação em cada tela, `termos-do-celular.cjs` com o glossário, mutantes (cada bancada reverte o
+Prova: bancada `jornadas-do-celular.cjs` (as oito jornadas × 4 medidas, a paisagem e o 360×800 de três
+botões × Chromium e WebKit), axe-core sem violação em cada tela, o glossário conferido na mesma
+bancada em toda tela (o texto à vista, fora de «Detalhes técnicos»), mutantes (cada bancada reverte o
 conserto e tem de reprovar), capturas `depois/` lado a lado com `antes/`, revisão de design das
 capturas finais. `tests/celular.rs` (G1–G5, P10) e as bancadas de celular existentes continuam
 passando.
 
+### Ajustes do coordenador (t6f) e o que mudou ao implementar
+
+- **A única limitação do celular é hospedar um servidor.** Tirar e bloquear pessoas, criar e renomear
+  salas e canais, cargos («Quem pode o quê») e MODs existem no celular. «Só no computador» diz só
+  «Criar um servidor seu». Os MODs no celular são a mesma seção do desktop, ligar e desligar pelo
+  catálogo assinado (protocolo 19, 3d3db6ae), sem «Instalar de uma pasta» no nativo e na web.
+- **Mostrar a tela:** no app Android, quando o casco provar a captura (`CELULAR_NATIVO.podeMostrarTela`,
+  falso até lá e sempre falso no iOS): o botão TELA aparece na faixa da chamada e aperta o mesmo
+  `operador-vista` do desktop. No iPhone fica para depois da conta paga (ReplayKit); na web do celular
+  o navegador não deixa. Sem o casco que pode, o botão não existe (nada de botão que não funciona).
+- **Reações a mensagens:** lacuna para o dono (o Discord tem; o servidor não). Não inventadas.
+- **Entrar na conta:** pela seção Conta, a primeira dos Ajustes, que usa a `conta-web.js` na web e o
+  painel da conta no nativo; o «Entrar» do início abre a mesma seção, e de dentro do servidor ela abre
+  sem derrubar a chamada.
+- **Medidas:** as quatro em retrato, a paisagem do convite e o Android de 360×800 com a barra de três
+  botões (360×728 à página).
+- **O microfone cortado (D7):** a faixa vermelha fica enquanto o sistema não devolve o microfone, e
+  «Seu microfone voltou» passa quando devolve. Não há «Ligar de novo»: o microfone volta quando o
+  sistema o devolve (a ligação acaba, o outro app solta), e um botão que pede de novo não tem o que
+  fazer antes disso.
+- **Letra de 12 px para cima** em todo texto de uso corrente: o gerador do `celular-texto.css` põe o
+  piso, e as regras escritas à mão subiram. Ficam de fora as iniciais em caixa fixa (avatares).
+- **O painel da conta** (24 palavras, recuperar, perfis guardados) é o mesmo do desktop e da frente das
+  contas (t18z) e guarda os termos dele; a bancada os aceita só nas cenas da conta.
+- **Sem cartão de boas-vindas, sem menu no nome do servidor e sem folha de convidar** (j7): ficaram
+  para depois (RELATORIO, o que ficou de fora).
+
 ## Fora deste trabalho
 
-- Reações a mensagens (o servidor não tem).
-- Compartilhar a tela e criar servidor pelo celular (o celular não hospeda, ADR 0057).
+- Reações a mensagens (o servidor não tem): lacuna anotada para o dono.
+- Criar um servidor pelo celular (o celular não hospeda, ADR 0057). Mostrar a tela: só no app Android
+  quando a captura estiver provada.
 - O casco nativo, o serviço de voz em segundo plano e a notificação (nativo-celular, t19c).
 - O conteúdo do palco, do visualizador de imagem e do perfil ao vivo (t193, t198, t196).
