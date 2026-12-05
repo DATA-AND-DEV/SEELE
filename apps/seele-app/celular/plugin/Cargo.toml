@@ -16,7 +16,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.151"
 tracing = "0.1.44"
 
-# **A máquina Java para o Rust** (`src/jni_inicio.rs`): o `cpal` a acha pelo
+# **A máquina Java para o Rust** (`src/jni_inicio.rs`; e `src/jni_tela.rs`, os
+# quadros e o som da tela do celular, pelo mesmo `jni`): o `cpal` a acha pelo
 # `ndk-context`, e o `reqwest` confere certificados pelo
 # `rustls-platform-verifier`, que precisa dela. Os três já estão na árvore do
 # Android (pelo `cpal` e pelo `reqwest`): zero crate novo.
@@ -29,8 +30,9 @@ rustls-platform-verifier = { version = "0.7", default-features = false }
 tauri-plugin = { version = "2.5", features = ["build"] }
 
 # **A folha do workspace, com uma troca**: `unsafe_code = "deny"` no lugar do
-# `forbid`, para o `allow` de um arquivo só (`src/jni_inicio.rs`: o método
-# nativo que o Kotlin chama e os ponteiros que o `ndk-context` pede), como o
+# `forbid`, para o `allow` dos arquivos `src/jni_*.rs` (`jni_inicio.rs`: o método
+# nativo que o Kotlin chama e os ponteiros que o `ndk-context` pede;
+# `jni_tela.rs`: os métodos nativos da tela, só o `no_mangle`), como o
 # `seele-video` faz com o VideoToolbox (ADR 0041). Em qualquer outro arquivo
 # deste crate o compilador continua recusando. O resto é copiado do workspace
 # de propósito: `[lints]` é tudo ou nada.

@@ -1266,6 +1266,10 @@ impl<R: tauri::Runtime> EventListener for Bridge<R> {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(*reason);
         }
+        // A tela do celular: o pedido de quadro-chave e a banda vão ao
+        // codificador do Android antes de a janela ouvir.
+        #[cfg(mobile)]
+        celular::ao_evento_da_sessao(&self.app, &event);
         // A failed emit means the window is gone, which is not worth a log channel
         // per event during shutdown.
         let _ = self.app.emit(EVENT_CHANNEL, carga);
@@ -16308,6 +16312,8 @@ fn main() {
             celular::celular_abrir_ajustes,
             #[cfg(mobile)]
             celular::celular_margens,
+            #[cfg(mobile)]
+            celular::celular_mostrar_tela,
             abrir_no_navegador,
             abrir_o_teste_de_rede,
             previa_de_link,

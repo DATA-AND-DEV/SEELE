@@ -11,14 +11,17 @@ package tech.datadev.seele.celular
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.View
 import android.webkit.WebView
+import androidx.activity.result.ActivityResult
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.Permission
@@ -33,6 +36,20 @@ class ArgsDaChamada {
     var titulo: String = ""
     var texto: String = ""
     var mudo: Boolean = false
+}
+
+/** O que o Rust pede ao codificador da tela (`seele_ffi::codificacao_da_camera`). */
+@InvokeArg
+class ArgsDaTela {
+    var largura: Int = 1280
+    var altura: Int = 720
+    var quadros: Int = 30
+    var bits: Int = 2_500_000
+}
+
+@InvokeArg
+class ArgsDaBanda {
+    var bps: Int = 0
 }
 
 @InvokeArg
@@ -74,6 +91,79 @@ class SeeleCelularPlugin(private val activity: Activity) : Plugin(activity) {
     /** Manda ao Rust um aviso do sistema. */
     fun avisar(aviso: JSObject) {
         trigger("aviso", aviso)
+    }
+
+    /**
+     * Pede à pessoa para mostrar a tela (a folha do sistema «Começar a gravar ou
+     * transmitir?») e, se ela aceitar, liga a captura no serviço da chamada.
+     * Responde `{concedida}`; a captura avisa o Rust por `NativoDaTela.parou` se
+     * cair depois.
+     */
+    @Command
+    fun pedirATela(invoke: Invoke) {
+        val gerente = activity.getSystemService(Activity.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        startActivityForResult(invoke, gerente.createScreenCaptureIntent(), "telaRespondida")
+    }
+
+    @ActivityCallback
+    private fun telaRespondida(invoke: Invoke, resultado: ActivityResult) {
+        val dados = resultado.data
+        if (resultado.resultCode != Activity.RESULT_OK || dados == null) {
+            invoke.resolve(JSObject().put("concedida", false))
+            return
+        }
+        val args = invoke.parseArgs(ArgsDaTela::class.java)
+        val intent = Intent(activity, ChamadaService::class.java).apply {
+            action = ChamadaService.TELA_LIGAR
+            putExtra(ChamadaService.CODIGO, resultado.resultCode)
+            putExtra(ChamadaService.DADOS, dados)
+            putExtra(ChamadaService.LARGURA, args.largura)
+            putExtra(ChamadaService.ALTURA, args.altura)
+            putExtra(ChamadaService.QUADROS, args.quadros)
+            putExtra(ChamadaService.BITS, args.bits)
+        }
+        try {
+            ContextCompat.startForegroundService(activity, intent)
+            invoke.resolve(JSObject().put("concedida", true))
+        } catch (erro: Exception) {
+            invoke.reject("a tela não ligou: ${erro.message}")
+        }
+    }
+
+    @Command
+    fun pararATela(invoke: Invoke) {
+        if (ChamadaService.ligado) {
+            val intent = Intent(activity, ChamadaService::class.java).setAction(ChamadaService.TELA_DESLIGAR)
+            activity.startService(intent)
+        }
+        invoke.resolve()
+    }
+
+    /** As medidas da tela em pixels, como ela está agora (em pé ou deitada). */
+    @Command
+    fun medidasDaTela(invoke: Invoke) {
+        val (largura, altura) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val limites = activity.windowManager.currentWindowMetrics.bounds
+            limites.width() to limites.height()
+        } else {
+            val medidas = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION")
+            activity.windowManager.defaultDisplay.getRealMetrics(medidas)
+            medidas.widthPixels to medidas.heightPixels
+        }
+        invoke.resolve(JSObject().put("largura", largura).put("altura", altura))
+    }
+
+    @Command
+    fun bandaDaTela(invoke: Invoke) {
+        TelaDoCelular.atual?.mudarBanda(invoke.parseArgs(ArgsDaBanda::class.java).bps)
+        invoke.resolve()
+    }
+
+    @Command
+    fun quadroChaveDaTela(invoke: Invoke) {
+        TelaDoCelular.atual?.pedirQuadroChave()
+        invoke.resolve()
     }
 
     @Command

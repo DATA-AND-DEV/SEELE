@@ -19,7 +19,11 @@
 // - a CPU e o Wi-Fi acordados com a tela apagada;
 // - o vigia da captura (Android 10+): quando o sistema silencia o microfone
 //   deste app (uma ligação, outro app com prioridade), o Rust e a interface
-//   ficam sabendo, e de novo quando ele volta.
+//   ficam sabendo, e de novo quando ele volta;
+// - a tela, quando a pessoa a compartilha (`TELA_LIGAR`): desde o Android 14 o
+//   MediaProjection só nasce dentro de um serviço em primeiro plano do tipo
+//   `mediaProjection`, pedido **depois** do consentimento. O mesmo serviço sobe
+//   de novo com o tipo a mais, e a mesma notificação fica.
 
 package tech.datadev.seele.celular
 
@@ -36,6 +40,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.AudioRecordingConfiguration
+import android.media.projection.MediaProjectionManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
@@ -54,6 +59,14 @@ class ChamadaService : Service() {
         const val TITULO = "titulo"
         const val TEXTO = "texto"
         const val MUDO_EXTRA = "mudo"
+        const val TELA_LIGAR = "tech.datadev.seele.chamada.TELA_LIGAR"
+        const val TELA_DESLIGAR = "tech.datadev.seele.chamada.TELA_DESLIGAR"
+        const val CODIGO = "codigo"
+        const val DADOS = "dados"
+        const val LARGURA = "largura"
+        const val ALTURA = "altura"
+        const val QUADROS = "quadros"
+        const val BITS = "bits"
 
         private const val CANAL = "chamada"
         private const val ID_DA_NOTIFICACAO = 7301
@@ -71,6 +84,8 @@ class ChamadaService : Service() {
     private var cortado = false
     private var acordado: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
+    private var ultimaNotificacao: Notification? = null
+    private var comTela = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -90,6 +105,8 @@ class ChamadaService : Service() {
             MUDO -> avisar(JSObject().put("tipo", "acao").put("acao", "mudo"))
             SAIR -> avisar(JSObject().put("tipo", "acao").put("acao", "sair"))
             DESLIGAR -> desligar()
+            TELA_LIGAR -> ligarATela(intent)
+            TELA_DESLIGAR -> desligarATela()
             // Recriado pelo sistema sem pedido (não deveria, com START_NOT_STICKY):
             // sem a chamada do Rust por trás, não há o que segurar.
             else -> desligar()
@@ -113,6 +130,7 @@ class ChamadaService : Service() {
     }
 
     private fun desligar() {
+        desligarATela()
         soltar()
         ligado = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -161,6 +179,7 @@ class ChamadaService : Service() {
             .addAction(0, "Sair da chamada", acao(SAIR, 2))
             .build()
 
+        ultimaNotificacao = notificacao
         iniciarEmPrimeiroPlano(notificacao)
     }
 
@@ -180,9 +199,58 @@ class ChamadaService : Service() {
                 PackageManager.PERMISSION_GRANTED
             var tipo = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
             if (comMicrofone) tipo = tipo or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            if (comTela) tipo = tipo or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             startForeground(ID_DA_NOTIFICACAO, notificacao, tipo)
         } else {
             startForeground(ID_DA_NOTIFICACAO, notificacao)
+        }
+    }
+
+    // ---------------------------------------------------------------- a tela
+
+    /**
+     * Liga a captura com o consentimento que a atividade recebeu. Só dentro de
+     * uma chamada: a tela é mostrada a uma sala de voz, e sem o serviço de pé
+     * não há notificação a que o tipo `mediaProjection` se prenda.
+     */
+    private fun ligarATela(intent: Intent) {
+        val notificacao = ultimaNotificacao
+        val dados: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(DADOS, Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(DADOS)
+        }
+        if (!ligado || notificacao == null || dados == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            NativoDaTela.parou("sem-chamada")
+            return
+        }
+        comTela = true
+        try {
+            iniciarEmPrimeiroPlano(notificacao)
+            val gerente = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val projecao = gerente.getMediaProjection(intent.getIntExtra(CODIGO, 0), dados)
+                ?: throw IllegalStateException("o consentimento não valeu")
+            TelaDoCelular(
+                this, projecao,
+                Codificacao(
+                    intent.getIntExtra(LARGURA, 1280), intent.getIntExtra(ALTURA, 720),
+                    intent.getIntExtra(QUADROS, 30), intent.getIntExtra(BITS, 2_500_000)
+                )
+            ).ligar()
+        } catch (erro: Exception) {
+            Log.e(ETIQUETA, "a tela não ligou", erro)
+            comTela = false
+            iniciarEmPrimeiroPlano(notificacao)
+            NativoDaTela.parou("falhou")
+        }
+    }
+
+    private fun desligarATela() {
+        TelaDoCelular.atual?.desligar()
+        if (comTela) {
+            comTela = false
+            if (ligado) ultimaNotificacao?.let { iniciarEmPrimeiroPlano(it) }
         }
     }
 

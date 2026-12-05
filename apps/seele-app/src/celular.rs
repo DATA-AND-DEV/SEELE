@@ -21,10 +21,15 @@
 //! - **as margens do sistema** (barras e recorte da câmera), que o WebView do
 //!   Android nem sempre põe no `env(safe-area-inset-*)`.
 
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use seele_ffi::{Connection, ConnectionError, Event, LimitesDeTela};
 use tauri::{AppHandle, Emitter as _, Manager as _, Runtime};
-use tauri_plugin_seele_celular::{Aviso, Celular, Chamada, Margens, Permissoes};
+use tauri_plugin_seele_celular::{
+    Aviso, Celular, Chamada, CodificacaoDaTela, Margens, OuvinteDaTela, Permissoes,
+};
 
 /// De quanto em quanto tempo o vigia olha se há chamada. A entrada na sala é
 /// um toque na tela, então o serviço nasce com o app ainda na frente — que é
@@ -278,8 +283,212 @@ pub(crate) async fn celular_margens<R: Runtime>(app: AppHandle<R>) -> Result<Mar
     app.state::<Celular<R>>().margens()
 }
 
+/// **Mostra a tela do celular à sala** (só no Android; no iOS a captura de
+/// outros apps é o ReplayKit da conta paga, e o comando responde
+/// `ScreenShareUnavailable`).
+///
+/// A ordem importa: a transmissão é pedida ao servidor **antes** da folha do
+/// sistema, para que a porta dos quadros já exista quando o codificador
+/// começar; se a pessoa recusar, a transmissão para na hora. Volta `false`
+/// quando ela recusou — não é erro, e a interface não diz nada.
+///
+/// # Errors
+///
+/// Os de [`Connection::compartilhar_tela_de_fora`], e `ScreenShareUnavailable`
+/// quando o sistema não deu as medidas ou a folha não abriu.
+#[tauri::command]
+pub(crate) async fn celular_mostrar_tela<R: Runtime>(
+    app: AppHandle<R>,
+    carimbo: crate::sessoes::CarimboDaJanela,
+    limites: LimitesDeTela,
+) -> Result<bool, ConnectionError> {
+    if cfg!(target_os = "ios") {
+        return Err(ConnectionError::ScreenShareUnavailable);
+    }
+    let conexao = app.state::<crate::Session>().conexao(carimbo)?;
+    let celular = app.state::<Celular<R>>();
+    let (largura, altura) = celular.medidas_da_tela().map_err(|erro| {
+        tracing::warn!(%erro, "o Android não deu as medidas da tela");
+        ConnectionError::ScreenShareUnavailable
+    })?;
+    let conta = conexao.codificacao_da_tela_de_fora(largura, altura, limites);
+    let codificacao = CodificacaoDaTela {
+        largura: multiplo_de_16(conta.largura),
+        altura: multiplo_de_16(conta.altura),
+        quadros: conta.quadros,
+        // O teto do fluxo, e o codificador mira abaixo dele (85%), como faz a
+        // cada `CameraBudget`.
+        bits: conta.banda_bps / 100 * 85,
+    };
+    conexao.compartilhar_tela_de_fora(codificacao.largura, codificacao.altura, limites)?;
+    tauri_plugin_seele_celular::ouvir_a_tela(Arc::new(PonteDaTela {
+        app: app.clone(),
+        conexao: Arc::downgrade(&conexao),
+        parou: AtomicBool::new(false),
+        quadros: AtomicU64::new(0),
+        recusados: AtomicU64::new(0),
+        nivel: std::sync::Mutex::new((0, 0.0, 0.0)),
+    }));
+    tracing::info!(
+        largura = codificacao.largura,
+        altura = codificacao.altura,
+        quadros = codificacao.quadros,
+        bits = codificacao.bits,
+        "pedindo a tela do celular"
+    );
+    match celular.pedir_a_tela(&codificacao).await {
+        Ok(true) => Ok(true),
+        Ok(false) => {
+            let _ = conexao.parar_de_compartilhar();
+            Ok(false)
+        }
+        Err(erro) => {
+            tracing::warn!(%erro, "a folha da tela não abriu");
+            let _ = conexao.parar_de_compartilhar();
+            Err(ConnectionError::ScreenShareUnavailable)
+        }
+    }
+}
+
+/// Os codificadores de hardware pedem lados múltiplos de 16 (alguns recusam o
+/// resto, outros cortam). Para baixo, e nunca menos que 16.
+const fn multiplo_de_16(lado: u32) -> u32 {
+    let lado = lado / 16 * 16;
+    if lado < 16 {
+        16
+    } else {
+        lado
+    }
+}
+
+/// O que a captura do Android entrega vai à transmissão desta conexão.
+///
+/// A conexão é fraca: quem a segura é a sessão, e uma tela que sobrevivesse a
+/// ela empurraria quadros para uma sessão que acabou.
+struct PonteDaTela<R: Runtime> {
+    app: AppHandle<R>,
+    conexao: Weak<Connection>,
+    /// A captura já foi mandada parar: dito uma vez só.
+    parou: AtomicBool,
+    /// Quantos quadros chegaram e quantos a transmissão recusou, para o
+    /// registro dizer que a tela anda (e por que não anda).
+    quadros: AtomicU64,
+    recusados: AtomicU64,
+    /// O nível do som capturado nos últimos 30 s: (amostras, soma dos
+    /// quadrados, pico). O registro diz que o som anda, ou que chega mudo —
+    /// zero exato é um app que proíbe a captura (o Chrome, por exemplo).
+    nivel: std::sync::Mutex<(u64, f64, f32)>,
+}
+
+impl<R: Runtime> PonteDaTela<R> {
+    /// A transmissão acabou do lado da sala (a pessoa parou pela interface, o
+    /// servidor encerrou, a sessão caiu): a captura do Android para junto.
+    fn parar_a_captura(&self) {
+        if !self.parou.swap(true, Ordering::AcqRel) {
+            if let Err(erro) = self.app.state::<Celular<R>>().parar_a_tela() {
+                tracing::warn!(%erro, "a captura da tela não parou");
+            }
+        }
+    }
+
+    /// A cada 30 s de som, uma linha: o pico e o RMS do que a captura entregou.
+    fn anotar_o_nivel(&self, amostras: &[f32], por_segundo: u32, levou: bool) {
+        let Ok(mut nivel) = self.nivel.lock() else {
+            return;
+        };
+        let (quantas, quadrados, pico) = &mut *nivel;
+        *quantas += amostras.len() as u64;
+        for amostra in amostras {
+            *quadrados += f64::from(*amostra) * f64::from(*amostra);
+            *pico = pico.max(amostra.abs());
+        }
+        if *quantas >= u64::from(por_segundo) * 30 && por_segundo > 0 {
+            let rms = (*quadrados / *quantas as f64).sqrt();
+            tracing::info!(
+                pico = *pico,
+                rms,
+                levou,
+                "o som da tela do celular nos últimos 30 s"
+            );
+            *nivel = (0, 0.0, 0.0);
+        }
+    }
+}
+
+impl<R: Runtime> OuvinteDaTela for PonteDaTela<R> {
+    fn quadro(&self, chave: bool, bytes: Vec<u8>) -> Option<u32> {
+        let Some(conexao) = self.conexao.upgrade() else {
+            self.parar_a_captura();
+            return None;
+        };
+        let tamanho = bytes.len();
+        let resultado = conexao.quadro_da_camera(chave, bytes);
+        let n = self.quadros.fetch_add(1, Ordering::Relaxed) + 1;
+        // O primeiro, e depois um a cada potência de dois: a tela anda.
+        if n.is_power_of_two() {
+            tracing::info!(n, chave, tamanho, ?resultado, "quadros da tela do celular");
+        }
+        match resultado {
+            Ok(na_fila) => Some(na_fila),
+            Err(ConnectionError::CameraNotLive | ConnectionError::NotConnected) => {
+                self.parar_a_captura();
+                None
+            }
+            Err(erro) => {
+                let recusados = self.recusados.fetch_add(1, Ordering::Relaxed) + 1;
+                if recusados.is_power_of_two() {
+                    tracing::warn!(recusados, ?erro, "a transmissão recusou quadros da tela");
+                }
+                None
+            }
+        }
+    }
+
+    fn som(&self, amostras: &[i16], taxa: u32, canais: u16) {
+        if let Some(conexao) = self.conexao.upgrade() {
+            let amostras: Vec<f32> = amostras.iter().map(|a| f32::from(*a) / 32_768.0).collect();
+            let levou = conexao.som_da_tela_de_fora(&amostras, taxa, canais);
+            self.anotar_o_nivel(&amostras, taxa.saturating_mul(u32::from(canais)), levou);
+        }
+    }
+
+    fn parou(&self, motivo: &str) {
+        self.parou.store(true, Ordering::Release);
+        tracing::info!(
+            motivo,
+            "a tela do celular parou pelo sistema; a transmissão para junto"
+        );
+        if let Some(conexao) = self.conexao.upgrade() {
+            let _ = conexao.parar_de_compartilhar();
+        }
+    }
+}
+
+/// O que a sala pede ao codificador de fora chega aqui, antes de ir à janela:
+/// o quadro-chave e a banda vão ao codificador da tela do celular. Sem tela
+/// ligada, o lado do Kotlin não faz nada (a câmera da janela trata os dela).
+pub(crate) fn ao_evento_da_sessao<R: Runtime>(app: &AppHandle<R>, evento: &Event) {
+    let celular = app.state::<Celular<R>>();
+    let feito = match evento {
+        Event::CameraKeyFrameRequested { .. } => celular.quadro_chave_da_tela(),
+        Event::CameraBudget { bps, .. } => celular.banda_da_tela(*bps),
+        _ => return,
+    };
+    if let Err(erro) = feito {
+        tracing::warn!(%erro, "o pedido não chegou ao codificador da tela");
+    }
+}
+
 #[cfg(test)]
 mod testes {
+    #[test]
+    fn os_lados_do_codificador_sao_multiplos_de_16() {
+        assert_eq!(super::multiplo_de_16(642), 640);
+        assert_eq!(super::multiplo_de_16(1430), 1424);
+        assert_eq!(super::multiplo_de_16(1920), 1920);
+        assert_eq!(super::multiplo_de_16(8), 16);
+    }
+
     #[test]
     fn a_marca_diz_a_casca_e_a_plataforma() {
         let script = super::marca_da_casca();

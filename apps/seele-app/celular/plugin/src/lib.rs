@@ -122,6 +122,12 @@ pub enum Aviso {
 #[cfg(target_os = "android")]
 #[doc(hidden)]
 pub mod jni_inicio;
+// O mesmo motivo do de cima: os métodos nativos da tela (`NativoDaTela`).
+#[cfg(target_os = "android")]
+#[doc(hidden)]
+pub mod jni_tela;
+mod tela;
+pub use tela::{ouvir_a_tela, CodificacaoDaTela, OuvinteDaTela};
 #[cfg(mobile)]
 mod movel;
 #[cfg(mobile)]

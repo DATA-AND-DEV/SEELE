@@ -9,7 +9,7 @@ use tauri::{
     Runtime,
 };
 
-use crate::{Aviso, Chamada, Margens, Permissao, Permissoes};
+use crate::{Aviso, Chamada, CodificacaoDaTela, Margens, Permissao, Permissoes};
 
 #[cfg(target_os = "android")]
 const PACOTE_ANDROID: &str = "tech.datadev.seele.celular";
@@ -119,6 +119,81 @@ impl<R: Runtime> Celular<R> {
     pub fn abrir_ajustes(&self) -> Result<(), String> {
         self.0
             .run_mobile_plugin::<serde_json::Value>("abrirAjustes", ())
+            .map(|_| ())
+            .map_err(|erro| erro.to_string())
+    }
+
+    /// As medidas da tela do aparelho, em pixels, como está agora (em pé ou
+    /// deitado): a fonte da conta do codificador da tela.
+    ///
+    /// # Errors
+    ///
+    /// O texto do erro do lado nativo.
+    pub fn medidas_da_tela(&self) -> Result<(u32, u32), String> {
+        #[derive(serde::Deserialize)]
+        struct Medidas {
+            largura: u32,
+            altura: u32,
+        }
+        self.0
+            .run_mobile_plugin::<Medidas>("medidasDaTela", ())
+            .map(|medidas| (medidas.largura, medidas.altura))
+            .map_err(|erro| erro.to_string())
+    }
+
+    /// Pede à pessoa para mostrar a tela e, se ela aceitar, liga a captura com
+    /// esta codificação. `false` quando ela recusou. Espera a resposta da
+    /// folha do sistema, então é `async`.
+    ///
+    /// # Errors
+    ///
+    /// O texto do erro do lado nativo.
+    pub async fn pedir_a_tela(&self, codificacao: &CodificacaoDaTela) -> Result<bool, String> {
+        #[derive(serde::Deserialize)]
+        struct Resposta {
+            concedida: bool,
+        }
+        self.0
+            .run_mobile_plugin_async::<Resposta>("pedirATela", codificacao)
+            .await
+            .map(|resposta| resposta.concedida)
+            .map_err(|erro| erro.to_string())
+    }
+
+    /// Para a captura da tela (a transmissão já acabou do lado da sala).
+    ///
+    /// # Errors
+    ///
+    /// O texto do erro do lado nativo.
+    pub fn parar_a_tela(&self) -> Result<(), String> {
+        self.0
+            .run_mobile_plugin::<serde_json::Value>("pararATela", ())
+            .map(|_| ())
+            .map_err(|erro| erro.to_string())
+    }
+
+    /// O próximo quadro da tela tem de ser um quadro-chave.
+    ///
+    /// # Errors
+    ///
+    /// O texto do erro do lado nativo.
+    pub fn quadro_chave_da_tela(&self) -> Result<(), String> {
+        self.0
+            .run_mobile_plugin::<serde_json::Value>("quadroChaveDaTela", ())
+            .map(|_| ())
+            .map_err(|erro| erro.to_string())
+    }
+
+    /// O teto de banda andou: o codificador da tela mira abaixo dele.
+    ///
+    /// # Errors
+    ///
+    /// O texto do erro do lado nativo.
+    pub fn banda_da_tela(&self, bps: u32) -> Result<(), String> {
+        let mut argumentos = HashMap::new();
+        argumentos.insert("bps", bps);
+        self.0
+            .run_mobile_plugin::<serde_json::Value>("bandaDaTela", argumentos)
             .map(|_| ())
             .map_err(|erro| erro.to_string())
     }

@@ -10,6 +10,11 @@
   - POST_NOTIFICATIONS: o aviso fixo da chamada (Android 13+). Sem ela o serviço
     sobe igual, só a notificação não aparece na gaveta.
   - WAKE_LOCK: a CPU e o Wi-Fi acordados com a tela apagada, só durante a chamada.
+  - FOREGROUND_SERVICE_MEDIA_PROJECTION: mostrar a tela à sala; o mesmo serviço
+    ganha o tipo `mediaProjection` só enquanto a tela está sendo mostrada.
+  - allowAudioPlaybackCapture="false": o som deste app (a voz dos outros) nunca
+    entra numa captura de som, nem na da própria tela do SEELE. É uma das duas
+    travas do eco da tela (a outra é o excludeUid em TelaDoCelular.kt).
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
@@ -21,11 +26,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
-    <application>
+    <application android:allowAudioPlaybackCapture="false">
         <service
             android:name="tech.datadev.seele.celular.ChamadaService"
             android:exported="false"
-            android:foregroundServiceType="microphone|mediaPlayback" />
+            android:foregroundServiceType="microphone|mediaPlayback|mediaProjection" />
     </application>
 </manifest>

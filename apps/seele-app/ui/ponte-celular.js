@@ -43,10 +43,23 @@
 
   globalThis.CELULAR_NATIVO = Object.freeze({
     plataforma,
-    // A captura da tela pelo MediaProjection (Android) ainda não está ligada ao
-    // `start_screen_share`; no iOS ela espera a conta paga (ReplayKit). Fica
-    // `false` até a captura nativa estar provada, para o botão não prometer.
-    podeMostrarTela: false,
+    // A tela do Android: MediaProjection + o codificador de hardware, na mesma
+    // transmissão de tela da sala, com o som dos outros apps (nunca a voz da
+    // chamada). No iOS ela espera a conta paga (ReplayKit): `false` lá.
+    podeMostrarTela: plataforma === "android",
+    // Abre a folha do sistema («Começar a transmitir?») e, se a pessoa aceitar,
+    // a tela vai à sala com os limites de sempre (`LimitesDeTela`). Responde
+    // `true` (no ar), `false` (a pessoa recusou, sem erro a mostrar), ou rejeita
+    // com o `ConnectionError` de sempre. Para parar: `parar_de_compartilhar`.
+    // Leva o carimbo da sessão da vista (`vistaDaJanela`, de `base.js`), como
+    // o `invoke` da casca levaria; `carimbo` só para quem fala com outra
+    // sessão (o roteiro da prova). Direto ao nativo, como os outros
+    // `celular_*`: a ponte do navegador nunca o vê.
+    mostrarTela: (limites, carimbo) =>
+      invocarNaJanela("celular_mostrar_tela", {
+        limites,
+        carimbo: carimbo ?? { sessao: vistaDaJanela.sessao, geracao: vistaDaJanela.geracao },
+      }),
     permissoes: () => invocarNaJanela("celular_permissoes"),
     pedirPermissoes: (quais = ["microfone", "notificacoes"]) =>
       invocarNaJanela("celular_pedir_permissoes", { quais }),

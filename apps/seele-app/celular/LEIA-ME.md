@@ -16,6 +16,19 @@ microfone da página para. No app:
 | Jogo tocando junto | foco de áudio «pode abaixar os outros»; perder o foco não para nada | `playAndRecord` + `voiceChat` + `mixWithOthers` |
 | Ligação, Siri, outro app no microfone | o sistema silencia a captura; o app avisa a interface e volta sozinho | interrupção; o app reabre os aparelhos quando ela acaba |
 | Tela apagada | wake lock parcial + Wi-Fi em baixa latência, só durante a chamada | o modo `audio` cobre |
+| Mostrar a tela | MediaProjection + codificador H.264 do aparelho, com o som dos outros apps (AudioPlaybackCapture) e **nunca** a voz da chamada | precisa da conta paga (ReplayKit) |
+
+**A tela do Android** (`CELULAR_NATIVO.mostrarTela(limites)`): a pessoa toca em
+TELA, o sistema pergunta («Compartilhar a tela inteira» → «Compartilhar tela»),
+e a captura entra na mesma transmissão de tela do computador — quem assiste vê
+uma tela, e não uma câmera. O serviço da chamada passa a ser também
+`mediaProjection` (Android 14+ exige). O som vem dos outros apps; a voz da
+chamada fica de fora por duas travas, cada uma bastaria: `excludeUid` na
+captura e `android:allowAudioPlaybackCapture="false"` no manifesto (o sistema
+marca o som do SEELE como proibido a captura). **Um app que proíbe a captura
+do som dele** (o Chrome, por exemplo) vai mudo: a imagem segue, e o registro
+diz «o som da tela do celular … pico=0.0». Parar: `parar_de_compartilhar`, ou
+«Parar» no aviso do sistema.
 
 Onde mora cada peça:
 
@@ -26,7 +39,10 @@ Onde mora cada peça:
   `plugin/android`, Swift em `plugin/ios`); em `plugin/src/jni_inicio.rs`, a
   máquina Java que o `cpal` (áudio) e o verificador de certificados do
   `reqwest` pedem no Android e que o Tauri não entrega (o único `unsafe` do
-  plugin, isolado como o do `seele-video`);
+  plugin, isolado como o do `seele-video`); em `TelaDoCelular.kt` e
+  `plugin/src/jni_tela.rs` + `tela.rs`, a tela do Android (os quadros e o som
+  vão ao Rust por métodos nativos, e dali à transmissão pela FFI:
+  `compartilhar_tela_de_fora`, `quadro_da_camera`, `som_da_tela_de_fora`);
 - `../ui/ponte-celular.js`: os ganchos que a interface do celular usa
   (`CELULAR_NATIVO`, eventos `seele:celular-*`, e as margens do sistema em
   `--nativo-seguro-topo|pe|esq|dir`);
@@ -36,8 +52,9 @@ Onde mora cada peça:
   chave dele; `gerar-ios.sh`: o app do iOS (Simulador ou iPhone) sem o
   `cargo tauri ios build`;
 - `vendor/swift-rs`: ver `vendor/LEIA-ME.md`;
-- `prova/`: a prova no emulador (tom conhecido nas duas direções):
-  `sh prova/provar-android.sh` monta tudo e termina com `prova/resumo.py`.
+- `prova/`: a prova no emulador (tom conhecido nas duas direções, e a tela com
+  o som do «jogo» sem a voz da sala): `sh prova/provar-android.sh` monta tudo
+  e termina com `prova/resumo.py`.
 
 ## Instalar no Android do dono (o .apk de depuração)
 
@@ -187,9 +204,10 @@ comando da CLI também serve.
 
 ## O que fica de fora por enquanto
 
-- Compartilhar a tela no Android (MediaProjection, com o som do jogo por
-  AudioPlaybackCapture e **sem** a voz recebida): próxima etapa deste ramo. Até
-  lá `CELULAR_NATIVO.podeMostrarTela` é `false`.
+- Compartilhar a tela no iPhone: precisa da conta paga (acima);
+  `CELULAR_NATIVO.podeMostrarTela` é `false` lá.
+- A tela do Android não segue a rotação no meio da transmissão: as medidas são
+  as da hora em que ela começou (girar deixa a imagem com faixas pretas).
 - Câmera no celular: a interface não oferece.
 - Hospedar um servidor no celular: compila (é o mesmo app), mas não é um caso
   pensado para o celular.
