@@ -2285,7 +2285,10 @@ async function abrir(browser, url, r) {
       const preparar15 = () => {
         window.grupoFora = () => document.querySelector('#lista-roster li.roster-grupo[data-fora-do-ar="sim"]');
         window.linhasFora = () => [...(grupoFora()?.querySelectorAll("li.membro-fora-do-ar") ?? [])];
-        window.textosFora = () => linhasFora().map((li) => li.textContent);
+        // O nome da linha, sem as iniciais do avatar que a linha de quem está
+        // fora ganhou na 2.0.7 (anexos-e-perfis, 9a0a10cb).
+        window.nomeFora = (li) => li.querySelector(".membro-fora-do-ar-nome")?.textContent ?? li.textContent;
+        window.textosFora = () => linhasFora().map((li) => nomeFora(li));
         /**
          * O FORA DO AR passa a ser `membros`: o acessor responde com eles, e o
          * retrato chega com a revisão adiante — e com `chegam` em `presentes`,
@@ -2309,13 +2312,13 @@ async function abrir(browser, url, r) {
       /** Uma transição do FORA DO AR, de `de` a `para`, com a seleção no nome de `selecionar`. */
       const medirFora = async ({ de, para, selecionar }) => {
         const montou = await irParaFora(de);
-        const antes = new Map(linhasFora().map((li) => [li.textContent, li]));
-        const textoAntes = new Map(linhasFora().map((li) => [li, li.textContent]));
+        const antes = new Map(linhasFora().map((li) => [nomeFora(li), li]));
+        const textoAntes = new Map(linhasFora().map((li) => [li, nomeFora(li)]));
         const grupoAntes = grupoFora();
         const ulAntes = grupoAntes.querySelector("ul.roster-pessoas");
 
         // A seleção no nome de uma das que ficam.
-        const textoDoAlvo = antes.get(selecionar).firstChild;
+        const textoDoAlvo = (antes.get(selecionar).querySelector(".membro-fora-do-ar-nome") ?? antes.get(selecionar)).firstChild;
         const faixa = document.createRange();
         faixa.selectNodeContents(textoDoAlvo);
         getSelection().removeAllRanges();
@@ -2326,7 +2329,7 @@ async function abrir(browser, url, r) {
         const chegou = await irParaFora(para);
         const registros = parar();
 
-        const depois = new Map(linhasFora().map((li) => [li.textContent, li]));
+        const depois = new Map(linhasFora().map((li) => [nomeFora(li), li]));
         // As linhas de antes que seguem no documento: nada pode mexer nelas.
         const queFicaram = [...antes.values()].filter((li) => li.isConnected);
         const dentro = registros.filter((r) => queFicaram.some((li) => li.contains(r.target)));
@@ -2338,7 +2341,7 @@ async function abrir(browser, url, r) {
           mesmoGrupo: grupoFora() === grupoAntes,
           // Por nome de antes: o nó de então é o de agora? Está no documento? O que diz?
           nos: Object.fromEntries([...antes].map(([nome, li]) => [nome, {
-            mesmo: depois.get(nome) === li, conectado: li.isConnected, diz: li.textContent,
+            mesmo: depois.get(nome) === li, conectado: li.isConnected, diz: nomeFora(li),
           }])),
           entraram: [...depois].filter(([, li]) => !textoAntes.has(li)).map(([nome]) => nome),
           sairam: [...antes].filter(([, li]) => !li.isConnected).map(([nome]) => nome),
@@ -2447,8 +2450,8 @@ async function abrir(browser, url, r) {
       const caso15c =await aberta15.page.evaluate(async ({ todos, restantes, chegada }) => {
         const ok = {};
         ok.montou = await irParaFora(todos);
-        const noDaAna = linhasFora().find((li) => li.textContent === "Ana");
-        const nosDeOutros = Object.fromEntries(linhasFora().map((li) => [li.textContent, li]));
+        const noDaAna = linhasFora().find((li) => nomeFora(li) === "Ana");
+        const nosDeOutros = Object.fromEntries(linhasFora().map((li) => [nomeFora(li), li]));
 
         // O retrato com a Ana conectada, e o acessor ainda com a lista velha.
         ok.chegou = await irParaFora(todos, [chegada]);
@@ -2458,9 +2461,9 @@ async function abrir(browser, url, r) {
           outroNo: dela !== noDaAna,
           noDoMembroNoGrupo: noDaAna.isConnected && noDaAna.matches("li.membro-fora-do-ar")
             && noDaAna.closest("li.roster-grupo")?.dataset.foraDoAr === "sim",
-          diz: noDaAna.textContent,
+          diz: nomeFora(noDaAna),
           ordem: textosFora(),
-          outrosNos: linhasFora().filter((li) => li !== noDaAna && nosDeOutros[li.textContent] === li).length,
+          outrosNos: linhasFora().filter((li) => li !== noDaAna && nosDeOutros[nomeFora(li)] === li).length,
         };
 
         // E o acessor responde: a Ana sai do FORA DO AR, e a linha de pessoa dela
@@ -2470,7 +2473,7 @@ async function abrir(browser, url, r) {
           ordem: textosFora(),
           noDoMembroFora: !noDaAna.isConnected,
           mesmaLinhaDaPessoa: linhasPorApelido().get("Ana") === dela && dela.isConnected,
-          outrosNos: linhasFora().filter((li) => li !== noDaAna && nosDeOutros[li.textContent] === li).length,
+          outrosNos: linhasFora().filter((li) => li !== noDaAna && nosDeOutros[nomeFora(li)] === li).length,
         };
         return ok;
       }, {
