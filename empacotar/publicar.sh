@@ -1623,6 +1623,22 @@ bateria() {
     export SEELE_OPENH264
     export SEELE_EXIGE_CODEC=1
 
+    # **A tela, exigida e não suposta** — pela mesma razão que o codec.
+    #
+    # «Fui compartilhar a tela com um amigo e ele estava escutando a própria
+    # voz» (2.0.4), depois de o dono já ter pedido isso antes. Os testes que
+    # provam o som da tela — inclusive `seele-core/tests/eco_da_tela.rs`, que
+    # toca um tom pela saída da voz e exige que ele **não** esteja no som da
+    # tela inteira — precisam de Gravação de Tela, e esta bateria roda de um
+    # terminal que não a tinha: todos saíam verdes com um `PULADO` que ninguém
+    # lia. Com isto, pular vira reprovação, e a mensagem diz como conceder.
+    #
+    # Só no Mac: é lá que a permissão existe. No Windows a mesma prova roda sem
+    # permissão nenhuma.
+    if [ "$(uname -s)" = Darwin ]; then
+        export SEELE_EXIGE_TELA=1
+    fi
+
     # `--all` porque a raiz é um workspace virtual, e um workspace virtual não
     # tem alvo nenhum para formatar.
     #
