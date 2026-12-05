@@ -16,19 +16,45 @@ use std::time::Duration;
 
 use seele_enlace::{CertificadoDtls, ConfigDoAnfitriao, Discagem, Pino, Ponta};
 
-/// O socket do anfitrião como o produto o abre: `[::]:0`, `V6ONLY = false`.
+/// O socket de pilha dupla como o produto o abre: `[::]`, `V6ONLY = false`, numa
+/// porta que o IPv4 desta máquina não segura, como em `alcance::pilha_dupla`
+/// (anfitrião) e no `socket_conferido` do `seele-core` (quem liga).
+///
+/// Não é `[::]:0` direto: com ele, o macOS propõe uma porta sem olhar o IPv4
+/// (medido em 05/12/2026: 94 de 500 propostas caíram numa porta já presa em
+/// `127.0.0.1` por outro socket, com 3000 delas presas). Os dois ficam na mesma
+/// porta, e o que chega por `127.0.0.1` vai ao socket IPv4 do outro. Foi o que
+/// derrubou a bateria da 2.0.7: a porta do anfitrião estava presa em IPv4 por
+/// outro anfitrião da máquina, que respondeu com outro certificado. A porta sai
+/// de `0.0.0.0:0`, e o `bind` explícito em `[::]:porta` recusa se alguém a tomou
+/// no meio.
 fn socket_de_pilha_dupla() -> std::net::UdpSocket {
-    let socket = socket2::Socket::new(
-        socket2::Domain::IPV6,
-        socket2::Type::DGRAM,
-        Some(socket2::Protocol::UDP),
-    )
-    .unwrap();
-    socket.set_only_v6(false).unwrap();
-    socket
-        .bind(&SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0)).into())
+    for _ in 0..16 {
+        let porta = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let socket = socket2::Socket::new(
+            socket2::Domain::IPV6,
+            socket2::Type::DGRAM,
+            Some(socket2::Protocol::UDP),
+        )
         .unwrap();
-    socket.into()
+        socket.set_only_v6(false).unwrap();
+        match socket.bind(&SocketAddr::from((Ipv6Addr::UNSPECIFIED, porta)).into()) {
+            Ok(()) => return socket.into(),
+            Err(erro) if erro.kind() == std::io::ErrorKind::AddrInUse => {}
+            Err(erro) => panic!("[::]:{porta}: {erro}"),
+        }
+    }
+    panic!("dezesseis portas livres em IPv4 tomadas antes do bind em [::]")
+}
+
+/// Quem liga em pilha dupla, como o app (`socket_conferido`): o mesmo socket
+/// conferido. O `Ponta::abrir_cliente` usa `[::]:0` sem a conferência.
+fn cliente_de_pilha_dupla() -> Ponta {
+    Ponta::de_socket(socket_de_pilha_dupla(), None).unwrap()
 }
 
 /// O IP que o sistema usaria para sair rumo a `destino`, sem mandar nada.
@@ -107,13 +133,13 @@ async fn pilha_dupla_discada_por_ipv4_de_loopback() {
 #[tokio::test]
 async fn pilha_dupla_discada_por_ipv4_de_um_cliente_tambem_de_pilha_dupla() {
     // O caso do app: o cliente em `[::]:0` também, mandando para um IPv4.
-    let cliente = Ponta::abrir_cliente().await.unwrap();
+    let cliente = cliente_de_pilha_dupla();
     discar_por(IpAddr::V4(Ipv4Addr::LOCALHOST), cliente).await;
 }
 
 #[tokio::test]
 async fn pilha_dupla_discada_por_ipv6_de_loopback() {
-    let cliente = Ponta::abrir_cliente().await.unwrap();
+    let cliente = cliente_de_pilha_dupla();
     discar_por(IpAddr::V6(Ipv6Addr::LOCALHOST), cliente).await;
 }
 
@@ -130,7 +156,7 @@ async fn pilha_dupla_discada_pelo_ip_de_lan() {
         return;
     }
     eprintln!("MEDIDO: pilha dupla discada pelo IPv4 de LAN {ip}");
-    let cliente = Ponta::abrir_cliente().await.unwrap();
+    let cliente = cliente_de_pilha_dupla();
     discar_por(ip, cliente).await;
 }
 
@@ -152,7 +178,7 @@ async fn pilha_dupla_discada_pelo_ipv6_global() {
         return;
     }
     eprintln!("MEDIDO: pilha dupla discada pelo IPv6 global {seis}");
-    let cliente = Ponta::abrir_cliente().await.unwrap();
+    let cliente = cliente_de_pilha_dupla();
     discar_por(ip, cliente).await;
 }
 
@@ -160,7 +186,7 @@ async fn pilha_dupla_discada_pelo_ipv6_global() {
 async fn um_anfitriao_de_pilha_dupla_atende_v4_e_v6_ao_mesmo_tempo() {
     let (host, certificado) = anfitriao().await;
     let porta = host.local_addr().port();
-    let cliente = Ponta::abrir_cliente().await.unwrap();
+    let cliente = cliente_de_pilha_dupla();
     let v4 = Discagem::nova(
         vec![SocketAddr::from((Ipv4Addr::LOCALHOST, porta))],
         Pino::Impressao(certificado.impressao()),
@@ -206,7 +232,7 @@ async fn o_endereco_do_par_e_o_candidato_que_venceu_assim_que_o_discar_volta() {
         .local_addr()
         .unwrap();
     let certo = SocketAddr::from((Ipv4Addr::LOCALHOST, porta));
-    let cliente = Ponta::abrir_cliente().await.unwrap();
+    let cliente = cliente_de_pilha_dupla();
     let discagem = Discagem::nova(
         vec![mudo.local_addr().unwrap(), fechada, certo],
         Pino::Impressao(certificado.impressao()),
@@ -261,7 +287,7 @@ async fn rediscar_sem_quem_recusou_chega_ao_verdadeiro() {
             }
         });
     }
-    let cliente = Ponta::abrir_cliente().await.unwrap();
+    let cliente = cliente_de_pilha_dupla();
     let mut restantes = vec![porta(&impostor), porta(&trocado), mudo, porta(&verdadeiro)];
     let alvo_verdadeiro = porta(&verdadeiro);
     let _aceitar = tokio::spawn(async move { verdadeiro.aceitar().await });
@@ -303,7 +329,7 @@ async fn a_rediscagem_da_mesma_porta_nao_cai_no_par_pendente_velho() {
             }
         });
     }
-    let cliente = Ponta::abrir_cliente().await.unwrap();
+    let cliente = cliente_de_pilha_dupla();
     let primeira = cliente
         .discar(Discagem::nova(vec![alvo_a, alvo_h], Pino::Qualquer))
         .await
