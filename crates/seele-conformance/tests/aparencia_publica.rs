@@ -282,6 +282,61 @@ async fn o_servidor_de_casa_chega_a_lista_e_o_banner_trocado_tambem() {
     daemon.shutdown();
 }
 
+/// **Um servidor que manda outra imagem que a citada** (o disco dele trocou os
+/// bytes, ou ele mente): o mesmo tamanho, outro hash. O app não guarda; a
+/// imagem que confere chega assim mesmo.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_imagem_que_nao_bate_com_o_hash_nao_entra_na_lista() {
+    let _vaga = vaga::minha();
+    let pasta = tempfile::tempdir().unwrap();
+    let daemon = subir(pasta.path(), false, LOCAL).await;
+    enfeitar(&daemon, 4).await;
+    // O arquivo do banner, trocado no disco do servidor pelo mesmo tamanho.
+    let nome: String = sha(&gif(300_000, 4))
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let mut pendentes = vec![pasta.path().to_path_buf()];
+    let mut achado = None;
+    while let Some(dir) = pendentes.pop() {
+        for item in std::fs::read_dir(&dir).unwrap().flatten() {
+            let caminho = item.path();
+            if caminho.is_dir() {
+                pendentes.push(caminho);
+            } else if caminho
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy() == nome)
+            {
+                achado = Some(caminho);
+            }
+        }
+    }
+    let arquivo = achado.expect("o arquivo do banner no disco do servidor");
+    std::fs::write(&arquivo, gif(300_000, 5)).unwrap();
+
+    let endereco = SocketAddr::from(([127, 0, 0, 1], daemon.local_addr().unwrap().port()));
+    let alvo = Alvo {
+        enderecos: vec![endereco],
+        impressao: Some(daemon.fingerprint().to_owned()),
+        codigo: None,
+        ponto: None,
+    };
+    let Sondado::Publica(trazida) = sondar(&alvo, Guardados::default()).await.unwrap() else {
+        panic!("a aparência não veio");
+    };
+    assert_eq!(
+        trazida.banner.expect("a referência do banner").bytes,
+        None,
+        "os bytes que não batem com o hash foram aceitos"
+    );
+    assert_eq!(
+        trazida.icone_animado.expect("o ícone animado").bytes,
+        Some(gif(4_000, 4)),
+        "a imagem que confere devia chegar"
+    );
+    daemon.shutdown();
+}
+
 /// **O dono escondeu**: a resposta não traz nada, e a lista fica como estava.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn o_dono_que_esconde_nao_mostra_nada() {
