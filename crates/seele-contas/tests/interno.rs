@@ -369,3 +369,372 @@ async fn a_marca_beta_do_titular_vai_para_a_frota_e_so_o_administrador_a_da() {
     let plano = ambiente.com_sessao("GET", "/v1/plano", None, &sessao).await;
     assert_eq!(plano.corpo["beta_tester"], json!(false));
 }
+
+// ---------------------------------------------------------------- a aparência real (2.0.5)
+
+/// Um PUT de bytes crus como a frota.
+async fn imagem_como_frota(ambiente: &Ambiente, sha256: &str, bytes: &[u8]) -> Resposta {
+    let caminho = format!("/interno/v1/imagens-de-servidor/{sha256}");
+    let carimbo = ambiente.relogio.agora().to_string();
+    let assinatura = assinar(&frota(), "PUT", &caminho, &carimbo, bytes);
+    ambiente
+        .pedir_com(
+            "PUT",
+            &caminho,
+            bytes,
+            None,
+            "127.0.0.1",
+            &[
+                ("Seele-Frota-Carimbo", &carimbo),
+                ("Seele-Frota-Assinatura", &assinatura),
+            ],
+        )
+        .await
+}
+
+fn sha(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
+}
+
+fn descrever(tipo: &str, bytes: &[u8]) -> Value {
+    json!({ "sha256": sha(bytes), "tipo": tipo, "bytes": bytes.len() })
+}
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n o icone";
+const GIF: &[u8] = b"GIF89a o banner animado";
+
+async fn servidor_da(ambiente: &Ambiente, pessoa: &Pessoa, id: &str) {
+    let r = pedir_como_frota(
+        ambiente,
+        "PUT",
+        &format!("/interno/v1/servidores-na-vps/{id}"),
+        Some(corpo_do_servidor(pessoa, "no_ar")),
+    )
+    .await;
+    assert_eq!(r.status, 204, "{r:?}");
+}
+
+#[tokio::test]
+async fn a_aparencia_real_pede_as_imagens_que_faltam_e_so_o_titular_as_le() {
+    let ambiente = com_frota().await;
+    let ana = Pessoa::nova(7, "ana@exemplo.com");
+    let bia = Pessoa::nova(8, "bia@exemplo.com");
+    conta_confirmada(&ambiente, &ana).await;
+    conta_confirmada(&ambiente, &bia).await;
+    servidor_da(&ambiente, &ana, ID).await;
+    const OUTRO: &str = "fedcba9876543210fedcba9876543210";
+    servidor_da(&ambiente, &bia, OUTRO).await;
+    let atual = format!("/interno/v1/servidores-na-vps/{ID}/aparencia-atual");
+    let resumo = json!({
+        "nome": "Casa da Ana",
+        "icone": descrever("image/png", PNG),
+        "icone_animado": null,
+        "banner": descrever("image/gif", GIF),
+        "ultima_ordem": null,
+    });
+
+    // As imagens ainda não chegaram: 409 com as duas.
+    let r = pedir_como_frota(&ambiente, "PUT", &atual, Some(resumo.clone())).await;
+    assert_eq!(r.status, 409, "{r:?}");
+    assert_eq!(r.corpo["erro"], "imagens_ausentes");
+    assert_eq!(r.corpo["faltam"], json!([sha(PNG), sha(GIF)]));
+    // A frota manda: o hash tem de bater, e os bytes têm de ser imagem.
+    assert_eq!(
+        imagem_como_frota(&ambiente, &sha(PNG), GIF).await.status,
+        400
+    );
+    let html = b"<html>oi</html>";
+    let r = imagem_como_frota(&ambiente, &sha(html), html).await;
+    assert_eq!((r.status, r.erro()), (400, "imagem_invalida"));
+    for bytes in [PNG, GIF, PNG] {
+        assert_eq!(
+            imagem_como_frota(&ambiente, &sha(bytes), bytes)
+                .await
+                .status,
+            204
+        );
+    }
+    let r = pedir_como_frota(&ambiente, "PUT", &atual, Some(resumo.clone())).await;
+    assert_eq!(r.status, 204, "{r:?}");
+
+    // O titular lê a aparência real e as imagens; com cache imutável e privado.
+    let sessao_da_ana = entrar(&ambiente, &ana, "PC").await;
+    let meus = ambiente
+        .com_sessao("GET", "/v1/servidores-na-vps", None, &sessao_da_ana)
+        .await;
+    let a = &meus.corpo["servidores"][0]["aparencia_atual"];
+    assert_eq!(a["nome"], "Casa da Ana");
+    assert_eq!(a["banner"], descrever("image/gif", GIF));
+    assert_eq!(a["icone_animado"], Value::Null);
+    assert_eq!(a["visto_em"], json!(AGORA));
+    let rota = |id: &str, h: &str| format!("/v1/servidores-na-vps/{id}/imagem/{h}");
+    let (status, cabeca, corpo) = ambiente
+        .pedir_binario("GET", &rota(ID, &sha(GIF)), &[], &sessao_da_ana)
+        .await;
+    assert_eq!((status, corpo.as_slice()), (200, GIF));
+    assert!(cabeca.contains("content-type: image/gif"), "{cabeca}");
+    assert!(
+        cabeca.contains("cache-control: private, max-age=31536000, immutable"),
+        "{cabeca}"
+    );
+    assert!(
+        cabeca.contains("x-content-type-options: nosniff"),
+        "{cabeca}"
+    );
+
+    // Outra pessoa não lê: nem pelo servidor da Ana, nem pelo dela citando o
+    // hash da Ana; sem sessão, 401.
+    let sessao_da_bia = entrar(&ambiente, &bia, "PC").await;
+    for caminho in [rota(ID, &sha(GIF)), rota(OUTRO, &sha(GIF))] {
+        let (status, _, corpo) = ambiente
+            .pedir_binario("GET", &caminho, &[], &sessao_da_bia)
+            .await;
+        assert_eq!(status, 404, "{caminho}");
+        assert!(!corpo.windows(GIF.len()).any(|w| w == GIF));
+    }
+    let sem = ambiente
+        .pedir_cru("GET", &rota(ID, &sha(GIF)), &[], None, "198.51.100.1")
+        .await;
+    assert_eq!(sem.status, 401);
+    // Hash que a aparência não cita, hash torto: 404.
+    for h in [sha(b"outra"), "../../etc/passwd".to_owned()] {
+        let (status, _, _) = ambiente
+            .pedir_binario("GET", &rota(ID, &h), &[], &sessao_da_ana)
+            .await;
+        assert_eq!(status, 404, "{h}");
+    }
+
+    // Uma imagem grande demais vai sem bytes, e não se lê.
+    let mut grande = resumo.clone();
+    grande["banner"] = json!({ "sha256": "cd".repeat(32), "tipo": "image/gif", "bytes": 5 << 20 });
+    let r = pedir_como_frota(&ambiente, "PUT", &atual, Some(grande)).await;
+    assert_eq!(r.status, 204, "{r:?}");
+    let meus = ambiente
+        .com_sessao("GET", "/v1/servidores-na-vps", None, &sessao_da_ana)
+        .await;
+    assert_eq!(
+        meus.corpo["servidores"][0]["aparencia_atual"]["banner"]["grande_demais"],
+        json!(true)
+    );
+    let (status, _, _) = ambiente
+        .pedir_binario("GET", &rota(ID, &"cd".repeat(32)), &[], &sessao_da_ana)
+        .await;
+    assert_eq!(status, 404);
+    // O banner de antes não é mais citado: sai depois de uma hora (antes
+    // dela, não).
+    ambiente.relogio.avancar(3599);
+    ambiente.servico.limpar();
+    let (status, _, _) = ambiente
+        .pedir_binario("GET", &rota(ID, &sha(PNG)), &[], &sessao_da_ana)
+        .await;
+    assert_eq!(status, 200, "o ícone continua citado");
+    ambiente.relogio.avancar(2);
+    ambiente.servico.limpar();
+    let r = pedir_como_frota(&ambiente, "PUT", &atual, Some(resumo.clone())).await;
+    assert_eq!(r.status, 409, "o GIF saiu como órfão: {r:?}");
+    assert_eq!(r.corpo["faltam"], json!([sha(GIF)]));
+
+    // O servidor apagado perde a aparência real, e as imagens não se leem.
+    assert_eq!(
+        imagem_como_frota(&ambiente, &sha(GIF), GIF).await.status,
+        204
+    );
+    assert_eq!(
+        pedir_como_frota(&ambiente, "PUT", &atual, Some(resumo.clone()))
+            .await
+            .status,
+        204
+    );
+    let r = pedir_como_frota(
+        &ambiente,
+        "PUT",
+        &format!("/interno/v1/servidores-na-vps/{ID}"),
+        Some(corpo_do_servidor(&ana, "apagado")),
+    )
+    .await;
+    assert_eq!(r.status, 204);
+    let (status, _, _) = ambiente
+        .pedir_binario("GET", &rota(ID, &sha(GIF)), &[], &sessao_da_ana)
+        .await;
+    assert_eq!(status, 404);
+    assert_eq!(
+        pedir_como_frota(&ambiente, "PUT", &atual, Some(resumo))
+            .await
+            .status,
+        404,
+        "servidor apagado não ganha aparência"
+    );
+}
+
+#[tokio::test]
+async fn a_aparencia_real_recusa_o_torto_e_tira_a_pendente_tratada() {
+    let ambiente = com_frota().await;
+    let ana = Pessoa::nova(7, "ana@exemplo.com");
+    conta_confirmada(&ambiente, &ana).await;
+    servidor_da(&ambiente, &ana, ID).await;
+    let atual = format!("/interno/v1/servidores-na-vps/{ID}/aparencia-atual");
+    let base = json!({ "nome": "Casa", "icone": null, "icone_animado": null, "banner": null, "ultima_ordem": null });
+
+    // Servidor que não existe, id torto, corpo fora do contrato.
+    let r = pedir_como_frota(
+        &ambiente,
+        "PUT",
+        "/interno/v1/servidores-na-vps/fedcba9876543210fedcba9876543210/aparencia-atual",
+        Some(base.clone()),
+    )
+    .await;
+    assert_eq!(r.status, 404);
+    let r = pedir_como_frota(
+        &ambiente,
+        "PUT",
+        "/interno/v1/servidores-na-vps/XYZ/aparencia-atual",
+        Some(base.clone()),
+    )
+    .await;
+    assert_eq!(r.status, 404);
+    let mut tortos = Vec::new();
+    for (campo, valor) in [
+        ("nome", json!("")),
+        ("nome", json!("x".repeat(129))),
+        (
+            "icone",
+            json!({ "sha256": "ab", "tipo": "image/png", "bytes": 1 }),
+        ),
+        (
+            "icone",
+            json!({ "sha256": "ab".repeat(32), "tipo": "text/html", "bytes": 1 }),
+        ),
+        (
+            "icone",
+            json!({ "sha256": "ab".repeat(32), "tipo": "image/png", "bytes": 0 }),
+        ),
+        (
+            "ultima_ordem",
+            json!({ "assinatura_sha256": "ab".repeat(32), "resultado": "talvez", "quando": 1 }),
+        ),
+        (
+            "ultima_ordem",
+            json!({ "assinatura_sha256": "ab".repeat(32), "resultado": "recusada", "motivo": "<b>", "quando": 1 }),
+        ),
+        ("sobra", json!(1)),
+    ] {
+        let mut corpo = base.clone();
+        corpo[campo] = valor;
+        tortos.push(corpo);
+    }
+    for corpo in tortos {
+        let r = pedir_como_frota(&ambiente, "PUT", &atual, Some(corpo.clone())).await;
+        assert_eq!(r.status, 400, "{corpo}");
+    }
+    // Sem a frota: 401.
+    let r = ambiente
+        .pedir_cru(
+            "PUT",
+            &atual,
+            &serde_json::to_vec(&base).unwrap(),
+            None,
+            "127.0.0.1",
+        )
+        .await;
+    assert_eq!(r.status, 401);
+
+    // A ordem pendente sai quando o servidor diz que a tratou (pelo SHA-256
+    // do texto da assinatura), e só ela.
+    let sessao = entrar(&ambiente, &ana, "PC").await;
+    let ordem = json!({ "nome": "Casa Nova", "assinatura": "QUJDRA" });
+    let r = ambiente
+        .com_sessao(
+            "POST",
+            &format!("/v1/servidores-na-vps/{ID}/aparencia"),
+            Some(ordem.clone()),
+            &sessao,
+        )
+        .await;
+    assert_eq!(r.status, 200);
+    let mut outra = base.clone();
+    outra["ultima_ordem"] =
+        json!({ "assinatura_sha256": sha(b"outra"), "resultado": "aplicada", "quando": AGORA });
+    assert_eq!(
+        pedir_como_frota(&ambiente, "PUT", &atual, Some(outra))
+            .await
+            .status,
+        204
+    );
+    let lista = pedir_como_frota(&ambiente, "GET", "/interno/v1/servidores-na-vps", None).await;
+    assert_eq!(lista.corpo["servidores"][0]["aparencia_pendente"], ordem);
+    let mut tratada = base.clone();
+    tratada["nome"] = json!("Casa Nova");
+    tratada["ultima_ordem"] = json!({
+        "assinatura_sha256": sha(b"QUJDRA"), "resultado": "recusada", "motivo": "imagem_invalida", "quando": AGORA,
+    });
+    assert_eq!(
+        pedir_como_frota(&ambiente, "PUT", &atual, Some(tratada))
+            .await
+            .status,
+        204
+    );
+    let lista = pedir_como_frota(&ambiente, "GET", "/interno/v1/servidores-na-vps", None).await;
+    assert_eq!(lista.corpo["servidores"][0].get("aparencia_pendente"), None);
+    let meus = ambiente
+        .com_sessao("GET", "/v1/servidores-na-vps", None, &sessao)
+        .await;
+    let ultima = &meus.corpo["servidores"][0]["aparencia_atual"]["ultima_ordem"];
+    assert_eq!(ultima["resultado"], "recusada");
+    assert_eq!(ultima["motivo"], "imagem_invalida");
+}
+
+#[tokio::test]
+async fn o_painel_manda_ate_4_mib_por_imagem_e_a_frota_guarda_ate_4_mib() {
+    use base64::Engine as _;
+    let ambiente = com_frota().await;
+    let ana = Pessoa::nova(7, "ana@exemplo.com");
+    conta_confirmada(&ambiente, &ana).await;
+    servidor_da(&ambiente, &ana, ID).await;
+    let sessao = entrar(&ambiente, &ana, "PC").await;
+    let data_url = |n: usize| {
+        let mut bytes = b"GIF89a".to_vec();
+        bytes.resize(n, 7);
+        format!(
+            "data:image/gif;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        )
+    };
+    let teto = 4 * 1024 * 1024;
+    let caminho = format!("/v1/servidores-na-vps/{ID}/aparencia");
+    // Duas imagens de 4 MiB (o GIF do dono tem de 1 a 3 MB): passa.
+    let ordem = json!({ "nome": "Casa", "imagem": data_url(teto), "banner": data_url(teto), "assinatura": "x" });
+    let r = ambiente
+        .com_sessao("POST", &caminho, Some(ordem), &sessao)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.erro());
+    // Uma de 4 MiB + 1 byte, mesmo com o corpo dentro do teto: 413.
+    for campo in ["imagem", "banner"] {
+        let mut ordem = json!({ "nome": "Casa", "assinatura": "x" });
+        ordem[campo] = json!(data_url(teto + 1));
+        let r = ambiente
+            .com_sessao("POST", &caminho, Some(ordem), &sessao)
+            .await;
+        assert_eq!(
+            (r.status, r.erro()),
+            (413, "imagem_grande_demais"),
+            "{campo}"
+        );
+    }
+    // Um corpo acima do teto do pedido: 413 antes de ler.
+    let ordem = json!({ "nome": "Casa", "imagem": data_url(teto), "banner": data_url(teto), "sobra": "x".repeat(100 * 1024) });
+    let r = ambiente
+        .com_sessao("POST", &caminho, Some(ordem), &sessao)
+        .await;
+    assert_eq!((r.status, r.erro()), (413, "grande_demais"));
+
+    // A frota: uma imagem de 4 MiB entra; uma de 4 MiB + 1 não.
+    let mut gif = b"GIF89a".to_vec();
+    gif.resize(teto, 1);
+    assert_eq!(
+        imagem_como_frota(&ambiente, &sha(&gif), &gif).await.status,
+        204
+    );
+    gif.push(1);
+    let r = imagem_como_frota(&ambiente, &sha(&gif), &gif).await;
+    assert_eq!(r.status, 413);
+}

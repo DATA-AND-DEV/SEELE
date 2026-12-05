@@ -22,6 +22,7 @@
 //! qualquer coisa e subir de novo não perde nada que importe.
 
 pub mod administracao;
+mod aparencia_real;
 mod banco;
 pub mod beta;
 mod chave_do_servico;

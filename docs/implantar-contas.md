@@ -346,10 +346,26 @@ Todas com a sessão de sempre (`Authorization: Bearer`), salvo onde se diz
 - **`POST /v1/aviso-de-cobranca`**: o webhook do provedor; com `SemCobranca`,
   404.
 - **`GET /v1/servidores-na-vps`** → `{servidores:[{id, codigo_do_servidor|null,
-  estado, aparencia_pendente?}]}`, os de que a conta é titular, menos os
-  apagados. **`POST /v1/servidores-na-vps/{id}/aparencia`** com um objeto JSON
-  (a ordem que o navegador do dono assinou; o serviço só a guarda, até
-  512 KiB) → `200 {}`.
+  estado, aparencia_pendente?, aparencia_atual?}]}`, os de que a conta é
+  titular, menos os apagados. **`POST /v1/servidores-na-vps/{id}/aparencia`**
+  com um objeto JSON (a ordem que o navegador do dono assinou; o serviço só a
+  guarda) → `200 {}`. Desde a 2.0.5 a `imagem` e o `banner` (data URL em
+  base64) vão até **4 MiB cada** depois de decodificados (`413
+  imagem_grande_demais` acima disso); o corpo todo, até ~10,7 MiB (`413
+  grande_demais`). Antes, o corpo todo tinha 512 KiB.
+- **`aparencia_atual`** (2.0.5): o que o servidor tem de fato, como o
+  `seeled` diz pela frota: `{nome, icone, icone_animado, banner, ultima_ordem,
+  visto_em}`; cada imagem `{sha256, tipo, bytes}` (com `grande_demais: true`
+  quando passa de 4 MiB, sem bytes guardados) ou `null`; `ultima_ordem`
+  `{assinatura_sha256, resultado: "aplicada"|"recusada", motivo|null,
+  quando}` ou `null`, onde `assinatura_sha256` é o SHA-256 (hex) do texto da
+  `assinatura` da ordem. Quando ela trata a `aparencia_pendente`, a pendente
+  sai da lista.
+- **`GET /v1/servidores-na-vps/{id}/imagem/{sha256}`** (2.0.5, com a sessão):
+  os bytes de uma imagem citada pela `aparencia_atual` de um servidor do
+  titular, com o `Content-Type` guardado (PNG, JPEG, GIF ou WebP) e
+  `Cache-Control: private, max-age=31536000, immutable`. Outra conta, servidor
+  apagado, hash não citado ou grande demais: `404 nao_encontrado`.
 
 Os nomes seguem `seele_proto::nome_do_servidor::NomeDoServidor::ler`: 3 a 32
 caracteres de `[a-z0-9-]` (maiúsculas viram minúsculas), sem hífen nas pontas,
@@ -375,6 +391,17 @@ fora dos reservados (`seele`, `admin`, `suporte`, `localhost`, `www`, `api`,
   `bancado`: o titular (ou quem `bancado_por` diz) tem assinatura que vale, ou
   há contribuição ativa. `sem_bancar_desde`: o fim do último direito que o
   bancava, ou a criação do servidor se nunca houve.
+- **`PUT /interno/v1/imagens-de-servidor/{sha256}`** (2.0.5): os bytes crus
+  de uma imagem da aparência real, até 4 MiB; o hash tem de bater e os bytes
+  têm de ser PNG, JPEG, GIF ou WebP (`400 imagem_invalida`) → `204`,
+  idempotente. Imagem que nenhuma `aparencia_atual` cita sai depois de uma
+  hora, na limpeza.
+- **`PUT /interno/v1/servidores-na-vps/{id}/aparencia-atual`** (2.0.5):
+  `{nome, icone, icone_animado, banner, ultima_ordem}` como o `seeled
+  aparencia --json` imprime → `204`; servidor que não existe ou apagado:
+  `404`; falta alguma imagem de até 4 MiB: `409 {"erro": "imagens_ausentes",
+  "faltam": [sha256…]}` (a frota manda e repete). Um servidor que vira
+  `apagado` perde a aparência real.
 - **Autenticação:** `Seele-Frota-Carimbo` (segundos Unix em decimal, até
   ±300 s do relógio do serviço) e `Seele-Frota-Assinatura`: base64url sem `=`
   (com `=` também passa) da Ed25519 da frota sobre `seele/frota/interno/v1\n`

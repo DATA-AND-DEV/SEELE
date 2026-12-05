@@ -77,6 +77,13 @@ pub(crate) fn atender(servico: &Servico, pedido: &Pedido) -> Option<Saida> {
         ("POST", "/v1/selo") => selo(servico, pedido),
         ("POST", "/v1/aviso-de-cobranca") => aviso_de_cobranca(servico, pedido),
         ("GET", "/v1/servidores-na-vps") => servidores_na_vps(servico, pedido),
+        ("GET", _) if caminho.starts_with("/v1/servidores-na-vps/") => {
+            crate::aparencia_real::imagem_para_o_titular(
+                servico,
+                pedido,
+                caminho.trim_start_matches("/v1/servidores-na-vps/"),
+            )
+        }
         ("POST", _)
             if caminho.starts_with("/v1/servidores-na-vps/") && caminho.ends_with("/aparencia") =>
         {
@@ -1151,14 +1158,16 @@ pub(crate) fn aparencia_em_json(texto: Option<String>) -> Option<Value> {
 }
 
 /// `GET /v1/servidores-na-vps` → `{servidores:[{id, codigo_do_servidor,
-/// estado, aparencia_pendente?}]}`: os servidores de que a conta é titular,
-/// menos os apagados.
+/// estado, aparencia_pendente?, aparencia_atual?}]}`: os servidores de que a
+/// conta é titular, menos os apagados. `aparencia_atual` (2.0.5): o que o
+/// servidor tem de fato, ver [`crate::aparencia_real`].
 fn servidores_na_vps(servico: &Servico, pedido: &Pedido) -> Saida {
     let s = sessao(servico, pedido)?;
     let banco = servico.banco();
     let mut consulta = banco
         .prepare(
-            "SELECT id, codigo_do_servidor, estado, aparencia_pendente FROM servidores_na_vps
+            "SELECT id, codigo_do_servidor, estado, aparencia_pendente, aparencia_atual
+             FROM servidores_na_vps
              WHERE conta_titular = ?1 AND estado != 'apagado' ORDER BY criado_em, id",
         )
         .map_err(interno)?;
@@ -1174,6 +1183,11 @@ fn servidores_na_vps(servico: &Servico, pedido: &Pedido) -> Saida {
                     campos.insert("aparencia_pendente".to_owned(), aparencia);
                 }
             }
+            if let Some(atual) = crate::aparencia_real::aparencia_atual_em_json(linha.get(4)?) {
+                if let Some(campos) = servidor.as_object_mut() {
+                    campos.insert("aparencia_atual".to_owned(), atual);
+                }
+            }
             Ok(servidor)
         })
         .map_err(interno)?
@@ -1185,12 +1199,24 @@ fn servidores_na_vps(servico: &Servico, pedido: &Pedido) -> Saida {
 /// `POST /v1/servidores-na-vps/{id}/aparencia`: guarda a ordem de aparência
 /// que o navegador do dono assinou, para a frota aplicar. O serviço não a lê
 /// nem a confere (a chave de dono é do grupo, não da conta): só guarda um
-/// objeto JSON, do titular, até 512 KiB.
+/// objeto JSON, do titular, com a `imagem` e o `banner` (data URL em base64)
+/// de até [`crate::http::TETO_DA_IMAGEM_DO_SERVIDOR`] cada (2.0.5; antes, o
+/// corpo todo tinha 512 KiB). Maior: 413 `imagem_grande_demais`.
 fn aparencia(servico: &Servico, pedido: &Pedido, id: &str) -> Saida {
     let s = sessao(servico, pedido)?;
     let ordem: Value = ler(pedido)?;
     if !ordem.is_object() {
         return Err(invalido());
+    }
+    for campo in ["imagem", "banner"] {
+        let grande = ordem
+            .get(campo)
+            .and_then(Value::as_str)
+            .and_then(crate::aparencia_real::bytes_da_data_url)
+            .is_some_and(|n| n > crate::http::TETO_DA_IMAGEM_DO_SERVIDOR);
+        if grande {
+            return Err(Resposta::erro(413, "imagem_grande_demais"));
+        }
     }
     let mudou = servico
         .banco()

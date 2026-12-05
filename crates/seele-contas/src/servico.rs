@@ -195,6 +195,7 @@ impl Servico {
                     .max(crate::beta::JANELA_DO_ACEITE),
             )?;
             crate::beta::limpar(&banco, agora)?;
+            crate::aparencia_real::limpar_as_orfas(&banco, agora)?;
             plataforma::manter(&banco, &self.config.plataforma.planos, agora)
         })();
         if let Err(erro) = resultado {

@@ -18,6 +18,10 @@
 //!   lê); nas linhas de antes o valor é o mesmo, porque a isenção nasceu em 1
 //!   para elas. Um `titular_isento` com o nome certo fica para quando a frota
 //!   for reimplantada. Uma frota de antes da 2.0.2 ignora o campo.
+//! - A aparência real (2.0.5): `PUT /interno/v1/imagens-de-servidor/{sha256}`
+//!   e `PUT /interno/v1/servidores-na-vps/{id}/aparencia-atual`. Ver
+//!   [`crate::aparencia_real`]. Um servidor que vira `apagado` perde a
+//!   aparência real.
 //! - **Autenticação:** `Seele-Frota-Carimbo` (segundos Unix, ±300 s do
 //!   relógio do serviço) e `Seele-Frota-Assinatura` = base64url sem `=` da
 //!   Ed25519 da frota sobre `seele/frota/interno/v1\n` ‖ MÉTODO ‖ `\n` ‖
@@ -35,6 +39,7 @@ use serde_json::json;
 
 use seele_proto::codigo_do_servidor::CodigoDoServidor;
 
+use crate::aparencia_real;
 use crate::correio::{data_brasilia, textos};
 use crate::cripto;
 use crate::http::{Pedido, Resposta};
@@ -49,6 +54,8 @@ pub(crate) const ROTULO: &[u8] = b"seele/frota/interno/v1\n";
 pub(crate) const FOLGA: u64 = 300;
 
 const PREFIXO: &str = "/interno/v1/servidores-na-vps";
+const ATUAL: &str = "/aparencia-atual";
+const IMAGENS: &str = "/interno/v1/imagens-de-servidor/";
 
 /// O roteador interno. `None`: a rota não é dele.
 pub(crate) fn atender(servico: &Servico, pedido: &Pedido) -> Option<Saida> {
@@ -64,6 +71,21 @@ pub(crate) fn atender(servico: &Servico, pedido: &Pedido) -> Option<Saida> {
     let caminho = pedido.caminho.as_str();
     Some(match pedido.metodo.as_str() {
         "GET" if caminho == PREFIXO => listar(servico),
+        // A aparência real (2.0.5), antes do PUT genérico, que leria
+        // `{id}/aparencia-atual` como id.
+        "PUT" if caminho.starts_with(IMAGENS) => {
+            aparencia_real::gravar_imagem(servico, pedido, &caminho[IMAGENS.len()..])
+        }
+        "PUT" if caminho.starts_with(PREFIXO) && caminho.ends_with(ATUAL) => {
+            match caminho
+                .get(PREFIXO.len()..caminho.len() - ATUAL.len())
+                .and_then(|resto| resto.strip_prefix('/'))
+                .filter(|id| id_valido(id))
+            {
+                Some(id) => aparencia_real::gravar_aparencia_atual(servico, pedido, id),
+                None => Err(Resposta::erro(404, "nao_encontrado")),
+            }
+        }
         "PUT" if caminho.starts_with(PREFIXO) && caminho.len() > PREFIXO.len() => {
             match caminho
                 .get(PREFIXO.len()..)
@@ -207,7 +229,8 @@ fn gravar(servico: &Servico, pedido: &Pedido, id: &str) -> Saida {
              estado, bancado_por, criado_em, atualizado_em)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
          ON CONFLICT(id) DO UPDATE SET conta_titular = ?2, codigo_do_servidor = ?3,
-             host_da_frota = ?4, estado = ?5, bancado_por = ?6, atualizado_em = ?7",
+             host_da_frota = ?4, estado = ?5, bancado_por = ?6, atualizado_em = ?7,
+             aparencia_atual = CASE WHEN ?5 = 'apagado' THEN NULL ELSE aparencia_atual END",
         params![
             id,
             titular,

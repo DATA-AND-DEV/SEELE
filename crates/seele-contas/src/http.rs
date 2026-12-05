@@ -25,9 +25,18 @@ use crate::Servico;
 const CORPO_COMUM: usize = 64 * 1024;
 /// O teto do corpo de `POST /v1/listas`.
 pub(crate) const CORPO_DAS_LISTAS: usize = 4 * 1024 * 1024;
+/// O teto de cada imagem da aparência de um servidor na VPS (2.0.5): a da
+/// ordem do painel (decodificada da data URL) e a que a frota guarda aqui
+/// (`PUT /interno/v1/imagens-de-servidor/{sha256}`). Os GIFs do dono têm de 1
+/// a 3 MB.
+pub(crate) const TETO_DA_IMAGEM_DO_SERVIDOR: usize = 4 * 1024 * 1024;
+
 /// O teto do corpo de `POST /v1/servidores-na-vps/{id}/aparencia`: a ordem
-/// assinada leva a imagem e o banner do servidor.
-pub(crate) const CORPO_DA_APARENCIA: usize = 512 * 1024;
+/// assinada leva a imagem e o banner do servidor, cada um em data URL
+/// (base64) de até [`TETO_DA_IMAGEM_DO_SERVIDOR`], e 64 KiB para o resto. Uma
+/// imagem maior que o teto, mesmo dentro deste corpo, é recusada pela rota.
+pub(crate) const CORPO_DA_APARENCIA: usize =
+    2 * (4 * TETO_DA_IMAGEM_DO_SERVIDOR.div_ceil(3)) + 64 * 1024;
 
 /// O teto do corpo de `PUT /v1/imagens/{id}`: a imagem de até 10 MiB e o
 /// envelope do selo (`seele_conta::imagens::TETO_DA_IMAGEM_CIFRADA`, conferido
@@ -73,6 +82,11 @@ pub(crate) const CACHE_CURTO: &str = "public, max-age=60";
 /// Gmail e afins guarda e não volta a pedir). Uma Chama nova pede um nome novo.
 const CACHE_LONGO: &str = "public, max-age=31536000, immutable";
 
+/// O das imagens da aparência de um servidor (2.0.5): um ano, só no
+/// navegador de quem pediu (a resposta depende da sessão). O endereço é o
+/// hash dos bytes: uma imagem nova tem outro.
+pub(crate) const CACHE_PRIVADO_IMUTAVEL: &str = "private, max-age=31536000, immutable";
+
 impl Resposta {
     pub(crate) fn json(status: u16, valor: &serde_json::Value) -> Self {
         Resposta {
@@ -109,6 +123,16 @@ impl Resposta {
             tipo: "text/html; charset=utf-8",
             corpo: html.into_bytes(),
             cache: SEM_CACHE,
+        }
+    }
+
+    /// Uma imagem da aparência de um servidor, com o tipo guardado.
+    pub(crate) fn imagem(tipo: &'static str, corpo: Vec<u8>) -> Self {
+        Resposta {
+            status: 200,
+            tipo,
+            corpo,
+            cache: CACHE_PRIVADO_IMUTAVEL,
         }
     }
 
@@ -224,6 +248,8 @@ async fn ler_e_atender(
         CORPO_DA_APARENCIA
     } else if caminho.starts_with("/v1/imagens/") {
         CORPO_DA_IMAGEM
+    } else if caminho.starts_with("/interno/v1/imagens-de-servidor/") {
+        TETO_DA_IMAGEM_DO_SERVIDOR
     } else {
         CORPO_COMUM
     };

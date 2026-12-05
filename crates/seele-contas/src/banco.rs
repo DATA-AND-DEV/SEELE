@@ -156,9 +156,19 @@ CREATE TABLE IF NOT EXISTS servidores_na_vps (
     bancado_por TEXT NOT NULL,
     aparencia_pendente TEXT,
     criado_em INTEGER NOT NULL,
-    atualizado_em INTEGER NOT NULL
+    atualizado_em INTEGER NOT NULL,
+    -- A aparência real (2.0.5): o que o `seeled` diz, pela frota. JSON.
+    aparencia_atual TEXT
 );
 CREATE INDEX IF NOT EXISTS servidores_do_titular ON servidores_na_vps(conta_titular);
+-- As imagens da aparência real (2.0.5), pelo SHA-256 dos bytes: a frota as
+-- manda, e só o titular de um servidor que as cita as lê. Até 4 MiB cada.
+CREATE TABLE IF NOT EXISTS imagens_de_servidor (
+    sha256 TEXT PRIMARY KEY,
+    tipo TEXT NOT NULL,
+    bytes BLOB NOT NULL,
+    criado_em INTEGER NOT NULL
+);
 -- Só a estrutura: ainda não há cobrança. Ativa no período [desde, ate).
 CREATE TABLE IF NOT EXISTS contribuicoes (
     id INTEGER PRIMARY KEY,
@@ -238,8 +248,22 @@ fn migrar(conexao: &Connection) -> rusqlite::Result<()> {
     if !tem_html {
         conexao.execute_batch("ALTER TABLE correio ADD COLUMN html TEXT")?;
     }
-    migrar_a_turma_beta(conexao)
+    migrar_a_turma_beta(conexao)?;
+    // A aparência real da 2.0.5. A tabela das imagens nasce pelo `CREATE
+    // TABLE IF NOT EXISTS`; a volta é [`VOLTA_DA_APARENCIA_REAL`].
+    if !tem_coluna(conexao, "servidores_na_vps", "aparencia_atual")? {
+        conexao.execute_batch("ALTER TABLE servidores_na_vps ADD COLUMN aparencia_atual TEXT")?;
+    }
+    Ok(())
 }
+
+/// **A volta da 2.0.5** (a aparência real), para rodar à mão com o serviço
+/// parado, se for preciso voltar o banco ao esquema da 2.0.4 e não só o
+/// binário: o binário da 2.0.4 ignora a coluna e a tabela, então trocar o
+/// binário já basta. Testada em `a_aparencia_real_sobe_e_desce`.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const VOLTA_DA_APARENCIA_REAL: &str = "DROP TABLE IF EXISTS imagens_de_servidor;
+ALTER TABLE servidores_na_vps DROP COLUMN aparencia_atual;";
 
 /// Se a tabela tem a coluna.
 fn tem_coluna(conexao: &Connection, tabela: &str, coluna: &str) -> rusqlite::Result<bool> {
@@ -334,6 +358,71 @@ mod testes {
         // De novo: a migração não roda duas vezes.
         drop(banco);
         abrir(&caminho).unwrap();
+    }
+
+    /// **A aparência real da 2.0.5 sobe e desce**: um banco da 2.0.4 ganha a
+    /// coluna e a tabela sem perder nada; a volta tira as duas e o banco
+    /// continua abrindo (e sobe de novo).
+    #[test]
+    fn a_aparencia_real_sobe_e_desce() {
+        let pasta = tempfile::tempdir().unwrap();
+        let caminho = pasta.path().join("contas.db");
+        {
+            // O esquema da 2.0.4: a tabela sem a coluna, e sem a das imagens.
+            let velho = Connection::open(&caminho).unwrap();
+            velho
+                .execute_batch(
+                    "CREATE TABLE servidores_na_vps (id TEXT PRIMARY KEY,
+                         conta_titular TEXT NOT NULL, codigo_do_servidor TEXT,
+                         host_da_frota TEXT NOT NULL, estado TEXT NOT NULL,
+                         bancado_por TEXT NOT NULL, aparencia_pendente TEXT,
+                         criado_em INTEGER NOT NULL, atualizado_em INTEGER NOT NULL);
+                     INSERT INTO servidores_na_vps VALUES ('s', 't', NULL, 'h', 'no_ar',
+                         'contribuicoes', '{\"nome\":\"x\"}', 1, 1);",
+                )
+                .unwrap();
+        }
+        let tabela = |banco: &Connection| -> bool {
+            banco
+                .query_row(
+                    "SELECT COUNT(*) > 0 FROM sqlite_master WHERE name = 'imagens_de_servidor'",
+                    [],
+                    |l| l.get(0),
+                )
+                .unwrap()
+        };
+        let banco = abrir(&caminho).unwrap();
+        assert!(tem_coluna(&banco, "servidores_na_vps", "aparencia_atual").unwrap());
+        assert!(tabela(&banco));
+        banco
+            .execute(
+                "UPDATE servidores_na_vps SET aparencia_atual = '{}' WHERE id = 's'",
+                [],
+            )
+            .unwrap();
+        banco
+            .execute(
+                "INSERT INTO imagens_de_servidor VALUES ('h', 'image/png', x'00', 1)",
+                [],
+            )
+            .unwrap();
+        // A volta.
+        banco.execute_batch(VOLTA_DA_APARENCIA_REAL).unwrap();
+        assert!(!tem_coluna(&banco, "servidores_na_vps", "aparencia_atual").unwrap());
+        assert!(!tabela(&banco));
+        let pendente: String = banco
+            .query_row(
+                "SELECT aparencia_pendente FROM servidores_na_vps WHERE id = 's'",
+                [],
+                |l| l.get(0),
+            )
+            .unwrap();
+        assert_eq!(pendente, "{\"nome\":\"x\"}", "a volta não perde o resto");
+        drop(banco);
+        // E sobe de novo, vazia.
+        let banco = abrir(&caminho).unwrap();
+        assert!(tem_coluna(&banco, "servidores_na_vps", "aparencia_atual").unwrap());
+        assert!(tabela(&banco));
     }
 
     /// **A marca da 2.0.2 vira a turma da 2.0.3** sem mudar de sentido: as
