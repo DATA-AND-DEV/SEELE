@@ -13737,6 +13737,26 @@ async fn conta_sincronizar(
     conta::tela(&conta, &config)
 }
 
+/// **Os servidores da VPS do titular**, para a tela inicial juntar aos
+/// conhecidos (`ui/camada-servidores.js`): um servidor que a frota criou e em
+/// que este aparelho nunca entrou também é dele. Sem conta, a lista vazia, sem
+/// pedido à rede.
+///
+/// # Errors
+///
+/// `"sem_rede"`, `"sessao_vencida"`, e os do serviço.
+#[tauri::command]
+async fn servidores_na_vps_da_conta(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<Vec<seele_ffi::conta::vps::ServidorNaVps>, String> {
+    conta
+        .conta(&config_dir(&app))?
+        .servidores_na_vps()
+        .await
+        .map_err(|e| conta::codigo(&e))
+}
+
 /// Exporta o que o serviço tem da conta (LGPD), como texto JSON.
 ///
 /// # Errors
@@ -16317,6 +16337,7 @@ fn main() {
             conta_frase_arquivada,
             conta_remover_identidade,
             conta_sincronizar,
+            servidores_na_vps_da_conta,
             conta_exportar,
             conta_apagar,
             ponte_de_amigo,

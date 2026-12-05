@@ -120,8 +120,18 @@ impl ContaDoApp {
 /// o leva aos servidores que o seguem (`ui/perfil-padrao.js`).
 pub(crate) const EVENTO_DO_PERFIL_DA_CONTA: &str = "seele://perfil-padrao-da-conta";
 
+/// O evento que diz à tela que uma rodada da conta terminou: os servidores que
+/// chegaram já estão nos conhecidos, e a tela inicial relê a lista (e os da
+/// VPS) por `ui/camada-servidores.js`. Sem ele, entrar na conta pelas
+/// CONFIGURAÇÕES (um diálogo sobre a tela inicial) gravava os servidores no
+/// disco e a lista à vista só os mostrava ao reabrir o app (relato do dono de
+/// 05/12, no Windows).
+pub(crate) const EVENTO_DOS_SERVIDORES_DA_CONTA: &str = "seele://servidores-da-conta";
+
 /// Uma rodada de sincronização, e o que a casca faz quando o perfil chegou da
-/// conta: o retrato desta máquina sai da foto nova, e a tela fica sabendo.
+/// conta: o retrato desta máquina sai da foto nova, e a tela fica sabendo. A
+/// tela inicial fica sabendo sempre ([`EVENTO_DOS_SERVIDORES_DA_CONTA`]): a
+/// rodada pode ter trazido servidores.
 ///
 /// # Errors
 ///
@@ -138,6 +148,9 @@ pub(crate) async fn sincronizar_e_avisar(
         if let Err(erro) = app.emit(EVENTO_DO_PERFIL_DA_CONTA, ()) {
             tracing::warn!(%erro, "a tela não soube do perfil que chegou da conta");
         }
+    }
+    if let Err(erro) = app.emit(EVENTO_DOS_SERVIDORES_DA_CONTA, ()) {
+        tracing::warn!(%erro, "a tela não soube dos servidores que chegaram da conta");
     }
     Ok(feito)
 }
