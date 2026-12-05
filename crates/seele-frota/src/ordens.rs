@@ -7,7 +7,8 @@
 //!   ele tem a ficha do cloud-init;
 //! - `GET /v1/carga` → [`Carga`];
 //! - `GET /v1/servidores` → `[`[`ServidorNoHost`]`]`, com a aparência real de
-//!   cada um ([`ResumoDaAparencia`], 2.0.5);
+//!   cada um ([`ResumoDaAparencia`], 2.0.5) e o conjunto de MODs
+//!   ([`ResumoDosMods`], 2.0.6);
 //! - `GET /v1/servidores/{id}/imagem/{sha256}` → [`BytesDaImagem`]: uma imagem
 //!   **atual** da aparência (404 `imagem_nao_encontrada` para o resto);
 //! - `POST /v1/ordem` com uma [`Ordem`] → [`RespostaDoAgente`].
@@ -149,6 +150,12 @@ pub struct ServidorNoHost {
     /// ao `estado.json` do agente: é lida de novo a cada subida.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aparencia: Option<ResumoDaAparencia>,
+    /// O conjunto de MODs ligado e a última ordem de MODs do painel, lidos do
+    /// `seeled mods --json` junto com a aparência (2.0.6). `None` de um
+    /// agente ou `seeled` de antes, ou se ainda não se leu. Também fora do
+    /// `estado.json`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mods: Option<ResumoDosMods>,
 }
 
 /// Os tipos de imagem que a aparência aceita.
@@ -256,6 +263,64 @@ impl ResumoDaAparencia {
         ]
         .into_iter()
         .filter_map(|(nome, imagem)| imagem.as_ref().map(|i| (nome, i)))
+    }
+}
+
+/// A última ordem de MODs do painel que o `seeled` tratou.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UltimaOrdemDeMods {
+    /// O SHA-256 (hex) do texto da `assinatura` da ordem: o que a identifica.
+    pub assinatura_sha256: String,
+    /// `aplicada` ou `recusada`.
+    pub resultado: String,
+    /// O código da recusa (`seele_server::frota::mods::Recusa::codigo`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motivo: Option<String>,
+    /// O MOD da recusa, quando ela é de um.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mod_id: Option<String>,
+    /// Quando, em segundos UNIX.
+    pub quando: u64,
+}
+
+/// **O conjunto de MODs de um servidor**: o que `seeled mods --json` imprime
+/// (2.0.6). A `identidade` é a do conjunto exigido, a `base` da próxima ordem
+/// do painel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResumoDosMods {
+    /// A identidade do conjunto (64 hex).
+    pub identidade: String,
+    /// Os MODs ligados: qual, de que versão e quais bytes.
+    #[serde(default)]
+    pub ligados: Vec<seele_proto::conjunto_de_mods::ModDoConjunto>,
+    /// A última ordem de MODs tratada.
+    #[serde(default)]
+    pub ultima_ordem: Option<UltimaOrdemDeMods>,
+}
+
+/// Um código curto (`[a-z_]`, até 32): o motivo de uma recusa.
+fn codigo_que_serve(codigo: &str) -> bool {
+    codigo.len() <= 32 && codigo.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+}
+
+impl ResumoDosMods {
+    /// Se a forma serve: a identidade em hex, o conjunto na forma do
+    /// protocolo (até 12, cada um com id, versão no teto e hash, sem
+    /// repetir), e a última ordem com hash, resultado e motivo que servem.
+    #[must_use]
+    pub fn serve(&self) -> bool {
+        let ordem_serve = self.ultima_ordem.as_ref().is_none_or(|o| {
+            sha256_que_serve(&o.assinatura_sha256)
+                && matches!(o.resultado.as_str(), "aplicada" | "recusada")
+                && o.motivo.as_deref().is_none_or(codigo_que_serve)
+                && o.mod_id.as_deref().is_none_or(|m| {
+                    m.len() <= seele_proto::control::MAX_MOD_ID_LEN
+                        && !m.chars().any(char::is_control)
+                })
+        });
+        sha256_que_serve(&self.identidade)
+            && seele_proto::conjunto_de_mods::conferir_pedido(&self.ligados, "").is_ok()
+            && ordem_serve
     }
 }
 
@@ -471,7 +536,12 @@ pub enum Ordem {
         /// A ordem, como o navegador do dono a assinou. A frota não a abre.
         ordem_do_dono: String,
     },
-    /// Entrega ao servidor a ordem de instalar um mod, assinada pelo dono.
+    /// Entrega ao servidor a ordem de MODs assinada pelo dono no painel: o
+    /// **conjunto inteiro** que ele quer ligado (instalar e remover são o
+    /// mesmo pedido). O agente a deixa como `<carimbo>-mod.ordem`, e o
+    /// `seeled` 2.0.6 a aplica (`seele_server::frota::mods`); um `seeled` de
+    /// antes a deixa na caixa sem efeito. O nome ficou o de antes da 2.0.6
+    /// para um agente 2.0.5 entender a ordem de um controlador novo.
     InstalarMod {
         /// O servidor.
         id: IdDoServidor,

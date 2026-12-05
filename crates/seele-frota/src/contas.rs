@@ -17,6 +17,12 @@
 //!   uma por `PUT /interno/v1/imagens-de-servidor/{sha256}` (os bytes crus,
 //!   `application/octet-stream`) → 204, e repete. As maiores ficam de fora
 //!   (`grande_demais` nas contas).
+//! - A lista pode trazer `mods_pendente` (2.0.6): a ordem de MODs que o dono
+//!   assinou no painel ([`crate::mods_do_dono`]).
+//! - `PUT /interno/v1/servidores-na-vps/{id}/mods-atuais` com o
+//!   [`crate::ordens::ResumoDosMods`] que o agente leu do `seeled` → 204
+//!   (2.0.6); 404 de umas contas de antes, e a frota tenta de novo no passo
+//!   seguinte.
 //! - Autenticação de todas, só a frota: os cabeçalhos `Seele-Frota-Carimbo`
 //!   (segundos UNIX em decimal, aceitos ±300 s) e `Seele-Frota-Assinatura`
 //!   (base64url sem `=`) com a Ed25519 da [`ChaveDaFrota`] sobre
@@ -213,6 +219,9 @@ pub struct NaConta {
     /// A ordem de aparência que o dono assinou no painel, se há uma.
     #[serde(default)]
     pub aparencia_pendente: Option<serde_json::Value>,
+    /// A ordem de MODs que o dono assinou no painel, se há uma (2.0.6).
+    #[serde(default)]
+    pub mods_pendente: Option<serde_json::Value>,
     /// O titular é beta tester (a marca do administrador nas contas): o
     /// servidor não tem o uso justo de tráfego. Falso de umas contas de antes
     /// do campo.
@@ -353,6 +362,31 @@ impl ClienteDasContas {
             }
         }
         Err(ErroDasContas::Recusou(status.as_u16()))
+    }
+
+    /// Grava o conjunto de MODs real de um servidor (o que o agente leu do
+    /// `seeled mods`).
+    ///
+    /// # Errors
+    ///
+    /// O [`ErroDasContas`] da conversa (404 de umas contas de antes da 2.0.6).
+    pub async fn gravar_mods_atuais(
+        &self,
+        id: &IdDoServidor,
+        resumo: &crate::ordens::ResumoDosMods,
+    ) -> Result<(), ErroDasContas> {
+        let caminho = format!("/interno/v1/servidores-na-vps/{id}/mods-atuais");
+        let corpo = serde_json::to_vec(resumo).map_err(|_| ErroDasContas::RespostaTorta)?;
+        let resposta = self
+            .pedido(reqwest::Method::PUT, &caminho, corpo)
+            .send()
+            .await
+            .map_err(|_| ErroDasContas::SemConexao)?;
+        if resposta.status().is_success() {
+            Ok(())
+        } else {
+            Err(ErroDasContas::Recusou(resposta.status().as_u16()))
+        }
     }
 
     /// Manda os bytes de uma imagem da aparência, endereçada pelo hash.

@@ -285,6 +285,7 @@ pub struct NaContaDeMentira {
     pub bancado: bool,
     pub sem_bancar_desde: Option<u64>,
     pub aparencia_pendente: Option<Value>,
+    pub mods_pendente: Option<Value>,
     pub titular_beta: bool,
 }
 
@@ -297,6 +298,12 @@ struct EstadoDasContas {
     imagens: std::collections::BTreeMap<String, Vec<u8>>,
     /// Quantas gravações da aparência real foram aceitas.
     gravacoes_da_aparencia: u32,
+    /// O conjunto de MODs real de cada servidor, como a frota o gravou, e
+    /// quantas gravações.
+    mods_atuais: std::collections::BTreeMap<String, Value>,
+    gravacoes_dos_mods: u32,
+    /// Sem a rota dos MODs (umas contas 2.0.5): 404.
+    sem_a_rota_dos_mods: bool,
     /// Quantas imagens chegaram (repetidas inclusive).
     envios_de_imagem: u32,
     gravacoes: u32,
@@ -386,6 +393,9 @@ impl ContasDeMentira {
                             if let Some(a) = &s.aparencia_pendente {
                                 v["aparencia_pendente"] = a.clone();
                             }
+                            if let Some(m) = &s.mods_pendente {
+                                v["mods_pendente"] = m.clone();
+                            }
                             v
                         })
                         .collect();
@@ -416,6 +426,23 @@ impl ContasDeMentira {
                     e.aparencias_atuais.insert(id, resumo);
                     (204, Value::Null)
                 }
+                ("PUT", c)
+                    if c.starts_with("/interno/v1/servidores-na-vps/")
+                        && c.ends_with("/mods-atuais") =>
+                {
+                    if e.sem_a_rota_dos_mods {
+                        return (404, json!({"erro": "rota"}));
+                    }
+                    let id = c["/interno/v1/servidores-na-vps/".len()..]
+                        .trim_end_matches("/mods-atuais")
+                        .to_owned();
+                    let Ok(resumo) = serde_json::from_slice::<Value>(&corpo) else {
+                        return (400, json!({"erro": "pedido_invalido"}));
+                    };
+                    e.gravacoes_dos_mods += 1;
+                    e.mods_atuais.insert(id, resumo);
+                    (204, Value::Null)
+                }
                 ("PUT", c) if c.starts_with("/interno/v1/imagens-de-servidor/") => {
                     use sha2::Digest as _;
                     let sha256 = c["/interno/v1/imagens-de-servidor/".len()..].to_owned();
@@ -441,6 +468,7 @@ impl ContasDeMentira {
                         bancado: true,
                         sem_bancar_desde: None,
                         aparencia_pendente: None,
+                        mods_pendente: None,
                         titular_beta: false,
                     });
                     entrada.gravacao = gravacao;
@@ -488,6 +516,29 @@ impl ContasDeMentira {
             .get_mut(id)
             .unwrap()
             .aparencia_pendente = Some(aparencia);
+    }
+
+    /// O dono assinou uma ordem de MODs no painel.
+    pub fn pendurar_mods(&self, id: &str, ordem: Value) {
+        self.estado
+            .lock()
+            .unwrap()
+            .servidores
+            .get_mut(id)
+            .unwrap()
+            .mods_pendente = Some(ordem);
+    }
+
+    /// O conjunto de MODs real que a frota gravou para `id`, e quantas
+    /// gravações dos MODs houve ao todo.
+    pub fn mods_atuais(&self, id: &str) -> (Option<Value>, u32) {
+        let e = self.estado.lock().unwrap();
+        (e.mods_atuais.get(id).cloned(), e.gravacoes_dos_mods)
+    }
+
+    /// As contas ficam sem a rota dos MODs (as de antes da 2.0.6), ou voltam.
+    pub fn sem_a_rota_dos_mods(&self, sem: bool) {
+        self.estado.lock().unwrap().sem_a_rota_dos_mods = sem;
     }
 
     /// O titular do servidor passa a ser (ou deixa de ser) beta tester.

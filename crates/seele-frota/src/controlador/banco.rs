@@ -48,7 +48,9 @@ CREATE TABLE IF NOT EXISTS servidores (
     linha TEXT,
     porta_modo TEXT NOT NULL DEFAULT 'portao',
     senha_phc TEXT,
-    aparencia_atual_enviada TEXT
+    aparencia_atual_enviada TEXT,
+    mods_aplicados TEXT,
+    mods_atuais_enviados TEXT
 );
 CREATE INDEX IF NOT EXISTS servidores_por_conta ON servidores (conta);
 CREATE INDEX IF NOT EXISTS servidores_por_host ON servidores (host);
@@ -78,6 +80,10 @@ const COLUNAS_NOVAS: &[(&str, &str, &str)] = &[
     ("servidores", "senha_phc", "TEXT"),
     // A marca da última aparência real gravada nas contas (2.0.5).
     ("servidores", "aparencia_atual_enviada", "TEXT"),
+    // O resumo da última ordem de MODs entregue ao agente e a marca do último
+    // conjunto real gravado nas contas (2.0.6).
+    ("servidores", "mods_aplicados", "TEXT"),
+    ("servidores", "mods_atuais_enviados", "TEXT"),
 ];
 
 fn acrescentar_colunas(c: &Connection) -> rusqlite::Result<()> {
@@ -195,6 +201,12 @@ pub struct Servidor {
     /// A marca (SHA-256 do JSON) da última aparência real gravada nas
     /// contas: a frota só grava de novo quando ela muda.
     pub aparencia_atual_enviada: Option<String>,
+    /// O resumo (SHA-256 do texto) da última ordem de MODs entregue ao
+    /// agente, ou recusada aqui: não vai de novo a cada passo.
+    pub mods_aplicados: Option<String>,
+    /// A marca (SHA-256 do JSON) do último conjunto de MODs real gravado nas
+    /// contas.
+    pub mods_atuais_enviados: Option<String>,
 }
 
 impl Servidor {
@@ -274,12 +286,15 @@ fn servidor_da_linha(l: &rusqlite::Row<'_>) -> rusqlite::Result<Servidor> {
             .get::<_, Option<String>>(16)?
             .and_then(|t| PhcDaSenha::novo(&t)),
         aparencia_atual_enviada: l.get(17)?,
+        mods_aplicados: l.get(18)?,
+        mods_atuais_enviados: l.get(19)?,
     })
 }
 
 const COLUNAS_DO_SERVIDOR: &str = "id, conta, nome, host, porta, codigo, estado, criado_em, \
      convite, convite_ate, contas_em_dia, aparencia_aplicada, anexos_teto, trafego_franquia, \
-     linha, porta_modo, senha_phc, aparencia_atual_enviada";
+     linha, porta_modo, senha_phc, aparencia_atual_enviada, mods_aplicados, \
+     mods_atuais_enviados";
 
 impl Banco {
     /// Abre (ou cria) o banco em `caminho`.
@@ -652,6 +667,32 @@ impl Banco {
     pub fn aparencia_atual_enviada(&self, id: &IdDoServidor, marca: &str) -> rusqlite::Result<()> {
         self.0.execute(
             "UPDATE servidores SET aparencia_atual_enviada = ?2 WHERE id = ?1",
+            params![id.como_texto(), marca],
+        )?;
+        Ok(())
+    }
+
+    /// Anota a última ordem de MODs entregue (ou recusada aqui).
+    ///
+    /// # Errors
+    ///
+    /// O SQLite recusou.
+    pub fn mods_aplicados(&self, id: &IdDoServidor, resumo: &str) -> rusqlite::Result<()> {
+        self.0.execute(
+            "UPDATE servidores SET mods_aplicados = ?2 WHERE id = ?1",
+            params![id.como_texto(), resumo],
+        )?;
+        Ok(())
+    }
+
+    /// Anota o último conjunto de MODs real gravado nas contas.
+    ///
+    /// # Errors
+    ///
+    /// O SQLite recusou.
+    pub fn mods_atuais_enviados(&self, id: &IdDoServidor, marca: &str) -> rusqlite::Result<()> {
+        self.0.execute(
+            "UPDATE servidores SET mods_atuais_enviados = ?2 WHERE id = ?1",
             params![id.como_texto(), marca],
         )?;
         Ok(())

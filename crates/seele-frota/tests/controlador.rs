@@ -1025,3 +1025,184 @@ async fn a_aparencia_real_vai_as_contas_com_as_imagens_que_faltam() {
         "Casa de Novo"
     );
 }
+
+/// A ordem de MODs como o painel a assina (`pedirMods`), à mão.
+fn ordem_de_mods(chave: &SigningKey, id: &str, versao: &str) -> serde_json::Value {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine as _;
+    use ed25519_dalek::Signer as _;
+    use sha2::{Digest as _, Sha256};
+    let hash = "ab".repeat(32);
+    let resumo = |s: &str| tls::hex(&Sha256::digest(s.as_bytes()));
+    let corpo = format!("{id}\n\n1\nseele/estilo\n{versao}\n{hash}\n");
+    let mensagem = format!("SEELE-CONTA-v1\nmods-do-servidor\nd\n{}", resumo(&corpo));
+    serde_json::json!({
+        "ligados": [{"id": "seele/estilo", "versao": versao, "hash": hash}],
+        "base": "",
+        "chave_publica": URL_SAFE_NO_PAD.encode(chave.verifying_key().as_bytes()),
+        "desafio": "d",
+        "assinatura": URL_SAFE_NO_PAD.encode(chave.sign(mensagem.as_bytes()).to_bytes()),
+    })
+}
+
+/// **A ordem de MODs do painel vai ao host uma vez** (2.0.6), como
+/// `InstalarMod`, só se é do titular; e o arquivo na caixa é o `-mod.ordem`
+/// que o `seeled` lê.
+#[tokio::test]
+async fn a_ordem_de_mods_pendente_vai_ao_host_uma_vez_e_so_a_do_dono() {
+    let m = mundo(|_| {}).await;
+    let o = ouvinte().await;
+    m.controlador
+        .usar_porta_do_agente(o.local_addr().unwrap().port());
+    let dono = SigningKey::from_bytes(&[0x70; 32]);
+    let pedido = m
+        .controlador
+        .pedir(&m.credencial(dono.verifying_key().to_bytes(), 1), "x")
+        .await
+        .unwrap();
+    let executor = m.subir_agente(0, o).await;
+    m.controlador.passo().await;
+    let id = pedido.id.como_texto();
+    let entregas = || {
+        executor
+            .chamadas()
+            .iter()
+            .filter(|c| c.as_str() == format!("ordem-do-dono {id} mod"))
+            .count()
+    };
+    // De outra chave: recusada aqui, e não tentada a cada passo.
+    let intruso = SigningKey::from_bytes(&[0x71; 32]);
+    m.contas
+        .pendurar_mods(id, ordem_de_mods(&intruso, id, "5.0.1"));
+    let r = m.controlador.passo().await;
+    assert!(
+        r.acoes.iter().any(|a| a.contains("ordem de MODs recusada")),
+        "{r:?}"
+    );
+    let r = m.controlador.passo().await;
+    assert!(
+        !r.acoes.iter().any(|a| a.contains("ordem de MODs")),
+        "{r:?}"
+    );
+    assert_eq!(entregas(), 0);
+    // Do dono: vai uma vez, e a caixa tem o arquivo `-mod.ordem`.
+    let ordem = ordem_de_mods(&dono, id, "5.0.1");
+    m.contas.pendurar_mods(id, ordem.clone());
+    let r = m.controlador.passo().await;
+    assert!(
+        r.acoes
+            .iter()
+            .any(|a| a.contains("ordem de MODs entregue ao host")),
+        "{r:?}"
+    );
+    m.controlador.passo().await;
+    assert_eq!(entregas(), 1);
+    let caixa = m
+        .pasta
+        .path()
+        .join("host-0")
+        .join("servidores")
+        .join(id)
+        .join("ordens-do-dono");
+    let arquivos: Vec<String> = std::fs::read_dir(&caixa)
+        .map(|d| {
+            d.filter_map(Result::ok)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(
+        arquivos.iter().any(|n| n.ends_with("-mod.ordem")),
+        "{caixa:?}: {arquivos:?}"
+    );
+    // Outra ordem (outra versão): vai de novo.
+    m.contas
+        .pendurar_mods(id, ordem_de_mods(&dono, id, "5.0.2"));
+    m.controlador.passo().await;
+    assert_eq!(entregas(), 2);
+}
+
+/// **O conjunto real de MODs vai às contas quando muda** (2.0.6); com umas
+/// contas de antes (sem a rota), tenta de novo a cada passo.
+#[tokio::test]
+async fn os_mods_atuais_vao_as_contas_quando_mudam() {
+    use seele_frota::ordens::{ResumoDosMods, UltimaOrdemDeMods};
+    let m = mundo(|_| {}).await;
+    let o = ouvinte().await;
+    m.controlador
+        .usar_porta_do_agente(o.local_addr().unwrap().port());
+    let dono = SigningKey::from_bytes(&[0x72; 32]);
+    let pedido = m
+        .controlador
+        .pedir(&m.credencial(dono.verifying_key().to_bytes(), 1), "x")
+        .await
+        .unwrap();
+    let executor = m.subir_agente(0, o).await;
+    m.controlador.passo().await;
+    let id = pedido.id.clone();
+    m.controlador.passo().await;
+    assert_eq!(m.contas.mods_atuais(id.como_texto()), (None, 0));
+
+    let mut resumo = ResumoDosMods {
+        identidade: "11".repeat(32),
+        ligados: vec![seele_proto::conjunto_de_mods::ModDoConjunto {
+            id: "seele/estilo".into(),
+            versao: "5.0.1".into(),
+            hash: "ab".repeat(32),
+        }],
+        ultima_ordem: Some(UltimaOrdemDeMods {
+            assinatura_sha256: "cd".repeat(32),
+            resultado: "aplicada".into(),
+            motivo: None,
+            mod_id: None,
+            quando: 1_796_000_000,
+        }),
+    };
+    // Umas contas de antes: 404, e de novo no passo seguinte.
+    m.contas.sem_a_rota_dos_mods(true);
+    executor
+        .mods
+        .lock()
+        .unwrap()
+        .insert(id.clone(), resumo.clone());
+    let r = m.controlador.passo().await;
+    assert!(
+        r.acoes
+            .iter()
+            .any(|a| a.contains("os MODs atuais não foram às contas")),
+        "{r:?}"
+    );
+    m.contas.sem_a_rota_dos_mods(false);
+    let r = m.controlador.passo().await;
+    assert!(
+        r.acoes
+            .iter()
+            .any(|a| a.contains("MODs atuais gravados nas contas")),
+        "{r:?}"
+    );
+    let (gravado, vezes) = m.contas.mods_atuais(id.como_texto());
+    assert_eq!(vezes, 1);
+    let gravado = gravado.unwrap();
+    assert_eq!(gravado["identidade"], "11".repeat(32));
+    assert_eq!(gravado["ligados"][0]["id"], "seele/estilo");
+    assert_eq!(gravado["ultima_ordem"]["resultado"], "aplicada");
+    // O mesmo: nada de novo.
+    m.controlador.passo().await;
+    assert_eq!(m.contas.mods_atuais(id.como_texto()).1, 1);
+    // Removido: vai de novo.
+    resumo.ligados.clear();
+    resumo.identidade = "22".repeat(32);
+    executor
+        .mods
+        .lock()
+        .unwrap()
+        .insert(id.clone(), resumo.clone());
+    m.controlador.passo().await;
+    let (gravado, vezes) = m.contas.mods_atuais(id.como_texto());
+    assert_eq!(vezes, 2);
+    assert_eq!(gravado.unwrap()["ligados"], serde_json::json!([]));
+    // Um resumo torto do seeled não sobe (o agente o recusa ao ler).
+    assert!(
+        seele_frota::agente::executor::mods_da_saida(r#"{"identidade":"x","ligados":[]}"#).is_err()
+    );
+}
