@@ -1477,6 +1477,7 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/servidores-na-inicial.cjs
     uma_bancada node apps/seele-app/bancada/banner-largura.cjs
     uma_bancada node apps/seele-app/bancada/banner-antes.cjs
+    uma_bancada node apps/seele-app/bancada/aparencia-publica.cjs
     uma_bancada node apps/seele-app/bancada/conectados-no-cartao.cjs
     uma_bancada node apps/seele-app/bancada/convites-e-membros.cjs
     uma_bancada node apps/seele-app/bancada/alto-da-conversa.cjs

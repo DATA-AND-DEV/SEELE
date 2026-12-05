@@ -1226,6 +1226,16 @@ jobs:
       - run: node apps/seele-app/bancada/banner-antes.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 10
+      # A aparência pública de qualquer servidor antes da primeira entrada
+      # (protocolo 20, ADR 0080): o produtor sobe o ponto e três seeled de
+      # verdade (o da VPS pelo CHAMA, o de casa e o cego pelo código), e a
+      # bancada desenha a inicial com o que o núcleo gravou.
+      - run: cargo test --quiet --package seele-conformance --test aparencia_publica --no-run
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+      - run: node apps/seele-app/bancada/aparencia-publica.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
       # O servidor conectado no próprio cartão da entrada, sem a segunda lista
       # das conversas abertas (2.0.3, captura do dono de 04/12).
       - run: node apps/seele-app/bancada/conectados-no-cartao.cjs
