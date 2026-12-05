@@ -81,6 +81,10 @@ const TEMA_CLARO = {
     );
     await page.goto(`http://127.0.0.1:${server.address().port}`);
     await page.evaluate((r) => {
+      // O MUDO laranja mora em quem está mudo **dentro** da chamada: desde a
+      // 2.0.7, quem está «Disponível» (o Rafa do retrato, mudo e fora das
+      // salas) não leva selo de microfone. A Lia, na sala, fica muda aqui.
+      for (const lia of [r.voice_rooms[0].people[1], r.presentes[1]]) lia.muted = true;
       window.testTable.snapshot = r;
       $("tela-boot").hidden = true;
       $("tela-sessao").hidden = false;
