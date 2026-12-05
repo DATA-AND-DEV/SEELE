@@ -12772,6 +12772,52 @@ async fn trazer_aparencias_da_vps(
     }
 }
 
+/// **A aparência pública dos servidores da lista** (ADR 0080; pedido do dono
+/// de 05/12, «tem que puxar o banner de começo»): o nome, o ícone, o ícone
+/// animado e o banner que cada servidor mostra a quem ainda não entrou,
+/// pedidos ao próprio servidor antes do `Hello` e gravados nos conhecidos,
+/// baixando só o que mudou. Vale para todo servidor da lista: o de casa, o da
+/// VPS de outra pessoa, o cego; sem conta. Cada servidor no máximo a cada
+/// 10 min (6 h depois de um servidor antigo), e o servidor que não atende fica
+/// como estava. Devolve os endereços cujo cartão mudou.
+#[tauri::command]
+async fn trazer_aparencias_publicas(
+    app: AppHandle,
+    agenda: State<'_, std::sync::Arc<seele_ffi::aparencia_publica::Agenda>>,
+) -> Result<Vec<String>, ()> {
+    let agenda = std::sync::Arc::clone(&agenda);
+    match seele_ffi::trazer_aparencias_publicas(
+        &config_dir(&app),
+        &caminho_dos_conhecidos(&app),
+        &agenda,
+    )
+    .await
+    {
+        Ok(mudaram) => Ok(mudaram),
+        Err(erro) => {
+            tracing::debug!(%erro, "a aparência pública não veio");
+            Ok(Vec::new())
+        }
+    }
+}
+
+/// **Mostra ou esconde a aparência pública do servidor** (ADR 0080), de quem
+/// administra.
+///
+/// # Errors
+///
+/// `ServidorAntigo` num servidor 19, `NotConnected`.
+#[tauri::command]
+fn definir_aparencia_publica(
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+    publica: bool,
+) -> Result<(), seele_ffi::perfis::FalhaNoPerfil> {
+    Ok(session
+        .conexao(carimbo)?
+        .definir_aparencia_publica(publica)?)
+}
+
 /// **Os nomes `seele://` dos códigos pedidos**, conferidos pelo serviço de
 /// contas e guardados neste aparelho (`nomes_dos_servidores.rs`): é o que a
 /// tela escreve embaixo do nome do servidor no lugar do IP:porta (pedido do
@@ -16060,6 +16106,9 @@ fn main() {
         .manage(rede::RelayDoApp::default())
         // A conta SEELE deste PC e a troca de pessoa pendente (`conta.rs`).
         .manage(conta::ContaDoApp::default())
+        .manage(std::sync::Arc::new(
+            seele_ffi::aparencia_publica::Agenda::default(),
+        ))
         // A ponte de um amigo: a opção, o atendente da sala e os aceites que
         // esperam a pessoa (`repasse_de_amigo.rs`).
         .manage(std::sync::Arc::new(
@@ -16469,6 +16518,8 @@ fn main() {
             icone_animado_do_conhecido,
             nomes_dos_servidores,
             trazer_aparencias_da_vps,
+            trazer_aparencias_publicas,
+            definir_aparencia_publica,
             selos_dos_servidores,
             mods_instalados,
             mod_request,

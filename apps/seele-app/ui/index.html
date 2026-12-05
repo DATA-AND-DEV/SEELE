@@ -5650,6 +5650,25 @@
               </div>
             </div>
           </div>
+          <!--
+            A aparência pública (ADR 0080): se o servidor mostra o nome, a
+            imagem e o banner a quem ainda não entrou, no cartão da tela
+            inicial. Só para quem administra, num servidor 20 (o retrato traz
+            `aparencia_publica`). Os textos vêm de `FRASES_DA_APARENCIA_PUBLICA`.
+          -->
+          <div id="server-aparencia-bloco" class="server-bloco" hidden>
+            <div class="server-bloco-topo">
+              <h3 id="server-aparencia-titulo" class="server-bloco-nome"></h3>
+            </div>
+            <div class="server-bloco-corpo">
+              <p id="server-aparencia-explicacao" class="nota"></p>
+              <label class="server-marcar" for="server-aparencia-publica">
+                <input id="server-aparencia-publica" type="checkbox" role="switch">
+                <span id="server-aparencia-rotulo"></span>
+              </label>
+              <p id="server-aparencia-estado" class="nota" role="status"></p>
+            </div>
+          </div>
         </section>
 
       </div>

@@ -216,6 +216,7 @@ async function removerBannerDoServidor() {
  * 18. A pergunta ao Rust é uma por sessão.
  */
 async function desenharBannerNasConfiguracoes(snapshot) {
+  desenharAparenciaPublica(snapshot);
   const bloco = $("server-banner-bloco");
   if (!bloco) return;
   if (snapshot?.may_customise_server !== true) {
@@ -239,6 +240,59 @@ async function desenharBannerNasConfiguracoes(snapshot) {
   pintarBanner();
 }
 
+// ------------------------------------------- a aparência pública (ADR 0080)
+
+/** Uma troca em andamento: o interruptor espera o retrato confirmar. */
+let aparenciaNoAr = false;
+
+/**
+ * **O bloco «Aparência pública»**: de pé só para quem administra num servidor
+ * 20, que é quando o retrato traz `aparencia_publica` (um booleano). O
+ * interruptor segue o retrato, menos enquanto uma troca está no ar. A página
+ * não oferece a troca (`ponte-web.js`): o bloco fica escondido nela.
+ */
+function desenharAparenciaPublica(snapshot) {
+  const bloco = $("server-aparencia-bloco");
+  const chave = $("server-aparencia-publica");
+  if (!bloco || !chave) return;
+  const publica = snapshot?.aparencia_publica;
+  const mostra =
+    typeof publica === "boolean" &&
+    snapshot?.may_customise_server === true &&
+    !(typeof PONTE_NO_LUGAR_DO_TAURI !== "undefined" && PONTE_NO_LUGAR_DO_TAURI);
+  bloco.hidden = !mostra;
+  if (!mostra || aparenciaNoAr) return;
+  chave.checked = publica;
+  chave.disabled = false;
+  $("server-aparencia-estado").textContent = publica
+    ? FRASES_DA_APARENCIA_PUBLICA.mostrando
+    : FRASES_DA_APARENCIA_PUBLICA.escondida;
+}
+
+async function trocarAparenciaPublica() {
+  const chave = $("server-aparencia-publica");
+  const estado = $("server-aparencia-estado");
+  if (!chave || aparenciaNoAr) return;
+  const publica = chave.checked;
+  aparenciaNoAr = true;
+  chave.disabled = true;
+  estado.textContent = FRASES_DA_APARENCIA_PUBLICA.trocando;
+  try {
+    await invoke("definir_aparencia_publica", { publica });
+    // A confirmação é o retrato seguinte (`AparenciaPublicaDefinida`).
+  } catch (falha) {
+    if (falha !== "NotConnected") console.warn("definir_aparencia_publica:", falha);
+    chave.checked = !publica;
+    estado.textContent =
+      falha && typeof falha === "object" && falha.ServidorAntigo
+        ? FRASES_DA_APARENCIA_PUBLICA.servidorAntigo
+        : FRASES_DA_APARENCIA_PUBLICA.recusada;
+  } finally {
+    aparenciaNoAr = false;
+    chave.disabled = false;
+  }
+}
+
 /** Os textos e os botões, uma vez. */
 function prepararBlocoDoBanner() {
   const escolher = $("server-banner-escolher");
@@ -250,6 +304,13 @@ function prepararBlocoDoBanner() {
   escolher.addEventListener("click", () => { escolherBannerDoServidor(); });
   tirar.addEventListener("click", () => { removerBannerDoServidor(); });
   pintarBanner();
+  const aparencia = $("server-aparencia-publica");
+  if (aparencia) {
+    $("server-aparencia-titulo").textContent = FRASES_DA_APARENCIA_PUBLICA.titulo;
+    $("server-aparencia-explicacao").textContent = FRASES_DA_APARENCIA_PUBLICA.explicacao;
+    $("server-aparencia-rotulo").textContent = FRASES_DA_APARENCIA_PUBLICA.rotulo;
+    aparencia.addEventListener("change", () => { trocarAparenciaPublica(); });
+  }
 }
 
 if (document.readyState === "loading") {
