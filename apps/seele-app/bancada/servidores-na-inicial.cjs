@@ -278,9 +278,13 @@ async function sessao(page, { guardado = false } = {}) {
         const fontes = await calmo.page.locator('#boot-servidores-lista li').nth(0).locator('img').evaluateAll((imgs) => imgs.map((i) => i.currentSrc || i.src));
         assert.ok(fontes.length >= 1, 'o cartão animado ficou sem imagem');
         for (const f of fontes) assert.doesNotMatch(f, /^data:image\/gif/, 'com movimento reduzido, um GIF continua se mexendo no cartão');
+        // Desde a 2.0.6 (efeitos dos outros), a faixa nem nasce: o selo fica
+        // no `data-selo`, e nada anima nem ocupa o compositor.
         const [calmoA] = await brilhos(calmo.page);
-        assert.equal(calmoA.premium, true);
+        assert.equal(calmoA.selo, 'premium');
+        assert.equal(calmoA.premium, false, 'com movimento reduzido, o cartão ainda leva a classe do brilho');
         assert.equal(calmoA.visivel, false, 'com movimento reduzido, a faixa de luz continua à vista');
+        assert.equal(await calmo.page.locator('.servidor-brilho').count(), 0, 'com movimento reduzido, a faixa nasceu');
         await capturar(calmo.page, 'inicial-1440-movimento-reduzido');
         assert.deepEqual(calmo.erros, []);
         await calmo.page.close();
