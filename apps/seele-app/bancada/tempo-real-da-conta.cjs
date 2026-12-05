@@ -374,8 +374,10 @@ async function rodar(motor, tipo, pagina0, servico, servidor) {
         }, { nome: rodada.nome }, t0),
         medirAte(b.aba, (arg) => {
           const nome = document.getElementById("boot-perfil-nome").textContent;
-          const miolo = document.getElementById("boot-perfil").style.getPropertyValue("--entrada-miolo");
-          return { pronto: nome === arg.nome && (!arg.comFoto || /url\(/.test(miolo)), nome };
+          // A foto é um `<img>` dentro da bolinha (anexos-e-perfis, 3bb86438:
+          // fora das variáveis CSS, que o Chromium descarta acima de 2 MiB).
+          const foto = document.querySelector("#boot-perfil-inicial > img.boot-perfil-foto")?.getAttribute("src") ?? "";
+          return { pronto: nome === arg.nome && (!arg.comFoto || foto !== ""), nome };
         }, { nome: rodada.nome, comFoto: Boolean(rodada.foto) }, t0),
         medirAte(c.aba, (arg) => {
           const lido = window.mensagemDaDona(arg);

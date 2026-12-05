@@ -183,8 +183,9 @@ async function criarAConta(servico) {
   assert.equal(entrou.status, 200, JSON.stringify(entrou.corpo));
   const sessao = entrou.corpo.sessao;
   // Do tamanho da foto do dono (a imagem do perfil padrão no Mac dele tem
-  // ~130 KB). Acima de 2 MiB em `data:`, o Chromium descarta a propriedade
-  // `--entrada-miolo`/`--entrada-contorno` em silêncio: ver o relatório.
+  // ~130 KB). Acima de 2 MiB em `data:`, o Chromium descartava a propriedade
+  // `--entrada-miolo`/`--entrada-contorno` em silêncio (a anexos-e-perfis
+  // tirou as imagens das variáveis; `perfil-com-gif-grande.cjs` prova).
   const foto = gifAnimado(128, 128, 8);
   const capa = gifAnimado(400, 150, 3);
   const subir = async (dados) => {
@@ -259,8 +260,10 @@ async function rodar(motor, tipo, pagina0, servico, conta) {
 
     // 1. O perfil, na tela inicial e no padrão desta origem.
     await pagina.waitForFunction((nome) => document.getElementById("boot-perfil-nome").textContent === nome
-      && /url\(/.test(document.getElementById("boot-perfil").style.getPropertyValue("--entrada-miolo"))
-      && /url\(/.test(document.getElementById("boot-perfil").style.getPropertyValue("--entrada-contorno")), conta.perfil.nome_exibido, { timeout: PRAZO_MS })
+      // A foto é um `<img>` na bolinha e a capa uma camada com fundo no
+      // botão (anexos-e-perfis, 3bb86438: fora das variáveis CSS).
+      && (document.querySelector("#boot-perfil-inicial > img.boot-perfil-foto")?.getAttribute("src") ?? "") !== ""
+      && /url\(/.test(document.querySelector("#boot-perfil > span.boot-perfil-capa")?.style.backgroundImage ?? ""), conta.perfil.nome_exibido, { timeout: PRAZO_MS })
       .catch(async () => {
         const visto = await pagina.evaluate(async () => ({ nome: document.getElementById("boot-perfil-nome").textContent, estilo: document.getElementById("boot-perfil").getAttribute("style"), contorno: document.getElementById("boot-perfil").dataset.contorno, urls: Object.fromEntries(["foto", "capa"].map((l) => [l, (perfilPadraoAtual()?.[l]?.url ?? "").length])) }));
         throw new Error(`${motor}: o «Seu perfil» da tela inicial não trouxe o perfil da conta: ${JSON.stringify(visto).slice(0, 1200)}\navisos: ${avisos.join("\n")}`);
