@@ -770,6 +770,168 @@ mod listas {
             .await
             .is_err());
     }
+
+    /// **O produtor da bancada `banner-antes.cjs`** (ignorado por padrão): o
+    /// mesmo roteiro, contra o serviço de contas de verdade, com dois
+    /// servidores no PC — o da VPS (cego, com a aparência real nas contas) e
+    /// um hospedado em casa (não cego, sem servidor na VPS) —, e o que o
+    /// notebook tem em cada fase gravado em `SEELE_BANCADA_SAIDA/fases.json`:
+    /// `antes` (a lista que chegou pela conta), `depois` (a aparência real
+    /// trazida) e `trocado` (o dono trocou o banner pelo painel). A bancada
+    /// desenha a tela inicial com estas listas e estas imagens, e põe na
+    /// pasta, antes, `banner-1.gif`, `banner-2.gif` e `icone-animado.gif`.
+    ///
+    /// ```text
+    /// SEELE_BANCADA_SAIDA=/tmp/x cargo test -p seele-core --test conta_no_aparelho \
+    ///   bancada_banner_antes -- --ignored
+    /// ```
+    #[tokio::test]
+    #[ignore = "produz os dados da bancada banner-antes.cjs (SEELE_BANCADA_SAIDA)"]
+    async fn bancada_banner_antes() {
+        let saida = std::path::PathBuf::from(
+            std::env::var("SEELE_BANCADA_SAIDA").expect("SEELE_BANCADA_SAIDA"),
+        );
+        std::fs::create_dir_all(&saida).unwrap();
+        let servidor = Servidor::subir_com_frota().await;
+        let pc = Casa::com_identidade(7);
+        let conta_pc = conta_criada(&servidor, &pc).await;
+        conta_pc.entrar(EMAIL, SENHA).await.unwrap();
+
+        let impressao_vps = "ab".repeat(32);
+        let codigo_vps =
+            seele_proto::codigo_do_servidor::CodigoDoServidor::da_impressao_hex(&impressao_vps)
+                .unwrap()
+                .to_string();
+        let impressao_casa = "cd".repeat(32);
+        let (vps, casa) = ("216.238.100.11:9000", "192.168.0.39:8383");
+        let png = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../apps/seele-app/icons/32x32.png"),
+        )
+        .unwrap();
+        let mut conhecidos = Conhecidos::abrir(pc.arquivo("conhecidos")).unwrap();
+        for (alvo, impressao, nome) in [
+            (vps, &impressao_vps, "esquiz0boys"),
+            (casa, &impressao_casa, "Casa do Alex"),
+        ] {
+            conhecidos.registrar(alvo, "Alex", None).unwrap();
+            conhecidos
+                .anotar_caminhos(alvo, &[], None, Some(impressao))
+                .unwrap();
+            conhecidos
+                .anotar_aparencia(alvo, Some(nome), Some(&png))
+                .unwrap();
+        }
+        conta_pc
+            .sincronizar(&mut fontes(&pc, "PC da sala", Vec::new()))
+            .await
+            .unwrap();
+
+        let nb = Casa::com_identidade(7);
+        let conta_nb = nb.conta(&servidor, "notebook");
+        conta_nb.entrar(EMAIL, SENHA).await.unwrap();
+        conta_nb
+            .sincronizar(&mut fontes(&nb, "notebook", Vec::new()))
+            .await
+            .unwrap();
+
+        let titular = frota::hex(
+            ed25519_dalek::SigningKey::from_bytes(&[7; 32])
+                .verifying_key()
+                .as_bytes(),
+        );
+        let id = "0123456789abcdef0123456789abcdef";
+        let corpo = serde_json::json!({
+            "conta_titular": titular, "codigo_do_servidor": codigo_vps,
+            "host_da_frota": "sao-1", "estado": "no_ar",
+            "bancado_por": { "assinatura_de": titular },
+        });
+        let caminho = format!("/interno/v1/servidores-na-vps/{id}");
+        assert_eq!(
+            frota::pedir(
+                &servidor,
+                "PUT",
+                &caminho,
+                serde_json::to_vec(&corpo).unwrap()
+            )
+            .await,
+            204
+        );
+        // As imagens são da bancada (GIFs de verdade, animados), postas por ela
+        // na mesma pasta.
+        let banners = saida.clone();
+        let gravar_aparencia = |banner: Vec<u8>, animado: Vec<u8>| {
+            let servidor = &servidor;
+            async move {
+                for bytes in [&banner, &animado] {
+                    let caminho = format!("/interno/v1/imagens-de-servidor/{}", frota::sha(bytes));
+                    assert_eq!(
+                        frota::pedir(servidor, "PUT", &caminho, bytes.clone()).await,
+                        204
+                    );
+                }
+                let imagem = |bytes: &[u8]| serde_json::json!({ "sha256": frota::sha(bytes), "tipo": "image/gif", "bytes": bytes.len() });
+                let corpo = serde_json::json!({
+                    "nome": "esquiz0boys", "icone": null,
+                    "icone_animado": imagem(&animado), "banner": imagem(&banner),
+                });
+                let caminho = format!("/interno/v1/servidores-na-vps/{id}/aparencia-atual");
+                assert_eq!(
+                    frota::pedir(
+                        servidor,
+                        "PUT",
+                        &caminho,
+                        serde_json::to_vec(&corpo).unwrap()
+                    )
+                    .await,
+                    204
+                );
+            }
+        };
+        let ler = |nome: &str| std::fs::read(banners.join(nome)).unwrap();
+
+        let caminho_nb = nb.arquivo("conhecidos");
+        let fase = |mudaram: Vec<String>| {
+            let lista = Conhecidos::abrir(caminho_nb.clone()).unwrap();
+            let data = |bytes: Option<Vec<u8>>| {
+                bytes.map(|b| {
+                    format!(
+                        "data:image/gif;base64,{}",
+                        base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b)
+                    )
+                })
+            };
+            serde_json::json!({
+                "mudaram": mudaram,
+                "conhecidos": lista.listar(),
+                "banners": { vps: data(lista.banner(vps)), casa: data(lista.banner(casa)) },
+                "animados": { vps: data(lista.icone_animado(vps)), casa: data(lista.icone_animado(casa)) },
+            })
+        };
+        let antes = fase(Vec::new());
+        gravar_aparencia(ler("banner-1.gif"), ler("icone-animado.gif")).await;
+        let mudaram = conta_nb
+            .trazer_aparencias_da_vps(&caminho_nb)
+            .await
+            .unwrap();
+        assert_eq!(mudaram, vec![vps.to_owned()]);
+        let depois = fase(mudaram);
+        gravar_aparencia(ler("banner-2.gif"), ler("icone-animado.gif")).await;
+        let mudaram = conta_nb
+            .trazer_aparencias_da_vps(&caminho_nb)
+            .await
+            .unwrap();
+        assert_eq!(mudaram, vec![vps.to_owned()]);
+        let trocado = fase(mudaram);
+        std::fs::write(
+            saida.join("fases.json"),
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "antes": antes, "depois": depois, "trocado": trocado,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    }
 }
 
 /// **O perfil inteiro na conta** (desde a 2.0.2): os textos e a foto e a capa
