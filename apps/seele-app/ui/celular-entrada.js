@@ -254,14 +254,34 @@
     // recusa que passa (lotado, manutenção: `passa`, da identidade) deixa.
     const encerrou = desfecho && !["apelido-tomado", "sem-rede", "espera-de-admissao", "pede-apelido", "preparacao-expirada", "armazenamento-indisponivel", "segredo-recusado"].includes(desfecho.erro) && !desfecho.passa;
 
+    // **A aba do navegador** (design-celular, D4): o aviso deixa de ser uma
+    // caixa no meio do primeiro contato e vira uma nota depois do nome, com o
+    // COPIAR O LINK e os passos de instalar dentro dela (eles saíram do pé,
+    // que fica com ENTRAR e AGORA NÃO).
+    const naAba = estado === "numa-aba";
+    const copiarOLink = naAba && h("button", { class: "botao-fantasma cel-entrada-copiar", type: "button", onclick: async () => {
+      const e = PALAVRAS.estados["numa-aba"];
+      let copiou = false;
+      try {
+        copiou = await identidade.copiarLink();
+      } catch {
+        copiou = false;
+      }
+      const nota = corpo.querySelector(".cel-entrada-copiado") ?? h("p", { class: "cel-entrada-copiado", role: "status" });
+      nota.textContent = copiou ? e.copiado : e.naoCopiou;
+      copiarOLink.after(nota);
+    } }, PALAVRAS.estados["numa-aba"].copiar);
     const avisoDoEstado = doEstado && aviso(
       [typeof doEstado.titulo === "function" ? doEstado.titulo(dia(lido.valeAte)) : doEstado.titulo, doEstado.corpo],
       {
         erro: bloqueia,
         extra: doEstado.passos && h("details", {},
           h("summary", { text: doEstado.comoInstalar }),
-          h("ol", { class: "cel-entrada-passos" }, doEstado.passos.map((p) => h("li", { text: p })))),
+          h("ol", { class: "cel-entrada-passos" }, doEstado.passos.map((p) => h("li", { text: p }))),
+          copiarOLink,
+          lido.podeInstalar && botao(PALAVRAS.estados["numa-aba"].instalar, () => identidade.instalar(), "botao-fantasma")),
       });
+    if (naAba && avisoDoEstado) avisoDoEstado.classList.add("cel-entrada-aviso-da-aba");
 
     const podeEntrar = !bloqueia && !encerrou && ["pronto", "ja-conhecido", "numa-aba"].includes(estado);
     // A ordem do protótipo: o que se lê de relance (endereço, versão, validade)
@@ -325,8 +345,14 @@
       h("p", { class: "cel-entrada-espera-nota", text: FRASES_DA_ESPERA.naoEErroCelular }));
     const avisoDoDesfecho = !naPortaria && desfecho && desfecho.erro && aviso(fraseDoDesfecho(desfecho), {
       erro: !naPortaria,
+      // O motivo do servidor, quando ele tem frase; o que não tem não vai cru
+      // para o corpo (design-celular, D5: aparecia `{"SemCaminho":true}`), e
+      // fica em «Detalhes técnicos», fechado, para quem for ajudar.
       extra: (desfecho.erro === "recusado" && desfecho.razao !== AINDA_NAO_NO_NAVEGADOR && desfecho.razao
-        && h("p", { class: "cel-entrada-razao", text: MOTIVOS[desfecho.razao] ?? FRASES[desfecho.razao] ?? desfecho.razao }))
+        && ((MOTIVOS[desfecho.razao] ?? FRASES[desfecho.razao])
+          ? h("p", { class: "cel-entrada-razao", text: MOTIVOS[desfecho.razao] ?? FRASES[desfecho.razao] })
+          : h("details", { class: "cel-entrada-detalhes" }, h("summary", { text: f.detalhes }),
+            h("p", { class: "cel-entrada-razao", text: String(desfecho.razao) }))))
         || testeDeConexaoPara(desfecho),
     });
 
@@ -340,20 +366,7 @@
       });
       acoes.push(repetir, botao(f.agoraNao, agoraNao, "botao-fantasma"));
     } else if (estado === "numa-aba" && !encerrou) {
-      const e = PALAVRAS.estados["numa-aba"];
       acoes.push(campoDaSenha ? botao(f.entrarComASenha, iniciarComASenha) : botao(f.entrar, iniciar));
-      acoes.push(botao(e.copiar, async () => {
-        let copiou = false;
-        try {
-          copiou = await identidade.copiarLink();
-        } catch {
-          copiou = false;
-        }
-        const nota = corpo.querySelector(".cel-entrada-copiado") ?? h("p", { class: "cel-entrada-copiado", role: "status" });
-        nota.textContent = copiou ? e.copiado : e.naoCopiou;
-        corpo.append(nota);
-      }, "botao botao-secundario"));
-      if (lido.podeInstalar) acoes.push(botao(e.instalar, () => identidade.instalar(), "botao botao-secundario"));
       acoes.push(botao(f.agoraNao, sair, "botao-fantasma"));
     } else if (podeEntrar) {
       acoes.push(campoDaSenha ? botao(f.entrarComASenha, iniciarComASenha) : botao(f.entrar, iniciar));
@@ -374,11 +387,12 @@
       h("div", { class: "cel-entrada-cartao" },
         cabecaDaEspera,
         h("p", { class: "cel-entrada-sobre", text: f.sobre }),
-        titulo(f.titulo, " ", h("span", { class: "cel-entrada-endereco", text: lido.endereco ? `${lido.endereco}?` : "" })),
+        // O nome do servidor quando o link o traz (um servidor já visto); sem
+        // ele, «Entrar no servidor»: o endereço é detalhe técnico (D-titulo).
+        titulo(f.tituloDe(lido.nome)),
         h("p", { class: "cel-entrada-onde", text: f.ondeMora }),
         avisoDoDesfecho,
-        avisoDoEstado,
-        ficha && h("details", { class: "cel-entrada-detalhes" }, h("summary", { text: f.detalhes }), ficha),
+        !naAba && avisoDoEstado,
         campo && [
           h("h2", { class: "cel-entrada-pergunta", text: f.pergunta }),
           h("label", { class: "cel-entrada-campo", for: "cel-entrada-apelido" }, rotulo(f.apelido)),
@@ -387,8 +401,12 @@
         ],
         campoDaSenha && [h("label", { class: "cel-entrada-campo", for: "cel-entrada-senha" }, rotulo(f.senha)), campoDaSenha,
           h("p", { class: "cel-entrada-nota", id: "cel-entrada-senha-nota", text: f.senhaNota })],
-        podeEntrar && h("p", { class: "cel-entrada-caixa" }, h("strong", { text: f.noNavegador }), " ", f.paraHospedar),
         podeEntrar && (estado === "pronto" || estado === "numa-aba") && h("p", { class: "cel-entrada-nota", text: f.primeiraEntrada }),
+        // Quem tem conta entra nela daqui, e a conta traz o resto (D1).
+        podeEntrar && h("p", { class: "cel-entrada-conta" }, f.temConta, " ",
+          h("button", { class: "cel-entrada-link", type: "button", onclick: () => CELULAR.ajudante("abrirConta")?.() }, f.entrarNaConta)),
+        naAba && avisoDoEstado,
+        ficha && h("details", { class: "cel-entrada-detalhes" }, h("summary", { text: f.detalhes }), ficha),
         lido.persistencia && h("p", { class: "cel-entrada-nota", text: PALAVRAS.persistencia[lido.persistencia] })),
     ], acoes);
     marca.append(h("button", { class: "cel-entrada-voltar", type: "button", onclick: sair }, h("span", { "aria-hidden": "true", text: "‹ " }), h("span", { text: FRASES_DAS_SESSOES.voltar })));
@@ -417,6 +435,7 @@
 
   function fraseDoDesfecho(desfecho) {
     if (desfecho.erro === "recusado" && desfecho.razao === AINDA_NAO_NO_NAVEGADOR) return PALAVRAS.desfechos["sem-identidade"];
+    if (desfecho.erro === "recusado" && desfecho.razao && !(MOTIVOS[desfecho.razao] ?? FRASES[desfecho.razao])) return PALAVRAS.desfechos.recusadoSemFrase;
     return PALAVRAS.desfechos[desfecho.erro] ?? PALAVRAS.desfechos.recusado;
   }
 
@@ -447,7 +466,9 @@
     mostrar([
       h("div", { class: "cel-entrada-conectando", "aria-busy": "true" },
         simbolo,
-        titulo(PALAVRAS.conectando, " ", h("span", { class: "cel-entrada-endereco", text: endereco })),
+        // O nome do servidor, quando se sabe; sem ele, só «Entrando…»: o
+        // endereço é detalhe técnico (design-celular, glossário).
+        titulo(PALAVRAS.conectandoA(conhecido?.nome ?? lido?.nome ?? null)),
         etapa),
     ], []);
     const minha = desenho;

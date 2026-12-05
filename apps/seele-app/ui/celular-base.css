@@ -132,3 +132,12 @@
   outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 2px;
 }
+
+/* O anel de foco é de quem anda pelo teclado (`celular-casca.js`, a marca
+   `data-cel-entrada`): com o toque, o foco que uma tela põe num botão não
+   acende o anel (design-celular, D22). O `!important` vence os anéis do
+   desktop (`base.css`), que moram em várias regras de especificidades
+   diferentes; ele só apaga, nunca acende. */
+:root[data-casca="celular"][data-cel-entrada="toque"] :focus-visible {
+  outline: none !important;
+}

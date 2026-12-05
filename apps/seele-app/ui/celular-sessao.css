@@ -3390,3 +3390,95 @@
   font-size: calc(32px * var(--cel-escala));
   line-height: 1.15;
 }
+
+/* **ENTRAR na conta, no alto do início** (design-celular, D1): ao lado da
+   engrenagem, com a palavra, no laranja do acento. */
+:root[data-casca="celular"] #tela-boot .cel-entrar-conta {
+  min-height: var(--cel-alvo);
+  padding: 0 16px;
+  font-weight: 650;
+  color: var(--seele-laranja-claro);
+  border-color: color-mix(in srgb, var(--seele-laranja-nerv) 45%, transparent);
+  white-space: nowrap;
+}
+
+/* ---- o microfone cortado pelo celular (`celular-microfone.js`, D7)
+   Vermelha e fixa logo acima da faixa de voz, até o microfone voltar: quem
+   está jogando olha de relance e entende que não está sendo ouvido. */
+:root[data-casca="celular"] #tela-sessao > .cel-mic-cortado {
+  order: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  min-height: var(--cel-alvo);
+  padding: 8px calc(16px + var(--cel-seguro-dir)) 8px calc(16px + var(--cel-seguro-esq));
+  color: var(--seele-vermelho-claro);
+  background: var(--seele-vermelho-fraco);
+  border-top: 1px solid color-mix(in srgb, var(--seele-vermelho-alerta) 45%, var(--seele-vermelho-fraco));
+}
+
+:root[data-casca="celular"] #tela-sessao > .cel-mic-cortado[hidden] {
+  display: none;
+}
+
+:root[data-casca="celular"] .cel-mic-cortado > .cel-icone {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  color: var(--seele-vermelho-alerta);
+}
+
+:root[data-casca="celular"] .cel-mic-cortado-textos {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: calc(13px * var(--cel-escala));
+  line-height: 1.35;
+}
+
+:root[data-casca="celular"] .cel-mic-cortado-textos > strong {
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 650;
+}
+
+/* ---- o aviso que passa: uma linha logo abaixo do topo, que some sozinha
+   (no pé ela cobria o campo de escrever). Não pega toque: nunca cobre o que
+   se aperta embaixo dela. */
+:root[data-casca="celular"] .cel-aviso-passa {
+  position: fixed;
+  left: 50%;
+  top: calc(var(--cel-seguro-topo) + var(--cel-topo) + 8px);
+  z-index: 40;
+  max-width: min(92vw, 420px);
+  margin: 0;
+  padding: 10px 16px;
+  transform: translateX(-50%);
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--seele-osso);
+  background: color-mix(in srgb, var(--seele-osso) 10%, var(--seele-negro-painel));
+  border: 1px solid var(--seele-vidro-borda);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+
+:root[data-casca="celular"] .cel-aviso-passa[hidden] {
+  display: none;
+}
+
+/* A linha de contexto dos ajustes («Na sala … · o microfone …») repete, no
+   celular, a faixa de voz que fica sempre à vista embaixo (design-celular,
+   D15): sai. */
+:root[data-casca="celular"] #tela-server #server-contexto {
+  display: none;
+}
+
+/* Numa seção dos ajustes dentro do servidor, o «‹ Ajustes» e o nome da seção
+   já dizem onde se está: o título grande «Ajustes» do topo sai, e a seção não
+   fica com dois títulos (design-celular, revisão). */
+:root[data-casca="celular"]:has(#tela-server[data-cel-pagina="secao"]:not([hidden])) #tela-sessao[data-aba="ajustes"] .cel-topo-titulo {
+  display: none;
+}

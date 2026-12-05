@@ -215,4 +215,21 @@
     };
   }
   CELULAR.registrar("empilhar", empilhar);
+
+  // ------------------------------------------ o anel de foco é do teclado
+  //
+  // Uma tela que abre põe o foco num botão (o desktop faz isso para quem usa
+  // teclado), e sem tecla nenhuma apertada o navegador acende o anel: no
+  // celular ele parecia uma seleção («?» e «Áudio» nasciam laranja; design-
+  // celular, D22). A marca diz como a pessoa está usando: tocar apaga o anel,
+  // e as teclas de andar (Tab, setas, Enter, espaço, Esc) o devolvem — quem
+  // liga um teclado ao celular continua vendo onde está.
+  document.documentElement.dataset.celEntrada = "toque";
+  const TECLAS_DE_ANDAR = new Set(["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", " ", "Escape", "Home", "End"]);
+  addEventListener("keydown", (evento) => {
+    if (TECLAS_DE_ANDAR.has(evento.key) && document.documentElement.dataset.celEntrada !== "teclado") document.documentElement.dataset.celEntrada = "teclado";
+  }, true);
+  addEventListener("pointerdown", (evento) => {
+    if (evento.pointerType !== "mouse" && document.documentElement.dataset.celEntrada !== "toque") document.documentElement.dataset.celEntrada = "toque";
+  }, true);
 })();

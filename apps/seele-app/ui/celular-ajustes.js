@@ -304,9 +304,36 @@
   renomear("secao-mods", PALAVRAS.modsDesteServidor);
 
   const doDesktop = (id) => document.getElementById(id).closest("li");
-  // Em três cartões de vidro (Cel-ajustes.dc), na mesma ordem de sempre: o
-  // aparelho e o servidor, o que a página faz e não faz, e a saída.
+
+  // **A CONTA, primeira da lista** (design-celular, D1 e D2; o dono: «quem
+  // tem conta pode entrar estando na tela inicial OU dentro de um servidor»).
+  // No navegador é a aba de entrar da página (`conta-web.js`, que a revela);
+  // no app nativo, a do app (`secao-conta`). A mesma seção nos dois lugares:
+  // a lista de AJUSTES é a mesma no início e dentro do servidor.
+  const idDaConta = typeof PONTE_NO_LUGAR_DO_TAURI !== "undefined" && PONTE_NO_LUGAR_DO_TAURI ? "secao-conta-web" : "secao-conta";
+  renomear(idDaConta, PALAVRAS.conta);
+  function abrirConta() {
+    if (!sessao.hidden && sessao.checkVisibility()) CELULAR.ajudante("abrirAba")("ajustes");
+    else if (camada.hidden) document.getElementById("botao-server").click();
+    // Depois que a camada abriu (o observador da aba a abre numa microtarefa).
+    setTimeout(() => document.getElementById(idDaConta)?.click(), 0);
+  }
+  CELULAR.registrar("abrirConta", abrirConta);
+  // No alto do início, ao lado da engrenagem: ENTRAR (ou CONTA, já dentro).
+  const entrarNaConta = h("button", { id: "cel-entrar-conta", class: "botao-fantasma cel-entrar-conta", type: "button", onclick: abrirConta },
+    PALAVRAS.entrarNaConta);
+  document.getElementById("botao-server").before(entrarNaConta);
+  function desenharEntrarNaConta() {
+    const dentro = typeof contaDaPagina === "function" && contaDaPagina().ler().estado === "dentro";
+    porOTexto(entrarNaConta, dentro ? PALAVRAS.conta : PALAVRAS.entrarNaConta);
+  }
+  document.addEventListener("seele:conta-web", desenharEntrarNaConta);
+  document.addEventListener("DOMContentLoaded", desenharEntrarNaConta);
+
+  // Em três cartões de vidro (Cel-ajustes.dc), na mesma ordem de sempre: a
+  // conta, o aparelho e o servidor; o que a página faz e não faz; e a saída.
   coluna.append(h("ul", { class: "cel-ajustes-lista" },
+    doDesktop(idDaConta),
     doDesktop("secao-audio"),
     doDesktop("secao-aparencia"),
     doDesktop("secao-servidor"),

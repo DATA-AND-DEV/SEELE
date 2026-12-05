@@ -3956,6 +3956,27 @@ const SERVIDOR_ANTIGO = Object.freeze({
 const FRASES_DO_CELULAR = Object.freeze({
   // A tela do fim, no celular (design-celular, D8).
   fim: Object.freeze({ voltarAoInicio: "Voltar ao início", entrarDeNovo: "Entrar de novo" }),
+  // O microfone de quem joga no celular (design-celular, jornada 3;
+  // `celular-microfone.js`). Sem jargão: «o celular desligou», e o porquê em
+  // palavras de todo dia.
+  microfone: Object.freeze({
+    cortado: "O celular desligou seu microfone",
+    motivos: Object.freeze({
+      ligacao: "Por causa de uma ligação. Ele volta quando ela acabar.",
+      "outro-app": "Outro app está usando o microfone.",
+      sistema: "O sistema pausou o som. Volte ao SEELE para religar.",
+      desconhecido: "Ele volta sozinho quando o celular deixar.",
+    }),
+    voltou: "Seu microfone voltou",
+    continuou: (sala) => `Você continuou em ${sala}`,
+    pedirTitulo: "O SEELE vai pedir o microfone",
+    pedirCorpo: "É para as pessoas da sala ouvirem você. Dá para ficar no mudo quando quiser.",
+    continuar: "Continuar",
+    bloqueadoTitulo: "O microfone está bloqueado",
+    bloqueadoCorpo: "Para falar, libere o microfone do SEELE nos ajustes do celular. Você também pode entrar só ouvindo.",
+    abrirAjustes: "Abrir ajustes do celular",
+    entrarOuvindo: "Entrar só ouvindo",
+  }),
   // A tela cheia do celular é o cinema em CSS (a ponte recusa a Fullscreen API):
   // a saída é um botão sempre à vista, e não o Esc, que o iPhone não tem.
   cinema: Object.freeze({
@@ -4060,6 +4081,8 @@ const FRASES_DO_CELULAR = Object.freeze({
     inicio: "Início",
     voltarAoInicio: "Fechar os ajustes e voltar ao início",
     seuPerfil: "Seu perfil",
+    conta: "Conta",
+    entrarNaConta: "Entrar",
     editarPerfil: "Editar perfil",
     audio: "Áudio",
     esteServidor: "Este servidor",
@@ -4151,14 +4174,18 @@ const FRASES_DO_CELULAR = Object.freeze({
       // a caixa do navegador. O título continua com o endereço: antes de
       // conectar o app não sabe o nome do servidor.
       sobre: "Você recebeu um convite",
-      ondeMora: "Funciona no computador de quem hospeda o servidor.",
+      // O título com o nome do servidor quando o link o traz (design-celular).
+      tituloDe: (nome) => (nome ? `Entrar em ${nome}` : "Entrar no servidor"),
+      ondeMora: "Conversa por voz e por texto. Sem cadastro: basta um nome.",
+      temConta: "Já tem conta no SEELE?",
+      entrarNaConta: "Entrar na conta",
       detalhes: "Detalhes técnicos",
       pergunta: "Como você quer aparecer?",
       apelido: "Seu nome",
-      apelidoAjuda: "É o nome que as pessoas do servidor vão ver. Não pedimos e-mail nem cadastro.",
+      apelidoAjuda: "É o nome que as pessoas do servidor vão ver.",
       noNavegador: "No navegador você entra por convite.",
       paraHospedar: "Para hospedar um servidor seu, use o app do SEELE no computador.",
-      primeiraEntrada: "Sua identidade fica guardada neste navegador, neste aparelho. Apagar os dados do site apaga a identidade junto.",
+      primeiraEntrada: "Sem conta, seu perfil fica guardado só neste aparelho.",
       entrar: "Entrar",
       // A senha do servidor, pedida depois de uma credencial recusada: as
       // mesmas palavras da entrada do app (`FRASES_DA_SENHA_NA_ENTRADA`).
@@ -4199,9 +4226,9 @@ const FRASES_DO_CELULAR = Object.freeze({
         tentar: "Tentar de novo",
       }),
       "numa-aba": Object.freeze({
-        titulo: "Continuar nesta aba",
-        comoInstalar: "Como instalar (opcional)",
-        corpo: "Sua identidade nesta aba pode ser diferente da Tela de Início; mudar entre os dois pode pedir um novo convite.",
+        titulo: "Você está numa aba do navegador",
+        comoInstalar: "Pôr o SEELE na tela inicial (opcional)",
+        corpo: "Dá para usar assim. Se depois puser o SEELE na tela inicial, abra este link por lá.",
         passos: Object.freeze(["Se preferir instalar: Compartilhar, Adicionar à Tela de Início.", "Abra pelo ícone e cole este link antes de usá-lo nesta aba."]),
         copiar: "Copiar o link",
         copiado: "Link copiado. Cole na tela de início do SEELE instalado.",
@@ -4256,6 +4283,10 @@ const FRASES_DO_CELULAR = Object.freeze({
       "sem-rede": Object.freeze(["Não foi possível conectar ao servidor",
         "Ele pode estar desligado, ou o link ser antigo. Tente de novo; se continuar, peça um link novo ao dono do servidor."]),
       recusado: Object.freeze(["O servidor recusou a entrada", "O motivo que ele deu:"]),
+      // O motivo que o SEELE não sabe dizer em palavras (design-celular, D5):
+      // o caminho, e o motivo cru fica em «Detalhes técnicos».
+      recusadoSemFrase: Object.freeze(["O servidor recusou a entrada",
+        "Tente de novo daqui a pouco. Se continuar, peça um convite novo a quem convidou você."]),
       // A portaria de quem hospeda (ADR 0030): a batida ficou na fila dele. A
       // espera NÃO encerra a tentativa: o convite não foi gasto, e o ENTRAR
       // continua na tela.
@@ -4279,6 +4310,7 @@ const FRASES_DO_CELULAR = Object.freeze({
         "Recarregue a página e tente de novo; se continuar, entre pelo app do SEELE."]),
     }),
     conectando: "Conectando a",
+    conectandoA: (nome) => (nome ? `Entrando em ${nome}…` : "Entrando…"),
     // Na espera da portaria, o que o celular faz com ela (spec §2.1).
     esperaPausa: "Com a página fora da tela, a verificação para e volta quando você volta.",
     // O registro e o anúncio da entrada sem o aperto (D-celular-3, P11).
@@ -5381,11 +5413,19 @@ const FRASES_DA_CONTA_WEB = Object.freeze({
  * Desenhada por `camada-conta.js`. A página do navegador tem as dela
  * (`FRASES_DA_CONTA_WEB`).
  */
+/**
+ * **O aparelho, pelo nome que ele tem** (design-celular, D18): o app do celular
+ * usa as mesmas frases da conta que o desktop, e lá «este computador» é um
+ * telefone. Lido na hora de dizer (as frases abaixo são funções): este arquivo carrega
+ * antes da casca do celular, e o desktop não lê a marca dela.
+ */
+const esteAparelho = () => (globalThis.CELULAR ? "aparelho" : "computador");
+
 const FRASES_DA_CONTA = Object.freeze({
-  semConta: "Sem conta. Este computador funciona como sempre: a conta só serve para ser a mesma pessoa em outros aparelhos.",
+  semConta: () => `Sem conta. Este ${esteAparelho()} funciona como sempre: a conta só serve para ser a mesma pessoa em outros aparelhos.`,
   faltaConfirmar: (email) =>
     `Conta criada para ${email}. Abra o e-mail que mandamos e cole aqui o link de confirmação; depois, entre.`,
-  entrou: (email, aparelho) => `Conectado como ${email}, neste computador (${aparelho}).`,
+  entrou: (email, aparelho) => `Conectado como ${email}, neste ${esteAparelho()} (${aparelho}).`,
   sincronizadoEm: (quando) => `Última sincronização: ${quando}.`,
   nuncaSincronizou: "Ainda não sincronizou.",
   // Decisão M, até o ponto de encontro novo entrar no ar.
@@ -5393,15 +5433,15 @@ const FRASES_DA_CONTA = Object.freeze({
     `Esta conta já está aberta em ${n === 1 ? "outro aparelho" : `${n} outros aparelhos`}. ` +
     "Só um aparelho deve ficar recebendo ligações: nos outros, desligue «Receber ligações».",
   // Decisão D.
-  criarNota: "Criar a conta usa a identidade deste computador: o seu código continua o mesmo.",
+  criarNota: () => `Criar a conta usa a identidade deste ${esteAparelho()}: o seu código continua o mesmo.`,
   // Decisão H.
-  sairNota: "Sair da conta para a sincronização. A sua identidade e o seu código continuam neste computador.",
+  sairNota: () => `Sair da conta para a sincronização. A sua identidade e o seu código continuam neste ${esteAparelho()}.`,
   // O selo do perfil (2.0.2), com o nome que o núcleo dá («Premium» ou
   // «Premium · Beta tester»).
   seloNota: "Quem estiver nos seus servidores vê o selo ao lado do seu nome. Vale neste aparelho.",
   seloEscondido: "O selo não aparece para ninguém. Ele continua seu.",
   seloNaoGuardado: "Não deu para guardar a escolha neste aparelho.",
-  saiu: "Você saiu da conta. Este computador continua sendo você.",
+  saiu: () => `Você saiu da conta. Este ${esteAparelho()} continua sendo você.`,
   criada: "Conta criada. Mandamos um e-mail de confirmação.",
   confirmado: "E-mail confirmado. Agora é só entrar.",
   entrouAgora: "Pronto, você entrou.",

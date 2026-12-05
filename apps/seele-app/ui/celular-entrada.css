@@ -778,3 +778,35 @@
   line-height: 1.5;
   color: var(--seele-osso);
 }
+
+/* **Quem tem conta entra nela daqui** (design-celular, D1): uma linha, com o
+   link no laranja do acento e 44 de alvo. */
+:root[data-casca="celular"] .cel-entrada-conta {
+  margin: 4px 0 0;
+  font-size: calc(14px * var(--cel-escala));
+  color: var(--seele-osso-apagado);
+}
+
+:root[data-casca="celular"] .cel-entrada-link {
+  min-height: var(--cel-alvo);
+  padding: 0 4px;
+  font: inherit;
+  font-weight: 650;
+  color: var(--seele-laranja-claro);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* O aviso da aba do navegador depois do nome, discreto: não é erro nem a
+   primeira coisa que se lê (design-celular, D4). */
+:root[data-casca="celular"] .cel-entrada-aviso-da-aba {
+  background: none;
+  border-color: var(--seele-vidro-borda);
+}
+
+:root[data-casca="celular"] .cel-entrada-aviso-da-aba .cel-entrada-copiar {
+  margin-top: 8px;
+}

@@ -115,7 +115,7 @@ function pintarConta(tela) {
       }`
     : faltaConfirmar
       ? FRASES_DA_CONTA.faltaConfirmar(estado.email)
-      : FRASES_DA_CONTA.semConta;
+      : FRASES_DA_CONTA.semConta();
   $("conta-formulario").hidden = entrou;
   $("conta-confirmar").hidden = !faltaConfirmar;
   // Uma ação principal por vez: esperando a confirmação, é colar o link; sem
@@ -177,8 +177,8 @@ function pintarConta(tela) {
 
 /** Desenha a seção: chamada ao abrir (`abrirSecao`, `tela-server.js`). */
 async function desenharConta() {
-  $("conta-criar-nota").textContent = FRASES_DA_CONTA.criarNota;
-  $("conta-sair-nota").textContent = FRASES_DA_CONTA.sairNota;
+  $("conta-criar-nota").textContent = FRASES_DA_CONTA.criarNota();
+  $("conta-sair-nota").textContent = FRASES_DA_CONTA.sairNota();
   $("conta-frase-aviso").textContent = FRASES_DA_CONTA.avisoDaFrase;
   $("conta-esqueci-nota").textContent = FRASES_DA_CONTA.esqueciNota;
   $("conta-remover-nota").textContent = FRASES_DA_CONTA.removerNota;
@@ -442,7 +442,7 @@ $("conta-sincronizar").addEventListener("click", () => {
 });
 
 $("conta-sair").addEventListener("click", () => {
-  mexerNaConta(() => invoke("conta_sair"), FRASES_DA_CONTA.saiu);
+  mexerNaConta(() => invoke("conta_sair"), FRASES_DA_CONTA.saiu());
 });
 
 $("conta-trocar-senha").addEventListener("click", () => {
