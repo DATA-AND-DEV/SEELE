@@ -40,23 +40,24 @@ pub fn load_or_create(path: &Path) -> Result<SigningKey> {
             .with_context(|| format!("could not create {}", parent.display()))?;
     }
 
-    if let Some(bytes) = crate::arquivo_local::ler(path, |b| b.len() == 32)
-        .with_context(|| format!("could not read the identity at {}", path.display()))?
-    {
-        let bytes: [u8; 32] = bytes.as_slice().try_into().with_context(|| {
-            format!(
-                "{} is {} bytes; an Ed25519 identity is 32",
-                path.display(),
-                bytes.len()
-            )
-        })?;
-        return Ok(SigningKey::from_bytes(&bytes));
-    }
-
-    let key = SigningKey::from_bytes(&rand::random::<[u8; 32]>());
-    write_private(path, key.as_bytes())
-        .with_context(|| format!("could not write the identity to {}", path.display()))?;
-    Ok(key)
+    // **Ler ou criar debaixo de uma trava só.** No Android a sala pessoal e a
+    // tela que mostra o código abrem a identidade ao mesmo tempo, numa
+    // instalação nova; ler e depois gravar deixava cada uma sortear a sua
+    // chave, e a que perdia a corrida seguia com uma chave fora do disco.
+    let bytes = crate::arquivo_local::ler_ou_criar(
+        path,
+        |b| b.len() == 32,
+        || rand::random::<[u8; 32]>().to_vec(),
+    )
+    .with_context(|| format!("could not read or write the identity at {}", path.display()))?;
+    let bytes: [u8; 32] = bytes.as_slice().try_into().with_context(|| {
+        format!(
+            "{} is {} bytes; an Ed25519 identity is 32",
+            path.display(),
+            bytes.len()
+        )
+    })?;
+    Ok(SigningKey::from_bytes(&bytes))
 }
 
 /// Writes a file only this user can read, **atomically**.
@@ -83,6 +84,7 @@ pub fn load_or_create(path: &Path) -> Result<SigningKey> {
 /// O `sync_all` antes do `rename` é a outra metade, e ela é a que resiste a
 /// queda de energia: sem ele o `rename` pode chegar ao disco antes dos bytes, e
 /// o nome novo apontaria para um conteúdo que não existe.
+#[cfg(test)]
 pub(crate) fn gravar_privado(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     crate::arquivo_local::gravar(path, bytes, |_| true)
 }
@@ -92,6 +94,7 @@ pub(crate) fn gravar_privado(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// **Um apelido e não uma segunda cópia.** As duas cópias que existiam — esta e a
 /// de `preferences` — divergiram uma vez: a de lá ficou sem o `sync_all` que esta
 /// tinha. Uma função e dois nomes não tem como divergir.
+#[cfg(test)]
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     gravar_privado(path, bytes)
 }
@@ -296,6 +299,45 @@ mod tests {
         path.push(format!("seele-identity-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         path
+    }
+
+    /// **Duas partes do app abrindo a identidade ao mesmo tempo numa
+    /// instalação nova ficam com a mesma chave**, a que está no disco. Era o
+    /// app do Android: a sala pessoal e a tela do código, na primeira abertura.
+    #[test]
+    fn simultaneous_first_opens_share_one_identity() {
+        for rodada in 0..30 {
+            let dir = scratch(&format!("simultaneas-{rodada}"));
+            let path = dir.join("identity.key");
+            let largada = std::sync::Barrier::new(6);
+            let chaves: Vec<[u8; 32]> = std::thread::scope(|s| {
+                let fios: Vec<_> = (0..6)
+                    .map(|_| {
+                        s.spawn(|| {
+                            largada.wait();
+                            load_or_create(&path).expect("abrir").to_bytes()
+                        })
+                    })
+                    .collect();
+                fios.into_iter().map(|f| f.join().unwrap()).collect()
+            });
+            let no_disco = std::fs::read(&path).expect("ler");
+            for chave in &chaves {
+                assert_eq!(
+                    chave.as_slice(),
+                    no_disco.as_slice(),
+                    "uma abertura ficou com outra chave"
+                );
+            }
+            let nome = path.display().to_string();
+            assert!(
+                !crate::arquivo_local::avisos()
+                    .iter()
+                    .any(|a| a.contains(&nome)),
+                "avisou recuperação numa identidade nova"
+            );
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]
