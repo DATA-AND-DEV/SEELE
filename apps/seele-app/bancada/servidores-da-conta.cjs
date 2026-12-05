@@ -244,7 +244,12 @@ if (require.main === module) (async () => {
         ],
         chaveAberta: () => null,
       };
-      window.abrirOServidorDaConta = (caminho) => window.abertosPelaConta.push(caminho);
+      // A identidade da página (`identidade-web.js`): o que ela abre fica
+      // anotado; o `abrirOServidorDaConta` de verdade passa por ela.
+      window.identidadeDaPagina = async () => ({
+        abrir: async (texto) => { window.abertosPelaConta.push(texto); return { estado: "pronto" }; },
+        ler: () => null,
+      });
       // A conta da página sincronizou (`conta-web.js`, `avisar`).
       document.dispatchEvent(new CustomEvent("seele:conta-web"));
     }, { esquizo: CODIGO_ESQUIZO, saguadins: CODIGO_SAGUADINS });
@@ -258,8 +263,9 @@ if (require.main === module) (async () => {
     await web.click(`#boot-servidores-lista button[data-alvo="216.238.100.11:9001"]`);
     assert.equal(await web.evaluate(() => document.documentElement.outerHTML.includes("SEGREDO-DE-MENTIRA")), false,
       "o convite da conta foi parar no DOM do cartão");
-    assert.deepEqual(await web.evaluate(() => window.abertosPelaConta), [`#${CODIGO_SAGUADINS}`, "seele://7JYFP-0GJV9-SRZ2E-1AVFY?t=SEGREDO-DE-MENTIRA"],
-      "no navegador, o cartão da conta não entra pela porta da aba CONTA");
+    await web.waitForFunction(() => window.abertosPelaConta.length === 2);
+    assert.deepEqual(await web.evaluate(() => window.abertosPelaConta), [`seele://${CODIGO_SAGUADINS}`, "seele://7JYFP-0GJV9-SRZ2E-1AVFY?t=SEGREDO-DE-MENTIRA"],
+      "no navegador, o cartão da conta não entra pela porta da aba CONTA (a VPS por seele://CÓDIGO, a conta pelo convite)");
     assert.deepEqual(errosWeb, [], `o console da página no navegador: ${errosWeb.join(" | ")}`);
     if (capturas) await web.screenshot({ path: path.join(capturas, "inicial-no-navegador.png") });
     await web.close();
