@@ -92,6 +92,15 @@ pub(crate) fn atender(servico: &Servico, pedido: &Pedido) -> Option<Saida> {
                 .trim_end_matches("/aparencia");
             aparencia(servico, pedido, id)
         }
+        // Os MODs pelo painel (2.0.6).
+        ("POST", _)
+            if caminho.starts_with("/v1/servidores-na-vps/") && caminho.ends_with("/mods") =>
+        {
+            let id = caminho
+                .trim_start_matches("/v1/servidores-na-vps/")
+                .trim_end_matches("/mods");
+            crate::mods_pelo_painel::pedir(servico, pedido, id)
+        }
         _ => return None,
     };
     Some(saida)
@@ -1158,15 +1167,17 @@ pub(crate) fn aparencia_em_json(texto: Option<String>) -> Option<Value> {
 }
 
 /// `GET /v1/servidores-na-vps` → `{servidores:[{id, codigo_do_servidor,
-/// estado, aparencia_pendente?, aparencia_atual?}]}`: os servidores de que a
-/// conta é titular, menos os apagados. `aparencia_atual` (2.0.5): o que o
-/// servidor tem de fato, ver [`crate::aparencia_real`].
+/// estado, aparencia_pendente?, aparencia_atual?, mods_pendente?,
+/// mods_atuais?}]}`: os servidores de que a conta é titular, menos os
+/// apagados. `aparencia_atual` (2.0.5): o que o servidor tem de fato, ver
+/// [`crate::aparencia_real`]; os MODs (2.0.6), [`crate::mods_pelo_painel`].
 fn servidores_na_vps(servico: &Servico, pedido: &Pedido) -> Saida {
     let s = sessao(servico, pedido)?;
     let banco = servico.banco();
     let mut consulta = banco
         .prepare(
-            "SELECT id, codigo_do_servidor, estado, aparencia_pendente, aparencia_atual
+            "SELECT id, codigo_do_servidor, estado, aparencia_pendente, aparencia_atual,
+                    mods_pendente, mods_atuais
              FROM servidores_na_vps
              WHERE conta_titular = ?1 AND estado != 'apagado' ORDER BY criado_em, id",
         )
@@ -1186,6 +1197,13 @@ fn servidores_na_vps(servico: &Servico, pedido: &Pedido) -> Saida {
             if let Some(atual) = crate::aparencia_real::aparencia_atual_em_json(linha.get(4)?) {
                 if let Some(campos) = servidor.as_object_mut() {
                     campos.insert("aparencia_atual".to_owned(), atual);
+                }
+            }
+            for (coluna, campo) in [(5, "mods_pendente"), (6, "mods_atuais")] {
+                if let Some(valor) = crate::mods_pelo_painel::em_json(linha.get(coluna)?) {
+                    if let Some(campos) = servidor.as_object_mut() {
+                        campos.insert(campo.to_owned(), valor);
+                    }
                 }
             }
             Ok(servidor)

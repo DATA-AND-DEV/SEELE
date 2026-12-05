@@ -55,6 +55,7 @@ pub(crate) const FOLGA: u64 = 300;
 
 const PREFIXO: &str = "/interno/v1/servidores-na-vps";
 const ATUAL: &str = "/aparencia-atual";
+const MODS_ATUAIS: &str = "/mods-atuais";
 const IMAGENS: &str = "/interno/v1/imagens-de-servidor/";
 
 /// O roteador interno. `None`: a rota não é dele.
@@ -83,6 +84,17 @@ pub(crate) fn atender(servico: &Servico, pedido: &Pedido) -> Option<Saida> {
                 .filter(|id| id_valido(id))
             {
                 Some(id) => aparencia_real::gravar_aparencia_atual(servico, pedido, id),
+                None => Err(Resposta::erro(404, "nao_encontrado")),
+            }
+        }
+        // Os MODs reais (2.0.6), também antes do PUT genérico.
+        "PUT" if caminho.starts_with(PREFIXO) && caminho.ends_with(MODS_ATUAIS) => {
+            match caminho
+                .get(PREFIXO.len()..caminho.len() - MODS_ATUAIS.len())
+                .and_then(|resto| resto.strip_prefix('/'))
+                .filter(|id| id_valido(id))
+            {
+                Some(id) => crate::mods_pelo_painel::gravar_mods_atuais(servico, pedido, id),
                 None => Err(Resposta::erro(404, "nao_encontrado")),
             }
         }
@@ -230,7 +242,9 @@ fn gravar(servico: &Servico, pedido: &Pedido, id: &str) -> Saida {
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
          ON CONFLICT(id) DO UPDATE SET conta_titular = ?2, codigo_do_servidor = ?3,
              host_da_frota = ?4, estado = ?5, bancado_por = ?6, atualizado_em = ?7,
-             aparencia_atual = CASE WHEN ?5 = 'apagado' THEN NULL ELSE aparencia_atual END",
+             aparencia_atual = CASE WHEN ?5 = 'apagado' THEN NULL ELSE aparencia_atual END,
+             mods_atuais = CASE WHEN ?5 = 'apagado' THEN NULL ELSE mods_atuais END,
+             mods_pendente = CASE WHEN ?5 = 'apagado' THEN NULL ELSE mods_pendente END",
         params![
             id,
             titular,
@@ -304,10 +318,20 @@ fn bancado_pelas_contribuicoes(
 fn listar(servico: &Servico) -> Saida {
     let agora = servico.relogio.agora();
     let banco = servico.banco();
-    let linhas: Vec<(String, String, String, String, Option<String>, u64)> = {
+    type Linha = (
+        String,
+        String,
+        String,
+        String,
+        Option<String>,
+        u64,
+        Option<String>,
+    );
+    let linhas: Vec<Linha> = {
         let mut consulta = banco
             .prepare(
-                "SELECT id, conta_titular, estado, bancado_por, aparencia_pendente, criado_em
+                "SELECT id, conta_titular, estado, bancado_por, aparencia_pendente, criado_em,
+                        mods_pendente
                  FROM servidores_na_vps ORDER BY criado_em, id",
             )
             .map_err(interno)?;
@@ -320,13 +344,14 @@ fn listar(servico: &Servico) -> Saida {
                     linha.get(3)?,
                     linha.get(4)?,
                     linha.get(5)?,
+                    linha.get(6)?,
                 ))
             })
             .map_err(interno)?;
         linhas.collect::<rusqlite::Result<_>>().map_err(interno)?
     };
     let mut servidores = Vec::with_capacity(linhas.len());
-    for (id, titular, estado, bancado_por, aparencia, criado_em) in linhas {
+    for (id, titular, estado, bancado_por, aparencia, criado_em, mods) in linhas {
         let mut contas = vec![titular.clone()];
         if let Some(outra) = bancado_por.strip_prefix("assinatura:") {
             if outra != titular {
@@ -354,6 +379,11 @@ fn listar(servico: &Servico) -> Saida {
         if let Some(aparencia) = aparencia_em_json(aparencia) {
             if let Some(campos) = servidor.as_object_mut() {
                 campos.insert("aparencia_pendente".to_owned(), aparencia);
+            }
+        }
+        if let Some(mods) = crate::mods_pelo_painel::em_json(mods) {
+            if let Some(campos) = servidor.as_object_mut() {
+                campos.insert("mods_pendente".to_owned(), mods);
             }
         }
         servidores.push(servidor);

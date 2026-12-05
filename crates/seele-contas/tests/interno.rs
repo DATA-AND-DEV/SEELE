@@ -753,3 +753,275 @@ async fn o_painel_manda_ate_4_mib_por_imagem_e_a_frota_guarda_ate_4_mib() {
     let r = imagem_como_frota(&ambiente, &sha(&gif), &gif).await;
     assert_eq!(r.status, 413);
 }
+
+// ---------------------------------------------------------------- os MODs pelo painel (2.0.6)
+
+/// A ordem de MODs como o painel a monta (`pedirMods`): o conjunto, a base, a
+/// chave da sessão e a assinatura de «mods-do-servidor» sobre `[id, base,
+/// quantos, id₁, versão₁, hash₁, …]`, com um desafio do serviço.
+fn ordem_de_mods(
+    pessoa: &Pessoa,
+    id: &str,
+    desafio: &str,
+    ligados: &[(&str, &str, &str)],
+    base: &str,
+) -> Value {
+    let quantos = ligados.len().to_string();
+    let mut campos = vec![id, base, quantos.as_str()];
+    for (mod_id, versao, hash) in ligados {
+        campos.extend([*mod_id, *versao, *hash]);
+    }
+    json!({
+        "ligados": ligados.iter().map(|(id, versao, hash)| json!({"id": id, "versao": versao, "hash": hash})).collect::<Vec<_>>(),
+        "base": base,
+        "chave_publica": pessoa.chave_publica(),
+        "desafio": desafio,
+        "assinatura": pessoa.assinar("mods-do-servidor", desafio, &campos),
+    })
+}
+
+#[tokio::test]
+async fn o_titular_pede_os_mods_assinados_e_so_ele() {
+    let ambiente = com_frota().await;
+    let ana = Pessoa::nova(7, "ana@exemplo.com");
+    let bia = Pessoa::nova(8, "bia@exemplo.com");
+    conta_confirmada(&ambiente, &ana).await;
+    conta_confirmada(&ambiente, &bia).await;
+    servidor_da(&ambiente, &ana, ID).await;
+    let rota = format!("/v1/servidores-na-vps/{ID}/mods");
+    let estilo = "ab".repeat(32);
+    let sessao_da_ana = entrar(&ambiente, &ana, "PC").await;
+    let sessao_da_bia = entrar(&ambiente, &bia, "PC").await;
+
+    // Sem sessão: 401.
+    let d = ambiente.desafio().await;
+    let ordem = ordem_de_mods(&ana, ID, &d, &[("seele/estilo", "5.0.1", &estilo)], "");
+    let r = ambiente
+        .pedir_cru(
+            "POST",
+            &rota,
+            &serde_json::to_vec(&ordem).unwrap(),
+            None,
+            "127.0.0.1",
+        )
+        .await;
+    assert_eq!(r.status, 401);
+
+    // Outra conta, mesmo assinando com a chave dela: o servidor não é dela.
+    let d = ambiente.desafio().await;
+    let dela = ordem_de_mods(&bia, ID, &d, &[("seele/estilo", "5.0.1", &estilo)], "");
+    let r = ambiente
+        .com_sessao("POST", &rota, Some(dela.clone()), &sessao_da_bia)
+        .await;
+    assert_eq!((r.status, r.erro()), (404, "nao_encontrado"));
+    // A Ana mandando a ordem que a Bia assinou: a chave não é a da sessão.
+    let r = ambiente
+        .com_sessao("POST", &rota, Some(dela), &sessao_da_ana)
+        .await;
+    assert_eq!((r.status, r.erro()), (403, "nao_e_o_dono"));
+
+    // Mexida depois de assinada (outra versão): a assinatura não confere.
+    let d = ambiente.desafio().await;
+    let mut mexida = ordem_de_mods(&ana, ID, &d, &[("seele/estilo", "5.0.1", &estilo)], "");
+    mexida["ligados"][0]["versao"] = json!("9.9.9");
+    let r = ambiente
+        .com_sessao("POST", &rota, Some(mexida), &sessao_da_ana)
+        .await;
+    assert_eq!((r.status, r.erro()), (403, "assinatura_invalida"));
+
+    // Fora da forma: 400, sem gastar nada.
+    let d = ambiente.desafio().await;
+    let treze: Vec<(String, &str, &str)> = (0..13)
+        .map(|n| (format!("a/{n}"), "1.0.0", estilo.as_str()))
+        .collect();
+    let treze: Vec<(&str, &str, &str)> =
+        treze.iter().map(|(a, b, c)| (a.as_str(), *b, *c)).collect();
+    let mut tortas = vec![
+        ordem_de_mods(&ana, ID, &d, &treze, ""),
+        ordem_de_mods(&ana, ID, &d, &[("seele/estilo", "5.0.1", "nao-e-hash")], ""),
+        ordem_de_mods(
+            &ana,
+            ID,
+            &d,
+            &[("a/b", "1", &estilo), ("a/b", "2", &estilo)],
+            "",
+        ),
+        ordem_de_mods(&ana, ID, &d, &[], "base-torta"),
+    ];
+    let mut sobra = ordem_de_mods(&ana, ID, &d, &[], "");
+    sobra["sobra"] = json!(1);
+    tortas.push(sobra);
+    for torta in tortas {
+        let r = ambiente
+            .com_sessao("POST", &rota, Some(torta.clone()), &sessao_da_ana)
+            .await;
+        assert_eq!(r.status, 400, "{torta}");
+    }
+
+    // A do dono: 200, guardada, e o mesmo desafio não passa de novo.
+    let d = ambiente.desafio().await;
+    let boa = ordem_de_mods(&ana, ID, &d, &[("seele/estilo", "5.0.1", &estilo)], "");
+    let r = ambiente
+        .com_sessao("POST", &rota, Some(boa.clone()), &sessao_da_ana)
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    let r = ambiente
+        .com_sessao("POST", &rota, Some(boa.clone()), &sessao_da_ana)
+        .await;
+    assert_eq!((r.status, r.erro()), (403, "desafio_invalido"));
+    let meus = ambiente
+        .com_sessao("GET", "/v1/servidores-na-vps", None, &sessao_da_ana)
+        .await;
+    assert_eq!(meus.corpo["servidores"][0]["mods_pendente"], boa);
+    assert_eq!(meus.corpo["servidores"][0].get("mods_atuais"), None);
+    let lista = pedir_como_frota(&ambiente, "GET", "/interno/v1/servidores-na-vps", None).await;
+    assert_eq!(lista.corpo["servidores"][0]["mods_pendente"], boa);
+
+    // Tirar tudo também é uma ordem (o conjunto vazio), com a base.
+    let d = ambiente.desafio().await;
+    let vazia = ordem_de_mods(&ana, ID, &d, &[], &"cd".repeat(32));
+    let r = ambiente
+        .com_sessao("POST", &rota, Some(vazia.clone()), &sessao_da_ana)
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    let lista = pedir_como_frota(&ambiente, "GET", "/interno/v1/servidores-na-vps", None).await;
+    assert_eq!(lista.corpo["servidores"][0]["mods_pendente"], vazia);
+}
+
+#[tokio::test]
+async fn os_mods_atuais_da_frota_recusam_o_torto_e_tiram_a_pendente_tratada() {
+    let ambiente = com_frota().await;
+    let ana = Pessoa::nova(7, "ana@exemplo.com");
+    conta_confirmada(&ambiente, &ana).await;
+    servidor_da(&ambiente, &ana, ID).await;
+    let atuais = format!("/interno/v1/servidores-na-vps/{ID}/mods-atuais");
+    let estilo = "ab".repeat(32);
+    let base = json!({
+        "identidade": "11".repeat(32),
+        "ligados": [{"id": "seele/estilo", "versao": "5.0.1", "hash": estilo}],
+        "ultima_ordem": null,
+    });
+
+    // Servidor que não existe, id torto, corpo fora do contrato, sem a frota.
+    let r = pedir_como_frota(
+        &ambiente,
+        "PUT",
+        "/interno/v1/servidores-na-vps/fedcba9876543210fedcba9876543210/mods-atuais",
+        Some(base.clone()),
+    )
+    .await;
+    assert_eq!(r.status, 404);
+    let r = pedir_como_frota(
+        &ambiente,
+        "PUT",
+        "/interno/v1/servidores-na-vps/XYZ/mods-atuais",
+        Some(base.clone()),
+    )
+    .await;
+    assert_eq!(r.status, 404);
+    for (campo, valor) in [
+        ("identidade", json!("x")),
+        (
+            "ligados",
+            json!([{"id": "a/b", "versao": "1", "hash": "zz"}]),
+        ),
+        (
+            "ligados",
+            json!([{"id": "a/b", "versao": "1", "hash": estilo, "sobra": 1}]),
+        ),
+        (
+            "ultima_ordem",
+            json!({ "assinatura_sha256": "ab".repeat(32), "resultado": "talvez", "quando": 1 }),
+        ),
+        (
+            "ultima_ordem",
+            json!({ "assinatura_sha256": "ab".repeat(32), "resultado": "recusada", "motivo": "<b>", "quando": 1 }),
+        ),
+        (
+            "ultima_ordem",
+            json!({ "assinatura_sha256": "ab".repeat(32), "resultado": "recusada", "mod_id": "a\nb", "quando": 1 }),
+        ),
+        ("sobra", json!(1)),
+    ] {
+        let mut corpo = base.clone();
+        corpo[campo] = valor;
+        let r = pedir_como_frota(&ambiente, "PUT", &atuais, Some(corpo.clone())).await;
+        assert_eq!(r.status, 400, "{corpo}");
+    }
+    let r = ambiente
+        .pedir_cru(
+            "PUT",
+            &atuais,
+            &serde_json::to_vec(&base).unwrap(),
+            None,
+            "127.0.0.1",
+        )
+        .await;
+    assert_eq!(r.status, 401);
+
+    // A pendente sai quando o servidor diz que a tratou, e só ela.
+    let sessao = entrar(&ambiente, &ana, "PC").await;
+    let d = ambiente.desafio().await;
+    let ordem = ordem_de_mods(&ana, ID, &d, &[("seele/revogado", "1.0.0", &estilo)], "");
+    let r = ambiente
+        .com_sessao(
+            "POST",
+            &format!("/v1/servidores-na-vps/{ID}/mods"),
+            Some(ordem.clone()),
+            &sessao,
+        )
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    let mut outra = base.clone();
+    outra["ultima_ordem"] =
+        json!({ "assinatura_sha256": sha(b"outra"), "resultado": "aplicada", "quando": AGORA });
+    assert_eq!(
+        pedir_como_frota(&ambiente, "PUT", &atuais, Some(outra))
+            .await
+            .status,
+        204
+    );
+    let lista = pedir_como_frota(&ambiente, "GET", "/interno/v1/servidores-na-vps", None).await;
+    assert_eq!(lista.corpo["servidores"][0]["mods_pendente"], ordem);
+    let mut tratada = base.clone();
+    tratada["ultima_ordem"] = json!({
+        "assinatura_sha256": sha(ordem["assinatura"].as_str().unwrap().as_bytes()),
+        "resultado": "recusada", "motivo": "revogada", "mod_id": "seele/revogado", "quando": AGORA,
+    });
+    assert_eq!(
+        pedir_como_frota(&ambiente, "PUT", &atuais, Some(tratada))
+            .await
+            .status,
+        204
+    );
+    let lista = pedir_como_frota(&ambiente, "GET", "/interno/v1/servidores-na-vps", None).await;
+    assert_eq!(lista.corpo["servidores"][0].get("mods_pendente"), None);
+    let meus = ambiente
+        .com_sessao("GET", "/v1/servidores-na-vps", None, &sessao)
+        .await;
+    let m = &meus.corpo["servidores"][0]["mods_atuais"];
+    assert_eq!(m["identidade"], "11".repeat(32));
+    assert_eq!(m["ligados"][0]["id"], "seele/estilo");
+    assert_eq!(m["ultima_ordem"]["motivo"], "revogada");
+    assert_eq!(m["ultima_ordem"]["mod_id"], "seele/revogado");
+    assert_eq!(m["visto_em"], json!(AGORA));
+    assert_eq!(meus.corpo["servidores"][0].get("mods_pendente"), None);
+
+    // Apagado: os MODs reais e a pendente saem com ele.
+    let r = pedir_como_frota(
+        &ambiente,
+        "PUT",
+        &format!("/interno/v1/servidores-na-vps/{ID}"),
+        Some(corpo_do_servidor(&ana, "apagado")),
+    )
+    .await;
+    assert_eq!(r.status, 204);
+    let lista = pedir_como_frota(&ambiente, "GET", "/interno/v1/servidores-na-vps", None).await;
+    assert_eq!(lista.corpo["servidores"][0].get("mods_pendente"), None);
+    assert_eq!(
+        pedir_como_frota(&ambiente, "PUT", &atuais, Some(base))
+            .await
+            .status,
+        404
+    );
+}

@@ -32,6 +32,7 @@ mod cripto;
 mod http;
 mod interno;
 mod limites;
+mod mods_pelo_painel;
 mod planos;
 mod plataforma;
 mod rotas;
