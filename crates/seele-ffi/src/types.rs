@@ -433,7 +433,7 @@ pub struct SomDaTela {
 /// R21 e ADR 0054. Um espelho de [`seele_core::ExclusaoDoSom`] para a casca, pela
 /// razão de todos os espelhos deste arquivo: uma casca não vê `seele-video`.
 ///
-/// **Três respostas, e a terceira não é uma falha.** Uma máquina que não
+/// **Quatro respostas, e a última não é uma falha.** Uma máquina que não
 /// compartilha tela não tem áudio capturado, então a pergunta não se aplica —
 /// responder «excluído» ali faria a tela prometer a quem não transmite.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -448,6 +448,11 @@ pub enum ExclusaoDoSom {
     /// A tela diz isso e oferece as duas saídas: compartilhar uma janela, ou
     /// transmitir sem áudio.
     NaoExcluido,
+    /// O sistema não consegue tirar o SEELE do som, e a transmissão sai **sem o
+    /// som do computador** — o Windows anterior à build 20348.
+    ///
+    /// A tela diz que o som do computador não vai, e que a voz continua.
+    SemSomDoComputador,
     /// Esta máquina não compartilha tela.
     SemCaptura,
 }
@@ -457,6 +462,7 @@ impl From<seele_core::ExclusaoDoSom> for ExclusaoDoSom {
         match dito {
             seele_core::ExclusaoDoSom::Excluido => Self::Excluido,
             seele_core::ExclusaoDoSom::NaoExcluido => Self::NaoExcluido,
+            seele_core::ExclusaoDoSom::SemSomDoComputador => Self::SemSomDoComputador,
             seele_core::ExclusaoDoSom::SemCaptura => Self::SemCaptura,
         }
     }
