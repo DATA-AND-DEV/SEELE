@@ -93,6 +93,117 @@ const ver = (id) => {
 
 const dito = (v) => JSON.stringify(v);
 
+/**
+ * A página com a ponte simulada e a cena da sala. `celular`: a 390×844, na
+ * casca do celular (junção 2.0.7: a prova do «Disponível» no celular).
+ */
+async function abrir(browser, server, { celular = false } = {}) {
+  const page = await browser.newPage(celular
+    ? { viewport: { width: 390, height: 844 }, hasTouch: true }
+    : { viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(10000);
+  const erros = [];
+  page.on("pageerror", (erro) => erros.push(String(erro)));
+  // No app (a ponte Tauri simulada), a casca vem do <html data-casca>, que o
+  // casco do celular escreve antes dos scripts (como na jornadas-do-celular).
+  if (celular) {
+    await page.addInitScript(() => {
+      new MutationObserver((_, o) => {
+        if (!document.documentElement) return;
+        document.documentElement.dataset.casca = "celular";
+        o.disconnect();
+      }).observe(document, { childList: true });
+    });
+  }
+  await page.addInitScript(
+    (table) => {
+      window.testTable = table;
+      window.pedidos = {};
+      // Um PNG de verdade, de uma cor, para cada quem.
+      const png = (cor) => {
+        const tela = document.createElement("canvas");
+        tela.width = 64;
+        tela.height = 64;
+        const tinta = tela.getContext("2d");
+        tinta.fillStyle = cor;
+        tinta.fillRect(0, 0, 64, 64);
+        return tela.toDataURL();
+      };
+      window.__TAURI__ = {
+        core: {
+          invoke: async (cmd, args) => {
+            if (cmd === "imagem_da_pessoa") {
+              window.pedidos[args.person] = (window.pedidos[args.person] ?? 0) + 1;
+              return args.person === 5 ? png("#c0398f") : null;
+            }
+            if (cmd === "imagem_do_perfil") return png(args.lado === "Capa" ? "#2a6f97" : "#3fa34d");
+            return Object.hasOwn(table, cmd) ? structuredClone(table[cmd]) : null;
+          },
+        },
+        event: { listen: async () => () => {} },
+        window: { getCurrentWindow: () => ({ onCloseRequested() {}, isMaximized: async () => false }) },
+      };
+    },
+    respostas({
+      snapshot: null, microfones: [], saidas: [], pacotes_no_cache: [], aceites_de_mods: [],
+      messages: conversa(),
+      membros_fora_do_ar: MEMBROS,
+      // O bruno tem perfil com foto e capa; a maria, perfil sem foto (a
+      // imagem dela é a nativa); o caio, nada.
+      perfis: [
+        perfil(1, "Alex"),
+        perfil(5, "Maria"),
+        perfil(6, "Bruno", {
+          foto: { hash: "ab".repeat(32), tipo: "image/png", bytes: 300 },
+          capa: { hash: "cd".repeat(32), tipo: "image/png", bytes: 300 },
+        }),
+      ],
+    }),
+  );
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.evaluate((r) => {
+    window.testTable.snapshot = r;
+    $("tela-boot").hidden = true;
+    $("tela-sessao").hidden = false;
+    desenhar(r);
+  }, cena());
+  return { page, erros };
+}
+
+/** Redesenha a cena guardada, umas vezes, esperando os quadros. */
+async function redesenharEm(page, vezes = 3) {
+  for (let i = 0; i < vezes; i++) {
+    await page.evaluate(() => {
+      desenhar(structuredClone(window.testTable.snapshot));
+      return new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    });
+  }
+}
+
+/**
+ * A cena do «Disponível» (passo 6): a Lia conectada e fora das salas, com o
+ * mudo ligado no aparelho dela; o Alex, mudo dentro da chamada.
+ */
+function cenaDoDisponivel() {
+  const r = window.testTable.snapshot;
+  const alex = { ...r.presentes[0], muted: true };
+  const lia = { ...alex, id: 8, nickname: "lia", is_self: false, muted: true, total_isolation: true };
+  r.muted = true;
+  r.voice_rooms = [{ ...r.voice_rooms[0], people: [alex] }];
+  r.presentes = [alex, lia];
+}
+
+/** As pastilhas das linhas da Lia (8) e do Alex (1) na lista de pessoas. */
+function selosDaLista() {
+  const linha = (id) => document.querySelector(`#lista-roster button[data-ficha-pessoa="${id}"]`)?.closest("li");
+  const pastilhas = (li) => [...(li?.querySelectorAll(".pessoa-estados .pastilha") ?? [])].map((p) => p.textContent);
+  const vistas = (li) => [...(li?.querySelectorAll(".pessoa-estados .pastilha") ?? [])].filter((p) => p.checkVisibility()).map((p) => p.textContent);
+  return {
+    lia: { achou: Boolean(linha(8)), grupo: linha(8)?.closest("li.roster-grupo")?.querySelector(".roster-sala-nome")?.textContent ?? null, pastilhas: pastilhas(linha(8)), vistas: vistas(linha(8)) },
+    alex: { achou: Boolean(linha(1)), pastilhas: pastilhas(linha(1)), vistas: vistas(linha(1)) },
+  };
+}
+
 (async () => {
   const server = servir();
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
@@ -100,70 +211,8 @@ const dito = (v) => JSON.stringify(v);
     for (const [motor, tipo] of MOTORES) {
       const browser = await tipo.launch({ headless: true });
       try {
-        const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-        page.setDefaultTimeout(10000);
-        const erros = [];
-        page.on("pageerror", (erro) => erros.push(String(erro)));
-        await page.addInitScript(
-          (table) => {
-            window.testTable = table;
-            window.pedidos = {};
-            // Um PNG de verdade, de uma cor, para cada quem.
-            const png = (cor) => {
-              const tela = document.createElement("canvas");
-              tela.width = 64;
-              tela.height = 64;
-              const tinta = tela.getContext("2d");
-              tinta.fillStyle = cor;
-              tinta.fillRect(0, 0, 64, 64);
-              return tela.toDataURL();
-            };
-            window.__TAURI__ = {
-              core: {
-                invoke: async (cmd, args) => {
-                  if (cmd === "imagem_da_pessoa") {
-                    window.pedidos[args.person] = (window.pedidos[args.person] ?? 0) + 1;
-                    return args.person === 5 ? png("#c0398f") : null;
-                  }
-                  if (cmd === "imagem_do_perfil") return png(args.lado === "Capa" ? "#2a6f97" : "#3fa34d");
-                  return Object.hasOwn(table, cmd) ? structuredClone(table[cmd]) : null;
-                },
-              },
-              event: { listen: async () => () => {} },
-              window: { getCurrentWindow: () => ({ onCloseRequested() {}, isMaximized: async () => false }) },
-            };
-          },
-          respostas({
-            snapshot: null, microfones: [], saidas: [], pacotes_no_cache: [], aceites_de_mods: [],
-            messages: conversa(),
-            membros_fora_do_ar: MEMBROS,
-            // O bruno tem perfil com foto e capa; a maria, perfil sem foto (a
-            // imagem dela é a nativa); o caio, nada.
-            perfis: [
-              perfil(1, "Alex"),
-              perfil(5, "Maria"),
-              perfil(6, "Bruno", {
-                foto: { hash: "ab".repeat(32), tipo: "image/png", bytes: 300 },
-                capa: { hash: "cd".repeat(32), tipo: "image/png", bytes: 300 },
-              }),
-            ],
-          }),
-        );
-        await page.goto(`http://127.0.0.1:${server.address().port}/`);
-        await page.evaluate((r) => {
-          window.testTable.snapshot = r;
-          $("tela-boot").hidden = true;
-          $("tela-sessao").hidden = false;
-          desenhar(r);
-        }, cena());
-        const redesenhar = async (vezes = 3) => {
-          for (let i = 0; i < vezes; i++) {
-            await page.evaluate(() => {
-              desenhar(structuredClone(window.testTable.snapshot));
-              return new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
-            });
-          }
-        };
+        const { page, erros } = await abrir(browser, server);
+        const redesenhar = (vezes) => redesenharEm(page, vezes);
         await page.waitForFunction(() => document.querySelectorAll("#lista-roster li.membro-fora-do-ar").length === 3);
         await page.waitForFunction(() => typeof perfilOficial === "function" && perfilOficial(6) !== null);
         await page.evaluate(() => sincronizarMensagens(99));
@@ -252,23 +301,9 @@ const dito = (v) => JSON.stringify(v);
         // com o mudo ligado no aparelho dela; o Alex, mudo dentro da chamada.
         // Só o da chamada diz «Microfone desligado», e a ficha da Lia diz
         // «Disponível».
-        await page.evaluate(() => {
-          const r = window.testTable.snapshot;
-          const alex = { ...r.presentes[0], muted: true };
-          const lia = { ...alex, id: 8, nickname: "lia", is_self: false, muted: true, total_isolation: true };
-          r.muted = true;
-          r.voice_rooms = [{ ...r.voice_rooms[0], people: [alex] }];
-          r.presentes = [alex, lia];
-        });
+        await page.evaluate(cenaDoDisponivel);
         await redesenhar(3);
-        const selos = await page.evaluate(() => {
-          const linha = (id) => document.querySelector(`#lista-roster button[data-ficha-pessoa="${id}"]`)?.closest("li");
-          const pastilhas = (li) => [...(li?.querySelectorAll(".pessoa-estados .pastilha") ?? [])].map((p) => p.textContent);
-          return {
-            lia: { achou: Boolean(linha(8)), grupo: linha(8)?.closest("li.roster-grupo")?.querySelector(".roster-sala-nome")?.textContent ?? null, pastilhas: pastilhas(linha(8)) },
-            alex: { achou: Boolean(linha(1)), pastilhas: pastilhas(linha(1)) },
-          };
-        });
+        const selos = await page.evaluate(selosDaLista);
         assert.ok(selos.lia.achou && selos.alex.achou, `${motor}: as linhas da Lia e do Alex não apareceram: ${dito(selos)}`);
         assert.deepEqual(selos.lia.pastilhas, [], `${motor}: quem está Disponível ganhou selo de microfone ou de som: ${dito(selos)}`);
         assert.ok(selos.alex.pastilhas.includes("Microfone desligado"), `${motor}: o mudo de quem está na chamada sumiu: ${dito(selos)}`);
@@ -282,6 +317,26 @@ const dito = (v) => JSON.stringify(v);
 
         assert.deepEqual(erros, [], `${motor}: a página lançou: ${erros.join(" | ")}`);
         await page.close();
+
+        // ---- 7. o mesmo no celular, a 390×844 (junção 2.0.7, pedido do
+        // coordenador): na aba Pessoas da casca do celular, a Lia
+        // «Disponível» fica sem selo de microfone, à vista ou não, e o Alex,
+        // mudo na chamada, mostra «Microfone desligado».
+        const cel = await abrir(browser, server, { celular: true });
+        assert.equal(await cel.page.evaluate(() => document.documentElement.dataset.casca), "celular", `${motor}: a casca não é a do celular`);
+        await cel.page.waitForFunction(() => document.querySelectorAll("#lista-roster li.membro-fora-do-ar").length === 3);
+        await cel.page.evaluate(cenaDoDisponivel);
+        await redesenharEm(cel.page, 3);
+        await cel.page.evaluate(() => CELULAR.ajudante("abrirAba")("pessoas"));
+        await redesenharEm(cel.page, 2);
+        const noCelular = await cel.page.evaluate(selosDaLista);
+        assert.ok(noCelular.lia.achou && noCelular.alex.achou, `${motor} celular: as linhas da Lia e do Alex não apareceram: ${dito(noCelular)}`);
+        assert.deepEqual(noCelular.lia.pastilhas, [], `${motor} celular: quem está Disponível ganhou selo: ${dito(noCelular)}`);
+        assert.ok(noCelular.alex.vistas.includes("Microfone desligado"), `${motor} celular: o mudo de quem está na chamada não está à vista: ${dito(noCelular)}`);
+        if (process.env.SEELE_PREVIEW_DIR) await cel.page.screenshot({ path: path.join(process.env.SEELE_PREVIEW_DIR, `celular-disponivel-sem-selo-390-${motor}.png`) });
+        assert.deepEqual(cel.erros, [], `${motor} celular: a página lançou: ${cel.erros.join(" | ")}`);
+        console.log(`${motor} 7. celular 390: Disponível sem selo; o mudo na chamada à vista: ${dito(noCelular)}`);
+        await cel.page.close();
       } finally {
         await browser.close();
       }
