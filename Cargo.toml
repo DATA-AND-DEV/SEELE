@@ -67,8 +67,11 @@ indexing_slicing = "warn"
 
 # Versions live here, never in the member crates, so they cannot drift apart.
 [workspace.dependencies]
-# Opus binding. See ADR 0008 for why this one and not `audiopus`.
-shiguredo_opus = "2026.2.0"
+# Opus binding. See ADR 0008 for why this one and not `audiopus`. 2026.3.0 é o
+# mínimo para o iOS: até a 2026.2.0 o build.rs só tratava o `_` dos símbolos
+# Mach-O no macOS, e no iOS os bindings saíam sem o `link_name` dos nomes com
+# prefixo (`_opus_encoder_create` indefinido ao ligar). Mesmo libopus e mesma API.
+shiguredo_opus = "2026.3.0"
 # `IPV6_V6ONLY`, which `std` cannot say. Two crates need it for the same reason
 # and against the same defect — a socket whose family the system decides on its
 # own — so the version lives here, per the note above, rather than being

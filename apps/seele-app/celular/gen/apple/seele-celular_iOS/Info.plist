@@ -20,6 +20,20 @@
 	<string>2.0.5</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Para entrar em servidores do SEELE hospedados na sua rede.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Para as outras pessoas da chamada ouvirem você, inclusive enquanto você joga.</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<true/>
+	</dict>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>voip</string>
+	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIRequiredDeviceCapabilities</key>

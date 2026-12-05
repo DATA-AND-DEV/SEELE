@@ -28,9 +28,13 @@ Onde mora cada peça:
   `reqwest` pedem no Android e que o Tauri não entrega (o único `unsafe` do
   plugin, isolado como o do `seele-video`);
 - `../ui/ponte-celular.js`: os ganchos que a interface do celular usa
-  (`CELULAR_NATIVO`, eventos `seele:celular-*`);
+  (`CELULAR_NATIVO`, eventos `seele:celular-*`, e as margens do sistema em
+  `--nativo-seguro-topo|pe|esq|dir`);
 - `gen/android`, `gen/apple`: os projetos gerados pelo `cargo tauri android|ios
   init` (com a assinatura de release no `gen/android/app/build.gradle.kts`);
+- `gerar-apk-release.sh`, `criar-chave-android.sh`: o .apk de release e a
+  chave dele; `gerar-ios.sh`: o app do iOS (Simulador ou iPhone) sem o
+  `cargo tauri ios build`;
 - `vendor/swift-rs`: ver `vendor/LEIA-ME.md`;
 - `prova/`: a prova no emulador (tom conhecido nas duas direções):
   `sh prova/provar-android.sh` monta tudo e termina com `prova/resumo.py`.
@@ -80,26 +84,52 @@ a «equipe pessoal» (Personal Team) do Apple ID, de graça. **A instalação va
 ficam).
 
 1. No iPhone: Ajustes › Privacidade e Segurança › **Modo de Desenvolvedor**
-   (aparece depois do primeiro passo 5; o iPhone reinicia).
-2. No Mac: Xcode › Settings › Accounts › «+» › Apple ID (o seu, pessoal).
-3. Nesta pasta: `cargo tauri ios build --open` não é preciso; abra direto o
-   projeto: `open gen/apple/seele-celular.xcodeproj`.
-4. No Xcode, alvo `seele-celular_iOS` › Signing & Capabilities: marque
-   «Automatically manage signing», escolha **Team: <seu nome> (Personal
-   Team)** e troque o Bundle Identifier para algo só seu, por exemplo
-   `tech.datadev.seele.alexandre` (a equipe pessoal não pode usar um
-   identificador que a conta da empresa vai registrar).
-5. Ligue o iPhone no cabo, escolha-o no topo da janela do Xcode e aperte ▶. Na
-   primeira vez: no iPhone, Ajustes › Geral › VPN e Gerenciamento de
-   Dispositivos › confie no seu Apple ID.
-6. O ▶ do Xcode roda o `cargo tauri ios xcode-script`, que compila o Rust. O
-   Xcode aberto pelo Finder não herda o `PATH` do terminal: se ele não achar o
-   `cargo`, abra pelo terminal (`open gen/apple/seele-celular.xcodeproj`
-   depois de `export PATH="$HOME/.cargo/bin:$PATH"`).
+   (aparece depois da primeira instalação; o iPhone reinicia).
+2. No Mac: Xcode › Settings › Accounts › «+» › Apple ID (o seu, pessoal). Ali
+   aparece a equipe «<seu nome> (Personal Team)»; o Team ID (10 letras e
+   números) está no mesmo painel, ou em `security find-identity -v -p
+   codesigning` depois do primeiro build.
+3. Na raiz do repositório, com o iPhone no cabo:
 
-**No Simulador** (sem iPhone): `cargo tauri ios dev` escolhe um Simulador, ou
-`cargo tauri ios build --debug --target aarch64-sim` gera o `.app` em
-`gen/apple/build/arm64-sim/`.
+   ```sh
+   EQUIPE=<Team ID> ID=tech.datadev.seele.<voce> \
+     sh apps/seele-app/celular/gerar-ios.sh iphone
+   xcrun devicectl list devices            # o identificador do iPhone
+   xcrun devicectl device install app --device <iPhone> <o .app que o script mostrou>
+   ```
+
+   O `ID` tem de ser só seu (a equipe pessoal não pode usar o identificador
+   que a conta da empresa vai registrar).
+4. Na primeira vez: no iPhone, Ajustes › Geral › VPN e Gerenciamento de
+   Dispositivos › confie no seu Apple ID. Depois, abra o SEELE e permita o
+   microfone.
+
+**Este modo `iphone` não foi testado aqui** (não há iPhone nesta máquina); o
+modo `simulador` do mesmo script foi. Se o `xcodebuild` reclamar da
+assinatura, o caminho do Xcode também serve: nesta pasta, `cargo tauri ios
+dev --open` (abre o Xcode e **fica rodando**; deixe o terminal aberto), no
+Xcode › alvo `seele-celular_iOS` › Signing & Capabilities marque
+«Automatically manage signing», escolha a equipe pessoal, troque o Bundle
+Identifier, escolha o iPhone no topo e aperte ▶. Nesse caminho o app carrega a
+página do Mac (modo de desenvolvimento): só funciona com o Mac por perto, e o
+iPhone pede «Rede local». Com o Xcode aberto direto (Finder, `open
+...xcodeproj`) a fase «Build Rust Code» para em «failed to read CLI options:
+... Connection refused»: ela pede as opções ao `cargo tauri ios dev`.
+
+**No Simulador** (sem iPhone):
+
+```sh
+sh apps/seele-app/celular/gerar-ios.sh simulador
+xcrun simctl boot "iPhone 16"           # qualquer iPhone de `xcrun simctl list devices`
+xcrun simctl install booted target/ios-xcode/Build/Products/debug-iphonesimulator/SEELE.app
+xcrun simctl launch booted tech.datadev.seele
+```
+
+Por que o script e não o `cargo tauri ios build --target aarch64-sim`: a CLI
+recusa compilar quando falta o runtime do Simulador da mesma versão do SDK
+(«Xcode Simulator SDK 27.2 is not installed» com o runtime 27.0 instalado; o
+27.2 são uns 8 GB em Xcode › Settings › Components). Com ele instalado, o
+comando da CLI também serve.
 
 ### O que só a conta paga liga (pronto para quando ela sair)
 

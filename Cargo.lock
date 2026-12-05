@@ -6374,11 +6374,12 @@ dependencies = [
 
 [[package]]
 name = "shiguredo_opus"
-version = "2026.2.0"
+version = "2026.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3064a246b3e243aee5cacb327400754d7c0ce7a74244c3a524afe4d59d9553a9"
+checksum = "a30f4795b367b04eb11a17fcb96396ac7db717a322b575c97a0b354e5831f388"
 dependencies = [
  "bindgen",
+ "cc",
  "shiguredo_cmake",
  "shiguredo_toml",
 ]
@@ -7194,7 +7195,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

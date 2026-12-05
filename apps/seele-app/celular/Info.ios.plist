@@ -10,6 +10,12 @@
     não faz nada, e não atrapalha na equipe pessoal.
   - NSMicrophoneUsageDescription: o texto do pedido do sistema.
   - NSLocalNetworkUsageDescription: o servidor hospedado na rede de casa.
+  - UIApplicationSceneManifest: desde o SDK do iOS 27 o UIKit recusa abrir app
+    sem o ciclo de vida por cena («UIScene life cycle is required for apps
+    built with this SDK»). O tao 0.35 já cria a cena dele (TaoSceneDelegate)
+    pelo delegate do app, mas só liga esse caminho com
+    UIApplicationSupportsMultipleScenes=true. No iPhone continua uma cena só
+    (o sistema não abre outra, e o tao põe a janela na cena principal).
 -->
 <plist version="1.0">
 <dict>
@@ -22,5 +28,10 @@
   <string>Para as outras pessoas da chamada ouvirem você, inclusive enquanto você joga.</string>
   <key>NSLocalNetworkUsageDescription</key>
   <string>Para entrar em servidores do SEELE hospedados na sua rede.</string>
+  <key>UIApplicationSceneManifest</key>
+  <dict>
+    <key>UIApplicationSupportsMultipleScenes</key>
+    <true/>
+  </dict>
 </dict>
 </plist>
