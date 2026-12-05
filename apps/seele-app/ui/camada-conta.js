@@ -441,8 +441,49 @@ $("conta-sincronizar").addEventListener("click", () => {
   });
 });
 
-$("conta-sair").addEventListener("click", () => {
-  mexerNaConta(() => invoke("conta_sair"), FRASES_DA_CONTA.saiu);
+/** Esconde a pergunta do Cloudflare ao sair e devolve os botões de sempre. */
+function fecharSairComCloudflare() {
+  $("conta-sair-cloudflare").hidden = true;
+  $("conta-sair").disabled = false;
+}
+
+/**
+ * **Sair da conta** (decisão H). Com a configuração da Cloudflare neste
+ * computador (desde a 2.0.6 ela vem junto com a conta), a tela pergunta antes
+ * se ela fica só aqui ou sai daqui; sem ela, sai direto, como sempre. Uma
+ * falha ao perguntar não segura ninguém na conta: sai mantendo, que é como
+ * era antes.
+ */
+$("conta-sair").addEventListener("click", async () => {
+  let temCloudflare = false;
+  try {
+    temCloudflare = (await invoke("conta_tem_cloudflare")) === true;
+  } catch (falha) {
+    console.warn("conta: não deu para saber da Cloudflare deste computador:", falha);
+  }
+  if (!temCloudflare) {
+    mexerNaConta(() => invoke("conta_sair"), FRASES_DA_CONTA.saiu);
+    return;
+  }
+  $("conta-sair-cloudflare-texto").textContent = FRASES_DA_CONTA.sairCloudflare;
+  $("conta-sair-cloudflare").hidden = false;
+  $("conta-sair").disabled = true;
+  $("conta-sair-manter").focus();
+});
+
+$("conta-sair-cancelar").addEventListener("click", () => {
+  fecharSairComCloudflare();
+  $("conta-sair").focus();
+});
+
+$("conta-sair-manter").addEventListener("click", () => {
+  fecharSairComCloudflare();
+  mexerNaConta(() => invoke("conta_sair", { cloudflare: "manter" }), FRASES_DA_CONTA.saiuMantendoCloudflare);
+});
+
+$("conta-sair-apagar").addEventListener("click", () => {
+  fecharSairComCloudflare();
+  mexerNaConta(() => invoke("conta_sair", { cloudflare: "apagar" }), FRASES_DA_CONTA.saiuApagandoCloudflare);
 });
 
 $("conta-trocar-senha").addEventListener("click", () => {

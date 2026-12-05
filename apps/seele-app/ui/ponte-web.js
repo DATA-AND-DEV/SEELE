@@ -273,6 +273,7 @@ const RECUSAS_NOMEADAS = new Map([
   ["conta_sair", RECUSA_CONTA_DO_APP],
   ["conta_sincronizar", RECUSA_CONTA_DO_APP],
   ["conta_sugerir_palavra", RECUSA_CONTA_DO_APP],
+  ["conta_tem_cloudflare", RECUSA_CONTA_DO_APP],
   ["conta_trocar_senha", RECUSA_CONTA_DO_APP],
   ["escolher_mostrar_selo", RECUSA_CONTA_DO_APP],
   // O Programa beta (2.0.3, CONFIGURAÇÕES › CONTA › Programa beta): a turma,

@@ -4891,6 +4891,7 @@
                  autocomplete="off" autocapitalize="none" maxlength="1024">
         </label>
         <p id="rede-relay-onde" class="nota"></p>
+        <p id="rede-relay-conta" class="nota"></p>
         <div class="porta-linha">
           <button id="rede-relay-guardar" class="botao-fantasma" type="button">Guardar a chave</button>
           <button id="rede-relay-esquecer" class="botao-fantasma" type="button" hidden>Esquecer a chave</button>
@@ -5106,6 +5107,18 @@
           <button id="conta-sair" class="botao-fantasma" type="button">Sair da conta</button>
         </div>
         <p id="conta-sair-nota" class="nota"></p>
+        <!-- **O Cloudflare ao sair** (2.0.6): com ele configurado neste
+             computador (`conta_tem_cloudflare`), sair da conta pergunta se ele
+             fica só aqui ou sai daqui. Nos dois casos a conta e os outros
+             computadores ficam com ele: sair não leva marca de apagado. -->
+        <div id="conta-sair-cloudflare" class="server-campo" hidden>
+          <p id="conta-sair-cloudflare-texto" class="server-frase"></p>
+          <div class="conta-acoes">
+            <button id="conta-sair-cancelar" class="botao-fantasma" type="button">Não sair</button>
+            <button id="conta-sair-apagar" class="botao-fantasma" type="button">Sair e apagar daqui</button>
+            <button id="conta-sair-manter" class="botao" type="button">Sair e manter neste computador</button>
+          </div>
+        </div>
         <!-- **O selo do perfil** (2.0.2): só com um selo, que é só de quem
              assina o Premium. A escolha vale neste aparelho e é cumprida pelo
              `publicar_selo` de cada servidor aberto (`perfis.js`). -->
