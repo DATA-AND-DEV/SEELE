@@ -38,6 +38,23 @@ impl Servidor {
     }
 
     async fn subir_com(limites: Limites) -> Self {
+        Self::subir_com_plataforma(limites, seele_contas::Plataforma::default()).await
+    }
+
+    /// Com a chave pública da frota: as rotas `/interno/` existem, e o teste
+    /// faz o papel da frota ([`frota::pedir`]).
+    async fn subir_com_frota() -> Self {
+        Self::subir_com_plataforma(
+            Limites::padrao(),
+            seele_contas::Plataforma {
+                chave_da_frota: Some(frota::chave().verifying_key().to_bytes()),
+                ..seele_contas::Plataforma::default()
+            },
+        )
+        .await
+    }
+
+    async fn subir_com_plataforma(limites: Limites, plataforma: seele_contas::Plataforma) -> Self {
         let pasta = tempfile::tempdir().unwrap();
         let correio = CorreioMemoria::default();
         let config = Config {
@@ -48,7 +65,7 @@ impl Servidor {
             limites,
             origens: Vec::new(),
             premium_ligado: false,
-            plataforma: seele_contas::Plataforma::default(),
+            plataforma,
         };
         let servico =
             Servico::abrir(config, Arc::new(correio.clone()), Relogio::sistema()).unwrap();
@@ -626,6 +643,133 @@ mod listas {
         nomes.sort();
         assert_eq!(nomes, ["Maria", "Rafa"]);
     }
+
+    /// **O banner da VPS chega ao aparelho novo antes da primeira entrada**
+    /// (relato do dono de 05/12, app 2.0.4 no Mac e no Windows: «tem que
+    /// entrar a primeira vez para ele puxar»), contra o serviço de contas de
+    /// verdade, com o teste no papel da frota.
+    ///
+    /// O PC entrou no servidor da VPS (pelo convite de dono: a impressão está
+    /// guardada) e sincronizou. O notebook entra na conta: o servidor chega à
+    /// lista dele **com a impressão**, e por ela com o código (antes chegava
+    /// só com o endereço, sem código, e nada o casava com a VPS). A frota leva
+    /// a aparência real ao serviço, e o notebook a traz para o cartão: o
+    /// banner, o ícone animado, o ícone e o nome, sem nunca ter entrado.
+    #[tokio::test]
+    async fn o_banner_da_vps_chega_ao_aparelho_novo_antes_da_primeira_entrada() {
+        let servidor = Servidor::subir_com_frota().await;
+        let pc = Casa::com_identidade(7);
+        let conta_pc = conta_criada(&servidor, &pc).await;
+        conta_pc.entrar(EMAIL, SENHA).await.unwrap();
+
+        let impressao = "ab".repeat(32);
+        let codigo =
+            seele_proto::codigo_do_servidor::CodigoDoServidor::da_impressao_hex(&impressao)
+                .unwrap()
+                .to_string();
+        let alvo = "216.238.100.11:9000";
+        let mut conhecidos = Conhecidos::abrir(pc.arquivo("conhecidos")).unwrap();
+        conhecidos.registrar(alvo, "ana", None).unwrap();
+        conhecidos
+            .anotar_caminhos(alvo, &[], None, Some(&impressao))
+            .unwrap();
+        conhecidos
+            .anotar_aparencia(alvo, Some("esquiz0boys"), None)
+            .unwrap();
+        conta_pc
+            .sincronizar(&mut fontes(&pc, "PC da sala", Vec::new()))
+            .await
+            .unwrap();
+
+        let nb = Casa::com_identidade(7);
+        let conta_nb = nb.conta(&servidor, "notebook");
+        conta_nb.entrar(EMAIL, SENHA).await.unwrap();
+        conta_nb
+            .sincronizar(&mut fontes(&nb, "notebook", Vec::new()))
+            .await
+            .unwrap();
+        let chegou = Conhecidos::abrir(nb.arquivo("conhecidos")).unwrap();
+        let entrada = chegou.buscar(alvo).expect("o servidor chega pela conta");
+        assert_eq!(
+            entrada.codigo.as_deref(),
+            Some(codigo.as_str()),
+            "o servidor da conta chega com a impressão, e por ela com o código"
+        );
+        assert!(
+            !entrada.tem_banner,
+            "sem a aparência real, ainda sem banner"
+        );
+
+        // A frota: o servidor na VPS desta conta, as imagens e a aparência.
+        let titular = frota::hex(
+            ed25519_dalek::SigningKey::from_bytes(&[7; 32])
+                .verifying_key()
+                .as_bytes(),
+        );
+        let id = "0123456789abcdef0123456789abcdef";
+        let r = frota::pedir(
+            &servidor,
+            "PUT",
+            &format!("/interno/v1/servidores-na-vps/{id}"),
+            serde_json::to_vec(&serde_json::json!({
+                "conta_titular": titular, "codigo_do_servidor": codigo,
+                "host_da_frota": "sao-1", "estado": "no_ar",
+                "bancado_por": { "assinatura_de": titular },
+            }))
+            .unwrap(),
+        )
+        .await;
+        assert_eq!(r, 204);
+        let banner = frota::gif(300, 100, 1);
+        let animado = frota::gif(64, 64, 2);
+        for bytes in [&banner, &animado] {
+            let caminho = format!("/interno/v1/imagens-de-servidor/{}", frota::sha(bytes));
+            assert_eq!(
+                frota::pedir(&servidor, "PUT", &caminho, bytes.clone()).await,
+                204
+            );
+        }
+        let imagem = |bytes: &[u8]| serde_json::json!({ "sha256": frota::sha(bytes), "tipo": "image/gif", "bytes": bytes.len() });
+        let r = frota::pedir(
+            &servidor,
+            "PUT",
+            &format!("/interno/v1/servidores-na-vps/{id}/aparencia-atual"),
+            serde_json::to_vec(&serde_json::json!({
+                "nome": "esquiz0boys", "icone": null,
+                "icone_animado": imagem(&animado), "banner": imagem(&banner),
+            }))
+            .unwrap(),
+        )
+        .await;
+        assert_eq!(r, 204);
+
+        let mudaram = conta_nb
+            .trazer_aparencias_da_vps(&nb.arquivo("conhecidos"))
+            .await
+            .unwrap();
+        assert_eq!(mudaram, vec![alvo.to_owned()]);
+        let depois = Conhecidos::abrir(nb.arquivo("conhecidos")).unwrap();
+        let entrada = depois.buscar(alvo).unwrap();
+        assert!(entrada.tem_banner && entrada.tem_icone_animado);
+        assert_eq!(depois.banner(alvo).as_deref(), Some(banner.as_slice()));
+        assert_eq!(
+            depois.icone_animado(alvo).as_deref(),
+            Some(animado.as_slice())
+        );
+
+        // Quem não é titular (outra conta) não vê os servidores da VPS desta.
+        let outra = Casa::com_identidade(8);
+        let conta_outra = outra.conta(&servidor, "outro");
+        conta_outra.criar("bia@exemplo.com", SENHA).await.unwrap();
+        let link = servidor.link_de_confirmacao("bia@exemplo.com").await;
+        conta_outra.confirmar(&link).await.unwrap();
+        conta_outra.entrar("bia@exemplo.com", SENHA).await.unwrap();
+        assert!(conta_outra.servidores_na_vps().await.unwrap().is_empty());
+        assert!(conta_outra
+            .imagem_do_servidor_na_vps(id, &frota::sha(&banner))
+            .await
+            .is_err());
+    }
 }
 
 /// **O perfil inteiro na conta** (desde a 2.0.2): os textos e a foto e a capa
@@ -883,5 +1027,75 @@ mod perfil_completo {
             !imagens_no_cofre(&conta_pc).await.is_empty(),
             "o 2.0.1 apagou a foto"
         );
+    }
+}
+
+/// O papel da frota nas rotas `/interno/` do serviço de contas: a assinatura
+/// Ed25519 do contrato (`seele_contas::interno`).
+mod frota {
+    use super::Servidor;
+    use ed25519_dalek::{Signer as _, SigningKey};
+    use sha2::{Digest as _, Sha256};
+
+    pub(super) fn chave() -> SigningKey {
+        SigningKey::from_bytes(&[33; 32])
+    }
+
+    pub(super) fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    pub(super) fn sha(bytes: &[u8]) -> String {
+        hex(&Sha256::digest(bytes))
+    }
+
+    /// Um GIF de verdade, `largura`×`altura`, com uma cor que muda por `cor`.
+    pub(super) fn gif(largura: u16, altura: u16, cor: u8) -> Vec<u8> {
+        let mut g = b"GIF89a".to_vec();
+        g.extend_from_slice(&largura.to_le_bytes());
+        g.extend_from_slice(&altura.to_le_bytes());
+        g.extend_from_slice(&[0x80, 0, 0, cor, 0x40, 0x80, 0xff, 0xff, 0xff]);
+        g.extend_from_slice(b",\x00\x00\x00\x00");
+        g.extend_from_slice(&largura.to_le_bytes());
+        g.extend_from_slice(&altura.to_le_bytes());
+        g.extend_from_slice(b"\x00\x02\x02D\x01\x00;");
+        g
+    }
+
+    /// Um pedido assinado como a frota assina; devolve o status.
+    pub(super) async fn pedir(
+        servidor: &Servidor,
+        metodo: &str,
+        caminho: &str,
+        corpo: Vec<u8>,
+    ) -> u16 {
+        let carimbo = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            .to_string();
+        let mut mensagem = b"seele/frota/interno/v1\n".to_vec();
+        for parte in [metodo.as_bytes(), caminho.as_bytes(), carimbo.as_bytes()] {
+            mensagem.extend_from_slice(parte);
+            mensagem.push(b'\n');
+        }
+        mensagem.extend_from_slice(&Sha256::digest(&corpo));
+        let assinatura = base64::Engine::encode(
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+            chave().sign(&mensagem).to_bytes(),
+        );
+        reqwest::Client::new()
+            .request(
+                metodo.parse().unwrap(),
+                format!("{}{caminho}", servidor.url),
+            )
+            .header("Seele-Frota-Carimbo", carimbo)
+            .header("Seele-Frota-Assinatura", assinatura)
+            .body(corpo)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
     }
 }

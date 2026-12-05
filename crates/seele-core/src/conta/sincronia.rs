@@ -454,6 +454,26 @@ impl FontesLocais for FontesDaLinha {
                     if conhecidos.buscar(alvo).is_none() {
                         conhecidos.registrar(alvo, "", None)?;
                     }
+                    // **A impressão vem junto** (conserto «banner antes»): a
+                    // chave natural do item é a impressão do servidor quando o
+                    // outro aparelho a conhecia, e sem ela o servidor chegava
+                    // aqui sem código, e nada o casava com o servidor da VPS
+                    // de mesmo código (a aparência real, `aparencia_da_vps`),
+                    // nem com o nome `seele://` e o selo. Uma chave que não é
+                    // impressão (o endereço) não anota nada, e uma impressão
+                    // que esta lista já tinha fica como estava.
+                    let impressao = servidor.chave.as_str();
+                    let e_impressao =
+                        seele_proto::codigo_do_servidor::CodigoDoServidor::da_impressao_hex(
+                            impressao,
+                        )
+                        .is_some();
+                    let sem_impressao = conhecidos
+                        .buscar(alvo)
+                        .is_some_and(|c| c.impressao.is_none());
+                    if e_impressao && sem_impressao {
+                        conhecidos.anotar_caminhos(alvo, &[], None, Some(impressao))?;
+                    }
                     let icone = Self::icone(servidor.icone.as_deref());
                     conhecidos.anotar_aparencia(alvo, Some(&servidor.nome), icone.as_deref())?;
                 }

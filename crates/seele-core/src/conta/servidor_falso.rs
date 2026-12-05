@@ -19,11 +19,14 @@ pub(crate) struct Pedido {
     pub(crate) corpo: String,
 }
 
+/// O status e o corpo que cada caminho responde.
+type Respostas = Arc<Mutex<HashMap<String, (u16, Vec<u8>)>>>;
+
 /// O serviço de mentira.
 #[derive(Clone)]
 pub(crate) struct ServidorFalso {
     pub(crate) url: String,
-    respostas: Arc<Mutex<HashMap<String, (u16, String)>>>,
+    respostas: Respostas,
     pedidos: Arc<Mutex<Vec<Pedido>>>,
 }
 
@@ -53,10 +56,16 @@ impl ServidorFalso {
 
     /// Responde `corpo` com `status` a `caminho` (de qualquer método).
     pub(crate) fn responder(&self, caminho: &str, status: u16, corpo: &str) {
+        self.responder_bytes(caminho, status, corpo.as_bytes());
+    }
+
+    /// Responde os bytes `corpo` (uma imagem, por exemplo) com `status` a
+    /// `caminho`, de qualquer método.
+    pub(crate) fn responder_bytes(&self, caminho: &str, status: u16, corpo: &[u8]) {
         self.respostas
             .lock()
             .expect("a tabela")
-            .insert(caminho.to_owned(), (status, corpo.to_owned()));
+            .insert(caminho.to_owned(), (status, corpo.to_vec()));
     }
 
     /// Os pedidos que chegaram, na ordem.
@@ -117,12 +126,13 @@ impl ServidorFalso {
             .expect("a tabela")
             .get(&caminho)
             .cloned()
-            .unwrap_or((404, r#"{"erro":"nao_encontrado"}"#.to_owned()));
-        let resposta = format!(
-            "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{corpo}",
+            .unwrap_or((404, br#"{"erro":"nao_encontrado"}"#.to_vec()));
+        let cabeca = format!(
+            "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
             corpo.len()
         );
-        conexao.write_all(resposta.as_bytes()).await?;
+        conexao.write_all(cabeca.as_bytes()).await?;
+        conexao.write_all(&corpo).await?;
         conexao.shutdown().await
     }
 }

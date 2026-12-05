@@ -135,6 +135,17 @@ impl Cliente {
         ))
     }
 
+    /// Um `GET` com a sessão que devolve os bytes como vieram (as imagens
+    /// da aparência real, [`super::aparencia_da_vps`]).
+    pub(crate) async fn pedir_bytes_com_sessao(
+        &self,
+        caminho: &str,
+        sessao: &str,
+    ) -> Result<Vec<u8>, ErroDaConta> {
+        self.pedir_bytes(reqwest::Method::GET, caminho, None, Some(sessao))
+            .await
+    }
+
     /// Um pedido JSON com a sessão, para as rotas da turma beta
     /// ([`super::beta`]).
     pub(crate) async fn pedir_json<T: DeserializeOwned>(
