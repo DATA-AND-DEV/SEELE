@@ -147,6 +147,46 @@ function lerATela() {
   await aba.click("#server-fechar");
   await aba.waitForTimeout(250);
 
+  // 1b. o foco na seção ABERTA, e o anel só com o teclado (2.0.7, revisão das
+  //     capturas: com CONTA aberta, o anel laranja ficava em MICROFONE E SOM).
+  const lerOFoco = () => aba.evaluate(() => ({
+    foco: document.activeElement?.id ?? null,
+    anel: document.activeElement?.matches(":focus-visible") ?? false,
+    atual: document.querySelector('.server-secao[aria-current="true"]')?.id ?? null,
+  }));
+  await aba.click("#botao-server-sessao");
+  await aba.waitForTimeout(400);
+  await aba.click("#secao-conta");
+  await aba.waitForTimeout(200);
+  await aba.click("#server-fechar");
+  await aba.waitForTimeout(250);
+  await aba.mouse.click(5, 5);
+  await aba.click("#botao-server-sessao");
+  await aba.waitForTimeout(600);
+  let foco = await lerOFoco();
+  confere("reaberta com o ponteiro, o foco vai para a seção aberta (CONTA), sem o anel do teclado",
+    foco.atual === "secao-conta" && foco.foco === "secao-conta" && !foco.anel, foco);
+  await aba.click("#server-fechar");
+  await aba.waitForTimeout(250);
+  await aba.focus("#botao-server-sessao");
+  await aba.keyboard.press("Tab");
+  await aba.keyboard.press("Shift+Tab");
+  await aba.keyboard.press("Enter");
+  await aba.waitForTimeout(600);
+  foco = await lerOFoco();
+  confere("aberta pelo teclado, o foco vai para a seção aberta, e com o anel",
+    foco.atual === "secao-conta" && foco.foco === "secao-conta" && foco.anel, foco);
+  // Entrar pela CONTA antes de a lista de aparelhos chegar não devolve o foco
+  // à primeira seção.
+  await aba.click("#server-fechar");
+  await aba.waitForTimeout(250);
+  await aba.evaluate(() => { abrirServer("tela-sessao"); abrirSecao("secao-audio"); });
+  await aba.waitForTimeout(600);
+  foco = await lerOFoco();
+  confere("aberta já numa seção, o foco fica nela", foco.atual === "secao-audio" && foco.foco === "secao-audio", foco);
+  await aba.click("#server-fechar");
+  await aba.waitForTimeout(250);
+
   // 2. o menu
   await aba.click("#menu-servidor-abrir");
   await aba.waitForTimeout(200);

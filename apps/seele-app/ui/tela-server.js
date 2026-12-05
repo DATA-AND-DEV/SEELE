@@ -943,7 +943,19 @@ async function abrirServer(origem, porta = origem === "tela-sessao" ? "pessoal" 
   } finally {
     abrindoOServer = false;
   }
-  abrirTela("tela-server");
+  // **O foco vai para a seção ABERTA** (2.0.7, revisão das capturas): o
+  // `data-foco` da camada é MICROFONE E SOM, a primeira da lista, e quem
+  // entrava por CONTA (ou clicava noutra seção antes de a lista de aparelhos
+  // chegar) via o anel em MICROFONE E SOM com CONTA aberta. O anel em si é só
+  // do teclado (`.server-secao:focus-visible`): aberta com o ponteiro, a
+  // seção recebe o foco sem anel.
+  const ativa = document.querySelector('.server-secao[aria-current="true"]');
+  if (focavel(ativa)) {
+    ativa.focus();
+    anunciar($("tela-server").dataset.anuncio ?? "");
+  } else {
+    abrirTela("tela-server");
+  }
 }
 
 /**
