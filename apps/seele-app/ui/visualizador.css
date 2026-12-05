@@ -1,0 +1,200 @@
+/*
+  O visualizador de imagens (`visualizador.js`), 2.0.5.
+
+  Uma camada por cima da janela inteira, sempre escura — no tema claro também:
+  uma foto se vê melhor sobre preto, e é o que todo visualizador faz. A barra
+  em cima (nome, tamanho, posição, zoom, COPIAR, SALVAR, X), a imagem no meio,
+  ajustada à área que sobra, e as setas nas bordas.
+
+  Abaixo do `#moderar` (z-index 80): a confirmação do SALVAR abre por cima.
+*/
+.visualizador {
+  position: fixed;
+  /* Abaixo da barra própria da janela (`--seele-barra-janela`: 32 px no app,
+     0 no navegador e no celular): ela leva o arrastar e, no Windows, os botões
+     de minimizar e fechar a janela, que a camada não pode tampar. */
+  inset: var(--seele-barra-janela, 0px) 0 0 0;
+  z-index: 75;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: rgb(6 6 8 / 0.97);
+  /* O osso dos tokens, fixo: um tema de servidor pode escurecer o
+     `--seele-osso`, e esta camada é escura em qualquer tema. */
+  color: rgb(241 240 244);
+  outline: none;
+  overscroll-behavior: contain;
+}
+
+.visualizador[hidden] { display: none; }
+
+/* A rolagem da página para enquanto a camada está aberta. */
+:root.com-visualizador body { overflow: hidden; }
+
+.visualizador-barra {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 56px;
+  padding: 8px 12px 8px 20px;
+  background: linear-gradient(rgb(0 0 0 / 0.55), rgb(0 0 0 / 0));
+  position: relative;
+  z-index: 2;
+}
+
+.visualizador-identidade {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.visualizador-nome {
+  font-family: var(--seele-ui);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.visualizador-detalhe {
+  font-family: var(--seele-ui);
+  font-size: 12px;
+  color: rgb(242 239 232 / 0.62);
+  font-variant-numeric: tabular-nums;
+}
+
+.visualizador-acoes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.visualizador-zoom {
+  display: flex;
+  align-items: center;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: var(--seele-raio);
+  overflow: hidden;
+}
+
+.visualizador-botao {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  font-family: var(--seele-ui);
+  font-size: 13px;
+  font-weight: 500;
+  color: inherit;
+  background: rgb(255 255 255 / 0.08);
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: var(--seele-raio);
+  cursor: pointer;
+}
+
+.visualizador-botao:hover { background: rgb(255 255 255 / 0.16); }
+.visualizador-botao:focus-visible { outline: 2px solid var(--seele-laranja-nerv); outline-offset: 2px; }
+.visualizador-botao[disabled] { opacity: 0.4; cursor: default; }
+.visualizador-botao .glifo { width: 16px; height: 16px; }
+
+.visualizador-zoom .visualizador-botao {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  min-width: 34px;
+  padding: 0 8px;
+}
+.visualizador-zoom .visualizador-botao:hover { background: rgb(255 255 255 / 0.12); }
+.visualizador-zoom .visualizador-escala {
+  min-width: 58px;
+  font-variant-numeric: tabular-nums;
+  border-inline: 1px solid rgb(255 255 255 / 0.14);
+}
+
+.visualizador-fechar { padding: 0; width: 40px; }
+
+/* O palco: a imagem centrada, ajustada ao que sobra. A escala e o
+   deslocamento vão no `transform` (escrito pelo JS, via CSSOM — a CSP desta
+   janela não deixa estilo em linha no HTML). */
+.visualizador-palco {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+  padding: 8px 72px 32px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.visualizador-imagem {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  transform-origin: center center;
+  cursor: zoom-in;
+  box-shadow: 0 8px 40px rgb(0 0 0 / 0.5);
+  /* Uma imagem com transparência ainda mostra a borda. */
+  background: rgb(255 255 255 / 0.02);
+}
+
+.visualizador[data-ampliada="sim"] .visualizador-imagem { cursor: grab; }
+.visualizador[data-ampliada="sim"] .visualizador-imagem:active { cursor: grabbing; }
+
+.visualizador-seta {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  z-index: 2;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.5);
+}
+.visualizador-seta .glifo { width: 20px; height: 20px; }
+.visualizador-anterior { left: 16px; }
+.visualizador-proxima { right: 16px; }
+.visualizador-seta[hidden] { display: none; }
+
+.visualizador-aviso {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  translate: -50% 0;
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: var(--seele-raio);
+  background: rgb(0 0 0 / 0.7);
+  font-family: var(--seele-ui);
+  font-size: 13px;
+  z-index: 2;
+}
+.visualizador-aviso:empty { display: none; }
+
+/* Estreito (o celular e a janela de 390): a barra perde as palavras dos botões
+   de zoom, e as setas encostam na borda. */
+@media (max-width: 600px) {
+  .visualizador-barra { padding: 6px 8px 6px 12px; gap: 8px; }
+  .visualizador-zoom { display: none; }
+  .visualizador-palco { padding: 4px 8px 24px; }
+  .visualizador-seta { width: 40px; height: 40px; }
+  .visualizador-anterior { left: 6px; }
+  .visualizador-proxima { right: 6px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .visualizador:not([hidden]) { animation: visualizador-entra 140ms ease-out; }
+}
+@keyframes visualizador-entra { from { opacity: 0; } to { opacity: 1; } }

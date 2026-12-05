@@ -245,6 +245,7 @@
 :where(:root[data-casca="celular"]) .anexo-salvar { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .anexo-previa { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .anexo-previa-fechar { font-size: calc(12px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .anexo-desenho { font-size: inherit; }
 :where(:root[data-casca="celular"]) .anexo-recusa { font-size: calc(var(--seele-t-rotulo) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .pessoas-conta { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .roster-sala { font-size: calc(11px * var(--cel-escala)); }
@@ -1093,6 +1094,12 @@
 :where(:root[data-casca="celular"]) .ficha-apelido { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .ficha-volume { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .pessoa-apresentada-estado > .pessoa-nome { font-size: calc(12px * var(--cel-escala)); }
+
+/* visualizador.css */
+:where(:root[data-casca="celular"]) .visualizador-nome { font-size: calc(14px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .visualizador-detalhe { font-size: calc(12px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .visualizador-botao { font-size: calc(13px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .visualizador-aviso { font-size: calc(13px * var(--cel-escala)); }
 
 /* navegacao-2.css */
 :where(:root[data-casca="celular"]) .camada-adicionar .adicionar-titulo { font-size: calc(18px * var(--cel-escala)); }

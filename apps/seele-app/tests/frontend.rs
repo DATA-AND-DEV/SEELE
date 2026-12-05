@@ -10228,10 +10228,19 @@ fn the_reason_a_picture_was_not_drawn_is_written_where_it_can_be_seen() {
         "a preview that produced no picture writes no sentence into the block: \
          {desenho}"
     );
+    // Since 2.0.5 the whole card is redrawn (`desenharMensagens`), because an
+    // open picture changes the card's shape — the figure on top, OCULTAR beside
+    // SALVAR — and that shape belongs to `blocoDeAnexo`, which `desenhoDaPrevia`
+    // above still feeds.
     let ver = js_function(&read("ui/tela-sessao.js"), "async function verPrevia(");
     assert!(
-        ver.contains("replaceWith(") || ver.contains("append("),
+        ver.contains("replaceWith(") || ver.contains("append(") || ver.contains("desenharMensagens()"),
         "the drawing is never put into the page: {ver}"
+    );
+    let bloco = js_function(&read("ui/tela-sessao.js"), "function blocoDeAnexo(");
+    assert!(
+        bloco.contains("desenhoDaPrevia("),
+        "the card no longer draws the preview, so redrawing it shows nothing: {bloco}"
     );
 
     // And the region it lands in is not one of the clipped ones. Read as a

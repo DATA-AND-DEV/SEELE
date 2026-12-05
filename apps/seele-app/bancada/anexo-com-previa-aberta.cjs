@@ -30,7 +30,10 @@ const assert = require("node:assert/strict");
 
 const root = path.resolve(__dirname, "../../..");
 const { servir, respostas, retrato } = require(path.join(root, "apps/seele-app/bancada/telas.cjs"));
-const chromium = require("./playwright.cjs").chromium();
+const pw = require("./playwright.cjs");
+// Os dois motores das janelas do app: o WebView2 do Windows (Chromium) e o
+// WKWebView do Mac (WebKit). O defeito da 2.0.5 foi visto no Windows.
+const MOTORES = [["chromium", pw.chromium()], ["webkit", pw.webkit()]];
 
 const agora = Math.floor(Date.now() / 1000);
 const MB = 1048576;
@@ -97,7 +100,8 @@ const arredondar = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "num
 (async () => {
   const server = servir();
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
-  const browser = await chromium.launch({ headless: true });
+  for (const [motor, tipo] of MOTORES) {
+  const browser = await tipo.launch({ headless: true });
   try {
     for (const [largura, altura] of [[1600, 917], [900, 1600], [760, 560]]) {
       const page = await browser.newPage({ viewport: { width: largura, height: altura } });
@@ -148,7 +152,7 @@ const arredondar = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "num
       await page.evaluate(() => sincronizarMensagens(99));
       await page.waitForFunction((n) => document.querySelectorAll("#lista-mensagens .anexo").length === n, ANEXOS.length);
 
-      const onde = `${largura}×${altura}`;
+      const onde = `${motor} ${largura}×${altura}`;
       // Fechado, o cartão do relato: é contra ele que «a mesma fileira» se mede.
       const fechado = await page.evaluate(medir, 11);
       assert.equal(fechado.previa, 1, `${onde}: a cena não ofereceu a PRÉVIA: ${arredondar(fechado)}`);
@@ -167,36 +171,61 @@ const arredondar = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "num
       await page.evaluate(() => desenharMensagens());
       if (process.env.SEELE_PREVIEW_DIR) {
         await page.evaluate(() => document.querySelector(`[data-anexo-estado="11"]`).closest("li").scrollIntoView({ block: "start" }));
-        await page.screenshot({ path: path.join(process.env.SEELE_PREVIEW_DIR, `anexo-com-previa-${largura}x${altura}.png`) });
+        await page.screenshot({ path: path.join(process.env.SEELE_PREVIEW_DIR, `anexo-com-previa-${motor}-${largura}x${altura}.png`) });
       }
 
       for (const anexo of ANEXOS) {
         const visto = await page.evaluate(medir, anexo.id);
         const qual = `${onde}, «${anexo.nome.slice(0, 28)}»`;
         const dito = arredondar(visto);
-        const embaixo = visto.figura ?? visto.recusa;
-        assert.ok(embaixo, `${qual}: a prévia não abriu: ${dito}`);
+        assert.ok(visto.figura ?? visto.recusa, `${qual}: a prévia não abriu: ${dito}`);
 
-        // O nome: deitado. O do relato cabe inteiro numa linha; o comprido
-        // pode quebrar ou cortar, e nunca letra a letra.
+        // O nome: deitado e numa linha (com a figura, cortado com «…» no que
+        // sobrar; nunca letra a letra), e nunca mais estreito que 120 px.
         assert.ok(visto.nome.width >= 120 || visto.nome.width >= visto.natural - 1,
           `${qual}: com a prévia aberta o nome do arquivo ficou com ${Math.round(visto.nome.width)} px de largura (o texto pede ${Math.round(visto.natural)}): ${dito}`);
-        if (visto.natural <= 300) {
+        if (visto.natural <= 300 || visto.figura) {
           assert.equal(visto.linhasDoNome, 1, `${qual}: com a prévia aberta o nome do arquivo quebrou em ${visto.linhasDoNome} linhas: ${dito}`);
         }
         assert.equal(visto.linhasDoTamanho, 1, `${qual}: o tamanho («${visto.textoDoTamanho}») quebrou em ${visto.linhasDoTamanho} linhas: ${dito}`);
 
-        // A fileira: o SALVAR ao lado do nome, e a figura embaixo dos dois.
-        const fundoDaFileira = Math.max(visto.nome.bottom, visto.tamanho.bottom, visto.salvar.bottom);
+        // A fileira da legenda: o SALVAR à direita do nome, na mesma altura.
         assert.ok(visto.salvar.left >= visto.nome.right - 1, `${qual}: o SALVAR não está à direita do nome: ${dito}`);
         assert.ok(visto.salvar.top < visto.tamanho.bottom && visto.salvar.bottom > visto.nome.top,
           `${qual}: o SALVAR saiu da fileira do nome: ${dito}`);
-        assert.ok(embaixo.top >= fundoDaFileira - 1, `${qual}: a prévia não está embaixo da fileira do nome, do tamanho e do SALVAR: ${dito}`);
-        assert.ok(Math.abs(embaixo.width - visto.miolo) <= 1, `${qual}: a prévia não ocupa a largura do cartão (${Math.round(embaixo.width)} de ${Math.round(visto.miolo)} px): ${dito}`);
-        if (visto.imagem && anexo.imagem[0] >= 1280) {
-          assert.ok(visto.imagem.width >= visto.miolo - 3, `${qual}: a imagem deitada não ocupa a largura do cartão (${Math.round(visto.imagem.width)} de ${Math.round(visto.miolo)} px): ${dito}`);
+
+        if (visto.figura) {
+          // **A figura em cima, a legenda embaixo, nada por cima da figura.**
+          const topoDaLegenda = Math.min(visto.nome.top, visto.salvar.top, visto.fechar.top);
+          assert.ok(visto.figura.bottom <= topoDaLegenda + 1, `${qual}: a figura não está acima do nome e dos botões: ${dito}`);
+          // O OCULTAR é par do SALVAR: à direita dele, na mesma fileira, e
+          // fora da figura (era o FECHAR que flutuava sobre ela).
+          assert.ok(visto.fechar.left >= visto.salvar.right - 1 && Math.abs(visto.fechar.top - visto.salvar.top) <= 1,
+            `${qual}: o OCULTAR não está ao lado do SALVAR: ${dito}`);
+          assert.ok(visto.fechar.top >= visto.figura.bottom - 1, `${qual}: o OCULTAR está por cima da figura: ${dito}`);
+          // A moldura ocupa a largura do cartão (menos o respiro de 6 px).
+          assert.ok(visto.figura.width >= visto.cartao.width - 16, `${qual}: a figura não ocupa o cartão (${Math.round(visto.figura.width)} de ${Math.round(visto.cartao.width)} px): ${dito}`);
+          // A imagem na proporção dela, sem passar do teto de altura nem
+          // ampliar uma imagem pequena.
+          const [lw, lh] = anexo.imagem;
+          const razao = visto.imagem.width / visto.imagem.height;
+          assert.ok(Math.abs(razao - lw / lh) / (lw / lh) < 0.03, `${qual}: a imagem saiu da proporção (${razao.toFixed(3)} contra ${(lw / lh).toFixed(3)}): ${dito}`);
+          assert.ok(visto.imagem.height <= 361, `${qual}: a imagem passou do teto de altura: ${dito}`);
+          assert.ok(visto.imagem.width <= lw + 0.5, `${qual}: a imagem foi ampliada além do tamanho natural: ${dito}`);
+          if (lw >= 1280) {
+            assert.ok(visto.imagem.width >= visto.figura.width - 3, `${qual}: a imagem deitada não ocupa a moldura (${Math.round(visto.imagem.width)} de ${Math.round(visto.figura.width)} px): ${dito}`);
+          }
+          // **Quem dá a largura é a imagem**: o cartão não é mais largo que
+          // ela (com o respiro), a não ser pelo piso da legenda.
+          const piso = Math.min(340, visto.conversa.width);
+          assert.ok(visto.cartao.width <= Math.max(piso, visto.imagem.width + 24) + 1,
+            `${qual}: o cartão (${Math.round(visto.cartao.width)} px) é mais largo que a imagem (${Math.round(visto.imagem.width)} px) pede: ${dito}`);
+        } else {
+          // A recusa continua embaixo da fileira, na largura do cartão.
+          const fundoDaFileira = Math.max(visto.nome.bottom, visto.tamanho.bottom, visto.salvar.bottom);
+          assert.ok(visto.recusa.top >= fundoDaFileira - 1, `${qual}: a recusa não está embaixo da fileira do nome: ${dito}`);
+          assert.ok(Math.abs(visto.recusa.width - visto.miolo) <= 1, `${qual}: a recusa não ocupa a largura do cartão: ${dito}`);
         }
-        if (visto.imagem) assert.ok(visto.imagem.height <= 322, `${qual}: a imagem passou do teto de altura: ${dito}`);
 
         // Nada sai do cartão, e o cartão não sai da conversa.
         assert.deepEqual(visto.fora, [], `${qual}: há partes do cartão para fora dele: ${dito}`);
@@ -206,17 +235,18 @@ const arredondar = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "num
 
       // O cartão do relato, em números, para o relatório.
       const aberto = await page.evaluate(medir, 11);
-      assert.ok(Math.abs(aberto.nome.width - fechado.nome.width) <= 1 || aberto.nome.width >= aberto.natural - 1,
+      assert.ok(aberto.nome.width >= aberto.natural - 1,
         `${onde}: o nome ficou mais estreito com a prévia aberta (${Math.round(fechado.nome.width)} → ${Math.round(aberto.nome.width)} px)`);
       assert.deepEqual(erros, [], `${onde}: a página lançou: ${erros.join(" | ")}`);
-      console.log(`${onde}: cartão de ${Math.round(aberto.cartao.width)} px, nome em ${aberto.linhasDoNome} linha de ${Math.round(aberto.nome.width)} px, «${aberto.textoDoTamanho}» em ${aberto.linhasDoTamanho}, imagem de ${Math.round(aberto.imagem.width)}×${Math.round(aberto.imagem.height)} embaixo`);
+      console.log(`${onde}: cartão de ${Math.round(aberto.cartao.width)} px, nome em ${aberto.linhasDoNome} linha de ${Math.round(aberto.nome.width)} px, «${aberto.textoDoTamanho}» em ${aberto.linhasDoTamanho}, imagem de ${Math.round(aberto.imagem.width)}×${Math.round(aberto.imagem.height)} em cima`);
       await page.close();
     }
-    console.log("anexo com prévia aberta: ok");
   } finally {
     await browser.close();
-    server.close();
   }
+  }
+  console.log("anexo com prévia aberta: ok");
+  server.close();
 })().catch((erro) => {
   console.error(erro);
   process.exit(1);
