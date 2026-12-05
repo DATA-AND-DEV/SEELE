@@ -32,6 +32,15 @@
 //!   **apaga** do cofre as que o item novo deixou de usar, depois de gravado.
 //!   O perfil que chegou volta para a casca ([`Sincronizou::perfil_completo`]),
 //!   que o aplica ao perfil padrão.
+//! - **O Cloudflare da pessoa** (desde a 2.0.6, [`Cloudflare`]): a chave TURN
+//!   do relay, o app do SFU da nuvem, os aceites e o teto, de
+//!   [`crate::relay_cloudflare::RelayCloudflare`], quando a casca o dá
+//!   ([`FontesDaLinha::com_cloudflare`]). O que chega da conta passa a ser o
+//!   desta máquina (num aparelho que acabou de entrar, o da conta vence o que
+//!   ele tinha); apagado na conta, a chave e o app saem daqui; apagados aqui
+//!   (os dois), viram marca de apagado e saem das outras máquinas. Sair da
+//!   conta não mexe nele: a casca pergunta se fica só nesta máquina ou sai
+//!   daqui ([`crate::relay_cloudflare::RelayCloudflare::esquecer_chaves`]).
 //! - Preferências: nenhuma nesta entrega. As que fazem sentido entre aparelhos
 //!   (tema, idioma) ainda moram na webview, não no núcleo.
 //!
@@ -45,17 +54,19 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use base64::Engine as _;
 use serde::Serialize;
 
 use seele_conta::listas::{
-    Amigo, ChaveDasListas, Conteudo, Lista, Perfil, PerfilCompleto, Servidor,
+    Amigo, ChaveDasListas, Cloudflare, Conteudo, Lista, Perfil, PerfilCompleto, Servidor,
 };
 
 use crate::agenda::Agenda;
 use crate::conhecidos::Conhecidos;
+use crate::relay_cloudflare::RelayCloudflare;
 use crate::Codigo;
 
 /// O que este aparelho tem, e onde aplicar o que vem da conta.
@@ -136,6 +147,12 @@ pub trait FontesLocais {
         let _ = (sha256, bytes);
         Ok(())
     }
+
+    /// A configuração do Cloudflare desta máquina mudou pela conta (chegou,
+    /// trocou ou foi apagada): a casca avisa a tela.
+    fn cloudflare_mudou(&self) -> bool {
+        false
+    }
 }
 
 /// O que uma rodada fez.
@@ -157,6 +174,9 @@ pub struct Sincronizou {
     /// O perfil inteiro daqui não subiu nesta rodada (o código da falha: uma
     /// imagem que não coube na cota, ou que sumiu do disco). O resto subiu.
     pub perfil_falhou: Option<String>,
+    /// A configuração do Cloudflare desta máquina mudou pela conta (chegou,
+    /// trocou ou foi apagada): a casca avisa a tela. Nunca leva a chave.
+    pub cloudflare: bool,
 }
 
 /// O perfil inteiro como ele vai para a conta: cada imagem com o id dela no
@@ -280,6 +300,10 @@ pub struct FontesDaLinha {
     /// aparelho nunca salvou um) e a pasta das imagens por sha256.
     perfil_completo: Option<(Option<PerfilCompleto>, PathBuf)>,
     perfil_completo_que_chegou: Option<PerfilCompleto>,
+    /// O relay da Cloudflare deste app, se a configuração dele entra nas
+    /// rodadas.
+    cloudflare: Option<Arc<RelayCloudflare>>,
+    cloudflare_mudou: bool,
 }
 
 impl FontesDaLinha {
@@ -296,7 +320,19 @@ impl FontesDaLinha {
             perfil_que_chegou: None,
             perfil_completo: None,
             perfil_completo_que_chegou: None,
+            cloudflare: None,
+            cloudflare_mudou: false,
         }
+    }
+
+    /// A configuração do Cloudflare entra nas rodadas: `relay` é **a**
+    /// instância do app (a mesma da tela e das ligações, para a configuração
+    /// que chega valer na hora). Sem isto, o item do Cloudflare da conta não
+    /// é aplicado aqui nem apagado por faltar aqui.
+    #[must_use]
+    pub fn com_cloudflare(mut self, relay: Arc<RelayCloudflare>) -> Self {
+        self.cloudflare = Some(relay);
+        self
     }
 
     /// O perfil inteiro entra nas rodadas: `perfil` é o deste aparelho
@@ -365,6 +401,19 @@ impl FontesDaLinha {
         }
     }
 
+    /// A configuração do Cloudflare que chegou (ou saiu) da conta vira a
+    /// desta máquina.
+    fn aplicar_cloudflare(&mut self, da_conta: Option<&Cloudflare>) -> Result<()> {
+        let Some(relay) = &self.cloudflare else {
+            return Ok(());
+        };
+        relay
+            .aplicar_da_conta(da_conta)
+            .context("a configuração do Cloudflare da conta não gravou")?;
+        self.cloudflare_mudou = true;
+        Ok(())
+    }
+
     fn icone(texto: Option<&str>) -> Option<Vec<u8>> {
         let dados = texto?.split_once("base64,")?.1;
         base64::engine::general_purpose::STANDARD.decode(dados).ok()
@@ -396,6 +445,9 @@ impl FontesLocais for FontesDaLinha {
         if let Some((Some(perfil), _)) = &self.perfil_completo {
             itens.push(Conteudo::PerfilCompleto(perfil.clone()));
         }
+        if let Some(cloudflare) = self.cloudflare.as_ref().and_then(|r| r.para_a_conta()) {
+            itens.push(Conteudo::Cloudflare(cloudflare));
+        }
         Ok(itens)
     }
 
@@ -408,6 +460,7 @@ impl FontesLocais for FontesDaLinha {
             },
             Conteudo::Perfil(_) => self.perfil.is_some(),
             Conteudo::PerfilCompleto(_) => self.perfil_completo.is_some(),
+            Conteudo::Cloudflare(_) => self.cloudflare.is_some(),
             Conteudo::Preferencia(_) | Conteudo::Desconhecido => false,
         }
     }
@@ -428,6 +481,7 @@ impl FontesLocais for FontesDaLinha {
                     hospedado_em: None,
                     ..
                 }) => conhecidos.esquecer(alvo)?,
+                Conteudo::Cloudflare(_) => self.aplicar_cloudflare(None)?,
                 _ => {}
             }
         }
@@ -467,6 +521,7 @@ impl FontesLocais for FontesDaLinha {
                     }
                     self.perfil_completo_que_chegou = Some(perfil.clone());
                 }
+                Conteudo::Cloudflare(cloudflare) => self.aplicar_cloudflare(Some(cloudflare))?,
                 _ => {}
             }
         }
@@ -513,6 +568,10 @@ impl FontesLocais for FontesDaLinha {
 
     fn perfil_completo_que_chegou(&self) -> Option<PerfilCompleto> {
         self.perfil_completo_que_chegou.clone()
+    }
+
+    fn cloudflare_mudou(&self) -> bool {
+        self.cloudflare_mudou
     }
 
     fn tem_imagem(&self, sha256: &str) -> bool {
