@@ -1063,6 +1063,11 @@ mod testes {
         assert!(estado.configurado);
         assert!(!estado.aceito, "o aceite retirado noutra máquina sai daqui");
         assert_eq!(estado.teto_gb, 1);
+        assert_eq!(
+            relay.para_a_conta().unwrap().teto_gb,
+            Some(1),
+            "o teto fora dos limites ficou guardado como veio"
+        );
         assert!(relay.estado_da_nuvem().configurado);
 
         relay.aceitar(true).unwrap();
