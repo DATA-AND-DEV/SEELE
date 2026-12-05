@@ -1553,4 +1553,36 @@ mod a_parada_da_minha_tela {
         parada.esquecer();
         assert_eq!(parada.de(ScreenId(9)), None);
     }
+
+    /// **O mesmo anúncio duas vezes é uma tela só.** O servidor repete o
+    /// `ScreenShareStarted` de propósito: a sessão que acaba de abrir assina o
+    /// barramento antes de varrer as telas no ar, e uma transmissão que comece
+    /// entre as duas chega pelos dois caminhos (`seele-server`, `session.rs`;
+    /// visto na bateria da 2.0.7). O retrato que as duas cascas desenham tem de
+    /// listar uma transmissão, com a contagem de quem assiste preservada.
+    #[test]
+    fn o_anuncio_repetido_e_uma_transmissao_so_no_retrato() {
+        let mut room = sala();
+        room.apply(&ServerMessage::ScreenViewers {
+            tela: ScreenId(11),
+            quantos: 2,
+        });
+        room.apply(&ServerMessage::ScreenShareStarted {
+            voice_room: VoiceRoomId(1),
+            person: PersonId(3),
+            screen: ScreenId(11),
+        });
+        let foto = foto_da_sala(&room, Some(ScreenId(11)), None);
+        let listadas: Vec<(u32, u64, u32)> = foto
+            .transmissoes
+            .iter()
+            .map(|t| (t.tela, t.de, t.espectadores))
+            .collect();
+        assert_eq!(
+            listadas,
+            vec![(9, 7, 0), (11, 3, 2)],
+            "o anúncio repetido virou outra transmissão, ou zerou quem assistia"
+        );
+        assert_eq!(foto.tela.map(|t| (t.tela, t.espectadores)), Some((11, 2)));
+    }
 }
