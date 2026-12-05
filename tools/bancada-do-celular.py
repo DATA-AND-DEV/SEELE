@@ -3204,9 +3204,10 @@ INICIAIS_NA_CAIXA = """() => {
     return vistos;
 }"""
 
-# A 1, o celular-texto.css não muda nada: com ele ligado e desligado, todo nó da
-# página tem o mesmo tamanho de letra. O arquivo só declara tamanho de letra,
-# então o mesmo tamanho em todo nó é o mesmo pixel.
+# A 1, o celular-texto.css não muda nada além do piso: com ele ligado e
+# desligado, todo nó da página tem o mesmo tamanho de letra, ou 12 px onde o
+# desktop tinha menos (o piso do celular, design-celular D29). O arquivo só
+# declara tamanho de letra, então o mesmo tamanho em todo nó é o mesmo pixel.
 A_UM_IGUAL = """() => {
     const folha = document.querySelector('link[href="celular-texto.css"]');
     if (!folha?.sheet) return ['a página não carrega o celular-texto.css'];
@@ -3222,7 +3223,8 @@ A_UM_IGUAL = """() => {
     const desligado = nos.map((e) => getComputedStyle(e).fontSize);
     folha.sheet.disabled = false;
     const nome = (e) => e.id ? '#' + e.id : e.tagName.toLowerCase() + [...e.classList].map((c) => '.' + c).join('');
-    return nos.flatMap((e, i) => ligado[i] === desligado[i] ? [] : [`${nome(e)}: ${desligado[i]} sem ele, ${ligado[i]} com ele`]);
+    const esperado = (px) => (parseFloat(px) > 0 && parseFloat(px) < 12 ? '12px' : px);
+    return nos.flatMap((e, i) => ligado[i] === desligado[i] || ligado[i] === esperado(desligado[i]) ? [] : [`${nome(e)}: ${desligado[i]} sem ele, ${ligado[i]} com ele`]);
 }"""
 
 
