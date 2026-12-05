@@ -28,8 +28,8 @@ use tokio::net::TcpListener;
 
 use crate::http::{corpo_json, Pedido, Resposta};
 use crate::ordens::{
-    Carga, EstadoNoHost, IdDoServidor, Ordem, Registro, RespostaDoAgente, ServidorNoHost,
-    TETO_DA_ORDEM_DO_DONO, TETO_DO_ROTULO,
+    BytesDaImagem, Carga, EstadoNoHost, IdDoServidor, Ordem, Registro, RespostaDoAgente,
+    ResumoDaAparencia, ServidorNoHost, TETO_DA_ORDEM_DO_DONO, TETO_DO_ROTULO,
 };
 use crate::tls::{self, Alfinete, Identidade};
 use executor::{Criacao, Executor};
@@ -140,6 +140,16 @@ pub struct Agente<E: Executor> {
     /// O relógio da banda e do tráfego do mês: o do sistema, ou um de teste
     /// ([`Agente::usar_relogio`]).
     relogio: Mutex<Option<crate::controlador::Relogio>>,
+    /// A aparência lida de cada servidor e o carimbo do banco de quando foi
+    /// lida: o `seeled aparencia` só roda de novo quando o banco muda.
+    aparencias: Mutex<std::collections::HashMap<IdDoServidor, AparenciaLida>>,
+}
+
+/// A aparência de um servidor, como foi lida da última vez.
+#[derive(Debug, Clone)]
+struct AparenciaLida {
+    carimbo: Option<std::time::SystemTime>,
+    resumo: Option<ResumoDaAparencia>,
 }
 
 impl<E: Executor> std::fmt::Debug for Agente<E> {
@@ -196,6 +206,7 @@ impl<E: Executor> Agente<E> {
             executor,
             estado: Mutex::new(estado),
             relogio: Mutex::new(None),
+            aparencias: Mutex::new(std::collections::HashMap::new()),
         }))
     }
 
@@ -302,11 +313,78 @@ impl<E: Executor> Agente<E> {
                 s.trafego_do_mes = do_mes;
             }
         }
-        let lista = e.servidores.values().cloned().collect();
+        let mut lista: Vec<ServidorNoHost> = e.servidores.values().cloned().collect();
         if let Err(erro) = self.gravar(&e) {
             eprintln!("seele-frota-agente: o estado não foi gravado: {erro}");
         }
+        drop(e);
+        // A aparência depois de soltar o estado: o `seeled aparencia` não
+        // segura as ordens.
+        for s in &mut lista {
+            s.aparencia = self.aparencia_de(&s.id);
+        }
         lista
+    }
+
+    /// A aparência de um servidor: a lida da última vez, se o banco não mudou
+    /// desde então; senão, o `seeled aparencia --json` de novo. Se a leitura
+    /// falha, fica a anterior.
+    fn aparencia_de(&self, id: &IdDoServidor) -> Option<ResumoDaAparencia> {
+        let carimbo = self.executor.carimbo_do_banco(id);
+        let anterior = self
+            .aparencias
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(id)
+            .cloned();
+        if let Some(lida) = &anterior {
+            if carimbo.is_some() && lida.carimbo == carimbo {
+                return lida.resumo.clone();
+            }
+        }
+        match self.executor.aparencia(id) {
+            Ok(resumo) => {
+                self.aparencias
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(
+                        id.clone(),
+                        AparenciaLida {
+                            carimbo,
+                            resumo: resumo.clone(),
+                        },
+                    );
+                resumo
+            }
+            Err(erro) => {
+                eprintln!("seele-frota-agente: a aparência de {id} não se leu: {erro}");
+                anterior.and_then(|lida| lida.resumo)
+            }
+        }
+    }
+
+    /// Os bytes de uma imagem atual da aparência de `id`. Bloqueia (roda o
+    /// `seeled`): chame fora do executor assíncrono.
+    ///
+    /// # Errors
+    ///
+    /// A recusa, já como resposta HTTP: 404 `servidor_nao_existe` ou
+    /// `imagem_nao_encontrada`.
+    pub fn imagem(&self, id: &IdDoServidor, sha256: &str) -> Result<BytesDaImagem, Resposta> {
+        if !self.estado().servidores.contains_key(id) {
+            return Err(Resposta::erro(404, "servidor_nao_existe"));
+        }
+        if !crate::ordens::e_sha256(sha256) {
+            return Err(Resposta::erro(404, "imagem_nao_encontrada"));
+        }
+        match self.executor.imagem_da_aparencia(id, sha256) {
+            Ok(Some(imagem)) => Ok(imagem),
+            Ok(None) => Err(Resposta::erro(404, "imagem_nao_encontrada")),
+            Err(erro) => {
+                eprintln!("seele-frota-agente: a imagem {sha256} de {id} não se leu: {erro}");
+                Err(Resposta::erro(404, "imagem_nao_encontrada"))
+            }
+        }
     }
 
     /// Cumpre uma ordem. Bloqueia (o executor roda programas): chame fora do
@@ -382,6 +460,7 @@ impl<E: Executor> Agente<E> {
                         estado: EstadoNoHost::NoAr,
                         trafego_do_mes: 0,
                         teto_da_tela: false,
+                        aparencia: None,
                     },
                 );
                 RespostaDoAgente::Criado {
@@ -477,6 +556,26 @@ impl<E: Executor> Agente<E> {
                 let agente = Arc::clone(&self);
                 match tokio::task::spawn_blocking(move || agente.cumprir(ordem)).await {
                     Ok(Ok(r)) => Resposta::json(200, json!(r)),
+                    Ok(Err(r)) => r,
+                    Err(_) => Resposta::erro(500, "interno"),
+                }
+            }
+            ("GET", caminho) if caminho.starts_with("/v1/servidores/") => {
+                // `/v1/servidores/{id}/imagem/{sha256}`.
+                let partes: Vec<&str> = caminho
+                    .trim_start_matches("/v1/servidores/")
+                    .split('/')
+                    .collect();
+                let [id, "imagem", sha256] = partes.as_slice() else {
+                    return Resposta::erro(404, "rota_desconhecida");
+                };
+                let Some(id) = IdDoServidor::novo(id) else {
+                    return Resposta::erro(404, "servidor_nao_existe");
+                };
+                let sha256 = (*sha256).to_owned();
+                let agente = Arc::clone(&self);
+                match tokio::task::spawn_blocking(move || agente.imagem(&id, &sha256)).await {
+                    Ok(Ok(imagem)) => Resposta::json(200, json!(imagem)),
                     Ok(Err(r)) => r,
                     Err(_) => Resposta::erro(500, "interno"),
                 }

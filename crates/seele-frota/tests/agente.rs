@@ -1,7 +1,12 @@
 //! O agente de ponta a ponta: o HTTPS mútuo de verdade em `127.0.0.1`, o
 //! registro com a ficha, as ordens e as recusas. O executor é o de mentira:
 //! nenhum `systemctl` roda aqui.
-#![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    missing_docs
+)]
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -338,4 +343,122 @@ async fn so_o_controlador_entra_e_so_o_agente_responde() {
     let outro = Identidade::gerar("outro-agente").unwrap().alfinete();
     let cliente = ClienteDoAgente::fixado(&m.controlador, m.endereco, outro).unwrap();
     assert_eq!(cliente.carga().await.unwrap_err(), ErroDoAgente::SemConexao);
+}
+
+fn resumo(
+    nome: &str,
+    icone: &[u8],
+    banner: Option<&[u8]>,
+) -> seele_frota::ordens::ResumoDaAparencia {
+    use seele_frota::ordens::{ImagemDaAparencia, ResumoDaAparencia};
+    use sha2::Digest as _;
+    let descrever = |tipo: &str, bytes: &[u8]| ImagemDaAparencia {
+        sha256: seele_frota::tls::hex(&sha2::Sha256::digest(bytes)),
+        tipo: tipo.into(),
+        bytes: bytes.len() as u64,
+    };
+    ResumoDaAparencia {
+        nome: nome.into(),
+        icone: Some(descrever("image/png", icone)),
+        icone_animado: None,
+        banner: banner.map(|b| descrever("image/gif", b)),
+        ultima_ordem: None,
+    }
+}
+
+#[tokio::test]
+async fn a_aparencia_vai_na_lista_e_as_imagens_so_pelo_hash_atual() {
+    let m = montar(8400..=8999).await;
+    let alfinete = ClienteDoAgente::registrar(&m.controlador, m.endereco, &FICHA)
+        .await
+        .unwrap();
+    let cliente = ClienteDoAgente::fixado(&m.controlador, m.endereco, alfinete).unwrap();
+    let id = IdDoServidor::sortear().unwrap();
+    cliente
+        .ordem(&Ordem::Criar {
+            id: id.clone(),
+            dono: dono(),
+            ip_publico: "203.0.113.7".parse().unwrap(),
+            anexos_teto: 5 << 30,
+            rotulo: "Casa".into(),
+            linha: None,
+            porta: PortaDoServidor::Portao,
+        })
+        .await
+        .unwrap();
+    // Antes de o seeled dizer qualquer coisa: sem aparência.
+    assert_eq!(cliente.servidores().await.unwrap()[0].aparencia, None);
+    let icone = b"\x89PNG icone".to_vec();
+    let banner = b"GIF89a banner".to_vec();
+    let r = resumo("Casa da Ana", &icone, Some(&banner));
+    m.executor.definir_aparencia(
+        &id,
+        r.clone(),
+        &[("image/png", &icone), ("image/gif", &banner)],
+    );
+    assert_eq!(
+        cliente.servidores().await.unwrap()[0].aparencia,
+        Some(r.clone())
+    );
+    // Os bytes, pelo hash, conferidos.
+    let sha_do_banner = r.banner.as_ref().unwrap().sha256.clone();
+    let (tipo, bytes) = cliente.imagem(&id, &sha_do_banner).await.unwrap();
+    assert_eq!((tipo.as_str(), bytes), ("image/gif", banner.clone()));
+    // Hash que não é de imagem atual, hash torto, servidor que não existe.
+    let recusa = cliente.imagem(&id, &"ab".repeat(32)).await.unwrap_err();
+    assert!(
+        matches!(&recusa, ErroDoAgente::Recusou { status: 404, erro } if erro == "imagem_nao_encontrada"),
+        "{recusa:?}"
+    );
+    assert_eq!(
+        cliente.imagem(&id, "../../etc/passwd").await.unwrap_err(),
+        ErroDoAgente::RespostaTorta,
+        "o cliente nem pede um hash torto"
+    );
+    let outro = IdDoServidor::sortear().unwrap();
+    let recusa = cliente.imagem(&outro, &sha_do_banner).await.unwrap_err();
+    assert!(
+        matches!(&recusa, ErroDoAgente::Recusou { status: 404, erro } if erro == "servidor_nao_existe"),
+        "{recusa:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_aparencia_so_e_relida_quando_o_banco_muda() {
+    use std::sync::atomic::Ordering;
+    let m = montar(8400..=8999).await;
+    let alfinete = ClienteDoAgente::registrar(&m.controlador, m.endereco, &FICHA)
+        .await
+        .unwrap();
+    let cliente = ClienteDoAgente::fixado(&m.controlador, m.endereco, alfinete).unwrap();
+    let id = IdDoServidor::sortear().unwrap();
+    cliente
+        .ordem(&Ordem::Criar {
+            id: id.clone(),
+            dono: dono(),
+            ip_publico: "203.0.113.7".parse().unwrap(),
+            anexos_teto: 5 << 30,
+            rotulo: "Casa".into(),
+            linha: None,
+            porta: PortaDoServidor::Portao,
+        })
+        .await
+        .unwrap();
+    let r = resumo("Casa", b"\x89PNG", None);
+    m.executor
+        .definir_aparencia(&id, r.clone(), &[("image/png", b"\x89PNG")]);
+    let t0 = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1000);
+    *m.executor.carimbo.lock().unwrap() = Some(t0);
+    let leituras = || m.executor.leituras_da_aparencia.load(Ordering::Relaxed);
+    cliente.servidores().await.unwrap();
+    cliente.servidores().await.unwrap();
+    cliente.servidores().await.unwrap();
+    assert_eq!(leituras(), 1, "o banco não mudou: uma leitura só");
+    // O banco mudou: relê, e a lista traz o novo.
+    let novo = resumo("Casa Nova", b"\x89PNG", None);
+    m.executor
+        .definir_aparencia(&id, novo.clone(), &[("image/png", b"\x89PNG")]);
+    *m.executor.carimbo.lock().unwrap() = Some(t0 + std::time::Duration::from_secs(1));
+    assert_eq!(cliente.servidores().await.unwrap()[0].aparencia, Some(novo));
+    assert_eq!(leituras(), 2);
 }

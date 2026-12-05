@@ -144,6 +144,42 @@ impl ClienteDoAgente {
             .await
     }
 
+    /// Os bytes de uma imagem atual da aparência de `id`, conferidos contra
+    /// o hash.
+    ///
+    /// # Errors
+    ///
+    /// O [`ErroDoAgente`] da conversa; [`ErroDoAgente::RespostaTorta`] se o
+    /// hash não bate ou o tipo não é de imagem.
+    pub async fn imagem(
+        &self,
+        id: &crate::ordens::IdDoServidor,
+        sha256: &str,
+    ) -> Result<(String, Vec<u8>), ErroDoAgente> {
+        use base64::Engine as _;
+        use sha2::{Digest as _, Sha256};
+        if !crate::ordens::e_sha256(sha256) {
+            return Err(ErroDoAgente::RespostaTorta);
+        }
+        let imagem: crate::ordens::BytesDaImagem = self
+            .pedir(
+                reqwest::Method::GET,
+                &format!("/v1/servidores/{id}/imagem/{sha256}"),
+                None,
+                PRAZO,
+            )
+            .await?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&imagem.base64)
+            .map_err(|_| ErroDoAgente::RespostaTorta)?;
+        if tls::hex(&Sha256::digest(&bytes)) != sha256
+            || !crate::ordens::TIPOS_DA_IMAGEM.contains(&imagem.tipo.as_str())
+        {
+            return Err(ErroDoAgente::RespostaTorta);
+        }
+        Ok((imagem.tipo, bytes))
+    }
+
     /// Manda uma ordem.
     ///
     /// # Errors

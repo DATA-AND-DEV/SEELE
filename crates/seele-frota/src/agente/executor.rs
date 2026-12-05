@@ -57,10 +57,20 @@
 //! # As ordens do dono
 //!
 //! Aparência e mods chegam assinados pelo navegador do dono e são deixados na
-//! pasta `ordens-do-dono/` do servidor, um arquivo por ordem. **O `seeled` da
-//! 2.0.2 ainda não lê essa pasta**: consumir a ordem (conferir a assinatura do
-//! dono e aplicar como se o dono tivesse mandado pelo app) é trabalho do
-//! servidor, fora desta frente. Ver `docs/implantar-frota.md`.
+//! pasta `ordens-do-dono/` do servidor, um arquivo por ordem. Desde a 2.0.5 o
+//! `seeled` consome as de **aparência** (`*-aparencia.ordem`): confere a
+//! assinatura do dono de novo e aplica como se o dono tivesse mandado pelo
+//! app (ver `seele_server::frota`). As de mods ficam na pasta: os MODs à
+//! distância vão pelo app do dono (protocolo 19).
+//!
+//! # A aparência real
+//!
+//! [`Executor::aparencia`] roda `seeled aparencia --json` (como o usuário
+//! `seele`, sobre o banco do servidor) e devolve o nome, os hashes das
+//! imagens e a última ordem tratada; o agente só relê quando
+//! [`Executor::carimbo_do_banco`] (o `mtime` do banco e do WAL) muda, e anexa o
+//! resumo a cada servidor de `GET /v1/servidores`. Os bytes de uma imagem
+//! saem por `GET /v1/servidores/{id}/imagem/{sha256}`, só de imagem atual.
 //!
 //! # O tráfego de cada servidor e o teto da tela
 //!
@@ -87,7 +97,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::ordens::{Disco, IdDoServidor, PortaDoServidor};
+use crate::ordens::{BytesDaImagem, Disco, IdDoServidor, PortaDoServidor, ResumoDaAparencia};
 
 /// A unidade-modelo do systemd, uma instância por servidor. O
 /// [`crate::cloud_init`] a escreve em `/etc/systemd/system/seele-cego@.service`.
@@ -230,6 +240,103 @@ pub trait Executor: Send + Sync + 'static {
     ///
     /// O `seeled` recusou.
     fn teto_da_tela(&self, id: &IdDoServidor, teto: bool) -> io::Result<()>;
+    /// Quando o banco do servidor mudou por último (o maior `mtime` de
+    /// `seele.db` e do `seele.db-wal`): o agente só relê a aparência quando
+    /// isto muda. `None` se não se sabe (relê sempre).
+    fn carimbo_do_banco(&self, id: &IdDoServidor) -> Option<std::time::SystemTime> {
+        let _ = id;
+        None
+    }
+    /// A aparência real: `seeled aparencia --json`, com o servidor no ar ou
+    /// não. `None` de um executor que não sabe ler.
+    ///
+    /// # Errors
+    ///
+    /// O `seeled` recusou, ou a saída não leu.
+    fn aparencia(&self, id: &IdDoServidor) -> io::Result<Option<ResumoDaAparencia>> {
+        let _ = id;
+        Ok(None)
+    }
+    /// Os bytes de uma imagem atual da aparência: `seeled aparencia --imagem
+    /// <sha256>`. `sha256` já passou por [`crate::ordens::e_sha256`].
+    ///
+    /// # Errors
+    ///
+    /// O `seeled` recusou (inclusive: o hash não é de uma imagem atual), ou a
+    /// saída não leu.
+    fn imagem_da_aparencia(
+        &self,
+        id: &IdDoServidor,
+        sha256: &str,
+    ) -> io::Result<Option<BytesDaImagem>> {
+        let _ = (id, sha256);
+        Ok(None)
+    }
+}
+
+/// A última linha de `saida` que começa com `{`: o `seeled` escreve o
+/// registro dele (as migrações de um banco novo, um aviso) no mesmo stdout,
+/// antes do JSON.
+fn linha_do_json(saida: &str) -> &str {
+    saida
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| l.starts_with('{'))
+        .unwrap_or("")
+}
+
+/// Lê a saída do `seeled aparencia --json`, conferindo a forma.
+///
+/// # Errors
+///
+/// A saída não é um resumo que sirva.
+pub fn resumo_da_saida(saida: &str) -> io::Result<ResumoDaAparencia> {
+    let resumo: ResumoDaAparencia = serde_json::from_str(linha_do_json(saida))
+        .map_err(|erro| io::Error::other(format!("a saída do seeled aparencia não leu: {erro}")))?;
+    if resumo.serve() {
+        Ok(resumo)
+    } else {
+        Err(io::Error::other("o resumo da aparência veio torto"))
+    }
+}
+
+/// Lê a saída do `seeled aparencia --imagem`, conferindo que os bytes são do
+/// hash pedido.
+///
+/// # Errors
+///
+/// A saída não leu, ou o hash não bate.
+pub fn bytes_da_saida(saida: &str, sha256: &str) -> io::Result<BytesDaImagem> {
+    use base64::Engine as _;
+    use sha2::{Digest as _, Sha256};
+    let imagem: BytesDaImagem = serde_json::from_str(linha_do_json(saida)).map_err(|erro| {
+        io::Error::other(format!(
+            "a saída do seeled aparencia --imagem não leu: {erro}"
+        ))
+    })?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&imagem.base64)
+        .map_err(|_| io::Error::other("o base64 da imagem não leu"))?;
+    if imagem.sha256 != sha256
+        || crate::tls::hex(&Sha256::digest(&bytes)) != sha256
+        || !crate::ordens::TIPOS_DA_IMAGEM.contains(&imagem.tipo.as_str())
+    {
+        return Err(io::Error::other("a imagem não é a do hash pedido"));
+    }
+    Ok(imagem)
+}
+
+/// O maior `mtime` de `seele.db` e `seele.db-wal` em `pasta`.
+fn carimbo_da_pasta(pasta: &Path) -> Option<std::time::SystemTime> {
+    ["seele.db", "seele.db-wal"]
+        .iter()
+        .filter_map(|nome| {
+            std::fs::metadata(pasta.join(nome))
+                .and_then(|m| m.modified())
+                .ok()
+        })
+        .max()
 }
 
 /// Os bytes de uma saída de `systemctl show -p IPIngressBytes -p
@@ -531,6 +638,48 @@ impl Executor for Systemd {
         )
         .map(drop)
     }
+
+    fn carimbo_do_banco(&self, id: &IdDoServidor) -> Option<std::time::SystemTime> {
+        carimbo_da_pasta(&self.pasta(id))
+    }
+
+    fn aparencia(&self, id: &IdDoServidor) -> io::Result<Option<ResumoDaAparencia>> {
+        let pasta = self.pasta(id);
+        if !pasta.join("seele.db").exists() {
+            return Ok(None);
+        }
+        let saida = self.seeled_como_seele(&pasta, &["aparencia", "--json"])?;
+        resumo_da_saida(&saida).map(Some)
+    }
+
+    fn imagem_da_aparencia(
+        &self,
+        id: &IdDoServidor,
+        sha256: &str,
+    ) -> io::Result<Option<BytesDaImagem>> {
+        if !crate::ordens::e_sha256(sha256) {
+            return Ok(None);
+        }
+        let pasta = self.pasta(id);
+        if !pasta.join("seele.db").exists() {
+            return Ok(None);
+        }
+        let saida = self.seeled_como_seele(&pasta, &["aparencia", "--imagem", sha256])?;
+        bytes_da_saida(&saida, sha256).map(Some)
+    }
+}
+
+impl Systemd {
+    /// `runuser -u seele -- env SEELE_DB=<pasta>/seele.db seeled <argumentos>`:
+    /// como o usuário do servidor, para nenhum arquivo do SQLite (o `-wal`, o
+    /// `-shm`) nascer do root na pasta dele.
+    fn seeled_como_seele(&self, pasta: &Path, argumentos: &[&str]) -> io::Result<String> {
+        let banco = format!("SEELE_DB={}", pasta.join("seele.db").to_string_lossy());
+        let seeled = self.seeled.to_string_lossy().into_owned();
+        let mut todos = vec!["-u", "seele", "--", "env", &banco, &seeled];
+        todos.extend_from_slice(argumentos);
+        rodar("runuser", &todos, Some(pasta))
+    }
 }
 
 /// **Os subcomandos do `seeled` que aplicam o modo de entrar**, na ordem, cada
@@ -598,12 +747,19 @@ pub fn codigo_do_convite(convite: &str) -> Option<String> {
 }
 
 #[cfg(any(test, feature = "de-mentira"))]
-pub use mentira::{ExecutorDeMentira, DISCO_FOLGADO, IMPRESSAO_DE_MENTIRA};
+pub use mentira::{AparenciaDeMentira, ExecutorDeMentira, DISCO_FOLGADO, IMPRESSAO_DE_MENTIRA};
 
 #[cfg(any(test, feature = "de-mentira"))]
 mod mentira {
     use super::*;
     use std::sync::Mutex;
+
+    /// O resumo da aparência de um servidor e os bytes de cada imagem dele,
+    /// pelo hash.
+    pub type AparenciaDeMentira = (
+        ResumoDaAparencia,
+        std::collections::BTreeMap<String, BytesDaImagem>,
+    );
 
     /// Um executor de mentira, para os testes: anota as chamadas, cria a pasta de
     /// verdade (para as ordens do dono) e devolve um convite com uma impressão
@@ -622,6 +778,20 @@ mod mentira {
         /// responde (o do systemd, que volta a zero quando a unidade
         /// reinicia).
         pub trafego: Mutex<std::collections::BTreeMap<IdDoServidor, u64>>,
+        /// A aparência de cada servidor, e os bytes de cada imagem (pelo
+        /// hash), que [`Executor::aparencia`] e
+        /// [`Executor::imagem_da_aparencia`] respondem.
+        pub aparencias: Mutex<std::collections::BTreeMap<IdDoServidor, AparenciaDeMentira>>,
+        /// O carimbo do banco que [`Executor::carimbo_do_banco`] responde
+        /// sem o `seeled` de verdade (`None`: não se sabe, relê sempre).
+        pub carimbo: Mutex<Option<std::time::SystemTime>>,
+        /// Quantas vezes a aparência foi lida.
+        pub leituras_da_aparencia: std::sync::atomic::AtomicU32,
+        /// O `seeled` de verdade, para a prova ponta a ponta local: com ele,
+        /// a aparência e as imagens saem do `seeled aparencia` rodado direto
+        /// (sem `runuser`) no banco de `<dados>/<id>/seele.db`, e o carimbo
+        /// do banco é o de verdade.
+        pub seeled: Option<PathBuf>,
     }
 
     /// O disco de mentira de um host novo: 1 TiB, todo livre.
@@ -649,6 +819,57 @@ mod mentira {
         /// Troca o disco que o executor responde.
         pub fn definir_disco(&self, disco: Disco) {
             *self.disco.lock().unwrap_or_else(|e| e.into_inner()) = disco;
+        }
+
+        /// Com o `seeled` de verdade (ver o campo [`Self::seeled`]).
+        #[must_use]
+        pub fn com_seeled(mut self, seeled: PathBuf) -> Self {
+            self.seeled = Some(seeled);
+            self
+        }
+
+        /// Troca a aparência que o executor responde para `id`, com os bytes
+        /// das imagens: `(tipo, bytes)` de cada uma.
+        pub fn definir_aparencia(
+            &self,
+            id: &IdDoServidor,
+            resumo: ResumoDaAparencia,
+            imagens: &[(&str, &[u8])],
+        ) {
+            use base64::Engine as _;
+            use sha2::{Digest as _, Sha256};
+            let bytes = imagens
+                .iter()
+                .map(|(tipo, b)| {
+                    let sha256 = crate::tls::hex(&Sha256::digest(b));
+                    (
+                        sha256.clone(),
+                        BytesDaImagem {
+                            sha256,
+                            tipo: (*tipo).to_owned(),
+                            base64: base64::engine::general_purpose::STANDARD.encode(b),
+                        },
+                    )
+                })
+                .collect();
+            self.aparencias
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(id.clone(), (resumo, bytes));
+        }
+
+        fn rodar_seeled(
+            &self,
+            seeled: &Path,
+            id: &IdDoServidor,
+            argumentos: &[&str],
+        ) -> io::Result<String> {
+            let pasta = self.dados.join(id.como_texto());
+            let banco = format!("SEELE_DB={}", pasta.join("seele.db").to_string_lossy());
+            let seeled = seeled.to_string_lossy().into_owned();
+            let mut todos = vec![banco.as_str(), seeled.as_str()];
+            todos.extend_from_slice(argumentos);
+            rodar("env", &todos, Some(&pasta))
         }
 
         /// Troca o contador de tráfego que o executor responde para `id`.
@@ -753,12 +974,82 @@ mod mentira {
             ));
             Ok(())
         }
+
+        fn carimbo_do_banco(&self, id: &IdDoServidor) -> Option<std::time::SystemTime> {
+            match &self.seeled {
+                Some(_) => carimbo_da_pasta(&self.dados.join(id.como_texto())),
+                None => *self.carimbo.lock().unwrap_or_else(|e| e.into_inner()),
+            }
+        }
+
+        fn aparencia(&self, id: &IdDoServidor) -> io::Result<Option<ResumoDaAparencia>> {
+            self.leituras_da_aparencia
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if let Some(seeled) = &self.seeled {
+                let saida = self.rodar_seeled(seeled, id, &["aparencia", "--json"])?;
+                return resumo_da_saida(&saida).map(Some);
+            }
+            Ok(self
+                .aparencias
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(id)
+                .map(|(resumo, _)| resumo.clone()))
+        }
+
+        fn imagem_da_aparencia(
+            &self,
+            id: &IdDoServidor,
+            sha256: &str,
+        ) -> io::Result<Option<BytesDaImagem>> {
+            if let Some(seeled) = &self.seeled {
+                let saida = self.rodar_seeled(seeled, id, &["aparencia", "--imagem", sha256])?;
+                return bytes_da_saida(&saida, sha256).map(Some);
+            }
+            Ok(self
+                .aparencias
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(id)
+                .and_then(|(_, imagens)| imagens.get(sha256).cloned()))
+        }
     }
 }
 
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn le_o_resumo_e_os_bytes_da_saida_do_seeled_mesmo_com_registro_antes() {
+        use base64::Engine as _;
+        use sha2::{Digest as _, Sha256};
+        let png = b"\x89PNG\r\n\x1a\n fingido".to_vec();
+        let sha = crate::tls::hex(&Sha256::digest(&png));
+        let saida = format!(
+            "2026-12-05T02:02:20Z INFO migration applied version=1\n\
+             {{\"nome\":\"Casa\",\"icone\":{{\"sha256\":\"{sha}\",\"tipo\":\"image/png\",\"bytes\":{}}},\
+             \"icone_animado\":null,\"banner\":null,\"ultima_ordem\":null}}\n",
+            png.len()
+        );
+        let resumo = resumo_da_saida(&saida).unwrap();
+        assert_eq!(resumo.nome, "Casa");
+        assert_eq!(resumo.icone.as_ref().unwrap().sha256, sha);
+        // Sem JSON, ou um resumo torto (hash que não é hash): erro.
+        assert!(resumo_da_saida("só registro\n").is_err());
+        assert!(resumo_da_saida(&saida.replace(&sha, "../x")).is_err());
+
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
+        let saida = format!(
+            "aviso\n{{\"sha256\":\"{sha}\",\"tipo\":\"image/png\",\"base64\":\"{b64}\"}}\n"
+        );
+        assert_eq!(bytes_da_saida(&saida, &sha).unwrap().base64, b64);
+        // Pedido um hash, veio outro; bytes que não batem; tipo estranho.
+        assert!(bytes_da_saida(&saida, &"ab".repeat(32)).is_err());
+        let outro = base64::engine::general_purpose::STANDARD.encode(b"outro");
+        assert!(bytes_da_saida(&saida.replace(&b64, &outro), &sha).is_err());
+        assert!(bytes_da_saida(&saida.replace("image/png", "text/html"), &sha).is_err());
+    }
 
     #[test]
     fn le_o_convite_e_o_codigo_da_saida() {

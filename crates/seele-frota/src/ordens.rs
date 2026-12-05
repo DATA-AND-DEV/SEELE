@@ -6,7 +6,10 @@
 //! - `GET /v1/registro` → [`Registro`]: o alfinete do agente e a prova de que
 //!   ele tem a ficha do cloud-init;
 //! - `GET /v1/carga` → [`Carga`];
-//! - `GET /v1/servidores` → `[`[`ServidorNoHost`]`]`;
+//! - `GET /v1/servidores` → `[`[`ServidorNoHost`]`]`, com a aparência real de
+//!   cada um ([`ResumoDaAparencia`], 2.0.5);
+//! - `GET /v1/servidores/{id}/imagem/{sha256}` → [`BytesDaImagem`]: uma imagem
+//!   **atual** da aparência (404 `imagem_nao_encontrada` para o resto);
 //! - `POST /v1/ordem` com uma [`Ordem`] → [`RespostaDoAgente`].
 //!
 //! Recusa é sempre `{"erro": "<código>"}` com um status 4xx ou 5xx.
@@ -140,6 +143,139 @@ pub struct ServidorNoHost {
     /// ([`Ordem::TetoDaTela`]).
     #[serde(default)]
     pub teto_da_tela: bool,
+    /// A aparência real do servidor (o nome e os hashes do ícone e do
+    /// banner), lida do `seeled aparencia --json` quando o banco muda. `None`
+    /// de um agente de antes dela (2.0.5), ou se ainda não se leu. Não vai
+    /// ao `estado.json` do agente: é lida de novo a cada subida.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aparencia: Option<ResumoDaAparencia>,
+}
+
+/// Os tipos de imagem que a aparência aceita.
+pub const TIPOS_DA_IMAGEM: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+/// O maior nome de servidor aceito no resumo, em caracteres.
+pub const TETO_DO_NOME: usize = 128;
+
+/// O teto de cada imagem da aparência que vai às contas e ao painel (o ícone
+/// animado e o banner). Acima disso o resumo segue, a imagem não
+/// (`grande_demais` nas contas). **Escolha do coordenador** (relatório do
+/// painel-servidores, 04/12): 4 MiB.
+pub const TETO_DA_IMAGEM_NO_PAINEL: u64 = 4 * 1024 * 1024;
+
+fn sha256_que_serve(texto: &str) -> bool {
+    texto.len() == 64
+        && texto
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Uma imagem da aparência, como o `seeled aparencia --json` a descreve.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImagemDaAparencia {
+    /// O SHA-256 dos bytes, 64 hex minúsculos.
+    pub sha256: String,
+    /// O tipo MIME, um de [`TIPOS_DA_IMAGEM`].
+    pub tipo: String,
+    /// O tamanho.
+    pub bytes: u64,
+}
+
+impl ImagemDaAparencia {
+    /// Se a forma serve.
+    #[must_use]
+    pub fn serve(&self) -> bool {
+        sha256_que_serve(&self.sha256)
+            && TIPOS_DA_IMAGEM.contains(&self.tipo.as_str())
+            && self.bytes > 0
+    }
+}
+
+/// A última ordem do dono que o `seeled` tratou (a caixa `ordens-do-dono/`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UltimaOrdemDoDono {
+    /// O SHA-256 (hex) do texto da `assinatura` da ordem: o que a identifica.
+    pub assinatura_sha256: String,
+    /// `aplicada` ou `recusada`.
+    pub resultado: String,
+    /// O código da recusa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motivo: Option<String>,
+    /// Quando, em segundos UNIX.
+    pub quando: u64,
+}
+
+/// **A aparência real de um servidor**, sem bytes: o que `seeled aparencia
+/// --json` imprime.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResumoDaAparencia {
+    /// O nome.
+    pub nome: String,
+    /// O ícone PNG (até 8 KiB).
+    #[serde(default)]
+    pub icone: Option<ImagemDaAparencia>,
+    /// A versão animada do ícone, quando vale.
+    #[serde(default)]
+    pub icone_animado: Option<ImagemDaAparencia>,
+    /// O banner.
+    #[serde(default)]
+    pub banner: Option<ImagemDaAparencia>,
+    /// A última ordem do dono tratada.
+    #[serde(default)]
+    pub ultima_ordem: Option<UltimaOrdemDoDono>,
+}
+
+impl ResumoDaAparencia {
+    /// Se a forma serve: o nome até [`TETO_DO_NOME`], sem controle, e cada
+    /// imagem com hash, tipo e tamanho que servem.
+    #[must_use]
+    pub fn serve(&self) -> bool {
+        let nome_serve =
+            self.nome.chars().count() <= TETO_DO_NOME && !self.nome.chars().any(char::is_control);
+        let ordem_serve = self.ultima_ordem.as_ref().is_none_or(|o| {
+            sha256_que_serve(&o.assinatura_sha256)
+                && matches!(o.resultado.as_str(), "aplicada" | "recusada")
+                && o.motivo.as_ref().is_none_or(|m| {
+                    m.len() <= 32 && m.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+                })
+        });
+        nome_serve
+            && ordem_serve
+            && [&self.icone, &self.icone_animado, &self.banner]
+                .into_iter()
+                .flatten()
+                .all(ImagemDaAparencia::serve)
+    }
+
+    /// As imagens, com o nome de cada uma.
+    pub fn imagens(&self) -> impl Iterator<Item = (&'static str, &ImagemDaAparencia)> {
+        [
+            ("icone", &self.icone),
+            ("icone_animado", &self.icone_animado),
+            ("banner", &self.banner),
+        ]
+        .into_iter()
+        .filter_map(|(nome, imagem)| imagem.as_ref().map(|i| (nome, i)))
+    }
+}
+
+/// Os bytes de uma imagem da aparência: `GET /v1/servidores/{id}/imagem/{sha256}`
+/// do agente, e `seeled aparencia --imagem <sha256>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BytesDaImagem {
+    /// O SHA-256 dos bytes.
+    pub sha256: String,
+    /// O tipo MIME.
+    pub tipo: String,
+    /// Os bytes, em base64 padrão.
+    pub base64: String,
+}
+
+/// Se o texto é um SHA-256 em hex minúsculo (o que vai a argumento do
+/// `seeled` e a caminho de rota).
+#[must_use]
+pub fn e_sha256(texto: &str) -> bool {
+    sha256_que_serve(texto)
 }
 
 /// Os tetos dos parâmetros de um PHC Argon2id aceito: a memória em KiB, as
@@ -397,8 +533,11 @@ pub enum RespostaDoAgente {
 /// O maior rótulo aceito numa ordem de criar.
 pub const TETO_DO_ROTULO: usize = 64;
 
-/// O maior texto de uma ordem do dono (aparência com imagem e banner).
-pub const TETO_DA_ORDEM_DO_DONO: usize = 256 * 1024;
+/// O maior texto de uma ordem do dono (aparência com imagem e banner): duas
+/// imagens de [`TETO_DA_IMAGEM_NO_PAINEL`] em data URL (base64, 4/3) e folga,
+/// o mesmo teto do corpo do painel nas contas (`CORPO_DA_APARENCIA`) e o do
+/// arquivo que o `seeled` lê (`frota::TETO_DO_ARQUIVO`).
+pub const TETO_DA_ORDEM_DO_DONO: usize = 12 * 1024 * 1024;
 
 #[cfg(test)]
 pub(crate) mod testes {
