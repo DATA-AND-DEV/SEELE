@@ -20,6 +20,7 @@ produto nem da bateria: é a medida que o relatório cita.
 import json
 import math
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -224,6 +225,20 @@ def estado_do_android():
     }
 
 
+def textos_na_tela():
+    """Os textos da tela agora e o centro de cada um, pelo `uiautomator`."""
+    adb("shell", "uiautomator", "dump", "/sdcard/seele-prova.xml", verificar=False)
+    xml = adb("shell", "cat", "/sdcard/seele-prova.xml", verificar=False)
+    achados = {}
+    for no in re.findall(r"<node [^>]*>", xml):
+        texto = re.search(r'text="([^"]+)"', no)
+        caixa = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', no)
+        if texto and caixa:
+            x0, y0, x1, y1 = map(int, caixa.groups())
+            achados.setdefault(texto.group(1), ((x0 + x1) // 2, (y0 + y1) // 2))
+    return achados
+
+
 def medir(rotulo, segundos, alto_falante):
     for _ in range(segundos):
         time.sleep(1)
@@ -295,6 +310,21 @@ def main():
             adb("shell", "input", "tap", "215", "1437")
             registrar({"fase": "jogo", "feito": "Chrome tocando o tom de 1700 Hz na frente"})
             time.sleep(2)
+        elif fase == "jogo-video":
+            # O «jogo» da prova da tela: o Chrome marca o som dele como proibido
+            # à captura (`FLAG_NO_MEDIA_PROJECTION`, medido no `dumpsys audio`),
+            # então a tela do celular o captura mudo — com razão. O Google
+            # Fotos toca um vídeo com o tom de 1700 Hz (`seele-jogo.mp4`, que
+            # o `provar-android.sh` põe em /sdcard/Movies) e deixa capturar.
+            linhas = adb("shell", "content", "query", "--uri", "content://media/external/video/media",
+                         "--projection", "_id:_display_name", verificar=False)
+            achado = re.search(r"_id=(\d+), _display_name=seele-jogo\.mp4", linhas)
+            if not achado:
+                raise SystemExit("o vídeo do jogo (seele-jogo.mp4) não está no emulador")
+            adb("shell", "am", "start", "-a", "android.intent.action.VIEW",
+                "-d", f"content://media/external/video/media/{achado.group(1)}", "-t", "video/mp4")
+            registrar({"fase": "jogo-video", "feito": "Google Fotos tocando o vídeo de 1700 Hz na frente"})
+            time.sleep(4)
         elif fase.startswith("medir:"):
             _, rotulo, segundos = fase.split(":")
             medir(rotulo, int(segundos), alto_falante)
@@ -320,6 +350,38 @@ def main():
                 return {mudo: s.muted, na_sala: (s.voice_rooms || []).some((v) => v.occupied_by_us)};
             })().catch((erro) => ({erro: String(erro)}))""") if pagina else None
             registrar({"fase": fase, "estado": estado})
+        elif fase == "tela":
+            # A tela do celular para a sala, pela ponte (`mostrarTela`), com o
+            # som; a folha do sistema é aceita aqui como a pessoa aceitaria:
+            # «Compartilhar a tela inteira», e «Compartilhar tela».
+            pagina.avaliar("""(() => {
+                window.__tela = 'esperando';
+                CELULAR_NATIVO.mostrarTela(
+                    {banda_bps: null, altura_maxima: 720, quadros_maximos: 30, prioridade: 'nitidez', com_som: true},
+                    {sessao: 1, geracao: 1})
+                  .then((r) => { window.__tela = r; })
+                  .catch((e) => { window.__tela = {erro: JSON.stringify(e)}; });
+            })()""")
+            tocados = []
+            for _ in range(10):
+                time.sleep(1.5)
+                if pagina.avaliar("window.__tela") != "esperando":
+                    break
+                botoes = textos_na_tela()
+                for texto in ("Share one app", "Share entire screen", "Share screen", "Start now",
+                              "Compartilhar um app", "Compartilhar a tela inteira",
+                              "Compartilhar tela", "Iniciar agora"):
+                    if texto in botoes and texto not in tocados[-1:]:
+                        adb("shell", "input", "tap", *map(str, botoes[texto]))
+                        tocados.append(texto)
+                        break
+            time.sleep(1)
+            registrar({"fase": "tela", "tocados": tocados, "resposta": pagina.avaliar("window.__tela")})
+        elif fase == "parar-tela":
+            resposta = pagina.avaliar("""window.__TAURI__.core.invoke('parar_de_compartilhar',
+                {carimbo: {sessao: 1, geracao: 1}}).then(() => 'parada').catch((e) => JSON.stringify(e))""")
+            registrar({"fase": "parar-tela", "resposta": resposta})
+            time.sleep(2)
         elif fase == "notificacao":
             # Só a notificação do app: o bloco `NotificationRecord` dele até o
             # próximo.

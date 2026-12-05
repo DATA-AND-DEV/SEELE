@@ -12,6 +12,12 @@
 //! As frequências não são harmônicas uma da outra de propósito: 1000 Hz no que
 //! a sonda ouve só pode ter vindo do microfone do celular.
 //!
+//! **A tela do celular.** Quando alguém compartilha a tela, a sonda assiste:
+//! conta os quadros e os quadros-chave que chegam, e o som da tela toca no
+//! mesmo aparelho de mentira. Ali, **1700 Hz** é o «jogo» que o roteiro toca
+//! no celular, e **440 Hz** seria a voz da própria sonda voltando pelo som da
+//! tela — o eco que a captura do Android tem de deixar de fora.
+//!
 //! ```text
 //! SONDA_PORTA=7801 SONDA_SEGUNDOS=180 cargo test -p seele-conformance \
 //!   --test sonda_do_celular -- --ignored --nocapture
@@ -26,12 +32,13 @@
 )]
 
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use seele_audio::device::mentira;
 use seele_ffi::foco::FocoDeVoz;
-use seele_ffi::{ConnectConfig, Connection, VoiceMode};
+use seele_ffi::{ConnectConfig, Connection, Event, EventListener, VoiceMode};
 use seele_server::persistence::Location;
 use seele_server::{Daemon, ServerConfig};
 
@@ -64,6 +71,47 @@ fn a_energia_acha_o_tom_certo() {
         .collect();
     assert!(energia(&tom, 1000.0) > 0.02);
     assert!(energia(&tom, 440.0) < 0.000_1);
+}
+
+/// O que a sonda vê da tela alheia: a abertura e a contagem dos quadros.
+#[derive(Default)]
+struct Olhos {
+    quadros: AtomicU64,
+    chaves: AtomicU64,
+    abertura: Mutex<Option<String>>,
+}
+
+impl EventListener for Olhos {
+    fn on_event(&self, event: Event) {
+        match event {
+            Event::ScreenOpened {
+                width,
+                height,
+                source,
+                ..
+            } => {
+                let fonte = serde_json::to_value(source).unwrap_or_default();
+                *self.abertura.lock().unwrap() = Some(format!("{width}x{height} {fonte}"));
+            }
+            Event::ScreenFrame { key, .. } => {
+                self.quadros.fetch_add(1, Ordering::Relaxed);
+                if key {
+                    self.chaves.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            outro => {
+                // Os outros eventos de tela, pelo nome: é o que diz por que a
+                // imagem não veio.
+                let nome = format!("{outro:?}");
+                if nome.starts_with("Screen") || nome.starts_with("Camera") {
+                    let mut abertura = self.abertura.lock().unwrap();
+                    let atual = abertura.get_or_insert_with(String::new);
+                    atual.push_str(" | ");
+                    atual.push_str(&nome.chars().take(160).collect::<String>());
+                }
+            }
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -118,6 +166,8 @@ async fn sonda_do_celular() {
     .await
     .expect("a thread que conecta caiu")
     .unwrap_or_else(|falha| panic!("a sonda não entrou: {falha:?}"));
+    let olhos = Arc::new(Olhos::default());
+    conexao.subscribe(Arc::clone(&olhos) as Arc<dyn EventListener>);
     conexao.set_voice_mode(VoiceMode::Open);
     if !conexao.tem_o_foco_de_voz() {
         let alvo = conexao.id_no_foco();
@@ -146,13 +196,23 @@ async fn sonda_do_celular() {
         let agora = mentira::contagem(APARELHO).blocos_com_som;
         let ouvido = mentira::ultima_saida(APARELHO);
         let retrato = conexao.snapshot();
+        // A tela de outra pessoa: assistir é um pedido.
+        let alheia = retrato.transmissoes.iter().find(|tela| !tela.e_minha);
+        let assistir = match alheia {
+            Some(tela) if !tela.assistida => format!("{:?}", conexao.assistir(tela.tela, true)),
+            Some(_) => "assistida".to_owned(),
+            None => String::new(),
+        };
+        let quadros = olhos.quadros.swap(0, Ordering::Relaxed);
+        let chaves = olhos.chaves.swap(0, Ordering::Relaxed);
+        let abertura = olhos.abertura.lock().unwrap().clone().unwrap_or_default();
         let na_sala = retrato
             .voice_rooms
             .iter()
             .find(|sala| sala.occupied_by_us)
             .map_or(0, |sala| sala.people.len());
         println!(
-            "{{\"t\":{},\"quando\":{:.3},\"e1000\":{:.6},\"e440\":{:.6},\"blocos_com_som\":{},\"na_sala\":{}}}",
+            "{{\"t\":{},\"quando\":{:.3},\"e1000\":{:.6},\"e440\":{:.6},\"e1700\":{:.6},\"blocos_com_som\":{},\"na_sala\":{},\"tela\":{},\"quadros\":{},\"chaves\":{},\"abertura\":{:?},\"assistir\":{:?}}}",
             comeco.elapsed().as_secs(),
             // O relógio de parede, para casar com as linhas de `emulador.py`.
             std::time::SystemTime::now()
@@ -160,8 +220,14 @@ async fn sonda_do_celular() {
                 .map_or(0.0, |agora| agora.as_secs_f64()),
             energia(&ouvido, 1000.0),
             energia(&ouvido, 440.0),
+            energia(&ouvido, 1700.0),
             agora - antes,
             na_sala,
+            alheia.map_or(0, |tela| tela.tela),
+            quadros,
+            chaves,
+            abertura,
+            assistir,
         );
         antes = agora;
     }

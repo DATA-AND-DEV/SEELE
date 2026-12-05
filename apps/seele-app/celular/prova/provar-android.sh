@@ -8,7 +8,11 @@
 #     microfone do celular;
 #   - `emulador.py` põe 1000 Hz no microfone do emulador (gRPC `injectAudio`),
 #     tira o alto-falante dele (`streamAudio`) e mede ali o 440 Hz da sonda e o
-#     1700 Hz do «jogo» (o Chrome tocando `jogo.wav`).
+#     1700 Hz do «jogo» (o Chrome tocando `jogo.wav`);
+#   - a tela do celular: a sonda assiste e mede o som da tela. O «jogo» ali é
+#     o Google Fotos tocando `seele-jogo.mp4` (1700 Hz; o Chrome proíbe a
+#     captura do som dele), e o 440 Hz da sonda, que o celular toca no
+#     alto-falante, não pode voltar pelo som da tela. Precisa do `ffmpeg`.
 #
 # Precisa do ambiente do Android do `LEIA-ME.md` (JDK, SDK, NDK) e de um AVD
 # Pixel 7 com a imagem `system-images;android-36;google_apis;arm64-v8a`
@@ -54,6 +58,11 @@ EOF
 python3 -m http.server 7890 --bind 127.0.0.1 --directory "$PASTA/www" >"$PASTA/http.log" 2>&1 &
 HTTP=$!
 
+# --- o «jogo» da tela: um vídeo de 4 minutos com o tom de 1700 Hz
+ffmpeg -loglevel error -y -f lavfi -i "color=c=0x3050a0:s=320x240:r=15" \
+  -f lavfi -i "sine=frequency=1700:sample_rate=48000" -t 240 -c:v libx264 \
+  -pix_fmt yuv420p -preset veryfast -c:a aac -b:a 96k -shortest "$PASTA/seele-jogo.mp4"
+
 # --- o emulador (sem janela) e o app
 if ! adb get-state >/dev/null 2>&1; then
   emulator -avd "$AVD" -no-window -no-snapshot -no-boot-anim -grpc 8554 \
@@ -69,6 +78,9 @@ adb shell media volume --stream 3 --set 12 >/dev/null 2>&1 || true
 # O Chrome sem a tela de boas-vindas (é ele quem toca o «jogo»)
 adb shell 'echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line'
 adb shell am set-debug-app --persistent com.android.chrome
+adb push "$PASTA/seele-jogo.mp4" /sdcard/Movies/seele-jogo.mp4 | tail -1
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+  -d file:///sdcard/Movies/seele-jogo.mp4 >/dev/null
 
 # --- a sonda
 ( cd "$RAIZ" && SONDA_PORTA=7801 SONDA_SEGUNDOS=900 cargo test -p seele-conformance \
@@ -85,6 +97,14 @@ cd "$AQUI"
   mic-ligado medir:mic-de-volta:8 botao-mudo notificacao medir:mudo-pela-notificacao:6 \
   botao-mudo medir:som-pela-notificacao:6 voltar medir:frente-de-novo:6 \
   botao-sair medir:saiu-pela-notificacao:4
+
+# --- a tela do celular, com o som do «jogo» e sem a voz da sala
+adb shell am force-stop "$PACOTE"
+adb shell am force-stop com.android.chrome
+"$PASTA/venv/bin/python" -I emulador.py "$PASTA/grpc" "$PASTA/prova.jsonl" \
+  abrir entrar tela medir:tela-sem-jogo:8 jogo-video medir:tela-com-jogo:20 \
+  parar-tela medir:depois-da-tela:6
+adb shell am force-stop com.google.android.apps.photos
 
 # --- o controle: sem o serviço em primeiro plano, o Android corta o microfone
 # no fundo. Prova que a medida acima vem do serviço, e não do emulador ser
