@@ -515,15 +515,29 @@ flag sobe com os mods desligados, como antes. Para voltar: os dois `.bak` no
 lugar, `daemon-reload` e reinício; as pastas `mod-packages/` e `mod-data/`
 podem ficar.
 
+**Desde a 2.0.5 o `seeled` consome a ordem de aparência**
+(`crates/seele-server/src/frota.rs`): a cada 5 s lê os `*-aparencia.ordem` da
+caixa (o id é o nome da pasta do banco), confere a assinatura de novo contra o
+`--proprietario`, passa as imagens pela mesma redução do app (ícone PNG de
+8 KiB, versão animada em GIF, banner com o GIF preservado) e aplica como se o
+dono tivesse mudado pelo app: quem está conectado vê na hora. Ordem torta, de
+outra chave ou de outro servidor sai com registro; a mesma ordem de novo não
+muda nada; de várias, vale a mais nova. Campo vazio não mexe (tirar o ícone
+continua pelo app); a descrição é ignorada (o servidor não tem esse campo).
+
+E o caminho de volta, **a aparência real**: o agente lê `seeled aparencia
+--json` (só quando o banco muda) e a põe em cada servidor de `GET
+/v1/servidores`; o controlador a leva às contas (`PUT …/aparencia-atual`,
+com as imagens de até 4 MiB por `PUT /interno/v1/imagens-de-servidor/…`), e o
+painel a lê em `GET /v1/servidores-na-vps` (`aparencia_atual`), com as
+imagens só para o titular. Ver `docs/implantar-contas.md`.
+
 ## O que falta (os próximos passos)
 
-- **O `seeled` ler `ordens-do-dono/`.** A caixa existe e a ordem chega
-  conferida, mas o `seeled` da 2.0.2 ainda não a consome. Falta: ler a ordem,
-  conferir de novo a assinatura contra o proprietário declarado, aplicar como
-  se o dono tivesse mandado pelo app (nome, imagem, banner, descrição),
-  guardar a última aplicada para recusar uma mais velha (o desafio não é
-  conferido por ninguém no caminho) e apagar o arquivo. Os mods não precisam
-  dela: o dono os muda pelo app (acima).
+- **Tirar o ícone ou o banner pelo painel.** A ordem de aparência só põe ou
+  troca (campo vazio não mexe), porque `null` e `""` assinam igual; tirar
+  continua pelo app. Os mods não passam pela caixa: o dono os muda pelo app
+  (acima).
 - **Baixar a cópia cifrada na carência.** O desenho quer que o grupo possa
   levar o servidor dormindo para casa. Falta a ordem «exportar» no agente
   (`seeled backup` com a unidade parada, num `.tar` cifrado como já está) e uma
