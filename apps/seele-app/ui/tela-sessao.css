@@ -1023,6 +1023,8 @@ button.voice_room-nome:hover { text-decoration: underline; }
      (`painel-chamada.js`, `abrigarNoPainel`). O tema reescreve o
      `--seele-vermelho-fraco` em `#tela-sessao`; aqui ele fica o do produto. */
   --nucleo-perigo: var(--seele-vermelho-claro);
+  /* Quem está sendo ouvido: o fósforo, a cor de quem fala (o microfone da doca do celular). */
+  --nucleo-fala: var(--seele-fosforo);
   --nucleo-perigo-fundo: var(--seele-vermelho-fraco);
   --nucleo-perigo-borda: color-mix(in srgb, var(--seele-vermelho-alerta) 45%, var(--seele-vermelho-fraco));
 }

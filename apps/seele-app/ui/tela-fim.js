@@ -185,12 +185,15 @@ function desenharSaidas() {
   if (alvoDoFim === null) {
     // Sem para onde voltar, o botão principal **é** a saída, e a secundária
     // sairia duas vezes pela mesma porta.
-    principal.textContent = "Sair";
+    // No celular, sair daqui é voltar ao início, e o botão diz isso
+    // (design-celular, D8: «Sair» ao lado de «pode entrar de novo» enganava).
+    principal.textContent = globalThis.CELULAR ? FRASES_DO_CELULAR.fim.voltarAoInicio : "Sair";
     sair.remove();
     return;
   }
 
-  principal.textContent = `Conectar de novo a ${alvoDoFim}`;
+  // No celular, sem o endereço técnico no botão: «Entrar de novo».
+  principal.textContent = globalThis.CELULAR ? FRASES_DO_CELULAR.fim.entrarDeNovo : `Conectar de novo a ${alvoDoFim}`;
   principal.after(sair);
 }
 

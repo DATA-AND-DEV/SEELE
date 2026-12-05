@@ -3954,6 +3954,8 @@ const SERVIDOR_ANTIGO = Object.freeze({
 });
 
 const FRASES_DO_CELULAR = Object.freeze({
+  // A tela do fim, no celular (design-celular, D8).
+  fim: Object.freeze({ voltarAoInicio: "Voltar ao início", entrarDeNovo: "Entrar de novo" }),
   // A tela cheia do celular é o cinema em CSS (a ponte recusa a Fullscreen API):
   // a saída é um botão sempre à vista, e não o Esc, que o iPhone não tem.
   cinema: Object.freeze({
@@ -3969,6 +3971,8 @@ const FRASES_DO_CELULAR = Object.freeze({
     secoes: "seções",
     mic: "Microfone",
     mudo: "Microfone desligado",
+    mudoCurto: "Mudo",
+    conexaoFraca: (servidor) => (servidor ? `${servidor} · Conexão fraca` : "Conexão fraca"),
     som: "Som",
     surdo: "Sem som",
     sair: "Sair",
@@ -3997,12 +4001,23 @@ const FRASES_DO_CELULAR = Object.freeze({
     recolherChamada: "Recolher a chamada e voltar à conversa",
   }),
   servidor: Object.freeze({
+    // O selo do topo (núcleo de confiança): o nome do servidor com o ponto da
+    // cor do estado. O estado bom não é dito (como no desktop desde a 0.19.1);
+    // os dois ruins continuam escritos, que são o aviso (design-celular).
+    selo: (servidor, padrao) => {
+      const nome = servidor || "Servidor";
+      if (padrao === "Offline") return `${nome} · Sem conexão`;
+      if (padrao === "Unverified") return `${nome} · Ainda não confirmado`;
+      return nome;
+    },
     ajustes: "Ajustes",
     aqui: "Você está aqui",
     comSenha: "Pede senha",
     lotada: "Cheia",
     mudo: "Mudo",
     entrarMudo: (sala) => `Entrar sem microfone em ${sala}`,
+    entrarNaChamada: "Entrar na chamada",
+    entrarNaChamadaDe: (sala) => `Entrar na chamada: ${sala}`,
     mudoNaoRespondeu: "O botão «Mudo» não respondeu, e a entrada na sala não foi feita.",
     // A gaveta dos canais (protótipo aprovado, `main.tsx`): o X e o véu fecham.
     fecharCanais: "Fechar canais",

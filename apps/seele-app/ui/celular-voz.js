@@ -62,9 +62,10 @@
   // ------------------------------------------------------- a faixa de voz
 
   // **A barra compacta do protótipo** (`Call.tsx`, `CallPanel` com `mobile`):
-  // a seta, o nome da sala em cima e, embaixo, o servidor e a qualidade da
-  // conexão; os controles são quadrados de 44 só com o ícone, e a palavra de
-  // cada um fica para o leitor de tela (`cel-so-leitor`).
+  // a seta, o nome da sala em cima e, embaixo, o servidor (a qualidade só
+  // quando está ruim). **Os controles têm palavra à vista** (design-celular,
+  // D11): MICROFONE, SOM e SAIR, nessa ordem, o ícone em cima e a palavra
+  // embaixo; quem joga olha de relance e não decifra ícone.
   const nome = h("span", { class: "voz-sala-nome" });
   const conta = h("span", { class: "voz-sala-conta" });
   const quem = h("span", { class: "voz-sala-quem" });
@@ -74,7 +75,7 @@
   const dentroDaSala = h("span", { class: "voz-sala-cabeca" }, nome, conta);
   const recolher = h("span", { class: "voz-sala-recolher", hidden: true }, PALAVRAS.recolher);
   const seta = CELULAR.icone("voltar", { classe: "cel-icone voz-sala-seta" });
-  const soLeitor = (texto) => h("span", { class: "cel-so-leitor" }, texto);
+  const soLeitor = (texto) => h("span", { class: "voz-palavra" }, texto);
   // **A chamada noutro servidor** (Interface 2.0): com a voz numa sala de outra
   // sessão, a faixa continua à vista e diz a sala e o servidor. O toque e o
   // SAIR apertam os do painel da chamada do desktop (`painel-chamada.js`), que
@@ -131,7 +132,7 @@
   });
 
   const faixa = h("section", { id: "voz", class: "voz-celular", hidden: true },
-    sala, h("div", { class: "voz-controles" }, sair, surdo, mudo));
+    sala, h("div", { class: "voz-controles" }, mudo, surdo, sair));
 
   sessao.append(faixa, abas);
   abrirAba("conversa");
@@ -196,7 +197,7 @@
       delete mudo.dataset.modo;
       mudo.setAttribute("aria-pressed", String(mutado));
       mudo.setAttribute("aria-label", mutado ? PALAVRAS.micFechado : PALAVRAS.micAberto);
-      mudo.replaceChildren(CELULAR.icone("microfone", { cortado: mutado }), soLeitor(mutado ? PALAVRAS.mudo : PALAVRAS.mic));
+      mudo.replaceChildren(CELULAR.icone("microfone", { cortado: mutado }), soLeitor(mutado ? PALAVRAS.mudoCurto : PALAVRAS.mic));
     }
   }
 
@@ -266,15 +267,21 @@
       // A qualidade é a do painel da chamada do desktop (`painel-chamada.js`,
       // `origemDaChamada`), com as palavras dele: o aviso de qualidade do
       // quadro a faz instável.
+      // A boa não é dita (design-celular): o ponto verde basta, e o nome do
+      // servidor cabe inteiro. A instável é o aviso, e vem escrita.
       const qualidade = snapshot.qualidade?.aviso ? "instavel" : "boa";
       const servidor = snapshot.server || "";
       porAQuem(`q:${servidor}:${qualidade}`,
-        servidor ? `${servidor} · ` : "",
-        h("span", { class: "voz-qualidade", dataset: { qualidade } }, FRASES_DO_PAINEL_DA_CHAMADA.qualidade[qualidade]));
+        h("span", { class: "voz-qualidade", dataset: { qualidade } },
+          qualidade === "boa" ? servidor : PALAVRAS.conexaoFraca(servidor)));
     }
 
     mutado = !!snapshot.muted;
     desenharMudo();
+    // Você sendo ouvido: o microfone verde (o fósforo de quem fala), o que o
+    // Discord não mostra no próprio botão.
+    const euFalo = !mutado && aqui.people.some((p) => (p.is_self || p.id === snapshot.me) && p.speaking);
+    if (mudo.hasAttribute("data-falando") !== euFalo) mudo.toggleAttribute("data-falando", euFalo);
     desenharControle(surdo, !!snapshot.total_isolation, "fone", [PALAVRAS.som, PALAVRAS.surdo],
       [PALAVRAS.somLigado, PALAVRAS.somDesligado]);
   });

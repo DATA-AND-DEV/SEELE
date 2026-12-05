@@ -446,16 +446,18 @@
   border-radius: 15px;
 }
 
-/* Os três controles do núcleo: quadrados de 44, canto 12, só o ícone (a
-   palavra fica para o leitor de tela). Nenhuma linha deste bloco lê um
-   `--seele-*` (G6). */
+/* Os três controles do núcleo: o ícone em cima e a palavra embaixo, 58 de
+   largura por 52 (design-celular, D11), canto 12. Nenhuma linha deste bloco lê
+   um `--seele-*` (G6). */
 :root[data-casca="celular"] .voz-nucleo {
   position: relative;
   display: grid;
   place-items: center;
-  width: calc(44px * min(var(--cel-escala), 1.4));
-  height: calc(44px * min(var(--cel-escala), 1.4));
-  padding: 0;
+  align-content: center;
+  gap: 2px;
+  min-width: calc(58px * min(var(--cel-escala), 1.4));
+  min-height: calc(52px * min(var(--cel-escala), 1.4));
+  padding: 4px 6px;
   font: inherit;
   font-family: var(--nucleo-pilha);
   color: var(--nucleo-texto);
@@ -471,6 +473,28 @@
 :root[data-casca="celular"] .voz-nucleo .cel-icone {
   width: calc(20px * min(var(--cel-escala), 1.4));
   height: calc(20px * min(var(--cel-escala), 1.4));
+}
+
+/* A palavra de cada controle, à vista: 12 px, uma linha. */
+:root[data-casca="celular"] .voz-nucleo > .voz-palavra {
+  font-size: calc(12px * min(var(--cel-escala), 1.4));
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+/* MUDO no vermelho do perigo, escrito: o estado mais importante de quem joga
+   (você fala e ninguém ouve) não fica só na cor do acento. */
+:root[data-casca="celular"] #voz-mudo[aria-pressed="true"]:not([data-modo]) {
+  color: var(--nucleo-perigo);
+  background: var(--nucleo-perigo-fundo);
+  border-color: var(--nucleo-perigo);
+}
+
+/* Sendo ouvido: o microfone no fósforo, a cor de quem fala na lista. */
+:root[data-casca="celular"] #voz-mudo[data-falando] {
+  color: var(--nucleo-fala);
+  border-color: var(--nucleo-fala);
 }
 
 /* Ligado (MUDO, SURDO, no ar): o ícone cortado, no acento. */
@@ -574,8 +598,8 @@
   gap: 6px;
   padding: 2px 8px 2px 7px;
   font-family: var(--nucleo-pilha);
-  font-size: calc(11px * var(--cel-escala));
-  font-weight: 560;
+  font-size: calc(13px * var(--cel-escala));
+  font-weight: 600;
   letter-spacing: 0;
   color: var(--nucleo-seguro);
   background: var(--nucleo-fundo);
@@ -1130,25 +1154,24 @@
   color: var(--seele-rotulo-painel);
 }
 
-/* O ENTRAR cobre a linha da sala, sem a palavra à vista (o nome dele é o do
-   desktop, «Entrar na sala», e é o que o leitor de tela diz). */
+/* **ENTRAR NA CHAMADA escrito** (design-celular, D10): uma fileira no pé da
+   sala, o botão laranja e o MUDO com a palavra. O ENTRAR do desktop continua
+   cobrindo a linha do nome, transparente: o toque na linha também entra. */
 :root[data-casca="celular"] .cel-sala-entrar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: var(--cel-alvo);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  padding: 6px 10px 10px;
 }
 
 :root[data-casca="celular"] #lista-voice_rooms .cel-sala-entrar .voice_room-entrar {
   position: absolute;
-  inset: 0 48px 0 0;
+  inset: 0 0 auto 0;
   width: auto;
-  min-height: var(--cel-alvo);
+  height: var(--cel-alvo);
   margin: 0;
   padding: 0;
   overflow: hidden;
-  /* O nome fica no botão, transparente, e cresce com o texto do sistema. */
   font-size: calc(14px * var(--cel-escala));
   white-space: nowrap;
   color: transparent;
@@ -1161,24 +1184,37 @@
   background: color-mix(in srgb, var(--seele-osso) 6%, transparent);
 }
 
+:root[data-casca="celular"] .cel-entrar-chamada {
+  position: relative;
+  z-index: 1;
+  min-height: 48px;
+  margin: 0;
+  font-size: calc(15px * var(--cel-escala));
+}
+
 :root[data-casca="celular"] .cel-entrar-mudo {
-  position: absolute;
-  top: 0;
-  right: 0;
+  position: relative;
+  z-index: 1;
   display: grid;
   place-items: center;
-  width: var(--cel-alvo);
-  height: var(--cel-alvo);
-  padding: 0;
-  color: var(--seele-rotulo-painel);
-  background: none;
-  border: 0;
-  border-radius: 8px;
+  align-content: center;
+  gap: 2px;
+  min-width: 56px;
+  min-height: 48px;
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--seele-osso-apagado);
 }
 
 :root[data-casca="celular"] .cel-entrar-mudo .cel-icone {
   width: 18px;
   height: 18px;
+}
+
+:root[data-casca="celular"] .cel-entrar-mudo-palavra {
+  font-size: calc(12px * var(--cel-escala));
+  font-weight: 600;
+  line-height: 1.1;
 }
 
 /* O que o celular não faz, dito onde o controle estaria: uma nota pequena,
@@ -3340,4 +3376,17 @@
    distância liga e desliga pelo catálogo assinado, na mesma seção. */
 :root[data-casca="celular"] #mods-instalar {
   display: none;
+}
+
+/* **O fim sem o endereço técnico** (design-celular, D8): a etiqueta de cima
+   diz o endereço e a duração; no celular o título e o motivo bastam. */
+:root[data-casca="celular"] #tela-fim #fim-etiqueta {
+  display: none;
+}
+
+/* O título do fim no tamanho de um título de tela do celular, e não de cartaz
+   (design-celular, D8): 32, e o motivo logo abaixo, à vista sem rolar. */
+:root[data-casca="celular"] #tela-fim .fim-titulo {
+  font-size: calc(32px * var(--cel-escala));
+  line-height: 1.15;
 }
