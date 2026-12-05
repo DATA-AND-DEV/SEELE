@@ -1,6 +1,6 @@
 //! As listas que a conta sincroniza entre os aparelhos: servidores, amigos,
 //! perfil e preferências (desenho da conta, «O que entra», item 5, e decisões
-//! A, L e N).
+//! A, L e N), e, desde a 2.0.6, o Cloudflare da pessoa ([`Cloudflare`]).
 //!
 //! **O perfil inteiro** (desde a 2.0.2) vai num item próprio,
 //! [`Conteudo::PerfilCompleto`]: os textos, a cor, o efeito e as duas imagens
@@ -106,6 +106,13 @@ impl ChaveDasListas {
         mac.update(chave.as_bytes());
         let resumo = mac.finalize().into_bytes();
         URL_SAFE_NO_PAD.encode(resumo.get(..BYTES_DO_ID).unwrap_or_default())
+    }
+
+    /// O id do item do Cloudflare ([`Conteudo::Cloudflare`]): um só por conta,
+    /// sabido sem abrir nada. Quem não deve nem abrir o item (a página no
+    /// navegador, que não usa o Cloudflare da pessoa) o deixa de fora por ele.
+    pub fn id_da_cloudflare(&self) -> String {
+        self.id_do_item(&Conteudo::Cloudflare(Cloudflare::default()))
     }
 }
 
@@ -265,6 +272,82 @@ pub struct Preferencia {
     pub valor: serde_json::Value,
 }
 
+/// Uma chave do Cloudflare da pessoa: o identificador e o segredo dele (o ID
+/// da chave TURN e o token, ou o App ID do SFU e o segredo do app).
+///
+/// **O `Debug` não mostra o segredo, nem o identificador inteiro** (só os
+/// quatro últimos caracteres, os mesmos que a tela mostra), e o segredo some
+/// da memória quando a chave sai de cena.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChaveDoCloudflare {
+    /// O identificador (o ID da chave TURN, ou o App ID do SFU).
+    pub id: String,
+    /// O segredo (o token da chave TURN, ou o segredo do app do SFU).
+    pub segredo: String,
+}
+
+impl ChaveDoCloudflare {
+    /// Os quatro últimos caracteres do identificador.
+    fn final_do_id(&self) -> &str {
+        let comeco = self.id.len().saturating_sub(4);
+        self.id.get(comeco..).unwrap_or_default()
+    }
+}
+
+impl Drop for ChaveDoCloudflare {
+    fn drop(&mut self) {
+        self.segredo.zeroize();
+    }
+}
+
+impl std::fmt::Debug for ChaveDoCloudflare {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ChaveDoCloudflare(…{}, oculta)", self.final_do_id())
+    }
+}
+
+/// **O Cloudflare da pessoa** (desde a 2.0.6): o que o app precisa para usar
+/// o relay TURN e a nuvem de voz e tela na conta Cloudflare dela, para que
+/// entrar na conta noutra máquina não peça a configuração de novo. Um item só
+/// por conta.
+///
+/// Vai cifrado como os outros (o serviço não abre), e um aparelho de versão
+/// velha o guarda como [`Conteudo::Desconhecido`], sem os campos: nem o
+/// regrava, nem o apaga, nem fica com o segredo no disco. O **uso do mês**
+/// não vem: ele é contado por app, e a mesma chave noutro PC não soma lá.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cloudflare {
+    /// A chave TURN do relay, quando há.
+    #[serde(default)]
+    pub turn: Option<ChaveDoCloudflare>,
+    /// O app do SFU da nuvem de voz e tela, quando há.
+    #[serde(default)]
+    pub sfu: Option<ChaveDoCloudflare>,
+    /// A versão do texto do aceite do relay que a pessoa deu; `None` é «não
+    /// aceito». Um aceite dado a outra versão do texto não vale onde ela não é
+    /// a de lá.
+    #[serde(default)]
+    pub aceite_relay: Option<u32>,
+    /// A versão do texto do aceite da nuvem; `None` é «não aceito».
+    #[serde(default)]
+    pub aceite_nuvem: Option<u32>,
+    /// O teto do mês, em GB, como a pessoa escolheu; `None` é o padrão.
+    #[serde(default)]
+    pub teto_gb: Option<u32>,
+}
+
+impl std::fmt::Debug for Cloudflare {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Cloudflare")
+            .field("turn", &self.turn)
+            .field("sfu", &self.sfu)
+            .field("aceite_relay", &self.aceite_relay)
+            .field("aceite_nuvem", &self.aceite_nuvem)
+            .field("teto_gb", &self.teto_gb)
+            .finish()
+    }
+}
+
 /// O que um item guarda.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "tipo", rename_all = "snake_case")]
@@ -279,6 +362,8 @@ pub enum Conteudo {
     PerfilCompleto(PerfilCompleto),
     /// Uma preferência.
     Preferencia(Preferencia),
+    /// O Cloudflare da pessoa (desde a 2.0.6).
+    Cloudflare(Cloudflare),
     /// Um tipo que um aparelho mais novo gravou e esta versão não conhece.
     /// Fica na lista para a junção, mas não se cria nem se regrava daqui.
     #[serde(other)]
@@ -294,6 +379,7 @@ impl Conteudo {
             Conteudo::Perfil(_) => ("perfil", ""),
             Conteudo::PerfilCompleto(_) => ("perfil_completo", ""),
             Conteudo::Preferencia(p) => ("preferencia", &p.nome),
+            Conteudo::Cloudflare(_) => ("cloudflare", ""),
             Conteudo::Desconhecido => ("desconhecido", ""),
         }
     }
