@@ -152,7 +152,7 @@ async function subirOServico(origem, pasta) {
     const prazo = setTimeout(() => falha(new Error(`o seele-contas não disse onde ouve:\n${saida}`)), 15000);
     filho.stderr.on("data", (b) => {
       saida += b;
-      const achado = saida.match(/ouvindo em (\S+)/);
+      const achado = saida.match(/ouvindo em (\S+)\r?\n/);
       if (achado) { clearTimeout(prazo); ok(achado[1]); }
     });
     filho.on("exit", (codigo) => falha(new Error(`o seele-contas saiu (${codigo}):\n${saida}`)));
