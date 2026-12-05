@@ -291,6 +291,14 @@ pub struct NaContaDeMentira {
 #[derive(Default)]
 struct EstadoDasContas {
     servidores: std::collections::BTreeMap<String, NaContaDeMentira>,
+    /// A aparência real de cada servidor, como a frota a gravou.
+    aparencias_atuais: std::collections::BTreeMap<String, Value>,
+    /// As imagens recebidas, pelo hash.
+    imagens: std::collections::BTreeMap<String, Vec<u8>>,
+    /// Quantas gravações da aparência real foram aceitas.
+    gravacoes_da_aparencia: u32,
+    /// Quantas imagens chegaram (repetidas inclusive).
+    envios_de_imagem: u32,
     gravacoes: u32,
     recusadas: u32,
     fora_do_ar: bool,
@@ -383,6 +391,45 @@ impl ContasDeMentira {
                         .collect();
                     (200, json!({"servidores": lista}))
                 }
+                ("PUT", c)
+                    if c.starts_with("/interno/v1/servidores-na-vps/")
+                        && c.ends_with("/aparencia-atual") =>
+                {
+                    let id = c["/interno/v1/servidores-na-vps/".len()..]
+                        .trim_end_matches("/aparencia-atual")
+                        .to_owned();
+                    let Ok(resumo) = serde_json::from_slice::<Value>(&corpo) else {
+                        return (400, json!({"erro": "pedido_invalido"}));
+                    };
+                    // As imagens de até 4 MiB que ainda não chegaram.
+                    let faltam: Vec<String> = ["icone", "icone_animado", "banner"]
+                        .iter()
+                        .filter_map(|campo| resumo.get(*campo).filter(|v| !v.is_null()))
+                        .filter(|i| i["bytes"].as_u64().unwrap_or(0) <= 4 * 1024 * 1024)
+                        .filter_map(|i| i["sha256"].as_str().map(str::to_owned))
+                        .filter(|h| !e.imagens.contains_key(h))
+                        .collect();
+                    if !faltam.is_empty() {
+                        return (409, json!({"erro": "imagens_ausentes", "faltam": faltam}));
+                    }
+                    e.gravacoes_da_aparencia += 1;
+                    e.aparencias_atuais.insert(id, resumo);
+                    (204, Value::Null)
+                }
+                ("PUT", c) if c.starts_with("/interno/v1/imagens-de-servidor/") => {
+                    use sha2::Digest as _;
+                    let sha256 = c["/interno/v1/imagens-de-servidor/".len()..].to_owned();
+                    let visto: String = sha2::Sha256::digest(&corpo)
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect();
+                    if visto != sha256 {
+                        return (400, json!({"erro": "pedido_invalido"}));
+                    }
+                    e.envios_de_imagem += 1;
+                    e.imagens.insert(sha256, corpo.clone());
+                    (204, Value::Null)
+                }
                 ("PUT", c) if c.starts_with("/interno/v1/servidores-na-vps/") => {
                     let id = c["/interno/v1/servidores-na-vps/".len()..].to_owned();
                     let Ok(gravacao) = serde_json::from_slice::<Value>(&corpo) else {
@@ -452,6 +499,27 @@ impl ContasDeMentira {
             .get_mut(id)
             .unwrap()
             .titular_beta = beta;
+    }
+
+    /// A aparência real que a frota gravou para `id`.
+    pub fn aparencia_atual(&self, id: &str) -> Option<Value> {
+        self.estado
+            .lock()
+            .unwrap()
+            .aparencias_atuais
+            .get(id)
+            .cloned()
+    }
+
+    /// Os bytes de uma imagem recebida.
+    pub fn imagem(&self, sha256: &str) -> Option<Vec<u8>> {
+        self.estado.lock().unwrap().imagens.get(sha256).cloned()
+    }
+
+    /// Quantas gravações da aparência real e quantos envios de imagem.
+    pub fn contagem_da_aparencia(&self) -> (u32, u32) {
+        let e = self.estado.lock().unwrap();
+        (e.gravacoes_da_aparencia, e.envios_de_imagem)
     }
 
     /// As contas caem (503) ou voltam.

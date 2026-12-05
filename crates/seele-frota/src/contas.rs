@@ -9,7 +9,15 @@
 //!   `bancado` é a assinatura do titular ativa ou alguma contribuição ativa;
 //!   `sem_bancar_desde`, desde quando deixou de estar. Pode trazer
 //!   `aparencia_pendente` (a ordem que o dono assinou no painel).
-//! - Autenticação das duas, só a frota: os cabeçalhos `Seele-Frota-Carimbo`
+//! - `PUT /interno/v1/servidores-na-vps/{id}/aparencia-atual` com o
+//!   [`crate::ordens::ResumoDaAparencia`] que o agente leu do `seeled` → 204
+//!   (2.0.5). Se falta nas contas alguma imagem de até
+//!   [`crate::ordens::TETO_DA_IMAGEM_NO_PAINEL`]: 409 `{"erro":
+//!   "imagens_ausentes", "faltam": ["<sha256>", …]}`, e a frota manda cada
+//!   uma por `PUT /interno/v1/imagens-de-servidor/{sha256}` (os bytes crus,
+//!   `application/octet-stream`) → 204, e repete. As maiores ficam de fora
+//!   (`grande_demais` nas contas).
+//! - Autenticação de todas, só a frota: os cabeçalhos `Seele-Frota-Carimbo`
 //!   (segundos UNIX em decimal, aceitos ±300 s) e `Seele-Frota-Assinatura`
 //!   (base64url sem `=`) com a Ed25519 da [`ChaveDaFrota`] sobre
 //!   [`mensagem_assinada`]. As contas conhecem a chave pública por
@@ -226,6 +234,8 @@ pub enum ErroDasContas {
     Recusou(u16),
     /// A resposta veio torta.
     RespostaTorta,
+    /// As contas ainda não têm estas imagens (409 `imagens_ausentes`).
+    FaltamImagens(Vec<String>),
 }
 
 impl std::fmt::Display for ErroDasContas {
@@ -234,6 +244,9 @@ impl std::fmt::Display for ErroDasContas {
             Self::SemConexao => f.write_str("não deu para falar com as contas"),
             Self::Recusou(s) => write!(f, "as contas recusaram ({s})"),
             Self::RespostaTorta => f.write_str("a resposta das contas veio torta"),
+            Self::FaltamImagens(faltam) => {
+                write!(f, "faltam {} imagens nas contas", faltam.len())
+            }
         }
     }
 }
@@ -294,6 +307,81 @@ impl ClienteDasContas {
             p = p.header("Content-Type", "application/json").body(corpo);
         }
         p
+    }
+
+    /// Grava a aparência real de um servidor (o que o agente leu do
+    /// `seeled`).
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDasContas::FaltamImagens`] com os hashes que as contas pedem
+    /// (mande-os com [`Self::gravar_imagem`] e repita); os outros da conversa.
+    pub async fn gravar_aparencia_atual(
+        &self,
+        id: &IdDoServidor,
+        resumo: &crate::ordens::ResumoDaAparencia,
+    ) -> Result<(), ErroDasContas> {
+        #[derive(Deserialize)]
+        struct Recusa {
+            #[serde(default)]
+            erro: String,
+            #[serde(default)]
+            faltam: Vec<String>,
+        }
+        let caminho = format!("/interno/v1/servidores-na-vps/{id}/aparencia-atual");
+        let corpo = serde_json::to_vec(resumo).map_err(|_| ErroDasContas::RespostaTorta)?;
+        let resposta = self
+            .pedido(reqwest::Method::PUT, &caminho, corpo)
+            .send()
+            .await
+            .map_err(|_| ErroDasContas::SemConexao)?;
+        let status = resposta.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        if status.as_u16() == 409 {
+            let bytes = resposta
+                .bytes()
+                .await
+                .map_err(|_| ErroDasContas::SemConexao)?;
+            if let Ok(recusa) = serde_json::from_slice::<Recusa>(&bytes) {
+                if recusa.erro == "imagens_ausentes"
+                    && recusa.faltam.iter().all(|h| crate::ordens::e_sha256(h))
+                {
+                    return Err(ErroDasContas::FaltamImagens(recusa.faltam));
+                }
+            }
+        }
+        Err(ErroDasContas::Recusou(status.as_u16()))
+    }
+
+    /// Manda os bytes de uma imagem da aparência, endereçada pelo hash.
+    ///
+    /// # Errors
+    ///
+    /// O [`ErroDasContas`] da conversa.
+    pub async fn gravar_imagem(&self, sha256: &str, bytes: Vec<u8>) -> Result<(), ErroDasContas> {
+        if !crate::ordens::e_sha256(sha256) {
+            return Err(ErroDasContas::RespostaTorta);
+        }
+        let caminho = format!("/interno/v1/imagens-de-servidor/{sha256}");
+        let carimbo = agora();
+        let assinatura = self.chave.assinar("PUT", &caminho, carimbo, &bytes);
+        let resposta = self
+            .http
+            .put(format!("{}{caminho}", self.base))
+            .header("Seele-Frota-Carimbo", carimbo.to_string())
+            .header("Seele-Frota-Assinatura", assinatura)
+            .header("Content-Type", "application/octet-stream")
+            .body(bytes)
+            .send()
+            .await
+            .map_err(|_| ErroDasContas::SemConexao)?;
+        if resposta.status().is_success() {
+            Ok(())
+        } else {
+            Err(ErroDasContas::Recusou(resposta.status().as_u16()))
+        }
     }
 
     /// Grava um servidor.

@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS servidores (
     trafego_franquia INTEGER,
     linha TEXT,
     porta_modo TEXT NOT NULL DEFAULT 'portao',
-    senha_phc TEXT
+    senha_phc TEXT,
+    aparencia_atual_enviada TEXT
 );
 CREATE INDEX IF NOT EXISTS servidores_por_conta ON servidores (conta);
 CREATE INDEX IF NOT EXISTS servidores_por_host ON servidores (host);
@@ -75,6 +76,8 @@ const COLUNAS_NOVAS: &[(&str, &str, &str)] = &[
     ("servidores", "linha", "TEXT"),
     ("servidores", "porta_modo", "TEXT NOT NULL DEFAULT 'portao'"),
     ("servidores", "senha_phc", "TEXT"),
+    // A marca da última aparência real gravada nas contas (2.0.5).
+    ("servidores", "aparencia_atual_enviada", "TEXT"),
 ];
 
 fn acrescentar_colunas(c: &Connection) -> rusqlite::Result<()> {
@@ -189,6 +192,9 @@ pub struct Servidor {
     pub porta_modo: String,
     /// O hash da senha, só enquanto o servidor nasce.
     pub senha_phc: Option<PhcDaSenha>,
+    /// A marca (SHA-256 do JSON) da última aparência real gravada nas
+    /// contas: a frota só grava de novo quando ela muda.
+    pub aparencia_atual_enviada: Option<String>,
 }
 
 impl Servidor {
@@ -267,12 +273,13 @@ fn servidor_da_linha(l: &rusqlite::Row<'_>) -> rusqlite::Result<Servidor> {
         senha_phc: l
             .get::<_, Option<String>>(16)?
             .and_then(|t| PhcDaSenha::novo(&t)),
+        aparencia_atual_enviada: l.get(17)?,
     })
 }
 
 const COLUNAS_DO_SERVIDOR: &str = "id, conta, nome, host, porta, codigo, estado, criado_em, \
      convite, convite_ate, contas_em_dia, aparencia_aplicada, anexos_teto, trafego_franquia, \
-     linha, porta_modo, senha_phc";
+     linha, porta_modo, senha_phc, aparencia_atual_enviada";
 
 impl Banco {
     /// Abre (ou cria) o banco em `caminho`.
@@ -637,6 +644,19 @@ impl Banco {
         Ok(())
     }
 
+    /// Anota a última aparência real gravada nas contas.
+    ///
+    /// # Errors
+    ///
+    /// O SQLite recusou.
+    pub fn aparencia_atual_enviada(&self, id: &IdDoServidor, marca: &str) -> rusqlite::Result<()> {
+        self.0.execute(
+            "UPDATE servidores SET aparencia_atual_enviada = ?2 WHERE id = ?1",
+            params![id.como_texto(), marca],
+        )?;
+        Ok(())
+    }
+
     /// Anota a última aparência entregue.
     ///
     /// # Errors
@@ -687,6 +707,18 @@ mod testes {
         assert_eq!(
             (antigo.linha, antigo.porta_modo.as_str(), antigo.senha_phc),
             (None, "portao", None)
+        );
+        // E sem aparência real gravada nas contas (2.0.5): a primeira leitura
+        // do agente a grava.
+        assert_eq!(antigo.aparencia_atual_enviada, None);
+        b.aparencia_atual_enviada(&antigo.id, "marca").unwrap();
+        assert_eq!(
+            b.servidor(&antigo.id)
+                .unwrap()
+                .unwrap()
+                .aparencia_atual_enviada
+                .as_deref(),
+            Some("marca")
         );
         // O servidor de antes, sem teto anotado, conta com o padrão.
         assert_eq!(b.comprometido("h", 5, 1).unwrap(), 6);

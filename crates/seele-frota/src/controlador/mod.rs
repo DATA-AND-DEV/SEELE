@@ -55,6 +55,9 @@
 //!   o perde quando o mês vira (o agente zera o tráfego), quando o titular
 //!   vira beta ou quando a franquia deixa de ser passada. Sem resposta das
 //!   contas, nada muda naquele passo;
+//! - leva às contas a **aparência real** de cada servidor (o nome e as
+//!   imagens que o agente leu do `seeled`, 2.0.5), quando ela muda: é o que o
+//!   painel mostra, e o que diz se a ordem do painel foi aplicada;
 //! - grava nas contas o que mudou e ainda não foi gravado.
 
 pub mod adocao;
@@ -1078,13 +1081,16 @@ impl Controlador {
                     continue;
                 }
             };
-            for sn in no_host
-                .iter()
-                .filter(|s| s.estado == crate::ordens::EstadoNoHost::NoAr)
-            {
+            for sn in &no_host {
                 let Ok(Some(s)) = self.banco().servidor(&sn.id) else {
                     continue;
                 };
+                // A aparência real vai às contas em qualquer estado (o painel
+                // mostra a última vista de quem dorme); o uso justo, só no ar.
+                self.levar_a_aparencia(&agente, sn, &s, r).await;
+                if sn.estado != crate::ordens::EstadoNoHost::NoAr {
+                    continue;
+                }
                 let beta = lista.iter().any(|n| n.id == sn.id && n.titular_beta);
                 let quer = deve_ter_teto(sn.trafego_do_mes, s.trafego_franquia, beta);
                 if quer == sn.teto_da_tela {
@@ -1112,6 +1118,73 @@ impl Controlador {
                     )),
                 }
             }
+        }
+    }
+}
+
+impl Controlador {
+    /// **A aparência real às contas** (2.0.5): quando o resumo que o agente
+    /// leu do `seeled` muda (a marca, o SHA-256 do JSON dele, difere da
+    /// gravada), grava nas contas; se elas pedem imagens que não têm, busca
+    /// cada uma no agente, manda, e grava de novo. Sem contas, sem resumo
+    /// ou com o mesmo de antes, nada.
+    async fn levar_a_aparencia(
+        &self,
+        agente: &ClienteDoAgente,
+        sn: &crate::ordens::ServidorNoHost,
+        s: &Servidor,
+        r: &mut Relatorio,
+    ) {
+        let (Some(contas), Some(resumo)) = (self.contas.as_ref(), sn.aparencia.as_ref()) else {
+            return;
+        };
+        let Ok(texto) = serde_json::to_string(resumo) else {
+            return;
+        };
+        let marca = tls::hex(&Sha256::digest(texto.as_bytes()));
+        if s.aparencia_atual_enviada.as_deref() == Some(marca.as_str()) {
+            return;
+        }
+        let gravada = match contas.gravar_aparencia_atual(&s.id, resumo).await {
+            Err(crate::contas::ErroDasContas::FaltamImagens(faltam)) => {
+                for sha256 in &faltam {
+                    // Só as que o resumo diz: as contas não fazem a frota
+                    // buscar outra coisa no host.
+                    if !resumo.imagens().any(|(_, i)| &i.sha256 == sha256) {
+                        continue;
+                    }
+                    match agente.imagem(&s.id, sha256).await {
+                        Ok((_, bytes)) => {
+                            if let Err(erro) = contas.gravar_imagem(sha256, bytes).await {
+                                r.acoes.push(format!(
+                                    "servidor {}: a imagem {sha256} não foi às contas ({erro})",
+                                    s.id
+                                ));
+                            }
+                        }
+                        Err(erro) => r.acoes.push(format!(
+                            "servidor {}: a imagem {sha256} não veio do host ({erro})",
+                            s.id
+                        )),
+                    }
+                }
+                contas.gravar_aparencia_atual(&s.id, resumo).await
+            }
+            outro => outro,
+        };
+        match gravada {
+            Ok(()) => {
+                let _ = self.banco().aparencia_atual_enviada(&s.id, &marca);
+                r.acoes.push(format!(
+                    "servidor {}: aparência atual gravada nas contas",
+                    s.id
+                ));
+            }
+            Err(erro) => r.acoes.push(format!(
+                "servidor {}: a aparência atual não foi às contas ({erro}); fica para o próximo \
+                 passo",
+                s.id
+            )),
         }
     }
 }

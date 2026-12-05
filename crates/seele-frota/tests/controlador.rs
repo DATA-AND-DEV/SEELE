@@ -932,3 +932,96 @@ async fn o_uso_justo_poe_o_teto_tira_para_o_beta_e_solta_na_virada_do_mes() {
     );
     assert_eq!(tetos(&executor).len(), 4);
 }
+
+#[tokio::test]
+async fn a_aparencia_real_vai_as_contas_com_as_imagens_que_faltam() {
+    use seele_frota::ordens::{ImagemDaAparencia, ResumoDaAparencia};
+    use sha2::Digest as _;
+    let m = mundo(|_| {}).await;
+    let o = ouvinte().await;
+    m.controlador
+        .usar_porta_do_agente(o.local_addr().unwrap().port());
+    let dono = SigningKey::from_bytes(&[0x60; 32]);
+    let pedido = m
+        .controlador
+        .pedir(&m.credencial(dono.verifying_key().to_bytes(), 1), "x")
+        .await
+        .unwrap();
+    let executor = m.subir_agente(0, o).await;
+    m.controlador.passo().await;
+    let id = pedido.id.clone();
+    // Sem resumo do seeled ainda: nada vai às contas.
+    m.controlador.passo().await;
+    assert_eq!(m.contas.aparencia_atual(id.como_texto()), None);
+
+    let descrever = |tipo: &str, bytes: &[u8]| ImagemDaAparencia {
+        sha256: tls::hex(&sha2::Sha256::digest(bytes)),
+        tipo: tipo.into(),
+        bytes: bytes.len() as u64,
+    };
+    let icone = b"\x89PNG icone".to_vec();
+    let banner = b"GIF89a banner".to_vec();
+    let mut resumo = ResumoDaAparencia {
+        nome: "Casa da Ana".into(),
+        icone: Some(descrever("image/png", &icone)),
+        icone_animado: None,
+        banner: Some(descrever("image/gif", &banner)),
+        ultima_ordem: None,
+    };
+    let imagens = [
+        ("image/png", icone.as_slice()),
+        ("image/gif", banner.as_slice()),
+    ];
+    executor.definir_aparencia(&id, resumo.clone(), &imagens);
+    let r = m.controlador.passo().await;
+    assert!(
+        r.acoes
+            .iter()
+            .any(|a| a.contains("aparência atual gravada")),
+        "{r:?}"
+    );
+    let gravada = m.contas.aparencia_atual(id.como_texto()).unwrap();
+    assert_eq!(gravada["nome"], "Casa da Ana");
+    assert_eq!(
+        m.contas.imagem(&resumo.banner.as_ref().unwrap().sha256),
+        Some(banner.clone())
+    );
+    assert_eq!(
+        m.contas.imagem(&resumo.icone.as_ref().unwrap().sha256),
+        Some(icone.clone())
+    );
+    assert_eq!(m.contas.contagem_da_aparencia(), (1, 2));
+    // O mesmo resumo: nada de novo.
+    m.controlador.passo().await;
+    m.controlador.passo().await;
+    assert_eq!(m.contas.contagem_da_aparencia(), (1, 2));
+    // Só o nome mudou: grava de novo, sem reenviar imagem nenhuma.
+    resumo.nome = "Casa Nova".into();
+    executor.definir_aparencia(&id, resumo.clone(), &imagens);
+    m.controlador.passo().await;
+    assert_eq!(m.contas.contagem_da_aparencia(), (2, 2));
+    assert_eq!(
+        m.contas.aparencia_atual(id.como_texto()).unwrap()["nome"],
+        "Casa Nova"
+    );
+    // Uma imagem grande demais para o painel: o resumo vai, ela não.
+    resumo.banner = Some(ImagemDaAparencia {
+        sha256: "cd".repeat(32),
+        tipo: "image/gif".into(),
+        bytes: 5 * 1024 * 1024,
+    });
+    executor.definir_aparencia(&id, resumo.clone(), &imagens);
+    m.controlador.passo().await;
+    assert_eq!(m.contas.contagem_da_aparencia(), (3, 2));
+    // As contas fora do ar: fica para o próximo passo, e vai quando voltam.
+    resumo.nome = "Casa de Novo".into();
+    executor.definir_aparencia(&id, resumo.clone(), &imagens);
+    m.contas.fora_do_ar(true);
+    m.controlador.passo().await;
+    m.contas.fora_do_ar(false);
+    m.controlador.passo().await;
+    assert_eq!(
+        m.contas.aparencia_atual(id.como_texto()).unwrap()["nome"],
+        "Casa de Novo"
+    );
+}
