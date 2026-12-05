@@ -275,6 +275,13 @@ const RECUSAS_NOMEADAS = new Map([
   ["conta_sugerir_palavra", RECUSA_CONTA_DO_APP],
   ["conta_trocar_senha", RECUSA_CONTA_DO_APP],
   ["escolher_mostrar_selo", RECUSA_CONTA_DO_APP],
+  // Os efeitos Premium que a conta mostra (2.0.6): são da conta do app; na
+  // página, quem escolhe é o painel do site. Com a recusa de
+  // `meus_efeitos`, o bloco some (`desenharMeusEfeitos`).
+  ["meus_efeitos", RECUSA_CONTA_DO_APP],
+  ["escolher_meus_efeitos", RECUSA_CONTA_DO_APP],
+  ["esquecer_selos_dos_servidores", RECUSA_CONTA_DO_APP],
+  ["marca_dos_efeitos", RECUSA_CONTA_DO_APP],
   // O Programa beta (2.0.3, CONFIGURAÇÕES › CONTA › Programa beta): a turma,
   // o convite, o canal e os agradecimentos são da conta do app. Com a recusa
   // de `turma_beta`, o bloco some (`desenharTurmaBeta`).
@@ -420,6 +427,10 @@ const COMANDOS_DA_PONTE = new Set([
   // conta, que só tiraria um selo que a página nunca pôs) e `meu_selo` diz
   // «sem selo», que é a resposta do desktop sem conta.
   "selos", "publicar_selo", "meu_selo",
+  // Os efeitos dos outros (2.0.6, CONFIGURAÇÕES › APARÊNCIA): guardados nesta
+  // origem, como as outras preferências do aparelho (a página não tem a
+  // conta do app para levá-los aos outros aparelhos).
+  "efeitos_dos_outros", "escolher_efeitos_dos_outros",
   // O passo de recorte (1.0.1, `camada-recorte.js`): a imagem escolhida fica
   // nesta página, a prévia vai ao diálogo, e o pedaço volta ao comando que a
   // manda ou guarda. Cancelar a solta.
@@ -2434,7 +2445,26 @@ const CHAVES_DA_ORIGEM = Object.freeze({
   tecla: "seele.tecla-de-falar",
   // As notificações do navegador (`sim` ou `nao`); sem valor, desligadas.
   notificacoes: "seele.notificacoes",
+  // Os efeitos dos outros (2.0.6), em JSON; sem valor, tudo automático.
+  efeitos: "seele.efeitos-dos-outros",
 });
+
+/** Um valor de efeito: `true`, `false` ou `null` (automático). */
+function valorDeEfeito(valor) {
+  return valor === true || valor === false ? valor : null;
+}
+
+/** Os efeitos dos outros guardados nesta origem, cada um tri-estado. */
+function efeitosDosOutrosNaOrigem() {
+  let lido = null;
+  try {
+    lido = JSON.parse(guardadoNaOrigem(CHAVES_DA_ORIGEM.efeitos) ?? "null");
+  } catch {
+    lido = null;
+  }
+  const de = (nome) => valorDeEfeito(lido?.[nome]);
+  return { brilho: de("brilho"), carimbo: de("carimbo"), moldura: de("moldura"), selo: de("selo") };
+}
 
 /**
  * A regra da voz que o desktop aplica sem sessão, **JSON estrito**:
@@ -4147,6 +4177,17 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   selos: pelaSessao("selos"),
   publicar_selo: () => null,
   meu_selo: () => ({ tipo: null, nome: "", mostrar: true }),
+  efeitos_dos_outros: () => efeitosDosOutrosNaOrigem(),
+  escolher_efeitos_dos_outros: ({ efeitos } = {}) => {
+    const limpo = {
+      brilho: valorDeEfeito(efeitos?.brilho),
+      carimbo: valorDeEfeito(efeitos?.carimbo),
+      moldura: valorDeEfeito(efeitos?.moldura),
+      selo: valorDeEfeito(efeitos?.selo),
+    };
+    if (!gravarNaOrigem(CHAVES_DA_ORIGEM.efeitos, JSON.stringify(limpo))) throw "disco";
+    return null;
+  },
   gravar_perfil: pelaSessao("gravar_perfil"),
   tirar_imagem_do_perfil: pelaSessao("tirar_imagem_do_perfil"),
   escolher_imagem_para_recortar: () => escolherAImagemParaRecortar(),

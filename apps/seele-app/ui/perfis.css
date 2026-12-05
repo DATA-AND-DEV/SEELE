@@ -76,6 +76,9 @@
       0 0 0 9px color-mix(in srgb, var(--perfil-cor) 30%, transparent);
   }
 }
+/* Quem vê desligou a moldura animada (2.0.6, CONFIGURAÇÕES › APARÊNCIA,
+   `aplicarEfeitosDosOutros`): o anel fica, parado, como no movimento reduzido. */
+:root[data-sem-moldura-animada] [data-moldura-do-perfil][data-efeito] { animation: none !important; }
 @media (prefers-reduced-motion: reduce) {
   [data-moldura-do-perfil][data-efeito] { animation: none !important; }
 }

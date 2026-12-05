@@ -4364,6 +4364,38 @@
           <button id="aparencia-ajustes" class="botao-fantasma" type="button" hidden>
             Abrir a acessibilidade do sistema
           </button>
+          <!--
+            **Os efeitos dos outros** (2.0.6, pedido do dono de 05/12): quem
+            vê desliga o brilho e o carimbo nos cartões de servidor, a moldura
+            animada e o selo no perfil das pessoas. Viaja pela conta entre os
+            seus aparelhos (`efeitos_dos_outros`, o item `Preferencia`). Com o
+            movimento reduzido do sistema, o brilho e a moldura ficam
+            desligados, e a chave deles diz isso (`desenharEfeitosDosOutros`).
+          -->
+          <div id="efeitos-dos-outros" class="server-bloco efeitos-dos-outros">
+            <div class="server-bloco-topo">
+              <h3 class="server-bloco-nome">Efeitos especiais dos outros</h3>
+            </div>
+            <div class="server-bloco-corpo">
+              <label class="server-marcar" for="efeito-dos-outros-brilho">
+                <input id="efeito-dos-outros-brilho" type="checkbox" role="switch" data-efeito-dos-outros="brilho" checked>
+                <span>Brilho nos cartões de servidor</span>
+              </label>
+              <label class="server-marcar" for="efeito-dos-outros-carimbo">
+                <input id="efeito-dos-outros-carimbo" type="checkbox" role="switch" data-efeito-dos-outros="carimbo" checked>
+                <span>Carimbo «bancada beta» nos cartões de servidor</span>
+              </label>
+              <label class="server-marcar" for="efeito-dos-outros-moldura">
+                <input id="efeito-dos-outros-moldura" type="checkbox" role="switch" data-efeito-dos-outros="moldura" checked>
+                <span>Moldura animada na foto das pessoas</span>
+              </label>
+              <label class="server-marcar" for="efeito-dos-outros-selo">
+                <input id="efeito-dos-outros-selo" type="checkbox" role="switch" data-efeito-dos-outros="selo" checked>
+                <span>Selo no perfil das pessoas</span>
+              </label>
+              <p id="efeitos-dos-outros-nota" class="nota"></p>
+            </div>
+          </div>
         </section>
 
         <section id="painel-identidade" class="server-painel-secao"
@@ -5106,15 +5138,28 @@
           <button id="conta-sair" class="botao-fantasma" type="button">Sair da conta</button>
         </div>
         <p id="conta-sair-nota" class="nota"></p>
-        <!-- **O selo do perfil** (2.0.2): só com um selo, que é só de quem
-             assina o Premium. A escolha vale neste aparelho e é cumprida pelo
-             `publicar_selo` de cada servidor aberto (`perfis.js`). -->
+        <!-- **Os seus efeitos especiais** (2.0.2; 2.0.6, pedido do dono de
+             05/12): só com um selo. O que os outros veem de você — o selo no
+             perfil, o brilho e o carimbo nos cartões dos seus servidores —,
+             guardado na conta (`GET`/`PUT /v1/efeitos`), em todos os seus
+             aparelhos e no painel do site. O selo é cumprido pelo
+             `publicar_selo` de cada servidor aberto (`perfis.js`); o brilho e
+             o carimbo, pelo serviço, que rebaixa o selo do servidor. Cada
+             linha só aparece com o selo que dá aquele efeito. -->
         <div id="conta-selo" class="conta-selo" hidden>
-          <h4 class="rotulo">Selo do perfil</h4>
+          <h4 class="rotulo">Seus efeitos especiais</h4>
           <p id="conta-selo-qual" class="conta-selo-qual"></p>
           <label class="server-marcar" for="conta-selo-mostrar">
             <input id="conta-selo-mostrar" type="checkbox" role="switch" checked>
             <span>Mostrar o selo no perfil</span>
+          </label>
+          <label id="conta-efeito-brilho-linha" class="server-marcar" for="conta-efeito-brilho" hidden>
+            <input id="conta-efeito-brilho" type="checkbox" role="switch" checked>
+            <span>Mostrar o brilho nos cartões dos meus servidores</span>
+          </label>
+          <label id="conta-efeito-carimbo-linha" class="server-marcar" for="conta-efeito-carimbo" hidden>
+            <input id="conta-efeito-carimbo" type="checkbox" role="switch" checked>
+            <span>Mostrar o carimbo «bancada beta» nos meus servidores</span>
           </label>
           <p id="conta-selo-nota" class="nota"></p>
         </div>
