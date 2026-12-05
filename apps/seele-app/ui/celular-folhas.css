@@ -638,7 +638,7 @@
 
 :root[data-casca="celular"] #mods-aceite .mods-eyebrow {
   font-family: var(--seele-mono);
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   letter-spacing: 0.01em;
   color: var(--seele-rotulo-claro);
   gap: 0;

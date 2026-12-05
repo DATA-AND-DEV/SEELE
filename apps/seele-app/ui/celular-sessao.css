@@ -380,13 +380,13 @@
   flex: 0 0 auto;
   font-family: var(--seele-ui);
   font-weight: 400;
-  font-size: calc(11.5px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   letter-spacing: 0;
   color: var(--seele-rotulo-painel);
 }
 
 :root[data-casca="celular"] :is(.voz-sala-quem, .voz-sala-recolher) {
-  font-size: calc(11.5px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   /* O apagado do tema, e não o segundo apagado (`--seele-osso-apagado`, 3:1
      pelo contrato): é texto que se lê, e sob o claro o segundo saía a 2,72:1
      sobre a faixa (bancada do celular). */
@@ -506,6 +506,12 @@
 
 /* SAIR em vermelho escuro, como no protótipo, e por último: é o único que
    desfaz alguma coisa. */
+/* A TELA nasce escondida (só o app nativo que pode a mostra): o `display`
+   acima não pode passar por cima do `hidden`. */
+:root[data-casca="celular"] .voz-nucleo[hidden] {
+  display: none;
+}
+
 :root[data-casca="celular"] #voz-sair {
   order: 3;
   color: var(--nucleo-perigo);
@@ -519,6 +525,11 @@
 }
 
 :root[data-casca="celular"] #voz-surdo {
+  order: 2;
+}
+
+/* A TELA, quando aparece, entre o SOM e o SAIR. */
+:root[data-casca="celular"] #voz-tela {
   order: 2;
 }
 
@@ -556,7 +567,7 @@
   gap: 4px 8px;
   margin: 0;
   font-family: var(--seele-ui);
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   letter-spacing: 0;
   color: var(--seele-rotulo-painel);
   /* Quebra, e não corta: o estado da conexão mora nesta linha, e com o texto
@@ -821,7 +832,7 @@
 
 :root[data-casca="celular"] .painel-canais .canais-servidor-apoio {
   margin-top: 2px;
-  font-size: calc(11.5px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
 }
 
 :root[data-casca="celular"] .cel-gaveta-fechar {
@@ -1033,7 +1044,7 @@
   border-radius: 5px;
   background: var(--seele-controle);
   font-family: var(--seele-ui);
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   font-weight: 620;
   color: var(--seele-osso);
 }
@@ -1047,7 +1058,7 @@
   display: inline-flex;
   align-items: center;
   font-family: var(--seele-ui);
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   font-weight: 560;
   letter-spacing: 0;
   padding: 1px 6px;
@@ -1134,7 +1145,7 @@
   overflow: hidden;
   /* A palavra transparente cresce com o texto do sistema, como todo texto
      (bancada do celular, `texto-maior`); a caixa das barrinhas a corta. */
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   line-height: 12px;
   white-space: nowrap;
   color: transparent;
@@ -1753,7 +1764,7 @@
   min-height: 0;
   padding: 1px 8px;
   font-family: var(--seele-mono);
-  font-size: calc(10px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
 }
 
 :root[data-casca="celular"] #lista-roster .roster-pessoas {
@@ -1885,7 +1896,7 @@
   min-height: 0;
   padding: 0;
   font-family: var(--seele-mono);
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   letter-spacing: 0.01em;
   background: none;
   border: 0;
@@ -1907,7 +1918,7 @@
   align-items: center;
   gap: 6px;
   font-family: var(--seele-mono);
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   color: var(--seele-rotulo-claro);
 }
 
@@ -2092,7 +2103,7 @@
   overflow-wrap: anywhere;
   padding: 0;
   font-family: var(--seele-ui);
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   letter-spacing: 0;
   line-height: 1.25;
   color: var(--seele-rotulo-painel);
@@ -3193,7 +3204,7 @@
 :root[data-casca="celular"] .cel-sessao-na-vista {
   display: block;
   margin-top: 4px;
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   letter-spacing: 0.01em;
   color: var(--seele-osso);
 }
@@ -3506,4 +3517,45 @@
   width: 24px;
   height: 24px;
   margin: 0;
+}
+
+/* ---- o piso de 12 px (design-celular, D29)
+   Abaixo disso o texto de uso corrente não se lê de relance no celular: a
+   conta da sala («2/8»), o servidor embaixo dela, «você está aqui», as
+   pastilhas de estado («Ouvindo») e os rótulos dos blocos. As iniciais dos
+   avatares ficam como estão: são desenho (`aria-hidden`). O id na frente
+   vence as regras geradas de `celular-texto.css`, que trazem um. */
+:root[data-casca="celular"] :is(#tela-boot, #tela-sessao, #tela-server) :is(.voz-sala-conta, .voz-qualidade, .roster-sala-aqui, .pastilha, .rotulo) {
+  font-size: calc(12px * var(--cel-escala));
+}
+
+/* As caixas de marcar da conta (a da página e a do app) em 24, numa linha de
+   44 (design-celular, D28: a de «Lembrar neste navegador» tinha 13). */
+:root[data-casca="celular"] #tela-server :is(#painel-conta-web, #painel-conta) input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+}
+
+:root[data-casca="celular"] #tela-server :is(#painel-conta-web, #painel-conta) label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--cel-alvo);
+}
+
+/* ---- o que só a página tem (design-celular; o combinado com o nativo-
+   celular, t19c): no app nativo (`data-nativo`, posto pela ponte dele) não
+   há o que instalar na tela inicial nem versão de página para trocar. */
+:root[data-casca="celular"][data-nativo] #tela-server li:has(> :is(#cel-secao-instalar, #cel-secao-casca)) {
+  display: none;
+}
+
+/* Na queda, a faixa do alto já diz o que houve (design-celular, D12): a
+   conversa continua legível enquanto reconecta (o desktop a apaga a 55 %, e o
+   texto mais claro descia do contraste mínimo). O campo de escrever segue
+   apagado: ele não envia até voltar. */
+:root[data-casca="celular"] .na-bateria .paineis {
+  opacity: 1;
 }

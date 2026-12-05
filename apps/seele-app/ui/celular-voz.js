@@ -82,9 +82,13 @@
   // levam até lá (troca a vista e abre a chamada) e saem da sala de lá pelo
   // carimbo dela; o MUDO e o SOM são da máquina inteira. `null` fora disso.
   let chamadaLa = null;
+  // O nome do botão é o que se lê nele (a sala, quantos, o servidor: WCAG
+  // 2.5.3), e o que o toque faz vai na descrição.
+  const dica = h("span", { id: "voz-sala-dica", hidden: true });
   const sala = h("button", {
     class: "voz-sala",
     type: "button",
+    "aria-describedby": "voz-sala-dica",
     onclick: () => {
       if (chamadaLa) {
         doDesktop("painel-chamada-sala").click();
@@ -97,7 +101,7 @@
       abrirAba("conversa");
       abrirChamada();
     },
-  }, seta, h("span", { class: "voz-sala-textos" }, dentroDaSala, quem, recolher));
+  }, seta, h("span", { class: "voz-sala-textos" }, dentroDaSala, quem, recolher), dica);
 
   const sair = h("button", {
     id: "voz-sair",
@@ -131,8 +135,22 @@
     },
   });
 
+  // **Mostrar a tela** (design-celular, regra do dono; o combinado com o
+  // nativo-celular, t19c): só no app nativo que diz que pode
+  // (`CELULAR_NATIVO.podeMostrarTela`, falso até a captura do Android estar
+  // provada; sempre falso no iPhone e no navegador). Aperta o botão de verdade
+  // do desktop (`operador-vista`), e o pedido do sistema aparece depois.
+  const tela = h("button", {
+    id: "voz-tela",
+    class: "voz-nucleo",
+    type: "button",
+    hidden: true,
+    "aria-label": PALAVRAS.mostrarTela,
+    onclick: () => doDesktop("operador-vista").click(),
+  }, CELULAR.icone("tela"), soLeitor(PALAVRAS.tela));
+
   const faixa = h("section", { id: "voz", class: "voz-celular", hidden: true },
-    sala, h("div", { class: "voz-controles" }, mudo, surdo, sair));
+    sala, h("div", { class: "voz-controles" }, mudo, surdo, tela, sair));
 
   sessao.append(faixa, abas);
   abrirAba("conversa");
@@ -191,7 +209,7 @@
     if (modoSegurar) {
       mudo.dataset.modo = "segurar";
       mudo.setAttribute("aria-pressed", String(segurando));
-      mudo.setAttribute("aria-label", PALAVRAS.segurarParaFalar);
+      mudo.setAttribute("aria-label", segurando ? PALAVRAS.falandoSolte : PALAVRAS.segurarParaFalar);
       mudo.replaceChildren(CELULAR.icone("microfone", { cortado: !segurando }), soLeitor(segurando ? PALAVRAS.noAr : PALAVRAS.segure));
     } else {
       delete mudo.dataset.modo;
@@ -224,6 +242,8 @@
 
   CASCA.depoisDeDesenhar.push((snapshot) => {
     const aqui = (snapshot.voice_rooms ?? []).find((s) => s.occupied_by_us);
+    // A TELA só onde o app pode e o desktop oferece (o botão dele à mostra).
+    porOEscondido(tela, !(globalThis.CELULAR_NATIVO?.podeMostrarTela === true && aqui && !doDesktop("operador-vista").hidden));
     // Fora de sala, com o enlace caído ou fora do PushToTalk, ninguém segura.
     // O `link` é o `LinkState` de `seele-ffi`: "Online", ou a bateria interna
     // (`{ InternalBattery: {…} }`) quando cai — como a CHAMADA do desktop lê.
@@ -314,7 +334,7 @@
     if (sessao.hasAttribute("data-chamada") !== aberta) sessao.toggleAttribute("data-chamada", aberta);
     porOEscondido(quem, aberta);
     porOEscondido(recolher, !aberta);
-    porOAtributo(sala, "aria-label", chamadaLa
+    porOTexto(dica, chamadaLa
       ? PALAVRAS.abrirChamadaEm(chamadaLa.na_sala_de_voz, nomeDaSessao(chamadaLa))
       : aberta ? PALAVRAS.recolherChamada : PALAVRAS.abrirChamada(nomeDaSala));
   }

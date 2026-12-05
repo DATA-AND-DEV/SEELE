@@ -1234,7 +1234,9 @@ function vestirItemDaTrilha(botao, abreviacao, nomeInteiro, uri) {
   } else {
     botao.textContent = abreviacao;
   }
-  botao.setAttribute("aria-label", nomeInteiro);
+  // Com a sigla à vista, o nome lido a inclui (WCAG 2.5.3: o nome contém o
+  // que se vê); com a imagem, o nome basta.
+  botao.setAttribute("aria-label", uri || !abreviacao || abreviacao === nomeInteiro ? nomeInteiro : `${nomeInteiro}, ${abreviacao}`);
   botao.title = nomeInteiro;
 }
 

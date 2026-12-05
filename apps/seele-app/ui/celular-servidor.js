@@ -249,4 +249,13 @@
   // desktop continua no desktop.
   const tituloDosCanais = sessao.querySelector(".canais-cabeca-linhas .painel-titulo > span");
   if (tituloDosCanais) tituloDosCanais.textContent = PALAVRAS.canaisDeTexto;
+
+  // O seu cartão no pé dos canais: o nome lido é o que se vê nele (o seu nome e
+  // o estado: WCAG 2.5.3), e o que o toque faz vai na descrição.
+  const seuCartao = document.getElementById("operador-quem");
+  if (seuCartao) {
+    seuCartao.removeAttribute("aria-label");
+    seuCartao.append(h("span", { id: "cel-operador-dica", hidden: true }, PALAVRAS.personalizarPerfil));
+    seuCartao.setAttribute("aria-describedby", "cel-operador-dica");
+  }
 })();

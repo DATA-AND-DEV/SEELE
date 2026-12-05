@@ -302,6 +302,28 @@
   renomear("secao-audio", PALAVRAS.audio);
   renomear("secao-servidor", PALAVRAS.esteServidor);
   renomear("secao-mods", PALAVRAS.modsDesteServidor);
+  renomear("secao-identidade", PALAVRAS.seuPerfilAqui);
+  // A seção do perfil, com as palavras do celular: o título do bloco e a
+  // frase fixa de baixo (o glossário: «identidade» é «seu perfil neste
+  // aparelho»).
+  const blocoDoPerfil = document.getElementById("server-identidade-frase")?.closest(".server-bloco");
+  if (blocoDoPerfil) {
+    blocoDoPerfil.querySelector(".server-bloco-nome").textContent = PALAVRAS.seuNome;
+    const fixa = document.getElementById("server-identidade-frase").nextElementSibling;
+    if (fixa?.classList.contains("server-frase")) fixa.textContent = PALAVRAS.perfilAquiNota;
+  }
+  // A frase do nome é escrita pelo desktop a cada abertura da seção
+  // (`tela-server.js`); aqui ela é trocada pela do celular, pelo sentido.
+  const fraseDoNome = document.getElementById("server-identidade-frase");
+  if (fraseDoNome) {
+    const trocar = () => {
+      const texto = fraseDoNome.textContent;
+      if (!texto.includes("identidade")) return;
+      porOTexto(fraseDoNome, texto.includes("reservado") ? PALAVRAS.nomeReservado : PALAVRAS.nomeLivre);
+    };
+    new MutationObserver(trocar).observe(fraseDoNome, { childList: true, characterData: true, subtree: true });
+    trocar();
+  }
 
   const doDesktop = (id) => document.getElementById(id).closest("li");
 

@@ -3871,9 +3871,10 @@
                 pares de extremos seriam dois pares esperando para discordar.
               -->
               <div class="server-campo" id="server-campo-sensibilidade">
-                <h4 class="rotulo">Sensibilidade da voz</h4>
+                <h4 id="server-sensibilidade-rotulo" class="rotulo">Sensibilidade da voz</h4>
                 <div class="server-regua">
                   <input id="server-sensibilidade" type="range" step="0.5"
+                         aria-labelledby="server-sensibilidade-rotulo"
                          aria-describedby="server-sensibilidade-valor">
                   <span id="server-sensibilidade-valor" class="server-regua-valor"></span>
                   <button id="server-sensibilidade-padrao" class="server-lista-acao"

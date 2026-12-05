@@ -706,7 +706,20 @@
   // servidor. O primeiro toque troca a palavra; o segundo, em até 4 s, aperta
   // o REMOVER do desktop de verdade. O cartão é redesenhado depois, e a troca
   // não precisa ser desfeita.
-  document.getElementById("boot-servidores-lista")?.addEventListener("click", (evento) => {
+  // O nome lido do REMOVER começa pela palavra que se vê nele (WCAG 2.5.3):
+  // o desktop o chama de «Esquecer …», e a lista é redesenhada inteira.
+  const listaDoInicio = document.getElementById("boot-servidores-lista");
+  const nomearOsRemover = () => {
+    for (const esquecer of Array.from(listaDoInicio.querySelectorAll?.("button[data-esquecer]:not([data-cel-confirmar])") ?? [])) {
+      const nome = esquecer.closest("li")?.querySelector(".servidor-nome")?.textContent ?? "";
+      porOAtributo(esquecer, "aria-label", PALAVRAS.inicio.removerDe(nome));
+    }
+  };
+  if (listaDoInicio && typeof MutationObserver === "function") {
+    new MutationObserver(nomearOsRemover).observe(listaDoInicio, { childList: true });
+    nomearOsRemover();
+  }
+  listaDoInicio?.addEventListener("click", (evento) => {
     const esquecer = evento.target.closest("button[data-esquecer]");
     if (!esquecer || esquecer.dataset.celConfirmar === "sim") return;
     evento.preventDefault();
