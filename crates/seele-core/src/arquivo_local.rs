@@ -6,7 +6,7 @@
 //! o destino para renomear (inclusive no Windows), nem substituímos a única
 //! cópia corrompida por valores padrão.
 use std::{
-    fs::{self, OpenOptions},
+    fs::{self, File, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
     sync::Mutex,
@@ -34,6 +34,32 @@ fn avisar(path: &Path, recuperado: bool) {
             avisos.push(frase);
         }
     }
+}
+/// **A trava exclusiva de um arquivo**, até ele fechar: o `File::lock` da
+/// `std` (o `flock` no Unix, o `LockFileEx` no Windows).
+///
+/// No Android a `std` não implementa o `File::lock` (devolve `Unsupported`,
+/// «lock() not supported»), embora o kernel seja o Linux e tenha o mesmo
+/// `flock`: lá a trava vai pelo `nix`, que já está na árvore. Sem isto o app do
+/// celular não gravava nada que passa por aqui, nem a identidade.
+///
+/// # Errors
+///
+/// A trava não abriu.
+pub(crate) fn travar_arquivo(arquivo: &File) -> io::Result<()> {
+    #[cfg(target_os = "android")]
+    {
+        use std::os::fd::AsRawFd as _;
+        #[allow(
+            deprecated,
+            reason = "o `Flock` novo toma o arquivo e entra em pânico se destravar falhar; \
+                      esta trava sai sozinha quando o arquivo fecha, como a da `std`"
+        )]
+        nix::fcntl::flock(arquivo.as_raw_fd(), nix::fcntl::FlockArg::LockExclusive)
+            .map_err(io::Error::from)
+    }
+    #[cfg(not(target_os = "android"))]
+    arquivo.lock()
 }
 fn ao_lado(path: &Path, sufixo: &str) -> PathBuf {
     let mut nome = path.file_name().unwrap_or_default().to_os_string();
@@ -134,7 +160,7 @@ pub fn gravar(path: &Path, bytes: &[u8], validar: impl Fn(&[u8]) -> bool) -> io:
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut opcoes, 0o600);
     let trava = opcoes.open(ao_lado(path, "persistencia-trava"))?;
-    trava.lock()?;
+    travar_arquivo(&trava)?;
     let recuperada = ler(path, &validar)?;
     if let Some(antiga) = ler_opcional(path)? {
         if !validar(&antiga)
