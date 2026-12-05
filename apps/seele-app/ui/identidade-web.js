@@ -249,6 +249,10 @@ function analisadorDaIdentidade(w) {
         alternativos: [],
         impressao: null,
         convite: lido.convite ?? null,
+        // O segredo do convite com a chave (`cego=`, ADR 0076), como o do link
+        // completo: vai só ao chaveiro. Sem ele, o convite curto de um
+        // servidor cego entrava sem a chave (relato do dono, 05/12).
+        cego: lido.cego ?? null,
         sala: lido.sala ?? null,
         versao: lido.versao ?? null,
         bilhete: null,

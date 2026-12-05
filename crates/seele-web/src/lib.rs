@@ -148,7 +148,7 @@ pub fn link_do_navegador(texto: &str, origem: &str) -> serde_json::Value {
 /// de um servidor (ADR 0069):
 ///
 /// - `{"CodigoDoServidor": {"codigo": "XXXXX-XXXXX-XXXXX-XXXXX", "convite":
-///   token|null, "sala": n|null, "versao": v|null, "desta_linha":
+///   token|null, "cego": segredo|null, "sala": n|null, "versao": v|null, "desta_linha":
 ///   true|false|null}}`, pelo link curto ou pelo código solto
 ///   ([`link_curto_json`]);
 /// - `{"CodigoDoServidorComErro": {"motivo", "simbolos", "caractere"}}`, com o
@@ -236,8 +236,13 @@ pub fn nome_conferido(pedido: &str) -> serde_json::Value {
     })
 }
 
-/// Um link curto lido, para a página: `{"codigo", "convite", "sala", "versao",
-/// "desta_linha"}`.
+/// Um link curto lido, para a página: `{"codigo", "convite", "cego", "sala",
+/// "versao", "desta_linha"}`.
+///
+/// `cego` é o segredo do convite com a chave (`cego=`, ADR 0076), em
+/// base64url, ou `null`: a página o leva ao chaveiro, como o do link completo
+/// ([`link_do_navegador`]). Sem ele, quem entra num servidor cego pelo link
+/// curto do navegador entrava sem a chave (relato do dono, 05/12).
 ///
 /// `desta_linha` é [`versao_desta_linha`] sobre o `v=`, e `null` sem ele.
 /// **A leitura do link curto não recusa outra linha** (ADR 0069): é a página
@@ -248,6 +253,10 @@ pub fn link_curto_json(curto: &seele_proto::uri::LinkCurto) -> serde_json::Value
     serde_json::json!({
         "codigo": curto.codigo.to_string(),
         "convite": curto.token,
+        "cego": curto
+            .segredo_cego
+            .as_ref()
+            .map(|segredo| seele_proto::cego::segredo_para_o_link(&segredo.0)),
         "sala": curto.voice_room,
         "versao": curto.versao,
         "desta_linha": curto.versao.as_deref().map(seele_proto::uri::versao_e_desta_linha),
@@ -711,10 +720,20 @@ mod o_sinal {
             serde_json::json!({ "CodigoDoServidor": {
                 "codigo": DO_SERVIDOR,
                 "convite": "7K4M",
+                "cego": null,
                 "sala": 2,
                 "versao": null,
                 "desta_linha": null,
             } })
+        );
+        // **O convite com a chave de um servidor cego** (relato do dono,
+        // 05/12): o `cego=` chega à página, ou quem entra fica sem a chave.
+        let segredo = seele_proto::cego::segredo_para_o_link(&[7; 32]);
+        assert_eq!(
+            entrada_lida(&format!(
+                "https://{origem}/#{DO_SERVIDOR}?convite=7k4m&cego={segredo}"
+            ))["CodigoDoServidor"]["cego"],
+            segredo.as_str()
         );
         assert_eq!(
             entrada_lida("7jyfp0gjv9srz2e1avfy")["CodigoDoServidor"]["codigo"],
