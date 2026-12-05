@@ -278,6 +278,9 @@ fn gravar(servico: &Servico, pedido: &Pedido, id: &str) -> Saida {
         }
     }
     tx.commit().map_err(interno)?;
+    // O servidor nasceu, mudou de estado ou de código: a tela inicial e o
+    // painel do titular ficam sabendo (`crate::eventos`).
+    servico.sinos.tocar(&titular);
     Ok(Resposta::vazia())
 }
 

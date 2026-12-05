@@ -163,6 +163,30 @@ com o nome, para o app 2.0.1.
   NOT EXISTS`), sem passo de migração à mão. Ela mora no mesmo SQLite, então o
   backup de baixo a leva junto; conte até 25 MiB por conta no tamanho dele.
 
+### A espera longa da conta (desde a 2.0.7)
+
+`GET /v1/eventos?listas=<n>&aparencia=<hex>&conta=<hex>&efeitos=<n>`, com a
+sessão: responde `{"listas", "aparencia", "conta", "efeitos"}` **na hora** se
+alguma marca difere da que veio (ou se faltou alguma: é como o aparelho
+aprende as de agora), **quando a conta muda** enquanto espera, ou depois de
+25 s com as mesmas marcas. É o que leva ao app aberto, sem F5 e sem sair, o
+perfil trocado no painel ou noutro aparelho e a aparência de um servidor na
+VPS (`crates/seele-contas/src/eventos.rs`, onde está a conta do custo contra
+o relógio curto e o SSE).
+
+- `listas` é a versão das listas (a do `GET /v1/listas`); `aparencia` resume
+  os servidores da conta na VPS (id, estado, código e aparência real, sem a
+  hora do relato); `conta` resume o plano e a marca beta; `efeitos` é a
+  marca global `meta.marca_dos_efeitos`.
+- Quem espera não segura vaga de rota (o teto dos Argon2id); o acordar é por
+  conta, em memória: um reinício só faz cada aparelho pedir de novo.
+- Limites: por IP, a chave `eventos`, com 6 × `sessao_por_ip` (NAT de
+  operadora); por conta, 16 esperas ao mesmo tempo (a 17ª é `429 devagar`).
+- Erros: `401 nao_autorizado` (sem sessão, ou a conta foi apagada enquanto
+  esperava), `400 invalido` (marca torta).
+- Proxy: o `reverse_proxy` do Caddy não corta resposta lenta por padrão; um
+  proxy com prazo de leitura precisa de mais de 25 s.
+
 ### A plataforma: Premium, família, nomes (desde a 2.0.2, desligada)
 
 O desenho de hospedagem, nomes e Premium
@@ -582,7 +606,10 @@ contas.seele.sh {
 O `reverse_proxy` passa todos os caminhos, inclusive a imagem dos e-mails
 (`/email/chama@2x.png`, ver abaixo): nada a mais no Caddy. Valide antes de
 aplicar (`caddy validate --config <arquivo> --adapter caddyfile`) e guarde a cópia de antes, como no `docs/ponto-de-encontro.md`. O
-serviço não fala TLS, e só ouve no loopback.
+serviço não fala TLS, e só ouve no loopback. A espera longa
+(`GET /v1/eventos`) segura a resposta por até 25 s: não ponha
+`response_header_timeout`/`read_timeout` abaixo disso no `transport` do
+`reverse_proxy`.
 
 ### O e-mail
 

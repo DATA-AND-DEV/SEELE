@@ -270,7 +270,20 @@ pub(crate) fn gravar_aparencia_atual(servico: &Servico, pedido: &Pedido, id: &st
     )
     .map_err(interno)?;
     limpar_as_orfas(&tx, agora).map_err(interno)?;
+    let titular: Option<String> = tx
+        .query_row(
+            "SELECT conta_titular FROM servidores_na_vps WHERE id = ?1",
+            params![id],
+            |linha| linha.get(0),
+        )
+        .optional()
+        .map_err(interno)?;
     tx.commit().map_err(interno)?;
+    // A aparência real mudou: a tela inicial e o painel do titular ficam
+    // sabendo na hora (`crate::eventos`).
+    if let Some(titular) = titular {
+        servico.sinos.tocar(&titular);
+    }
     Ok(Resposta::vazia())
 }
 
