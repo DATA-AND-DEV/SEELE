@@ -23,6 +23,7 @@
 
 pub mod beta;
 mod cliente;
+pub mod efeitos;
 pub mod identidades;
 pub mod nomes;
 pub mod premium;
@@ -927,6 +928,7 @@ impl Conta {
             perfil,
             perfil_completo,
             perfil_falhou,
+            preferencias: fontes.preferencias_que_chegaram(),
         })
     }
 

@@ -359,6 +359,15 @@ impl Cliente {
         .await
     }
 
+    /// `GET /v1/efeitos/marca`, **sem sessão**: a marca global dos efeitos
+    /// Premium ([`super::efeitos`]), que anda a cada escolha de qualquer dono.
+    pub(crate) async fn marca_dos_efeitos(
+        &self,
+    ) -> Result<super::efeitos::MarcaDosEfeitos, ErroDaConta> {
+        self.pedir(reqwest::Method::GET, "/v1/efeitos/marca", None, None)
+            .await
+    }
+
     /// `GET /v1/selo-do-servidor/{codigo}`, **sem sessão**: o selo de um
     /// servidor sem nome `seele://` (o do servidor com nome vem no
     /// [`Self::nome_do_codigo`]). Quem confere é [`super::nomes`].
