@@ -203,6 +203,9 @@ const RECUSAS_NOMEADAS = new Map([
   ["mod_nativo_entregar", RECUSA_NATIVO],
   ["mod_nativo_reservar", RECUSA_NATIVO],
   ["ocupacao_do_deposito", RECUSA_VERSOES],
+  // A oferta da abertura e o refazer (abaixo) são da permissão do macOS, que
+  // o navegador não tem: quem pede a permissão de mostrar a tela é ele.
+  ["oferta_de_refazer_a_permissao", RECUSA_GRAVACAO_DE_TELA],
   ["onde_estou", RECUSA_SALA],
   ["pacotes_no_cache", RECUSA_MODS],
   ["para_entrar_pela_recusa", RECUSA_VERSOES],
@@ -214,6 +217,7 @@ const RECUSAS_NOMEADAS = new Map([
   ["procurar_atualizacao", RECUSA_ATUALIZAR],
   ["reabrir_o_app", RECUSA_GRAVACAO_DE_TELA],
   ["redefinir_permissao_de_tela", RECUSA_GRAVACAO_DE_TELA],
+  ["refazer_permissao_de_tela", RECUSA_GRAVACAO_DE_TELA],
   // A regra da senha de um servidor novo é da tela de preparar, que só existe
   // em quem hospeda.
   ["regras_da_senha_do_server", RECUSA_HOSPEDAR],

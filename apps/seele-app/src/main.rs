@@ -12339,6 +12339,40 @@ async fn redefinir_permissao_de_tela(
     ))
 }
 
+/// O que a abertura oferece sobre a gravação de tela, para a primeira página
+/// que perguntar: «Refazer a permissão» quando a assinatura mudou depois de
+/// uma atualização e a permissão que valia não vale mais. `None` nas
+/// seguintes, fora do macOS e quando está tudo certo. Ver
+/// [`gravacao_de_tela::oferta_da_abertura`].
+#[tauri::command]
+async fn oferta_de_refazer_a_permissao(
+    app: AppHandle,
+) -> Option<gravacao_de_tela::OfertaDeRefazer> {
+    let pasta = std::path::PathBuf::from(config_dir(&app));
+    tauri::async_runtime::spawn_blocking(move || gravacao_de_tela::oferta_da_abertura(&pasta))
+        .await
+        .unwrap_or(None)
+}
+
+/// **Refazer a permissão**: apaga a decisão guardada deste app, pede de novo
+/// (para o SEELE voltar à lista dos Ajustes) e abre a página da gravação de
+/// tela. Só por aperto de botão, com a tela dizendo antes o que acontece. O
+/// identificador é o deste app, lido da configuração dele, e nunca vem da
+/// página. Ver [`gravacao_de_tela::refazer_a_permissao`].
+#[tauri::command]
+async fn refazer_permissao_de_tela(
+    app: AppHandle,
+) -> Result<(), gravacao_de_tela::FalhaNaGravacaoDeTela> {
+    let identificador = app.config().identifier.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        gravacao_de_tela::refazer_a_permissao(&identificador)
+    })
+    .await
+    .unwrap_or(Err(
+        gravacao_de_tela::FalhaNaGravacaoDeTela::PermissaoNaoRedefinida,
+    ))
+}
+
 /// Fecha o app e abre de novo.
 ///
 /// O macOS só refaz a resposta sobre gravar a tela quando o app reabre: quem
@@ -16078,6 +16112,11 @@ fn main() {
             // `seele_ffi::assentar_o_padrao_do_microfone` e o guarda
             // `o_padrao_do_microfone_e_assentado_antes_de_a_janela_existir`.
             assentar_o_padrao_do_microfone(app.handle());
+            // **Se o app já era usado aqui, anotado pelo mesmo motivo**: é a
+            // janela que cria a identidade, e a oferta de refazer a permissão de
+            // gravar a tela depois de uma atualização só vale para quem já
+            // usava. Ver `gravacao_de_tela::anotar_o_uso_anterior`.
+            gravacao_de_tela::anotar_o_uso_anterior(&config_dir(app.handle()));
             app.manage(versoes::EstadoDaPrimeiraAbertura(std::sync::Mutex::new(
                 Some(versoes::PrimeiraAbertura {
                     dados: primeira,
@@ -16489,6 +16528,8 @@ fn main() {
             pedir_permissao_de_tela,
             abrir_ajustes_da_gravacao_de_tela,
             redefinir_permissao_de_tela,
+            oferta_de_refazer_a_permissao,
+            refazer_permissao_de_tela,
             reabrir_o_app,
             compartilhar_tela,
             codificacao_da_camera,

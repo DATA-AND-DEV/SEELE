@@ -451,6 +451,9 @@ function desenharPermissaoDeTela(permissao) {
   const dito = oQueDizerDaPermissao(permissao);
   bloco.hidden = !dito;
   $("compartilhar-pedir").hidden = !dito || !dito.pedir;
+  // A saída de quem já permitiu e não funciona (`camada-refazer-tela.js`): só
+  // no macOS, onde a permissão fica presa à assinatura da versão anterior.
+  $("compartilhar-ja-permiti").hidden = !dito || !dito.pedir || ambienteDasInstrucoes() !== "macos";
   desenharSaidasDaPermissao(dito ? dito.saidas ?? null : null);
   if (!dito) return;
 

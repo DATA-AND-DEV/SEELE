@@ -2717,6 +2717,61 @@ const FRASES_DA_GRAVACAO_DE_TELA = Object.freeze({
 });
 
 /**
+ * **Refazer a permissão de gravar a tela** (relato do dono em 05/12/2026, com a
+ * 2.0.5: «em Privacidade está permitido, mas não compartilha»). A caixa
+ * `#refazer-tela` (`camada-refazer-tela.js`) abre sozinha na primeira abertura
+ * depois de uma atualização que trocou a assinatura do app, e pela caixa de
+ * compartilhar quando a pessoa diz que já permitiu. `diz` tem uma frase por
+ * motivo, com os nomes que `gravacao_de_tela.rs` (`MotivoDeRefazer`) manda,
+ * mais o da caixa de compartilhar.
+ */
+const FRASES_DO_REFAZER_A_PERMISSAO = Object.freeze({
+  marca: "macOS · Gravação de tela",
+  titulo: "Refaça a permissão de gravar a tela",
+  diz: Object.freeze({
+    AssinaturaMudou:
+      "O SEELE foi atualizado, e o macOS não passou para a versão nova a permissão de gravar a tela. " +
+      "Ela pode continuar aparecendo ligada nos Ajustes, mas não vale mais: compartilhar a tela não " +
+      "funciona até ela ser refeita.",
+    PrimeiraVersaoQueLembra:
+      "Esta versão do SEELE chega com uma assinatura nova. Se você já tinha deixado o SEELE gravar a " +
+      "tela, essa permissão não vale para ela, mesmo aparecendo ligada nos Ajustes. Refaça uma vez: " +
+      "nas próximas atualizações ela continua valendo.",
+    PedidoDaPessoa:
+      "Se o SEELE aparece ligado nos Ajustes e mesmo assim não compartilha a tela, a permissão ficou " +
+      "presa a uma versão anterior. Refazê-la resolve.",
+  }),
+  oQueFaz:
+    "«Refazer a permissão» apaga só a decisão do macOS sobre o SEELE gravar a tela (nenhuma permissão " +
+    "de outro app muda), pede de novo e abre os Ajustes na página certa.",
+  // Uma versão que saiu sem o certificado do SEELE volta a ter um requisito
+  // por versão: a próxima atualização pede de novo, e dizer isso agora evita
+  // a surpresa.
+  semAssinaturaFixa:
+    "Esta versão saiu sem a assinatura fixa do SEELE: na próxima atualização o macOS vai pedir de novo.",
+  refazer: "Refazer a permissão",
+  refazendo: "Refazendo…",
+  agoraNao: "Agora não",
+  fechar: "Fechar",
+  reabrir: "Reabrir o SEELE",
+  feito: Object.freeze({
+    titulo: "Agora é nos Ajustes",
+    diz:
+      "A permissão antiga foi apagada, e os Ajustes do Sistema abriram na página da gravação de tela.",
+    passos: Object.freeze([
+      "Se o macOS mostrar um aviso sobre gravar a tela, escolha «Abrir Ajustes do Sistema».",
+      "Em Privacidade e Segurança › Gravação do Áudio do Sistema e da Tela («Gravação de Tela» em " +
+        "versões anteriores do macOS), ligue a opção ao lado do SEELE.",
+      "Quando o macOS oferecer «Sair e Reabrir», aceite, ou aperte «Reabrir o SEELE» aqui. " +
+        "A permissão só vale depois de reabrir.",
+    ]),
+    nota: "Se o SEELE não aparecer na lista, ponha-o com o «+»: ele fica na pasta Aplicativos.",
+  }),
+  // O link da caixa de compartilhar, para quem já permitiu e não funciona.
+  jaPermiti: "Já permiti nos Ajustes e não funciona",
+});
+
+/**
  * **A câmera** (1.0, protocolo 13): no lugar da tela, pelo mesmo caminho dela.
  *
  * Cada estado do controle tem a frase dele, e nenhum é mudo: pedindo a
