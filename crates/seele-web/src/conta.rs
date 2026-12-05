@@ -59,6 +59,18 @@
 //! página ainda não tem, `imagem_abrir`, e o `sha256` aberto tem de ser o do
 //! perfil (senão, a imagem não é a dele e fica de fora).
 //!
+//! **O Cloudflare da pessoa não entra na página** (desde a 2.0.6;
+//! `seele_conta::listas::Cloudflare`). A conta leva a chave do relay e o app
+//! do SFU entre as máquinas do app, e a página não usa nenhum dos dois: no
+//! navegador não há relay da pessoa (REDE é recusada pela ponte), e na nuvem
+//! quem fala com a Cloudflare em nome da página é quem hospeda. Entregar a
+//! credencial ao navegador seria alargar a exposição (a lista que a página
+//! guarda vive no JavaScript) sem nenhum uso. Por isso o `listas_juntar`
+//! deixa de fora o item do Cloudflare **antes de abrir** (o id dele se sabe
+//! sem abrir nada, `ChaveDasListas::id_da_cloudflare`): o segredo não chega a
+//! existir em claro nem na memória do `.wasm`. E o `listas_mudar` recusa o
+//! `{tipo: "cloudflare"}`: a página não grava, nem por cima, o que não lê.
+//!
 //! A regra do `perfil_validar` é a do servidor (`seele_proto::perfil::validar`):
 //! os textos medidos em code points e aparados, sem controles, a cor
 //! `#rrggbb` (devolvida em minúsculas), o efeito um dos nomes de
@@ -593,7 +605,10 @@ fn perfil_para_a_lista(lista: &Lista, perfil: &PerfilCompleto) -> Result<PerfilC
 fn listas_juntar(pedido: &Value) -> Result<Value, Value> {
     let chave = chave_das_listas(pedido)?;
     let mut lista = lista_de(pedido, "lista")?;
-    let resposta: RespostaListas = campo(pedido, "resposta")?;
+    let mut resposta: RespostaListas = campo(pedido, "resposta")?;
+    // O Cloudflare da pessoa fica de fora sem ser aberto (o módulo, acima).
+    let id_da_cloudflare = chave.id_da_cloudflare();
+    resposta.itens.retain(|item| item.id != id_da_cloudflare);
     let juntou = lista.juntar(&chave, &resposta);
     com_a_vista(
         &lista,
@@ -606,7 +621,7 @@ fn listas_mudar(pedido: &Value) -> Result<Value, Value> {
     let mut lista = lista_de(pedido, "lista")?;
     let conteudo: Conteudo = campo(pedido, "conteudo")?;
     let conteudo = match conteudo {
-        Conteudo::Desconhecido => return Err(erro("formato")),
+        Conteudo::Desconhecido | Conteudo::Cloudflare(_) => return Err(erro("formato")),
         Conteudo::PerfilCompleto(perfil) => {
             Conteudo::PerfilCompleto(perfil_para_a_lista(&lista, &perfil)?)
         }
