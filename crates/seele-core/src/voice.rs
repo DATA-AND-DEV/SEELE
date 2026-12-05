@@ -2503,8 +2503,9 @@ async fn pipeline(
                 };
                 // Empty is DTX deciding this frame is silence, not a failure. The
                 // timestamp already advanced, which is what lets the receiver tell
-                // silence from loss — M1.9.
-                if payload.is_empty() {
+                // silence from loss — M1.9. Num servidor cego, o quadro de
+                // silêncio de até 2 bytes também não sai: ver `sai_no_fio`.
+                if !sai_no_fio(&payload, media.midia_cega().ligada()) {
                     continue;
                 }
                 let seq = relogio.pacote_saiu();
@@ -2802,6 +2803,44 @@ mod relogio_de_midia {
         // E dá a volta sem estourar, que é o caso de uma conversa longa.
         let (volta, _) = Voice::salto_do_relogio(u16::MAX, 0);
         assert_eq!(volta, 1);
+    }
+}
+
+/// Se um quadro que o codificador devolveu sai no fio — e gasta um número de
+/// sequência.
+///
+/// O vazio nunca sai (M1.9). **Num servidor cego, o de até 2 bytes também
+/// não**: é o quadro de silêncio do DTX do Opus (a libopus diz que um pacote
+/// de 2 bytes ou menos não precisa ser transmitido), e quem recebe num
+/// servidor cego até a 2.0.5 o largava depois de decifrar, com o número já
+/// gasto — uma lacuna de sequência, que o buffer de jitter conta como perda e
+/// o relato de recepção leva ao servidor como a internet ruim de quem só
+/// ouvia (relato de 05/12/2026;
+/// `seele-conformance/tests/sinal_num_servidor_cego.rs`). Assim a voz do app
+/// faz o que a do navegador sempre fez num servidor cego (`ui/voz-web.js`), e
+/// os apps de antes param de ver a lacuna. Num servidor comum nada muda: o
+/// quadro sai, e quem recebe o decodifica como silêncio.
+fn sai_no_fio(payload: &[u8], cego: bool) -> bool {
+    !payload.is_empty() && !(cego && seele_proto::nuvem::e_voz_calada(payload))
+}
+
+#[cfg(test)]
+mod quadro_calado {
+    use super::sai_no_fio;
+
+    /// O quadro de silêncio do DTX não gasta número num servidor cego; num
+    /// comum ele sai como sempre saiu. A fala sai nos dois.
+    #[test]
+    fn num_servidor_cego_o_quadro_calado_nao_sai_nem_gasta_numero() {
+        assert!(!sai_no_fio(&[], false));
+        assert!(!sai_no_fio(&[], true));
+        for calado in [&[0xf8][..], &[0xf8, 0xff][..]] {
+            assert!(sai_no_fio(calado, false), "num servidor comum: {calado:?}");
+            assert!(!sai_no_fio(calado, true), "num servidor cego: {calado:?}");
+        }
+        let fala = [0x78, 1, 2, 3, 4, 5, 6, 7];
+        assert!(sai_no_fio(&fala, false));
+        assert!(sai_no_fio(&fala, true));
     }
 }
 
