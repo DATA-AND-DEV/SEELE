@@ -103,7 +103,7 @@ const arredondar = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "num
   for (const [motor, tipo] of MOTORES) {
   const browser = await tipo.launch({ headless: true });
   try {
-    for (const [largura, altura] of [[1600, 917], [900, 1600], [760, 560]]) {
+    for (const [largura, altura] of [[1600, 917], [900, 1600], [760, 560], [390, 844]]) {
       const page = await browser.newPage({ viewport: { width: largura, height: altura } });
       page.setDefaultTimeout(10000);
       const erros = [];
@@ -190,9 +190,20 @@ const arredondar = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "num
         assert.equal(visto.linhasDoTamanho, 1, `${qual}: o tamanho («${visto.textoDoTamanho}») quebrou em ${visto.linhasDoTamanho} linhas: ${dito}`);
 
         // A fileira da legenda: o SALVAR à direita do nome, na mesma altura.
-        assert.ok(visto.salvar.left >= visto.nome.right - 1, `${qual}: o SALVAR não está à direita do nome: ${dito}`);
-        assert.ok(visto.salvar.top < visto.tamanho.bottom && visto.salvar.bottom > visto.nome.top,
-          `${qual}: o SALVAR saiu da fileira do nome: ${dito}`);
+        // **Na janela estreita a legenda tem duas fileiras**: o nome com a
+        // fileira inteira, e embaixo o tamanho e os botões (numa só, sobravam
+        // três letras do nome, ou ele quebrava em duas linhas).
+        const estreita = largura <= 560;
+        if (estreita) {
+          assert.ok(visto.salvar.top >= visto.nome.bottom - 1, `${qual}: na janela estreita o SALVAR não desceu para baixo do nome: ${dito}`);
+          assert.ok(visto.salvar.left >= visto.tamanho.right - 1 && visto.salvar.top < visto.tamanho.bottom && visto.salvar.bottom > visto.tamanho.top,
+            `${qual}: na janela estreita o SALVAR não está na fileira do tamanho: ${dito}`);
+          assert.ok(visto.nome.width >= visto.cartao.width * 0.6, `${qual}: na janela estreita o nome não ganhou a fileira: ${dito}`);
+        } else {
+          assert.ok(visto.salvar.left >= visto.nome.right - 1, `${qual}: o SALVAR não está à direita do nome: ${dito}`);
+          assert.ok(visto.salvar.top < visto.tamanho.bottom && visto.salvar.bottom > visto.nome.top,
+            `${qual}: o SALVAR saiu da fileira do nome: ${dito}`);
+        }
 
         if (visto.figura) {
           // **A figura em cima, a legenda embaixo, nada por cima da figura.**

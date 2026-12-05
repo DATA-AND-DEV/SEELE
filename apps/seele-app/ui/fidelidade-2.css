@@ -485,6 +485,22 @@
    funciona, e não envia nada) e a dica do Enter embaixo. O rótulo de cima fica
    só para o leitor de tela. */
 .compor-dica { display: none; }
+/* **Até 700 px o rótulo também sai da vista** (revisão visual da 2.0.5): ali a
+   grade do campo é outra, e «Sua mensagem em #geral» caía embaixo do campo,
+   por cima do clipe. O placeholder já diz o canal; o rótulo segue na árvore,
+   como nome acessível do campo. */
+@media (max-width: 700px) {
+  :root:not([data-casca="celular"]) #tela-sessao #form-mensagem > label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
 @media (min-width: 701px) {
   :root:not([data-casca="celular"]) #tela-sessao .compor {
     grid-template-areas:

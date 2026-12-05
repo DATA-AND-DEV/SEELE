@@ -3892,6 +3892,27 @@ button.linha-nome:hover { text-decoration: underline; }
 }
 :root:not([data-casca="celular"]) .mensagem .anexo.anexo-com-figura > .anexo-previa-fechar { grid-area: previa; }
 :root:not([data-casca="celular"]) .mensagem .anexo.anexo-com-figura .anexo-desenho img { max-height: 360px; }
+/* **Na janela estreita a legenda tem duas fileiras** (revisão visual da 2.0.5,
+   a 390 px): numa só, os botões deixavam três letras do nome («IMG…»), o nome
+   de um arquivo quebrava em duas linhas e o tamanho em «468 / KB». O nome fica
+   com a fileira inteira; embaixo, o tamanho e os botões. Vale para todo cartão
+   de arquivo; com a figura aberta, ela segue em cima. */
+@media (max-width: 560px) {
+  :root:not([data-casca="celular"]) .mensagem .anexo {
+    grid-template-areas: "ic nome nome nome" "ic tam salvar previa" "fig fig fig fig" "est est est est";
+    row-gap: 2px;
+  }
+  :root:not([data-casca="celular"]) .mensagem .anexo.anexo-com-figura {
+    grid-template-areas: "fig fig fig fig" "ic nome nome nome" "ic tam salvar previa" "est est est est";
+  }
+  :root:not([data-casca="celular"]) .mensagem .anexo > .anexo-arquivo {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    overflow-wrap: normal;
+  }
+  :root:not([data-casca="celular"]) .mensagem .anexo > .anexo-tamanho { white-space: nowrap; align-self: center; }
+}
 
 /* ---------- a reserva da coluna do «⋯» nas linhas de pessoa ----------
    Estas duas regras moravam em `mods-controles.css` (02a2c4af), mas `.roster` é
@@ -4197,7 +4218,34 @@ button.mensagem-citacao { cursor: pointer; }
 :root:not([data-casca="celular"]) .mensagem .mensagem-acoes:focus-within {
   background: var(--seele-negro-absoluto);
   border-color: var(--seele-linha-forte);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.28);
 }
+/* **Uma barra de botões, e não links sublinhados numa caixa** (revisão visual
+   da 2.0.5: «responder  Remover» sublinhados, em tamanhos e caixas diferentes,
+   era o que o dono chamou de feio). Cada ação é um botão baixo, sem
+   sublinhado, que acende o fundo sob o ponteiro; o contorno do foco segue. */
+:root:not([data-casca="celular"]) .mensagem .mensagem-acoes {
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+}
+:root:not([data-casca="celular"]) .mensagem .mensagem-acoes :is(.mensagem-acao, .moderar-remover) {
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: calc(var(--seele-raio) - 2px);
+  font-size: 12px;
+  line-height: 24px;
+  text-decoration: none;
+  color: var(--seele-osso-apagado);
+}
+:root:not([data-casca="celular"]) .mensagem .mensagem-acoes :is(.mensagem-acao, .moderar-remover):hover {
+  background: var(--seele-controle-hover);
+  color: var(--seele-osso);
+}
+:root:not([data-casca="celular"]) .mensagem .mensagem-acoes .moderar-remover:hover { color: var(--seele-vermelho-alerta); }
+/* «responder» e «editar» com a inicial do «Remover», só na barra: a frase segue
+   minúscula onde ela é texto corrido. */
+:root:not([data-casca="celular"]) .mensagem .mensagem-acoes .mensagem-acao::first-letter { text-transform: uppercase; }
 .mensagem-acoes .moderar-remover { float: none; margin-left: 0; visibility: visible; }
 .mensagem-acao {
   font: inherit;
