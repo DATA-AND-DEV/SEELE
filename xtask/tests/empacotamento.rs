@@ -904,6 +904,19 @@ print("bancada cega: tudo passou")
 "#,
             true,
         );
+        // A do convite cego da VPS (2.0.6) sobe o `seeled`, o ponto e a
+        // página de verdade: aqui, só o diário.
+        escrever(
+            &repo.join("tools/bancada-convite-cego-da-vps.py"),
+            r#"#!/usr/bin/env python3
+import os, sys
+
+with open(os.environ["SEELE_TESTE_DIARIO"], "a", encoding="utf-8") as diario:
+    diario.write("bancada tools/bancada-convite-cego-da-vps.py " + " ".join(sys.argv[1:]) + "\n")
+print("bancada do convite cego da VPS: tudo passou")
+"#,
+            true,
+        );
 
         // O que o preflight de ativação lê do produto: a origem do web app
         // (o mesmo texto que o `xtask/web/links.mjs` lê) e a chave do catálogo.

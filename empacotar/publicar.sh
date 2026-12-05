@@ -1382,6 +1382,9 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/tela-na-grade.cjs
     uma_bancada node apps/seele-app/bancada/convite-vip.cjs
     uma_bancada node apps/seele-app/bancada/relay-da-cloudflare.cjs
+    uma_bancada node apps/seele-app/bancada/cloudflare-na-conta.cjs
+    uma_bancada node apps/seele-app/bancada/servidores-da-conta.cjs
+    uma_bancada node apps/seele-app/bancada/mods-do-dono-a-distancia.cjs
     uma_bancada node apps/seele-app/bancada/nuvem-na-rede.cjs
     uma_bancada node apps/seele-app/bancada/caminho-na-tela.cjs
     uma_bancada node apps/seele-app/bancada/ponte-no-servidor.cjs
@@ -1409,11 +1412,13 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/executor-no-navegador.cjs target/wasm32-wasip1/release/seele_motor_web.wasm
     uma_bancada node apps/seele-app/bancada/voz-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     uma_bancada node apps/seele-app/bancada/recepcao-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
+    uma_bancada node apps/seele-app/bancada/voz-calada-no-cego.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     uma_bancada node apps/seele-app/bancada/identidade-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     # A conta na página (C4), contra o `seele-contas` de verdade.
     cargo build --quiet --package seele-contas ||
         BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS seele-contas"
     uma_bancada node apps/seele-app/bancada/conta-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_conta.wasm target/debug/seele-contas
+    uma_bancada node apps/seele-app/bancada/conta-traz-tudo.cjs target/debug/seele-contas
     uma_bancada node apps/seele-app/bancada/recorte-do-perfil.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     uma_bancada node apps/seele-app/bancada/recorte-da-imagem-do-servidor.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     # O servidor de verdade da bancada da sessão pelo navegador (Tarefa 2.6 da F4).
@@ -1563,6 +1568,14 @@ todas_as_bancadas_de_navegador() {
     cargo build --quiet --package seele-server --bin seeled ||
         BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS seeled"
     uma_bancada python3 tools/bancada-cega.py
+    # O convite com a chave de um servidor cego da VPS, pelo link do navegador
+    # (2.0.6): o seeled montado como a frota monta, o dono pela ponte do app e
+    # a página do pacote-web acima.
+    cargo build --quiet --package seele-encontro ||
+        BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS seele-encontro"
+    cargo build --quiet --package seele-conformance --example dono_cego_da_bancada ||
+        BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS dono_cego_da_bancada"
+    uma_bancada python3 tools/bancada-convite-cego-da-vps.py --navegador ambos
     if [ -n "$BANCADAS_VERMELHAS" ]; then
         printf 'bancadas que reprovaram:%s\n' "$BANCADAS_VERMELHAS"
         return 1
