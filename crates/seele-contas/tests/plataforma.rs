@@ -937,3 +937,50 @@ async fn o_servidor_de_um_titular_premium_leva_o_selo_do_servidor() {
     assert_eq!(vencido.status, 404, "{vencido:?}");
     let _ = sessao;
 }
+
+/// **Com o Premium desligado, a concessão reserva os nomes do plano** (2.0.6):
+/// a cota incluída não depende da chave; além dela, a compra continua
+/// recusada com `premium_em_breve`, e sem assinatura também.
+#[tokio::test]
+async fn desligado_a_concessao_reserva_os_nomes_do_plano_e_so_eles() {
+    let (ambiente, _ana, sessao) = com_ana(false).await;
+    let reservar = |nome: &'static str, codigo: &'static str| {
+        let ambiente = &ambiente;
+        let sessao = sessao.clone();
+        async move {
+            ambiente
+                .com_sessao(
+                    "POST",
+                    "/v1/nomes",
+                    Some(json!({ "nome": nome, "codigo": codigo })),
+                    &sessao,
+                )
+                .await
+        }
+    };
+
+    // Sem assinatura: 403, como antes.
+    let r = reservar("serginho", CODIGO_A).await;
+    assert_eq!((r.status, r.erro()), (403, "premium_em_breve"), "{r:?}");
+
+    // Com a concessão do Premium (2 nomes incluídos), reserva os dois.
+    conceder_plano(&ambiente, "ana@exemplo.com", "premium", Some(30));
+    for (nome, codigo) in [("serginho", CODIGO_A), ("casadaana", CODIGO_B)] {
+        let r = reservar(nome, codigo).await;
+        assert_eq!(r.status, 201, "{nome}: {r:?}");
+        assert_eq!(r.corpo["origem"], "incluido");
+        assert_eq!(r.corpo["estado"], "ativo");
+    }
+    let lista = get(&ambiente, "/v1/nomes", Some(&sessao)).await;
+    assert_eq!(
+        lista.corpo["nomes"].as_array().unwrap().len(),
+        2,
+        "{lista:?}"
+    );
+
+    // Acima da cota, com a chave desligada: a compra não começa.
+    let r = reservar("terceiro", CODIGO_A).await;
+    assert_eq!((r.status, r.erro()), (403, "premium_em_breve"), "{r:?}");
+    let lista = get(&ambiente, "/v1/nomes", Some(&sessao)).await;
+    assert_eq!(lista.corpo["nomes"].as_array().unwrap().len(), 2);
+}

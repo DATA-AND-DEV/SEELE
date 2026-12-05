@@ -767,9 +767,15 @@ fn ler_codigo(texto: &str) -> Result<CodigoDoServidor, Resposta> {
 
 /// `POST /v1/nomes {nome, codigo}`: reserva com a cota incluída do plano; sem
 /// cota, começa a compra avulsa pela cobrança.
+///
+/// **A cota incluída não depende do Premium ligado** (2.0.6): quem tem
+/// assinatura em vigor, concessão do administrador incluída, reserva os nomes
+/// do plano mesmo com `--premium-ligado` desligado. Só a compra além do plano
+/// (202 `url_de_pagamento`) exige a chave; sem ela, 403 `premium_em_breve`.
+/// Sem assinatura a cota é zero, então cai na compra: com a chave desligada,
+/// 403 como antes (depois de conferir o corpo, o nome e se está em uso).
 fn reservar(servico: &Servico, pedido: &Pedido) -> Saida {
     let s = sessao(servico, pedido)?;
-    exigir_premium_ligado(servico)?;
     let r: Reserva = ler(pedido)?;
     let nome = NomeDoServidor::ler(&r.nome).map_err(|erro| {
         Resposta::json(
@@ -798,6 +804,7 @@ fn reservar(servico: &Servico, pedido: &Pedido) -> Saida {
     if incluidos >= u32::from(direitos.nomes) {
         drop(tx);
         drop(banco);
+        exigir_premium_ligado(servico)?;
         let conta = chave_da_conta(&s.chave_publica).ok_or_else(invalido)?;
         return match servico
             .cobranca

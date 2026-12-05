@@ -175,8 +175,11 @@ funciona **atrás da chave geral desligada**, com o pagamento numa tomada vazia
 
 **A chave geral** (`--premium-ligado`, desligada por padrão). Desligada, as
 rotas de leitura funcionam e toda rota que **contrata, compra ou cria**
-responde `403 premium_em_breve`: `POST /v1/assinatura`, `POST /v1/nomes`,
-`POST /v1/familia/convites` e `POST /v1/familia/aceitar`. Gerir o que já existe
+responde `403 premium_em_breve`: `POST /v1/assinatura`, `POST /v1/nomes` além
+da cota do plano (a compra avulsa), `POST /v1/familia/convites` e
+`POST /v1/familia/aceitar`. Desde a 2.0.6, **os nomes incluídos no plano** de
+quem tem assinatura em vigor (a concessão do administrador incluída) se
+reservam mesmo com a chave desligada. Gerir o que já existe
 continua valendo (apontar ou largar um nome, sair da família, pedir a
 credencial), para o dono testar com a concessão manual (abaixo).
 
@@ -330,7 +333,8 @@ Todas com a sessão de sempre (`Authorization: Bearer`), salvo onde se diz
 - **`POST /v1/nomes {nome, codigo}`** → `201 {nome, codigo, origem, estado}`
   pela cota incluída; sem cota, `202 {url_de_pagamento}` (compra avulsa) ou
   `503 cobranca_indisponivel`; `400 {erro: "nome_invalido", motivo}`; `400
-  codigo_invalido`; `409 em_uso`; `403 premium_em_breve`.
+  codigo_invalido`; `409 em_uso`; `403 premium_em_breve` (com a chave geral
+  desligada, só quando não há cota: sem assinatura, ou acima dos incluídos).
 - **`PUT /v1/nomes/{nome} {codigo}`** → `200 {nome, codigo}`; **`DELETE
   /v1/nomes/{nome}`** → `200 {}` (o nome fica livre na hora). `404
   nao_encontrado` para nome que não é da conta.
