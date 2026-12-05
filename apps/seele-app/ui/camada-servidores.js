@@ -160,8 +160,10 @@ function vestirOSelo(botao) {
   const vale = Boolean(selo) && selo.valido_ate > Date.now() / 1000;
   if (vale) botao.dataset.selo = selo.tipo;
   else delete botao.dataset.selo;
-  pintarOCarimbo(botao, vale ? selo.tipo : null);
-  const brilha = vale && TIPOS_QUE_BRILHAM.has(selo.tipo);
+  // O dono já tirou do selo o que desligou (o serviço o rebaixa); aqui sai o
+  // que quem vê desligou (`efeitoDosOutrosLigado`, CONFIGURAÇÕES › APARÊNCIA).
+  pintarOCarimbo(botao, vale && efeitoDosOutrosLigado("carimbo") ? selo.tipo : null);
+  const brilha = vale && TIPOS_QUE_BRILHAM.has(selo.tipo) && efeitoDosOutrosLigado("brilho");
   botao.classList.toggle("premium", brilha);
   const antes = botao.querySelector(".servidor-brilho");
   if (!brilha) {
@@ -174,8 +176,32 @@ function vestirOSelo(botao) {
   if (antes) return;
   const brilho = elemento("span", "servidor-brilho");
   brilho.setAttribute("aria-hidden", "true");
-  (botao.querySelector(":scope > .servidor-banner") ?? botao).append(brilho);
+  (botao.querySelector(":scope > .servidor-banner:not([hidden])") ?? botao).append(brilho);
   vigiarOBrilho(botao);
+}
+
+/**
+ * **Mostra ou esconde o banner do cartão** (2.0.6): só o que já carregou, e
+ * só se quem vê não desligou os banners (`efeitoDosOutrosLigado("banner")`,
+ * CONFIGURAÇÕES › APARÊNCIA). O brilho e o carimbo moram no banner quando ele
+ * aparece, e no cartão quando não: mudando, eles saem e o selo os veste de
+ * novo no lugar certo.
+ */
+function vestirOBanner(botao) {
+  const faixa = botao.querySelector(":scope > .servidor-banner");
+  if (!faixa) return;
+  const mostra = faixa.dataset.carregado !== undefined && efeitoDosOutrosLigado("banner");
+  if (faixa.hidden === !mostra) return;
+  faixa.hidden = !mostra;
+  if (mostra) botao.dataset.banner = "";
+  else delete botao.dataset.banner;
+  const brilho = botao.querySelector(".servidor-brilho");
+  if (brilho) {
+    vigiaDosBrilhos?.unobserve(botao);
+    brilho.remove();
+  }
+  botao.querySelector(".servidor-carimbo")?.remove();
+  if (botao.dataset.codigo) vestirOSelo(botao);
 }
 
 /** Os selos de dono que ganham o carimbo da bancada (2.0.3): os da turma. */
@@ -203,7 +229,7 @@ function pintarOCarimbo(botao, tipo) {
     novo.append(glifo("selo-turma"), elemento("span", null, "bancada beta"));
     // No banner, o canto de baixo; sem banner, embaixo do nome, no fluxo do
     // texto (no canto, ele disputaria o lugar do «Abrir →»).
-    (botao.querySelector(":scope > .servidor-banner") ?? botao.querySelector(":scope > .servidor-texto") ?? botao).append(novo);
+    (botao.querySelector(":scope > .servidor-banner:not([hidden])") ?? botao.querySelector(":scope > .servidor-texto") ?? botao).append(novo);
   }
   if (!barras) {
     const novas = elemento("span", "servidor-barras");
@@ -257,6 +283,87 @@ async function conhecerOsSelos(codigos) {
   }
   vestirOsSelos();
 }
+
+/**
+ * **Os selos de novo, ao vivo** (2.0.6): um dono ligou ou desligou o brilho
+ * ou o carimbo. Quem avisa é a espera longa da conta
+ * (`seele://efeitos-premium`, com a marca global dos efeitos), a escolha
+ * feita aqui mesmo (`camada-conta.js`) ou, sem a espera, o relógio de reserva
+ * abaixo. O Rust esquece os selos guardados, a pergunta dos nomes os traz de
+ * novo, e os cartões se vestem com o que veio. Os à vista vão primeiro.
+ */
+async function renovarOsSelos() {
+  const aVista = [...document.querySelectorAll(".servidor-linha[data-codigo]")]
+    .map((botao) => botao.dataset.codigo)
+    .filter(Boolean);
+  const codigos = [...new Set([...aVista, ...SELOS_DOS_CODIGOS.keys()])];
+  try {
+    await invoke("esquecer_selos_dos_servidores");
+  } catch (falha) {
+    console.debug("esquecer_selos_dos_servidores:", falha);
+    return;
+  }
+  if (codigos.length === 0) return;
+  const pedido = invoke("nomes_dos_servidores", { codigos });
+  nomesEmVoo = Promise.resolve(pedido).catch(() => null);
+  try {
+    await pedido;
+  } catch (falha) {
+    console.debug("nomes_dos_servidores:", falha);
+  }
+  SELOS_DOS_CODIGOS.clear();
+  await conhecerOsSelos(codigos);
+}
+
+/** A última marca dos efeitos vista; `null` antes da primeira. */
+let marcaDosEfeitosVista = null;
+
+/** A marca andou: os selos de novo. A primeira só é guardada. */
+function marcaDosEfeitosChegou(marca) {
+  if (!Number.isFinite(marca)) return;
+  const antes = marcaDosEfeitosVista;
+  marcaDosEfeitosVista = marca;
+  if (antes !== null && antes !== marca) renovarOsSelos();
+}
+
+/**
+ * **O relógio de reserva** (provisório, escolha do coordenador): enquanto a
+ * espera longa da conta não traz `seele://efeitos-premium`, a marca pública é
+ * perguntada a cada minuto, só com a janela à vista e cartões na tela. Um
+ * pedido pequeno, sem cache, sem sessão.
+ */
+const RELOGIO_DA_MARCA_MS = 60_000;
+let relogioDaMarca = null;
+let esperaLongaDosEfeitos = false;
+function armarORelogioDaMarca() {
+  if (relogioDaMarca !== null || esperaLongaDosEfeitos || typeof setInterval !== "function") return;
+  relogioDaMarca = setInterval(async () => {
+    if (document.visibilityState === "hidden") return;
+    if (!document.querySelector(".servidor-linha[data-codigo]")) return;
+    try {
+      marcaDosEfeitosChegou(await invoke("marca_dos_efeitos"));
+    } catch (falha) {
+      console.debug("marca_dos_efeitos:", falha);
+    }
+  }, RELOGIO_DA_MARCA_MS);
+}
+
+// A espera longa da conta (o tempo real): a marca andou, agora. Com ela, o
+// relógio de reserva para.
+listen("seele://efeitos-premium", (mensagem) => {
+  esperaLongaDosEfeitos = true;
+  clearInterval(relogioDaMarca);
+  relogioDaMarca = null;
+  const marca = Number(mensagem?.payload?.marca);
+  if (Number.isFinite(marca) && marca === marcaDosEfeitosVista) return;
+  marcaDosEfeitosVista = Number.isFinite(marca) ? marca : marcaDosEfeitosVista;
+  renovarOsSelos();
+});
+// Quem vê mudou a escolha: os cartões se vestem de novo, sem rede.
+document.addEventListener("seele:efeitos-dos-outros", () => {
+  for (const botao of document.querySelectorAll(".servidor-linha")) vestirOBanner(botao);
+  vestirOsSelos();
+});
 
 /**
  * **As imagens grandes de um servidor guardado** — o banner e o ícone
@@ -505,8 +612,8 @@ function linhaDoServidor(conhecido, aberta = null) {
     imagemDoConhecido("banner_do_conhecido", conhecido).then((uri) => {
       if (!uri) return;
       porImagemQueSeMexe(imagem, uri);
-      faixa.hidden = false;
-      botao.dataset.banner = "";
+      faixa.dataset.carregado = "";
+      vestirOBanner(botao);
     });
   }
   const apoio = conhecido.ligacao ? FRASES_DAS_SESSOES.ligacaoNoCartao : apoioDoConhecido(conhecido);
@@ -625,6 +732,7 @@ function desenharServidoresNaEntrada(conhecidos) {
   if (Array.isArray(conhecidos)) redesenharQuandoCarregar(conhecidos);
   const codigos = [...lista.map((c) => c.codigo), ...soltas.map((s) => s.codigo)];
   conhecerOsNomes(codigos).finally(() => conhecerOsSelos(codigos));
+  armarORelogioDaMarca();
 }
 
 function assinaturaDasSessoes(abertas) {

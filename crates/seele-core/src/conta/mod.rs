@@ -24,6 +24,7 @@
 pub mod aparencia_da_vps;
 pub mod beta;
 mod cliente;
+pub mod efeitos;
 pub mod identidades;
 pub mod nomes;
 pub mod premium;
@@ -950,6 +951,7 @@ impl Conta {
             perfil_completo,
             perfil_falhou,
             cloudflare: fontes.cloudflare_mudou(),
+            preferencias: fontes.preferencias_que_chegaram(),
         })
     }
 

@@ -13444,6 +13444,120 @@ fn escolher_mostrar_selo(app: AppHandle, mostrar: bool) -> Result<(), String> {
         })
 }
 
+/// **Os efeitos Premium que esta conta mostra** (2.0.6, CONFIGURAÇÕES ›
+/// CONTA): o selo no perfil, o brilho e o carimbo nos servidores dela, como o
+/// serviço guarda. O selo fica também neste aparelho (é o que o
+/// [`publicar_selo`] cumpre). Na primeira leitura, um selo escondido só aqui
+/// (antes da 2.0.6) sobe para a conta. Sem conta, sem rede ou com um serviço
+/// de antes, volta o que este aparelho sabe, com `servico: false`.
+#[tauri::command]
+async fn meus_efeitos(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<premium::TelaDosEfeitos, String> {
+    let mostrar = preferencias(&app).is_none_or(|p| p.mostrar_selo());
+    let lido = match conta.conta(&config_dir(&app)) {
+        Ok(aberta) => match aberta.meus_efeitos().await {
+            Ok(lido) if !lido.escolhido && !mostrar => aberta
+                .escolher_meus_efeitos(seele_ffi::conta::efeitos::EscolhaDeEfeitos {
+                    selo: Some(false),
+                    ..Default::default()
+                })
+                .await
+                .ok(),
+            Ok(lido) => Some(lido),
+            Err(_) => None,
+        },
+        Err(_) => None,
+    };
+    Ok(premium::tela_dos_efeitos(&app, lido, mostrar))
+}
+
+/// **Escolhe os efeitos que esta conta mostra** (só o que muda). Guarda o
+/// selo neste aparelho, e esquece os selos dos servidores guardados: a tela
+/// pergunta de novo e o cartão dos servidores desta conta muda na hora.
+///
+/// # Errors
+///
+/// `"nao_entrou"`, `"sem_rede"`, `"sessao_vencida"`, `"pedido_invalido"`,
+/// `"nao_encontrado"` (o serviço de antes da 2.0.6).
+#[tauri::command]
+async fn escolher_meus_efeitos(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    selo: Option<bool>,
+    brilho: Option<bool>,
+    carimbo: Option<bool>,
+) -> Result<premium::TelaDosEfeitos, String> {
+    let config = config_dir(&app);
+    let novo = conta
+        .conta(&config)?
+        .escolher_meus_efeitos(seele_ffi::conta::efeitos::EscolhaDeEfeitos {
+            selo,
+            brilho,
+            carimbo,
+        })
+        .await
+        .map_err(|e| conta::codigo(&e))?;
+    nomes_dos_servidores::NomesDosServidores::em(&config).esquecer_os_selos();
+    let mostrar = preferencias(&app).is_none_or(|p| p.mostrar_selo());
+    Ok(premium::tela_dos_efeitos(&app, Some(novo), mostrar))
+}
+
+/// **A marca dos efeitos andou** (o evento `seele://efeitos-premium` da espera
+/// longa, ou o relógio de reserva da tela): os selos guardados voltam a ser
+/// perguntados na próxima leitura dos nomes.
+#[tauri::command]
+fn esquecer_selos_dos_servidores(app: AppHandle) {
+    nomes_dos_servidores::NomesDosServidores::em(&config_dir(&app)).esquecer_os_selos();
+}
+
+/// **A marca global dos efeitos**, para o relógio de reserva da tela (sem a
+/// espera longa da conta). `None` sem conta, sem rede ou com o serviço de
+/// antes.
+#[tauri::command]
+async fn marca_dos_efeitos(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<Option<i64>, String> {
+    let Ok(aberta) = conta.conta(&config_dir(&app)) else {
+        return Ok(None);
+    };
+    Ok(aberta.marca_dos_efeitos().await.ok())
+}
+
+/// **Os efeitos dos outros que esta pessoa vê** (CONFIGURAÇÕES › APARÊNCIA,
+/// 2.0.6): cada um `null` (automático), `true` ou `false`.
+#[tauri::command]
+fn efeitos_dos_outros(app: AppHandle) -> seele_ffi::preferences::EfeitosDosOutros {
+    preferencias(&app)
+        .and_then(|p| p.efeitos_dos_outros())
+        .unwrap_or_default()
+}
+
+/// **Escolhe os efeitos dos outros**: guarda neste aparelho e, com a conta
+/// aberta, leva à conta numa rodada em segundo plano (os outros aparelhos os
+/// recebem pela espera longa).
+///
+/// # Errors
+///
+/// `"disco"` quando a escolha não foi guardada.
+#[tauri::command]
+fn escolher_efeitos_dos_outros(
+    app: AppHandle,
+    efeitos: seele_ffi::preferences::EfeitosDosOutros,
+) -> Result<(), String> {
+    preferencias(&app)
+        .ok_or_else(|| "disco".to_owned())?
+        .set_efeitos_dos_outros(efeitos)
+        .map_err(|erro| {
+            tracing::warn!(erro = %format!("{erro:#}"), "os efeitos dos outros não foram guardados");
+            "disco".to_owned()
+        })?;
+    conta::sincronizar_depois_de_salvar(&app);
+    Ok(())
+}
+
 /// **«Na VPS do SEELE»**: pede o servidor à frota e devolve o convite de
 /// dono, por onde a tela entra como dono. Só com a chave geral ligada, cota e
 /// frota; sem isso, `"premium_em_breve"` e nada vai à rede.
@@ -16473,6 +16587,12 @@ fn main() {
             publicar_selo,
             meu_selo,
             escolher_mostrar_selo,
+            meus_efeitos,
+            escolher_meus_efeitos,
+            esquecer_selos_dos_servidores,
+            marca_dos_efeitos,
+            efeitos_dos_outros,
+            escolher_efeitos_dos_outros,
             turma_beta,
             aceitar_convite_beta,
             agradecimentos_beta,

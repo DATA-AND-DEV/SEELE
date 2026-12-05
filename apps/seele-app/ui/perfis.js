@@ -312,11 +312,28 @@ async function publicarOSelo() {
   }
 }
 
-/** O selo que vale para `id` nesta sessão, `{ tipo, nome }`, ou `null`. */
+/**
+ * O selo que vale para `id` nesta sessão, `{ tipo, nome }`, ou `null`. O
+ * selo dos **outros** some quando quem vê o desligou (2.0.6, «Selo no perfil
+ * das pessoas», `efeitoDosOutrosLigado`); o próprio fica.
+ */
 function seloDe(id) {
+  const outro = String(id) !== String(perfisOficiais.me ?? "");
+  if (outro && typeof efeitoDosOutrosLigado === "function" && !efeitoDosOutrosLigado("selo")) return null;
+  return seloConferidoDe(id);
+}
+
+/** O selo conferido de `id`, mesmo com os selos dos outros escondidos: é o
+ * que libera a Prisma (esconder o selo não troca a moldura de ninguém). */
+function seloConferidoDe(id) {
   if (id === null || id === undefined || id === "") return null;
   return perfisOficiais.selos.get(String(id)) ?? null;
 }
+
+// Quem vê mudou os efeitos dos outros: os selos e as molduras de novo.
+document.addEventListener("seele:efeitos-dos-outros", () => {
+  if (typeof agendarRedesenhoDosPerfis === "function") agendarRedesenhoDosPerfis();
+});
 
 /** Relê o selo desta conta (`meu_selo`) e redesenha quem o mostra. */
 async function lerMeuSelo() {
@@ -416,7 +433,7 @@ function redesenharOsPerfis() {
  * reduzido. Só em volta da foto do perfil: quando outro MOD dá o avatar, a
  * moldura do perfil em volta dele seria o perfil assinando o que não é dele.
  */
-function vestirMolduraDoPerfil(no, id, perfil = perfilOficial(id), selo = seloDe(id)) {
+function vestirMolduraDoPerfil(no, id, perfil = perfilOficial(id), selo = seloConferidoDe(id)) {
   if (!no) return no;
   no.dataset.molduraDoPerfil = id === null || id === undefined ? "" : String(id);
   const doMod = typeof avatarContribuido === "function" && id !== null && id !== undefined && id !== ""
@@ -499,7 +516,8 @@ function montarCartaoDoPerfil(id, { perfil = perfilOficial(id), comoBotao = fals
     capa.dataset.corPropria = "sim";
     vestirCapa(capa, id);
     vestirAvatar(foto, id);
-    vestirMolduraDoPerfil(foto, id, perfil, selo);
+    // A Prisma lê o selo conferido, mesmo com os selos dos outros escondidos.
+    vestirMolduraDoPerfil(foto, id, perfil, selo ?? seloConferidoDe(id));
   }
   const nomes = elemento("span", "perfil-cartao-nomes");
   nomes.append(

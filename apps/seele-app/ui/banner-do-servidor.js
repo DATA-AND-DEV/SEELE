@@ -57,10 +57,13 @@ function pintarBanner() {
     // Um banner GIF anima, e para no 1º quadro com o movimento reduzido
     // (`porImagemQueSeMexe`, em `base.js`).
     porImagemQueSeMexe(imagem, uri);
-    faixa.hidden = !uri;
+    // Quem vê pode desligar os banners (2.0.6, CONFIGURAÇÕES › APARÊNCIA);
+    // a prévia das configurações, embaixo, continua.
+    const mostra = Boolean(uri) && (typeof efeitoDosOutrosLigado !== "function" || efeitoDosOutrosLigado("banner"));
+    faixa.hidden = !mostra;
     const cabeca = faixa.parentElement;
     if (cabeca) {
-      if (uri) cabeca.dataset.banner = "";
+      if (mostra) cabeca.dataset.banner = "";
       else delete cabeca.dataset.banner;
     }
   }
@@ -318,3 +321,6 @@ if (document.readyState === "loading") {
 } else {
   prepararBlocoDoBanner();
 }
+
+// Quem vê mudou os efeitos dos outros: o banner do cabeçalho de novo.
+document.addEventListener("seele:efeitos-dos-outros", () => pintarBanner());

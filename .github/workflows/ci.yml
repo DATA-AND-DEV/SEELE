@@ -1272,6 +1272,12 @@ jobs:
       - run: node apps/seele-app/bancada/turma-beta.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # Os efeitos especiais (2.0.6) podem ser desligados: por quem vê
+      # (APARÊNCIA) e por quem tem (CONTA), ao vivo, com movimento reduzido e
+      # nos perfis; no Chromium e no WebKit.
+      - run: node apps/seele-app/bancada/efeitos-opcionais.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
       - run: node apps/seele-app/bancada/pessoal-web.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5

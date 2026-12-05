@@ -1728,3 +1728,81 @@ mod frota {
             .as_u16()
     }
 }
+
+/// **As preferências pela conta** (2.0.6): a dos efeitos dos outros sobe só
+/// depois de escolhida num aparelho, chega ao outro (que nunca escolheu) na
+/// rodada seguinte, a volta também viaja, e um aparelho que não conhece o nome
+/// nem a aplica nem a apaga.
+mod preferencias {
+    use super::*;
+    use seele_core::conta::sincronia::FontesDaLinha;
+    use serde_json::json;
+
+    const NOME: &str = "efeitos_dos_outros";
+
+    fn com(casa: &Casa, aparelho: &str, valor: Option<serde_json::Value>) -> FontesDaLinha {
+        FontesDaLinha::nova(casa.caminho(), aparelho).com_preferencias([(NOME.to_owned(), valor)])
+    }
+
+    #[tokio::test]
+    async fn a_preferencia_escolhida_viaja_e_quem_nao_a_conhece_nao_a_apaga() {
+        let servidor = Servidor::subir().await;
+        let pc = Casa::com_identidade(7);
+        let conta_pc = conta_criada(&servidor, &pc).await;
+        conta_pc.entrar(EMAIL, SENHA).await.unwrap();
+        let nb = Casa::com_identidade(7);
+        let conta_nb = nb.conta(&servidor, "notebook");
+        conta_nb.entrar(EMAIL, SENHA).await.unwrap();
+
+        // Ninguém escolheu: nada sobe, nada chega.
+        let feito = conta_pc
+            .sincronizar(&mut com(&pc, "PC", None))
+            .await
+            .unwrap();
+        assert_eq!(feito.levou, 0, "{feito:?}");
+        assert!(feito.preferencias.is_empty());
+
+        // O PC escolhe: sobe, e o notebook (que nunca escolheu) a recebe.
+        let escolha = json!({ "brilho": false, "carimbo": null, "moldura": null, "selo": true });
+        let feito = conta_pc
+            .sincronizar(&mut com(&pc, "PC", Some(escolha.clone())))
+            .await
+            .unwrap();
+        assert_eq!(feito.levou, 1, "{feito:?}");
+        let mut no_nb = com(&nb, "notebook", None);
+        let chegou = conta_nb.sincronizar(&mut no_nb).await.unwrap();
+        assert_eq!(chegou.preferencias.len(), 1, "{chegou:?}");
+        assert_eq!(chegou.preferencias[0].nome, NOME);
+        assert_eq!(chegou.preferencias[0].valor, escolha);
+        assert_eq!(
+            chegou.levou, 0,
+            "o notebook devolveu o que acabou de chegar"
+        );
+
+        // Um aparelho que não conhece o nome: não recebe e não apaga.
+        let velho = Casa::com_identidade(7);
+        let conta_velho = velho.conta(&servidor, "velho");
+        conta_velho.entrar(EMAIL, SENHA).await.unwrap();
+        let feito = conta_velho
+            .sincronizar(&mut FontesDaLinha::nova(velho.caminho(), "velho"))
+            .await
+            .unwrap();
+        assert!(feito.preferencias.is_empty());
+        assert_eq!(feito.levou, 0, "{feito:?}");
+
+        // A volta: o notebook muda, e o PC recebe.
+        let outra = json!({ "brilho": true, "carimbo": false, "moldura": false, "selo": null });
+        let feito = conta_nb
+            .sincronizar(&mut com(&nb, "notebook", Some(outra.clone())))
+            .await
+            .unwrap();
+        assert_eq!(feito.levou, 1, "{feito:?}");
+        let chegou = conta_pc
+            .sincronizar(&mut com(&pc, "PC", Some(escolha)))
+            .await
+            .unwrap();
+        assert_eq!(chegou.preferencias.len(), 1, "{chegou:?}");
+        assert_eq!(chegou.preferencias[0].valor, outra);
+        assert_eq!(chegou.levou, 0, "a escolha antiga do PC voltou por cima");
+    }
+}

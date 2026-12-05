@@ -148,6 +148,53 @@ pub(crate) async fn meu_selo(conta: &ContaDoApp, config: &str, mostrar: bool) ->
     }
 }
 
+/// Os efeitos Premium que esta conta mostra (2.0.6), para CONFIGURAÇÕES ›
+/// CONTA.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct TelaDosEfeitos {
+    /// O selo no perfil.
+    pub selo: bool,
+    /// O brilho nos servidores desta conta.
+    pub brilho: bool,
+    /// O carimbo nos servidores desta conta.
+    pub carimbo: bool,
+    /// Se veio do serviço agora. Sem ele, o brilho e o carimbo não se mudam
+    /// (a tela os mostra desabilitados) e o selo é o deste aparelho.
+    pub servico: bool,
+}
+
+/// O que a tela recebe: o do serviço, ou, sem ele, o selo deste aparelho. O
+/// selo que veio do serviço fica guardado aqui, para o `publicar_selo`.
+pub(crate) fn tela_dos_efeitos(
+    app: &tauri::AppHandle,
+    do_servico: Option<seele_ffi::conta::efeitos::MeusEfeitos>,
+    mostrar_daqui: bool,
+) -> TelaDosEfeitos {
+    let Some(lido) = do_servico else {
+        return TelaDosEfeitos {
+            selo: mostrar_daqui,
+            brilho: true,
+            carimbo: true,
+            servico: false,
+        };
+    };
+    if lido.selo != mostrar_daqui {
+        let guardou = seele_ffi::preferences::Preferences::open(
+            std::path::PathBuf::from(crate::config_dir(app)).join("preferences"),
+        )
+        .and_then(|mut p| p.set_mostrar_selo(lido.selo));
+        if let Err(erro) = guardou {
+            tracing::warn!(erro = %format!("{erro:#}"), "o selo da conta não foi guardado aqui");
+        }
+    }
+    TelaDosEfeitos {
+        selo: lido.selo,
+        brilho: lido.brilho,
+        carimbo: lido.carimbo,
+        servico: true,
+    }
+}
+
 /// **O canal beta** (2.0.3): o `latest.json` de um lançamento de etiqueta
 /// fixa, `canal-beta`, no mesmo repositório das versões estáveis, assinado
 /// pela mesma chave. Ele ainda não existe: publicar é do fluxo de versões

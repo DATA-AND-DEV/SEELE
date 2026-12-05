@@ -19,6 +19,7 @@ use seele_ffi::conta::listas::{
 };
 use seele_ffi::conta::sincronia::{FontesDaLinha, Sincronizou};
 use seele_ffi::conta::{Conta, EstadoDaConta, ResumoDaTroca, TrocaPendente};
+use seele_ffi::preferences::EfeitosDosOutros;
 use seele_ffi::relay_cloudflare::RelayCloudflare;
 
 /// A conta deste app, aberta uma vez e dividida entre os comandos.
@@ -96,6 +97,7 @@ impl ContaDoApp {
         let conta = self.conta(config)?;
         let aparelho = nome_do_aparelho();
         let mut fontes = FontesDaLinha::nova(Path::new(config), &aparelho)
+            .com_preferencias(preferencias_daqui(config))
             .com_hospedados(hospedados(config))
             .com_perfil(Some(perfil_daqui(config)))
             .com_perfil_completo(
@@ -124,6 +126,7 @@ impl ContaDoApp {
         if let Some(falha) = &feito.perfil_falhou {
             tracing::info!(falha, "o perfil padrão não subiu para a conta nesta rodada");
         }
+        aplicar_preferencias(config, &feito.preferencias);
         Ok(feito)
     }
 }
@@ -149,6 +152,37 @@ impl CloudflareAoSair {
             None | Some("manter") => Ok(Self::Manter),
             Some("apagar") => Ok(Self::Apagar),
             Some(_) => Err("formato".to_owned()),
+        }
+    }
+}
+
+/// As preferências que esta casca leva à conta (2.0.6): hoje, só os efeitos
+/// dos outros. `None` quando nunca foram escolhidas aqui: nada sobe.
+fn preferencias_daqui(config: &str) -> Vec<(String, Option<serde_json::Value>)> {
+    let efeitos = seele_ffi::preferences::Preferences::open(Path::new(config).join("preferences"))
+        .ok()
+        .and_then(|p| p.efeitos_dos_outros())
+        .and_then(|e| serde_json::to_value(e).ok());
+    vec![(EfeitosDosOutros::NOME.to_owned(), efeitos)]
+}
+
+/// Aplica as preferências que chegaram da conta. Uma que não se lê fica de
+/// fora (a daqui continua).
+fn aplicar_preferencias(config: &str, chegaram: &[seele_ffi::conta::listas::Preferencia]) {
+    for preferencia in chegaram {
+        if preferencia.nome != EfeitosDosOutros::NOME {
+            continue;
+        }
+        let Ok(efeitos) = serde_json::from_value::<EfeitosDosOutros>(preferencia.valor.clone())
+        else {
+            tracing::warn!("os efeitos dos outros que chegaram da conta não se leram");
+            continue;
+        };
+        let gravou =
+            seele_ffi::preferences::Preferences::open(Path::new(config).join("preferences"))
+                .and_then(|mut p| p.set_efeitos_dos_outros(efeitos));
+        if let Err(erro) = gravou {
+            tracing::warn!(erro = %format!("{erro:#}"), "os efeitos dos outros não foram guardados");
         }
     }
 }
@@ -181,6 +215,10 @@ impl ContaDoApp {
         Ok(())
     }
 }
+
+/// O evento que diz à tela que os efeitos dos outros mudaram pela conta
+/// (outro aparelho escolheu): ela os relê e redesenha.
+pub(crate) const EVENTO_DOS_EFEITOS_DOS_OUTROS: &str = "seele://efeitos-dos-outros";
 
 /// O evento que diz à tela que o perfil padrão mudou pela conta: ela o relê e
 /// o leva aos servidores que o seguem (`ui/perfil-padrao.js`).
@@ -236,6 +274,15 @@ pub(crate) async fn sincronizar_e_avisar(
     }
     if let Err(erro) = app.emit(EVENTO_DOS_SERVIDORES_DA_CONTA, ()) {
         tracing::warn!(%erro, "a tela não soube dos servidores que chegaram da conta");
+    }
+    if feito
+        .preferencias
+        .iter()
+        .any(|p| p.nome == EfeitosDosOutros::NOME)
+    {
+        if let Err(erro) = app.emit(EVENTO_DOS_EFEITOS_DOS_OUTROS, ()) {
+            tracing::warn!(%erro, "a tela não soube dos efeitos que chegaram da conta");
+        }
     }
     Ok(feito)
 }

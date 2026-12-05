@@ -5512,6 +5512,11 @@ const FRASES_DA_CONTA = Object.freeze({
   seloNota: "Quem estiver nos seus servidores vê o selo ao lado do seu nome. Vale neste aparelho.",
   seloEscondido: "O selo não aparece para ninguém. Ele continua seu.",
   seloNaoGuardado: "Não deu para guardar a escolha neste aparelho.",
+  // Os seus efeitos especiais (2.0.6): guardados na conta.
+  efeitosNota: "O que os outros veem de você. Vale em todos os seus aparelhos e no painel do site.",
+  efeitosEscondidos: "Nada disso aparece para ninguém agora. Continua seu: ligue quando quiser.",
+  efeitosSemServico: "Sem o serviço de contas agora: o selo vale neste aparelho, e o brilho e o carimbo voltam quando ele responder.",
+  efeitosNaoGuardados: "Não deu para guardar a escolha na conta. Tente de novo.",
   saiu: "Você saiu da conta. Este computador continua sendo você.",
   // O Cloudflare ao sair (2.0.6): a conta leva a configuração do Cloudflare
   // entre os computadores; sair pergunta o que fica neste.
@@ -5611,6 +5616,15 @@ const FRASES_DA_CONTA = Object.freeze({
 // --- o programa beta (CONFIGURAÇÕES › CONTA, 2.0.3) ---
 
 /** **O programa beta**: o convite, a turma e as escolhas dela. */
+/**
+ * **Os efeitos especiais dos outros** (2.0.6, CONFIGURAÇÕES › APARÊNCIA).
+ */
+const FRASES_DOS_EFEITOS_DOS_OUTROS = Object.freeze({
+  nota: "Vale em todos os seus aparelhos com a conta. Quem tem o efeito continua tendo.",
+  pelosistema: "O sistema pede menos movimento: o brilho e a moldura animada ficam desligados.",
+  naoGuardado: "Não deu para guardar a escolha neste aparelho.",
+});
+
 const FRASES_DO_BETA = Object.freeze({
   conviteNota: "Recebeu um convite para a turma beta? Cole o código ou o link aqui.",
   numero: (n) => `Beta tester nº ${n}`,
