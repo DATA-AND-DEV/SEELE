@@ -62,6 +62,8 @@
 const BANCO_DA_CONTA_WEB = Object.freeze({ nome: "seele-conta-web", versao: 1 });
 const PRAZO_DO_BANCO_DA_CONTA_MS = 3_000;
 const PRAZO_DO_PEDIDO_DA_CONTA_MS = 15_000;
+/** A espera longa do `GET /v1/eventos` segura ~25 s no serviço: o prazo daqui passa disso. */
+const PRAZO_DA_ESPERA_DA_CONTA_MS = 40_000;
 /** O nome deste aparelho na lista de aparelhos da conta. */
 const APARELHO_DA_PAGINA = "Navegador";
 /**
@@ -583,7 +585,47 @@ function criarContaDaPagina({
     return aberta ? { id: "conta", chave: aberta.chave, publica: aberta.publica } : null;
   }
 
-  return { entrar, retomar, sair, sincronizar, ler, chaveAberta, servidoresNaVps, arquivo: () => noBancoDaContaWeb("arquivo", "readonly", (loja) => loja.getAll()) };
+  /**
+   * **A espera longa da conta** (`GET /v1/eventos`, o contrato do tempo-real,
+   * `seele-contas/src/eventos.rs`): com `marcas` `null`, as marcas de agora,
+   * na hora; com as marcas da última vez, a resposta vem quando uma delas anda
+   * (ou ao fim da espera do serviço, ~25 s). Devolve `{listas, aparencia,
+   * conta, efeitos}`. Quem faz o laço é a `vigia-da-conta-web.js`; mudou,
+   * ela chama o `sincronizar`, que traz o perfil e os servidores. Sessão
+   * vencida: a conta fecha (`sessao-encerrada`, como nas listas) e a promessa
+   * rejeita com `"sessao_vencida"`; fora
+   * da conta, com `"sem-conta"`; sem rede ou no prazo, com `"sem-rede"`.
+   */
+  async function esperar(marcas = null) {
+    const sessao = aberta?.sessao;
+    if (!sessao) throw "sem-conta";
+    const consulta = marcas
+      ? `?${new URLSearchParams(["listas", "aparencia", "conta", "efeitos"].filter((k) => marcas[k] != null).map((k) => [k, String(marcas[k])]))}`
+      : "";
+    const controle = new AbortController();
+    const relogio = setTimeout(() => controle.abort(), PRAZO_DA_ESPERA_DA_CONTA_MS);
+    let resposta;
+    try {
+      resposta = await buscar(`${servico}/v1/eventos${consulta}`, {
+        method: "GET",
+        headers: { authorization: `Bearer ${sessao}` },
+        credentials: "omit",
+        signal: controle.signal,
+      });
+    } catch {
+      throw "sem-rede";
+    } finally {
+      clearTimeout(relogio);
+    }
+    if (resposta.status === 401) {
+      if (aberta?.sessao === sessao) await fechar("sessao-encerrada");
+      throw "sessao_vencida";
+    }
+    if (!resposta.ok) throw { status: resposta.status };
+    return resposta.json();
+  }
+
+  return { entrar, retomar, sair, sincronizar, esperar, ler, chaveAberta, servidoresNaVps, arquivo: () => noBancoDaContaWeb("arquivo", "readonly", (loja) => loja.getAll()) };
 }
 
 // ------------------------------------------------- a conta desta página
