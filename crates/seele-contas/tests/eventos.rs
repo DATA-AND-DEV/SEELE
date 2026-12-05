@@ -289,3 +289,67 @@ async fn futures_lite_join(
 }
 
 use std::future::Future as _;
+
+/// Apagar a conta acorda quem a espera, com 401 na hora.
+#[tokio::test]
+async fn apagar_a_conta_acorda_quem_espera_com_401() {
+    let (ambiente, pessoa, sessao) = com_conta().await;
+    let outra = entrar(&ambiente, &pessoa, "notebook").await;
+    let agora = ambiente
+        .com_sessao("GET", "/v1/eventos", None, &outra)
+        .await
+        .corpo;
+    let alvo = caminho(&agora);
+    let espera = async {
+        let inicio = Instant::now();
+        let r = ambiente.com_sessao("GET", &alvo, None, &outra).await;
+        (r, inicio.elapsed())
+    };
+    let apagar = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let desafio = ambiente.desafio().await;
+        let r = ambiente
+            .com_sessao(
+                "DELETE",
+                "/v1/conta",
+                Some(pessoa.pedido_de_apagar(&desafio)),
+                &sessao,
+            )
+            .await;
+        assert_eq!(r.status, 200, "{r:?}");
+    };
+    let ((r, levou), ()) = tokio::join!(espera, apagar);
+    assert_eq!(r.status, 401, "{r:?}");
+    assert!(levou < Duration::from_secs(3), "{levou:?}");
+}
+
+/// A marca da conta anda com o plano e com a marca beta; a dos efeitos é a
+/// da tabela `meta`.
+#[tokio::test]
+async fn as_marcas_da_conta_e_dos_efeitos_andam() {
+    let (ambiente, _, sessao) = com_conta().await;
+    let ler = || async {
+        ambiente
+            .com_sessao("GET", "/v1/eventos", None, &sessao)
+            .await
+            .corpo
+    };
+    let antes = ler().await;
+    let banco = ambiente._pasta.path().join("contas.db");
+    seele_contas::administracao::conceder_beta(&banco, "ana@exemplo.com", 1).unwrap();
+    let com_beta = ler().await;
+    assert_ne!(com_beta["conta"], antes["conta"], "a marca beta");
+    assert_eq!(com_beta["listas"], antes["listas"]);
+    assert_eq!(com_beta["aparencia"], antes["aparencia"]);
+
+    let conexao = rusqlite::Connection::open(&banco).unwrap();
+    conexao
+        .execute(
+            "INSERT INTO meta (chave, valor) VALUES ('marca_dos_efeitos', 3)",
+            [],
+        )
+        .unwrap();
+    let com_efeitos = ler().await;
+    assert_eq!(com_efeitos["efeitos"], 3, "{com_efeitos}");
+    assert_eq!(com_efeitos["conta"], com_beta["conta"]);
+}
