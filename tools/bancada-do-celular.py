@@ -652,6 +652,10 @@ ENTRADA_LIDA = r"""() => {
     impressaoCabe: !impressao || b.right <= innerWidth,
     vaza: document.documentElement.scrollWidth > innerWidth,
     acoes: [...document.querySelectorAll(".cel-entrada-pe button")].map((e) => [e.textContent, Math.round(e.getBoundingClientRect().height)]),
+    // O COPIAR O LINK mora no «Como instalar» do aviso da aba, que vem
+    // fechado (f90a9084): abre-se, como a pessoa abriria, e mede-se.
+    copiar: ((b) => { b?.closest("details")?.setAttribute("open", "");
+      return b?.checkVisibility() ? [b.textContent, Math.round(b.getBoundingClientRect().height)] : null; })(corpo.querySelector(".cel-entrada-aviso-da-aba .cel-entrada-copiar")),
     campo: corpo.querySelector("#cel-entrada-apelido") ? { valor: corpo.querySelector("#cel-entrada-apelido").value,
       invalido: corpo.querySelector("#cel-entrada-apelido").getAttribute("aria-invalid") } : null,
     conexoes: window.__conexoes.length,
@@ -707,11 +711,13 @@ def entrada(pg: Page) -> list[str]:
         falhas.append("o início do celular rola de lado")
 
     e = f["estados"]
+    titulo_sem_nome = pg.evaluate("FRASES_DO_CELULAR.entrada.entrarEm.tituloDe(null)")
     esperado = {
         "pronto": (None, [f["entrarEm"]["entrar"], f["entrarEm"]["agoraNao"]]),
         # Numa aba também se entra desde a 0.17.4 (`8284b642`, a identidade
-        # persistente do navegador): ENTRAR, COPIAR O LINK e AGORA NÃO.
-        "numa-aba": (e["numa-aba"]["titulo"], [f["entrarEm"]["entrar"], e["numa-aba"]["copiar"], f["entrarEm"]["agoraNao"]]),
+        # persistente do navegador): ENTRAR e AGORA NÃO no pé; o COPIAR O LINK
+        # mora no aviso da aba desde a design-celular (f90a9084, D4).
+        "numa-aba": (e["numa-aba"]["titulo"], [f["entrarEm"]["entrar"], f["entrarEm"]["agoraNao"]]),
         "vencido": ("Este link venceu em", [f["entrarEm"]["servidores"]]),
         "incompleto": (e["incompleto"]["titulo"], [f["entrarEm"]["servidores"]]),
         "outra-origem": (e["outra-origem"]["titulo"], [f["entrarEm"]["servidores"]]),
@@ -721,8 +727,12 @@ def entrada(pg: Page) -> list[str]:
         usar_a_entrada(pg, link=f"https://pagina.invalid/#{'pronto' if estado == 'numa-aba' else estado}")
         lido = pg.evaluate(ENTRADA_LIDA)
         com_endereco = estado in ("pronto", "numa-aba", "vencido")
-        if com_endereco and lido["titulo"] != "Entrar em 198.51.100.7:8383?":
-            falhas.append(f"{estado}: o título diz «{lido['titulo']}», e não «Entrar em 198.51.100.7:8383?»")
+        # O título diz o servidor pelo nome quando o link o traz, e sem ele
+        # «Entrar no servidor»: o endereço é detalhe técnico (f90a9084).
+        if com_endereco and lido["titulo"] != titulo_sem_nome:
+            falhas.append(f"{estado}: o título diz «{lido['titulo']}», e não «{titulo_sem_nome}»")
+        if estado == "numa-aba" and (not lido["copiar"] or lido["copiar"][0] != e["numa-aba"]["copiar"] or lido["copiar"][1] < 44):
+            falhas.append(f"numa-aba: o aviso da aba não tem o COPIAR O LINK à vista, com 44: {lido['copiar']}")
         if com_endereco and (len(lido["grupos"]) != 16 or any(len(g) != 4 for g in lido["grupos"])):
             falhas.append(f"{estado}: a impressão sai em {lido['grupos']}")
         if not lido["impressaoCabe"] or lido["vaza"]:
@@ -1253,13 +1263,13 @@ MUDO_ALCANCAVEL = """() => { const b = document.getElementById('voz-mudo').getBo
 
 
 def queda(pg: Page) -> list[str]:
-    """A queda (spec §2.5; specs/07). **Na 0.19 ela é uma página** (o canvas
-    `Cel-reconectando.dc`, `49758837`), e não mais a faixa no alto da 0.16: o
-    enlace, o título, a conta grande e as tentativas, na largura inteira, do
-    alto até a faixa de voz, que fica por cima dela, diz «SEM SOM ·
-    RECONECTANDO», e mantém o MUDO ao alcance. O que a pessoa precisa saber
-    (quanto falta, quantas tentativas) fica à vista, acima da faixa. Quando o
-    enlace volta, tudo volta. Termina na queda, para a foto."""
+    """A queda (spec §2.5; specs/07). **Na design-celular ela voltou a ser uma
+    faixa no alto** (b9c3425b, D12), logo abaixo do topo e na largura inteira:
+    o título e a frase de que a conversa continua, sem a conta regressiva, o
+    enlace e as tentativas (quem perdeu o sinal quer saber se volta, e não ver
+    um cronômetro). A faixa não pega o toque: a conversa embaixo continua ao
+    alcance. A faixa de voz diz «SEM SOM · RECONECTANDO» e mantém o MUDO ao
+    alcance. Quando o enlace volta, tudo volta. Termina na queda, para a foto."""
     falhas = []
     ir_para_aba(pg, "conversa", falhas)
     pg.evaluate("SEELE_QUADRO.link = { InternalBattery: { remaining_seconds: 287, attempts: 2 } }")
@@ -1269,18 +1279,28 @@ def queda(pg: Page) -> list[str]:
         const voz = document.getElementById('voz').getBoundingClientRect();
         const aVista = (s) => { const e = camada.querySelector(s); if (!e?.checkVisibility()) return false;
             const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= voz.top + 1; };
+        const topo = document.querySelector('.cel-topo')?.getBoundingClientRect();
+        const meio = [innerWidth / 2, b.top + b.height / 2];
         return { visivel: camada.checkVisibility(), caixa: [Math.round(b.top), Math.round(b.width)],
+                 abaixoDoTopo: !!topo && b.top >= topo.bottom - 1 && b.bottom < innerHeight / 3,
+                 pegaOToque: !!document.elementFromPoint(...meio)?.closest('#bateria'),
+                 frase: aVista('.bateria-frase'),
                  conta: aVista('#bateria-conta'), tentativas: aVista('#bateria-tentativas'), titulo: aVista('.bateria-nome'),
                  faixa: document.querySelector('.voz-celular .voz-sala-quem')?.textContent ?? '',
                  inteira: ((q, f) => q.scrollWidth <= q.clientWidth + 1 && q.getBoundingClientRect().bottom <= f.getBoundingClientRect().bottom + 1)(
                      document.querySelector('.voz-celular .voz-sala-quem'), document.querySelector('.voz-celular')),
                  vaza: document.documentElement.scrollWidth > innerWidth }; }""")
     largura = pg.evaluate("innerWidth")
-    if not v["visivel"] or v["caixa"][0] > 1 or v["caixa"][1] < largura - 1:
-        falhas.append(f"a queda não é a página no alto, em largura cheia: {v['caixa']} numa tela de {largura}")
-    for parte in ("titulo", "conta", "tentativas"):
+    if not v["visivel"] or not v["abaixoDoTopo"] or v["caixa"][1] < largura - 1:
+        falhas.append(f"a queda não é a faixa no alto, abaixo do topo, em largura cheia: {v['caixa']} numa tela de {largura}")
+    for parte in ("titulo", "frase"):
         if not v[parte]:
             falhas.append(f"com a queda, {parte} não fica à vista acima da faixa de voz")
+    for parte in ("conta", "tentativas"):
+        if v[parte]:
+            falhas.append(f"com a queda, {parte} aparece: a faixa não tem cronômetro")
+    if v["pegaOToque"]:
+        falhas.append("a faixa da queda pega o toque, e a conversa embaixo para")
     reconectando = pg.evaluate("FRASES_DO_CELULAR.voz.reconectando")
     if v["faixa"] != reconectando:
         falhas.append(f"com a queda, a faixa de voz diz «{v['faixa']}», e não «{reconectando}»")
@@ -1302,8 +1322,9 @@ def queda(pg: Page) -> list[str]:
 
 def alerta(pg: Page) -> list[str]:
     """O alerta (`#banner`; spec §2.5) em largura cheia, com o fechar de 44. A
-    porta de moderar do alerta não aparece no celular: moderar é pelo SEELE no
-    computador. Termina com o alerta aberto, para a foto."""
+    porta de moderar do alerta aparece no celular desde a design-celular
+    (b9c3425b: o celular modera), com 44. Termina com o alerta aberto, para a
+    foto."""
     falhas = []
     pg.evaluate("SEELE_QUADRO.notice = { severity: 'Alta', reason: 'ServerShuttingDown', operator_text: null }")
     esperar_quadro(pg)
@@ -1312,14 +1333,15 @@ def alerta(pg: Page) -> list[str]:
         const fechar = document.getElementById('banner-fechar').getBoundingClientRect();
         return { visivel: !!caixa && caixa.checkVisibility(), largura: b ? Math.round(b.width) : 0,
                  fechar: [Math.round(fechar.width), Math.round(fechar.height)],
-                 porta: document.getElementById('alerta-ejetar').checkVisibility(),
+                 porta: document.getElementById('alerta-ejetar').checkVisibility()
+                     ? Math.round(document.getElementById('alerta-ejetar').getBoundingClientRect().height) : 0,
                  vaza: document.documentElement.scrollWidth > innerWidth }; }""")
     if not v["visivel"] or v["largura"] < pg.evaluate("innerWidth") - 1:
         falhas.append(f"o alerta não está em largura cheia: {v['largura']} px")
     if min(v["fechar"]) < 44:
         falhas.append(f"o fechar do alerta tem {v['fechar']}")
-    if v["porta"]:
-        falhas.append("o alerta oferece moderar no celular")
+    if v["porta"] < 44:
+        falhas.append(f"o alerta não oferece moderar no celular com 44: {v['porta']}")
     if v["vaza"]:
         falhas.append("com o alerta, a página rola de lado")
     return falhas
@@ -2387,7 +2409,9 @@ def aba_servidor(pg: Page) -> list[str]:
         falhas.append("a aba SERVIDOR não tem o topo à vista")
     if not visto["nomeNaGaveta"] or "TÓQUIO-3" not in visto["nomeNaGaveta"]:
         falhas.append(f"o cabeçalho da gaveta não diz o servidor acima das listas: {visto['nomeNaGaveta']!r}")
-    if not visto["selo"] or "Conexão protegida" not in visto["selo"][0] or visto["selo"][1] != "Verified":
+    # O selo diz o nome do servidor com o ponto do estado, e «Conexão
+    # protegida» saiu, como no desktop (b9c3425b).
+    if not visto["selo"] or "TÓQUIO-3" not in visto["selo"][0] or visto["selo"][1] != "Verified":
         falhas.append(f"o selo da conexão diz {visto['selo']}")
     if not visto["trilha"]:
         falhas.append("a trilha não é uma faixa deitada, marcada para rolar de lado, acima das salas")
@@ -2403,12 +2427,15 @@ def aba_servidor(pg: Page) -> list[str]:
             falhas.append(f"o ENTRAR de {nome} está desligado (quem recusa uma sala lotada é o servidor)")
         if sala["mudo"] != (nome != "PONTE"):
             falhas.append(f"o ENTRAR MUDO de {nome} {'falta' if nome != 'PONTE' else 'sobra'}")
-        if sala["nomeEhBotao"]:
-            falhas.append(f"o nome de {nome} é um botão (renomear é pelo SEELE no computador)")
-    if len(visto["fora"]) != 1 or "Salas e canais" not in visto["fora"][0]:
-        falhas.append(f"a frase de SALAS E CANAIS aparece assim: {visto['fora']}")
-    if visto["gestao"]:
-        falhas.append(f"a gestão de salas e canais continua à vista: {visto['gestao']}")
+        # O duble pode tudo, e o celular cuida das salas desde a
+        # design-celular (f52807ed): o nome é o botão de renomear.
+        if not sala["nomeEhBotao"]:
+            falhas.append(f"o nome de {nome} não é o botão de renomear, para quem administra")
+    if visto["fora"]:
+        falhas.append(f"a aba SERVIDOR ainda diz que salas e canais são do computador: {visto['fora']}")
+    faltam = [s for s in ['#nova-voice_room', '#nova-linha', '.voice_room-apagar', '.linha-controles'] if s not in visto["gestao"]]
+    if faltam:
+        falhas.append(f"para quem administra, falta a gestão de salas e canais: {faltam}")
 
     def chamadas():
         return pg.evaluate("window.__SEELE_HISTORICO.map(([c, a]) => [c, a])")
@@ -2511,7 +2538,7 @@ def aba_conversa(pg: Page) -> list[str]:
             continue
         tem = pg.evaluate("""(() => { const f = document.getElementById('cel-folha-mensagem');
             return { copiar: !!f.querySelector('[data-acao="copiar"]'), apagar: !!f.querySelector('[data-acao="apagar"]'),
-                     remover: /Remover/.test(f.querySelector('.cel-fora')?.textContent ?? '') }; })()""")
+                     remover: !!f.querySelector('[data-acao="remover"]') }; })()""")
         esperado = {"copiar": True, "apagar": nome == "própria", "remover": nome == "alheia"}
         if tem != esperado:
             falhas.append(f"a folha da mensagem {nome} tem {tem}, e não {esperado}")
@@ -2606,10 +2633,12 @@ def aba_pessoas(pg: Page) -> list[str]:
             return None
         return pg.evaluate("""(() => { const f = document.getElementById('cel-folha-pessoa');
             // A folha é a ficha da 0.19 (`fichaDaPessoa`): o número do
-            // volume em `.ficha-volume-valor`, e onde se modera na nota
-            // `.ficha-moderar-fora` (a frase do produto, e não uma cópia).
+            // volume em `.ficha-volume-valor`, e o MODERAR do computador, que o
+            // celular também tem desde a design-celular (f52807ed).
+            const moderar = f.querySelector('button.ficha-moderar');
             return { volume: !!f.querySelector('input[type=range]'), rotulo: f.querySelector('.ficha-volume-valor')?.textContent ?? '',
-                     moderar: (f.querySelector('.ficha-moderar-fora')?.textContent ?? null) === FRASES_DA_FICHA.moderarFora,
+                     moderar: !!moderar?.checkVisibility() && moderar.dataset.moderarPessoa !== undefined
+                         && moderar.getBoundingClientRect().height >= 44,
                      moderacaoDoDesktop: !document.getElementById('moderar').hidden,
                      foco: f.contains(document.activeElement) }; })()""")
 
@@ -2624,7 +2653,7 @@ def aba_pessoas(pg: Page) -> list[str]:
         if not folha["volume"] or "100%" not in folha["rotulo"]:
             falhas.append(f"a folha de juli não mostra o volume com o número: {folha}")
         if not folha["moderar"]:
-            falhas.append("com may_kick, a folha de juli não diz onde se modera")
+            falhas.append("com may_kick, a folha de juli não tem o MODERAR à vista, com 44")
         if folha["moderacaoDoDesktop"]:
             falhas.append("o toque abriu também a moderação do desktop")
         pg.evaluate("window.__SEELE_HISTORICO.length = 0")
@@ -2956,9 +2985,11 @@ def ajustes_medida(pg: Page) -> list[str]:
 # PERMISSÕES entrou (a camada da 0.17, E6, que a 0.18 pôs na lista).
 # Aparência e Identidade vêm do índice do desktop, em frase normal desde a
 # Interface 2.0; as outras são do celular (`FRASES_DO_CELULAR`).
-ORDEM_DE_AJUSTES = ["Áudio", "Aparência", "Este servidor", "Mods deste servidor", "Identidade",
-                    "Disponível só no computador", "Adicionar à tela inicial", "Versão desta página", "Cargos e permissões",
-                    "Sobre", "Sair do servidor"]
+# A ordem da design-celular (f90a9084: a conta primeiro; 487dbda0: os nomes
+# que batem com o que se vê).
+ORDEM_DE_AJUSTES = ["Conta", "Áudio", "Aparência", "Este servidor", "Jogos e ferramentas (mods)",
+                    "Seu perfil neste aparelho", "O que o celular não faz", "Adicionar à tela inicial",
+                    "Versão para computador", "Quem pode o quê", "Sobre", "Sair do servidor"]
 
 
 def menu_do_servidor(pg: Page) -> list[str]:
@@ -3067,7 +3098,9 @@ def aba_ajustes(pg: Page) -> list[str]:
         fora = pg.evaluate("""(() => [...document.querySelectorAll('#cel-painel-fora .cel-fora-grupo')].map((g) => ({
             grupo: g.querySelector('.rotulo').textContent, itens: g.querySelectorAll('li').length,
             link: g.querySelector('a.cel-baixar')?.href ?? null })))()""")
-        if [g["grupo"] for g in fora] != ["Só no app do SEELE", "No SEELE para computador"] or [g["itens"] for g in fora] != [8, 6]:
+        # Regra do dono (f52807ed): o celular só não hospeda; no navegador,
+        # também não mostra a tela.
+        if [g["grupo"] for g in fora] != ["No computador", "Neste celular"] or [g["itens"] for g in fora] != [1, 1]:
             falhas.append(f"O QUE O CELULAR NÃO FAZ mostra {fora}")
         elif fora[0]["link"] != "https://get.seele.sh/#baixar":
             falhas.append(f"HOSPEDAR UM SERVIDOR não leva a quem baixa o app: {fora[0]['link']}")
@@ -3081,9 +3114,10 @@ def aba_ajustes(pg: Page) -> list[str]:
 
     if abrir("secao-audio"):
         modos = pg.evaluate("[...document.querySelectorAll('#painel-audio .server-modo')].filter((b) => getComputedStyle(b).display !== 'none').map((b) => [b.dataset.modo, b.querySelector('.server-modo-nome').textContent])")
-        # «VOZ» virou «Ao falar» na pele da 0.19 (`49758837`, o canvas).
-        if modos != [["PushToTalk", "Segurar para falar"], ["VoiceActivated", "Ao falar"]]:
-            falhas.append(f"o modo de voz em ÁUDIO mostra {modos}, e não Segurar para falar e Ao falar")
+        # «VOZ» virou «Ao falar» na pele da 0.19 (`49758837`, o canvas), e
+        # «Liga sozinho quando você fala» na design-celular (fc88f254).
+        if modos != [["PushToTalk", "Segurar para falar"], ["VoiceActivated", "Liga sozinho quando você fala"]]:
+            falhas.append(f"o modo de voz em ÁUDIO mostra {modos}, e não Segurar para falar e Liga sozinho quando você fala")
         pg.evaluate("window.__SEELE_HISTORICO.length = 0")
         exigir_toque(pg, "#server-modo-tecla", falhas)
         pg.wait_for_timeout(300)
@@ -3430,7 +3464,9 @@ def superficies_de_mod(pg: Page) -> list[str]:
         visto = pg.evaluate(medir, seletor)
         if visto["superficie"] is None:
             falhas.append(f"{nome} abriu e não aparece")
-        elif visto["superficie"][3] > visto["pe"] or visto["superficie"][1] < 0:
+        # A caixa vem arredondada e o pé não (com a margem segura ele é
+        # fracionário, 688,81): o arredondamento erra até meio pixel.
+        elif visto["superficie"][3] > visto["pe"] + 0.5 or visto["superficie"][1] < 0:
             falhas.append(f"{nome} cobre a faixa ou as abas: {visto['superficie']}, e o pé começa em {visto['pe']}")
         if visto["sair"] is not None and visto["sair"] < 44:
             falhas.append(f"a saída de {nome} tem {visto['sair']} de altura, e não 44")
@@ -4197,9 +4233,11 @@ def sala_pessoal(pg: Page) -> list[str]:
     «Código pessoal e agenda também estão disponíveis no navegador»; a regra
     das cascas que escondia toda peça com `data-sala-pessoal` saiu). O que a
     F7 prometia ao contrário — a casca esconde — agora é o inverso: as peças
-    que o script mostra, a casca não esconde por cima. E o SÓ NO APP DO SEELE
-    continua dizendo que receber ligações pelo código, com o app fechado, é do
-    app.
+    que o script mostra, a casca não esconde por cima. A lista do que o
+    celular não faz deixou de citar o código (f52807ed: só hospedar fica
+    fora); quem diz o limite do navegador é o próprio cartão do código, sem
+    tom de erro, e quem confere isso com um ponto de encontro de verdade é a
+    `conta-traz-tudo.cjs` (4ca48298).
 
     As peças nascem `hidden`, e o caso as mostra como o script as mostraria
     (tira o `hidden` e põe texto): uma regra da casca que voltasse a escondê-las
@@ -4229,9 +4267,6 @@ def sala_pessoal(pg: Page) -> list[str]:
         Math.round(document.getElementById(id)?.getBoundingClientRect().height ?? 0))""")
     if any(not 44 <= alto <= 64 for alto in campos):
         falhas.append(f"os campos da agenda não têm a altura de um campo (44 a 64): {campos}")
-    diz = pg.evaluate("[...document.querySelectorAll('.cel-fora-grupo, .larga-fora-grupo')].some((g) => g.textContent.includes('Receber ligações pelo seu código'))")
-    if not diz:
-        falhas.append("o SÓ NO APP DO SEELE não diz que receber ligações pelo código é do app")
     return falhas
 
 
