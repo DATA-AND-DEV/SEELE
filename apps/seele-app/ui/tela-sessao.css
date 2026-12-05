@@ -3621,6 +3621,14 @@ button.linha-nome:hover { text-decoration: underline; }
 }
 :root:not([data-casca="celular"]) .operador > #camera-estado[data-estado="desligada"],
 :root:not([data-casca="celular"]) .operador > #camera-estado[data-estado="parada"] { color: var(--seele-laranja-claro); }
+/* **Uma frase só** (2.0.7, revisão das capturas): com a chamada aberta no
+   centro, a bandeja dela já diz o estado da câmera (`#chamada-camera-estado`,
+   escrito pelo mesmo `desenharACamera`), e a linha do operador, à vista ao
+   lado, repetia a frase. Ela sai de cena (e do leitor de tela, que ouvia o
+   mesmo `role="status"` duas vezes) enquanto a bandeja a mostra. */
+:root:not([data-casca="celular"]) #tela-sessao:has(#vista-chamada:not([hidden]) #chamada-camera-estado) .operador > #camera-estado {
+  display: none;
+}
 /* A queda da transmissão de tela, na mesma linha e com a mesma letra do
    estado da câmera, e sempre na cor do aviso: só aparece quando algo caiu. */
 :root:not([data-casca="celular"]) .operador > #tela-estado {

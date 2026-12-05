@@ -342,6 +342,7 @@ async function osDefeitosDaCaptura(navegador, servidor, motor) {
     }
     // A bandeja numa linha, com a frase da câmera no ar pequena embaixo.
     await aBandejaNumaLinha(pagina, motor, largura);
+    await aFraseDaCameraUmaVez(pagina, motor, largura);
     await capturar(pagina, `defeitos-consertados-${largura}-${motor}`);
     assert.deepEqual(erros, []);
     await contexto.close();
@@ -536,6 +537,22 @@ async function aBandejaNumaLinha(pagina, motor, largura) {
   });
   assert.ok(b.topos.length >= 4 && b.topos.every((t) => Math.abs(t - b.topos[0]) <= 2), `${motor} ${largura}: a bandeja quebrou em mais de uma linha: ${JSON.stringify(b)}`);
   assert.ok(/chamada-controle-sair/.test(b.ultimo), `${motor} ${largura}: o SAIR não é o último da bandeja: ${JSON.stringify(b)}`);
+}
+
+/**
+ * **A frase da câmera uma vez só** (2.0.7, revisão das capturas): com a
+ * chamada aberta no centro, só a da bandeja; a do operador, ao lado, sai.
+ */
+async function aFraseDaCameraUmaVez(pagina, motor, largura) {
+  const f = await pagina.evaluate(() => {
+    const frase = FRASES_DA_CAMERA.noAr;
+    const vistos = [...document.querySelectorAll("#tela-sessao p")]
+      .filter((no) => no.checkVisibility() && no.textContent.trim() === frase)
+      .map((no) => no.id || no.className);
+    return { vistos, chamada: !$("vista-chamada").hidden };
+  });
+  if (!f.chamada) return;
+  assert.deepEqual(f.vistos, ["chamada-camera-estado"], `${motor} ${largura}: a frase da câmera no ar aparece ${f.vistos.length} vez(es) com a chamada aberta: ${JSON.stringify(f)}`);
 }
 
 /** Na faixa: todos da mesma altura, o nome inteiro, e o rótulo na metade de baixo. */
