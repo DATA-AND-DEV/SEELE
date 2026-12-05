@@ -1232,6 +1232,25 @@ impl Client {
             .await
     }
 
+    /// **O dono muda os MODs do servidor à distância** (protocolo 19): o
+    /// conjunto inteiro que deve valer, e a identidade do conjunto que esta
+    /// ponta viu (`base`, vazia para «qualquer um»). A resposta é
+    /// `ConjuntoDeModsDefinido` ou `ConjuntoDeModsRecusado`; quem confere se
+    /// é o dono é o servidor.
+    ///
+    /// # Errors
+    ///
+    /// Os de [`Self::edit_message`]: um servidor que negociou menos que o 19
+    /// não recebe nada ([`ServidorAntigo`]).
+    pub async fn definir_conjunto_de_mods(
+        &mut self,
+        ligados: Vec<seele_proto::conjunto_de_mods::ModDoConjunto>,
+        base: String,
+    ) -> Result<()> {
+        self.escrever_com_portao(&ClientMessage::DefinirConjuntoDeMods { ligados, base })
+            .await
+    }
+
     /// Pede a lista de banidos (protocolo 13). Só responde a quem pode banir.
     ///
     /// # Errors

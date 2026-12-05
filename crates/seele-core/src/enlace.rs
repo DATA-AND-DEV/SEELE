@@ -822,6 +822,13 @@ enum Comando {
         pessoa: PersonId,
     },
     ListarBanidos,
+    /// O dono muda os MODs do servidor (protocolo 19). Não volta na
+    /// reconexão: a mudança derruba todo mundo, e refeita depois mudaria o
+    /// conjunto por cima de outra mudança feita no intervalo.
+    DefinirConjuntoDeMods {
+        ligados: Vec<seele_proto::conjunto_de_mods::ModDoConjunto>,
+        base: String,
+    },
     /// O que esta ponta mede da voz que ouve (protocolo 13). Não volta na
     /// reconexão: é uma medida de agora, e a seguinte sai em um segundo.
     RelatarRecepcao(Recepcao),
@@ -1003,6 +1010,7 @@ impl Comando {
             Self::EditarMensagem { .. } => "EditarMensagem",
             Self::Desbanir { .. } => "Desbanir",
             Self::ListarBanidos => "ListarBanidos",
+            Self::DefinirConjuntoDeMods { .. } => "DefinirConjuntoDeMods",
             Self::RelatarRecepcao(_) => "RelatarRecepcao",
             Self::MoverPersono { .. } => "MoverPersono",
             Self::ApagarVoiceRoom { .. } => "ApagarVoiceRoom",
@@ -3612,6 +3620,21 @@ impl Enlace {
         self.mandar(Comando::Desbanir { pessoa }).await
     }
 
+    /// O dono muda os MODs do servidor à distância (protocolo 19). O portão
+    /// de versão é de quem chama, como em [`Self::editar_mensagem`].
+    ///
+    /// # Errors
+    ///
+    /// Falha se a sessão já tiver acabado.
+    pub async fn definir_conjunto_de_mods(
+        &self,
+        ligados: Vec<seele_proto::conjunto_de_mods::ModDoConjunto>,
+        base: String,
+    ) -> Result<(), Fechado> {
+        self.mandar(Comando::DefinirConjuntoDeMods { ligados, base })
+            .await
+    }
+
     /// Pede a lista de banidos (protocolo 13). O portão de versão é de quem
     /// chama, como em [`Self::editar_mensagem`].
     ///
@@ -5903,6 +5926,9 @@ impl Motor {
             }
             Comando::Desbanir { pessoa } => cliente.unban_person(pessoa).await,
             Comando::ListarBanidos => cliente.list_bans().await,
+            Comando::DefinirConjuntoDeMods { ligados, base } => {
+                cliente.definir_conjunto_de_mods(ligados, base).await
+            }
             Comando::RelatarRecepcao(relato) => cliente.relatar_recepcao(relato).await,
             Comando::MoverPersono { pessoa, voice_room } => {
                 cliente.move_person(pessoa, voice_room).await

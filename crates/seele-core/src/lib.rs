@@ -316,6 +316,8 @@ pub use seele_proto::transport::key_fingerprint;
 /// `seele-proto`, pelo mesmo ADR 0002 que já traz os enumerados de anexo daqui.
 pub use seele_proto::volume::VolumeRefusal;
 
+/// O pedido do dono para mudar os MODs à distância (protocolo 19).
+pub use seele_proto::conjunto_de_mods::{ModDoConjunto, RecusaDoConjunto};
 /// O verbo do cliente, para o `Command::GravarPerfil` da FFI carregar a
 /// mensagem já montada por `perfil::montar_gravar`.
 pub use seele_proto::control::ClientMessage;

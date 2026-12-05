@@ -174,12 +174,16 @@ pub use seele_core::repasse_de_amigo;
 /// regra é do núcleo; a casca abre a conta por [`abrir_conta`].
 pub use seele_core::conta;
 
+/// O desfecho do pedido do dono ([`Event::ConjuntoDeMods`]).
+pub use seele_core::state::DesfechoDoConjunto;
 pub use seele_core::{credencial_premium, nome_do_servidor, selo_do_perfil};
 /// O Premium (desenho de hospedagem, nomes e Premium, pedaços B, C, D e F):
 /// a credencial e o nome assinados pelo serviço, o cliente da frota do SEELE
 /// («Na VPS do SEELE») e o degrau do retransmissor do SEELE na escada das
 /// chamadas. A regra é do núcleo e do protocolo; a casca só os liga.
 pub use seele_core::{frota, retransmissor_do_seele};
+/// O pedido do dono para mudar os MODs à distância (protocolo 19).
+pub use seele_core::{ModDoConjunto, RecusaDoConjunto};
 
 /// A variável que troca o endereço do serviço de contas que vale quando a
 /// pessoa não escolheu outro (o de uma bancada, ou de quem sobe o próprio).
@@ -1476,6 +1480,12 @@ enum Command {
         person: PersonId,
     },
     ListBans,
+    /// O dono muda os MODs do servidor (protocolo 19): o portão de versão já
+    /// passou em `Connection`.
+    DefinirConjuntoDeMods {
+        ligados: Vec<seele_core::ModDoConjunto>,
+        base: String,
+    },
     MovePerson {
         person: PersonId,
         voice_room: VoiceRoomId,
@@ -4050,6 +4060,44 @@ impl Connection {
         let person = PersonId(person);
         self.portao_de_versao(&seele_core::ClientMessage::UnbanPerson { person })?;
         self.command(Command::UnbanPerson { person })
+    }
+
+    /// **O dono muda os MODs do servidor à distância** — protocolo 19.
+    ///
+    /// `ligados` é o conjunto inteiro que deve valer (id, versão e hash de
+    /// cada MOD, como no catálogo; versão vazia quando o servidor já tem os
+    /// bytes), e `base` a identidade do conjunto que a tela mostrou, para o
+    /// servidor recusar se outro dono mudou no meio. O servidor confere se é o
+    /// dono, busca no catálogo assinado e responde por
+    /// [`Event::ConjuntoDeMods`]; se der certo, todo mundo cai com
+    /// `ModsMudaram` logo depois da resposta.
+    ///
+    /// # Errors
+    ///
+    /// - [`ConnectionError::ServidorAntigo`]: o servidor negociou menos que o
+    ///   19 (precisa atualizar), e nada foi escrito;
+    /// - [`ConnectionError::NotConnected`] once the session is over.
+    pub fn definir_conjunto_de_mods(
+        &self,
+        ligados: Vec<seele_core::ModDoConjunto>,
+        base: String,
+    ) -> Result<(), ConnectionError> {
+        self.portao_de_versao(&seele_core::ClientMessage::DefinirConjuntoDeMods {
+            ligados: Vec::new(),
+            base: String::new(),
+        })?;
+        self.command(Command::DefinirConjuntoDeMods { ligados, base })
+    }
+
+    /// Se o servidor desta sessão entende o pedido do dono para mudar os MODs
+    /// à distância (protocolo 19). Falso antes do aperto de mão.
+    #[must_use]
+    pub fn servidor_muda_mods_a_distancia(&self) -> bool {
+        self.portao_de_versao(&seele_core::ClientMessage::DefinirConjuntoDeMods {
+            ligados: Vec::new(),
+            base: String::new(),
+        })
+        .is_ok()
     }
 
     /// **Pede a lista de banidos** — protocolo 13. Só responde a quem pode
@@ -9650,6 +9698,15 @@ async fn run_command(client: &Enlace, shared: &Arc<Shared>, command: Command) ->
         }
         Command::UnbanPerson { person } => {
             if client.desbanir(person).await.is_err() {
+                return false;
+            }
+        }
+        Command::DefinirConjuntoDeMods { ligados, base } => {
+            if client
+                .definir_conjunto_de_mods(ligados, base)
+                .await
+                .is_err()
+            {
                 return false;
             }
         }
