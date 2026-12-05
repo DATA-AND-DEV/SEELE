@@ -1032,10 +1032,16 @@ fn selo_do_codigo(
     drop(consulta);
     let mut tipos = Vec::new();
     for conta in contas {
-        if let Some(tipo) =
+        // O que o dono escolheu mostrar (`efeitos.rs`): o selo sai rebaixado,
+        // sem o efeito que ele desligou.
+        let Some(tipo) =
             tipo_do_selo_da_conta(&banco, planos(servico), &conta, agora).map_err(interno)?
-        {
-            tipos.push(tipo);
+        else {
+            continue;
+        };
+        let (efeitos, _) = crate::efeitos::da_conta(&banco, &conta).map_err(interno)?;
+        if let Some(visivel) = crate::efeitos::visivel(tipo, efeitos) {
+            tipos.push(visivel);
         }
     }
     Ok(melhor_selo(&tipos).map(|tipo| SeloDoServidor::novo(codigo, tipo, agora)))
@@ -1373,5 +1379,6 @@ pub(crate) fn exportar(banco: &Connection, conta: &str) -> rusqlite::Result<Valu
         "nomes": nomes_da_conta(banco, conta)?,
         "beta_tester": e_beta_tester(banco, conta)?,
         "beta": crate::beta::exportar(banco, conta)?,
+        "efeitos": crate::efeitos::exportar(banco, conta)?,
     }))
 }

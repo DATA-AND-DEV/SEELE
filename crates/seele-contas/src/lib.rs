@@ -29,6 +29,7 @@ mod chave_do_servico;
 mod cobranca;
 mod correio;
 mod cripto;
+mod efeitos;
 mod http;
 mod interno;
 mod limites;
