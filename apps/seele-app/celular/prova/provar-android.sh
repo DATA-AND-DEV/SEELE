@@ -22,6 +22,10 @@
 #
 #   sh apps/seele-app/celular/prova/provar-android.sh [pasta-de-trabalho]
 #
+# `PROVA_SO_A_TELA=1` roda só a fase da tela (o botão TELA de verdade, o aviso
+# do Android, a parada pela notificação e pelo botão, e as fotos), sem as
+# fases da voz e o controle.
+#
 # Escreve em <pasta>/prova.jsonl (o celular) e <pasta>/sonda.jsonl (a sonda).
 set -eu
 
@@ -72,6 +76,9 @@ if ! adb get-state >/dev/null 2>&1; then
 fi
 adb root >/dev/null; sleep 2
 adb install -r "$APK" | tail -1
+# Cada sonda nasce com um certificado novo: a impressão guardada da rodada
+# anterior recusaria a conexão (`PinChanged`). Dados do app do zero.
+adb shell pm clear "$PACOTE" >/dev/null
 adb shell pm grant "$PACOTE" android.permission.RECORD_AUDIO
 adb shell pm grant "$PACOTE" android.permission.POST_NOTIFICATIONS
 adb shell media volume --stream 3 --set 12 >/dev/null 2>&1 || true
@@ -87,24 +94,41 @@ adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
     --test sonda_do_celular -- --ignored --nocapture 2>/dev/null | grep --line-buffered '^{' >"$PASTA/sonda.jsonl" ) &
 SONDA=$!
 until grep -q pronta "$PASTA/sonda.jsonl" 2>/dev/null; do sleep 2; done
-trap 'kill $HTTP $SONDA 2>/dev/null || true' EXIT
+# O `kill` do subshell não chega ao binário da sonda, que seguraria a porta
+# para a próxima rodada: ele sai pelo nome.
+trap 'kill $HTTP $SONDA 2>/dev/null || true; pkill -f "sonda_do_celular-" 2>/dev/null || true' EXIT
 
 # --- as fases
 cd "$AQUI"
+if [ -z "${PROVA_SO_A_TELA:-}" ]; then
 "$PASTA/venv/bin/python" -I emulador.py "$PASTA/grpc" "$PASTA/prova.jsonl" \
   abrir permissoes entrar frente:10 notificacao fundo medir:fundo:20 \
   jogo medir:fundo-com-jogo:20 mic-desligado medir:mic-desligado:8 \
   mic-ligado medir:mic-de-volta:8 botao-mudo notificacao medir:mudo-pela-notificacao:6 \
   botao-mudo medir:som-pela-notificacao:6 voltar medir:frente-de-novo:6 \
   botao-sair medir:saiu-pela-notificacao:4
+fi
 
 # --- a tela do celular, com o som do «jogo» e sem a voz da sala
+# Pelo botão TELA da faixa de voz, tocado como um dedo (botao-tela-android):
+# primeiro a recusa no aviso (volta ao estado de antes, sem erro), depois o
+# aceite; a parada vem do «Parar a tela» da notificação (tocado na gaveta,
+# com o SEELE de volta na frente: com o vídeo tocando o `uiautomator` não lê a
+# tela) e, na segunda vez, do mesmo botão. As fotos ficam na pasta da prova (`PROVA_FOTOS` muda).
 adb shell am force-stop "$PACOTE"
 adb shell am force-stop com.android.chrome
 "$PASTA/venv/bin/python" -I emulador.py "$PASTA/grpc" "$PASTA/prova.jsonl" \
-  abrir entrar tela medir:tela-sem-jogo:8 jogo-video medir:tela-com-jogo:20 \
-  parar-tela medir:depois-da-tela:6
+  abrir entrar abrir-servidor ver-tela foto:botao-tela botao-tela-recusar foto:depois-da-recusa \
+  botao-tela-aceitar foto:tela-no-ar notificacao medir:tela-sem-jogo:8 jogo-video medir:tela-com-jogo:20 \
+  voltar parar-pela-notificacao medir:depois-da-tela:6 \
+  botao-tela-aceitar medir:tela-de-novo:4 botao-tela-parar medir:depois-do-botao:4 \
+  ajustes-fora foto:o-que-o-celular-nao-faz
 adb shell am force-stop com.google.android.apps.photos
+if [ -n "${PROVA_SO_A_TELA:-}" ]; then
+  adb shell am force-stop "$PACOTE"
+  "$PASTA/venv/bin/python" -I resumo.py "$PASTA/prova.jsonl" "$PASTA/sonda.jsonl"
+  exit 0
+fi
 
 # --- o controle: sem o serviço em primeiro plano, o Android corta o microfone
 # no fundo. Prova que a medida acima vem do serviço, e não do emulador ser

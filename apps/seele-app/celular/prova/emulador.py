@@ -227,8 +227,16 @@ def estado_do_android():
 
 def textos_na_tela():
     """Os textos da tela agora e o centro de cada um, pelo `uiautomator`."""
-    adb("shell", "uiautomator", "dump", "/sdcard/seele-prova.xml", verificar=False)
-    xml = adb("shell", "cat", "/sdcard/seele-prova.xml", verificar=False)
+    # O `dump` falha calado com a tela mexendo (um vídeo, a gaveta abrindo), e
+    # o `cat` leria o arquivo da vez anterior: apaga antes e tenta de novo.
+    xml = ""
+    for _ in range(4):
+        adb("shell", "rm", "-f", "/sdcard/seele-prova.xml", verificar=False)
+        adb("shell", "uiautomator", "dump", "/sdcard/seele-prova.xml", verificar=False)
+        xml = adb("shell", "cat", "/sdcard/seele-prova.xml", verificar=False)
+        if "<hierarchy" in xml:
+            break
+        time.sleep(1)
     achados = {}
     for no in re.findall(r"<node [^>]*>", xml):
         texto = re.search(r'text="([^"]+)"', no)
@@ -237,6 +245,85 @@ def textos_na_tela():
             x0, y0, x1, y1 = map(int, caixa.groups())
             achados.setdefault(texto.group(1), ((x0 + x1) // 2, (y0 + y1) // 2))
     return achados
+
+
+# ------------------------------------------------- o botão TELA de verdade
+#
+# botao-tela-android: a tela vai à sala pelo toque no botão TELA da faixa de
+# voz (o `input tap` do Android no lugar dele na tela, e não um `click()` do
+# DevTools), o aviso do sistema é respondido como a pessoa responderia, e a
+# parada vem do mesmo botão e do «Parar a tela» da notificação.
+
+FOTOS = os.environ.get("PROVA_FOTOS") or os.path.dirname(os.path.abspath(SAIDA))
+# Os textos do aviso do Android 14+ («Share one app» → «Share entire screen»
+# → «Share screen»), em inglês e em português.
+ACEITAR = ("Share one app", "Share entire screen", "Share screen", "Start now",
+           "Compartilhar um app", "Compartilhar a tela inteira", "Compartilhar tela", "Iniciar agora")
+RECUSAR = ("Cancel", "Cancelar")
+ESTADO_DA_TELA = """(() => {
+    const b = document.getElementById('voz-tela');
+    const v = document.getElementById('operador-vista');
+    const passa = document.getElementById('cel-aviso-passa');
+    return b && {
+        escondido: b.hidden, pressionado: b.getAttribute('aria-pressed'),
+        esperando: b.getAttribute('aria-busy'), rotulo: b.getAttribute('aria-label'),
+        palavra: b.textContent.trim(), modo: v && v.dataset.modo,
+        aviso: passa && !passa.hidden ? passa.textContent : null,
+        a_vista: b.checkVisibility(),
+    };
+})()"""
+
+
+def foto(nome):
+    caminho = os.path.join(FOTOS, f"{nome}.png")
+    with open(caminho, "wb") as arquivo:
+        subprocess.run([ADB, "exec-out", "screencap", "-p"], stdout=arquivo, check=True)
+    registrar({"fase": f"foto:{nome}", "arquivo": caminho})
+
+
+def tocar_no_botao(pagina, seletor):
+    """Toca no elemento como um dedo: o centro dele, em pixels do aparelho."""
+    caixa = pagina.avaliar(f"""(() => {{
+        const e = document.querySelector({json.dumps(seletor)});
+        if (!e || e.hidden || !e.checkVisibility()) return null;
+        const r = e.getBoundingClientRect();
+        return {{x: (r.left + r.width / 2) * devicePixelRatio, y: (r.top + r.height / 2) * devicePixelRatio}};
+    }})()""")
+    if not caixa:
+        return None
+    adb("shell", "input", "tap", str(round(caixa["x"])), str(round(caixa["y"])))
+    return caixa
+
+
+def esperar_a_tela(pagina, condicao, segundos=10):
+    estado = None
+    for _ in range(segundos * 2):
+        estado = pagina.avaliar(ESTADO_DA_TELA)
+        if estado and condicao(estado):
+            return estado, True
+        time.sleep(0.5)
+    return estado, False
+
+
+def responder_ao_aviso(textos, nome_da_foto):
+    """Espera o aviso do Android e toca nos textos dele, na ordem."""
+    tocados, fotografado = [], False
+    for _ in range(16):
+        time.sleep(1.5)
+        botoes = textos_na_tela()
+        achado = next((t for t in textos if t in botoes and t not in tocados[-1:]), None)
+        if not achado:
+            if tocados and not any(t in botoes for t in textos):
+                break
+            continue
+        if nome_da_foto and not fotografado:
+            foto(nome_da_foto)
+            fotografado = True
+        adb("shell", "input", "tap", *map(str, botoes[achado]))
+        tocados.append(achado)
+        if achado in ("Share screen", "Start now", "Compartilhar tela", "Iniciar agora") + RECUSAR:
+            break
+    return tocados
 
 
 def medir(rotulo, segundos, alto_falante):
@@ -377,6 +464,67 @@ def main():
                         break
             time.sleep(1)
             registrar({"fase": "tela", "tocados": tocados, "resposta": pagina.avaliar("window.__tela")})
+        elif fase == "abrir-servidor":
+            # A entrada pelo DevTools conecta e entra na sala, mas a interface
+            # fica na lista de servidores: a pessoa abre o servidor pela linha
+            # dele, e só aí a faixa de voz (com a TELA) está à vista.
+            pagina.avaliar("document.querySelector('button.servidor-linha[data-sessao]')?.scrollIntoView({block: 'center'})")
+            time.sleep(0.5)
+            caixa = tocar_no_botao(pagina, "button.servidor-linha[data-sessao]")
+            estado, ok = esperar_a_tela(pagina, lambda e: not e["escondido"] and e.get("a_vista"), 10)
+            registrar({"fase": fase, "toque": caixa, "estado": estado, "ok": ok})
+        elif fase == "ver-tela":
+            registrar({"fase": "ver-tela", "estado": pagina.avaliar(ESTADO_DA_TELA)})
+        elif fase.startswith("foto:"):
+            foto(fase.split(":", 1)[1])
+        elif fase in ("botao-tela-aceitar", "botao-tela-recusar"):
+            # O dedo no botão TELA: o aviso do sistema aparece, e a pessoa
+            # aceita (a tela inteira) ou cancela.
+            aceitar = fase.endswith("aceitar")
+            caixa = tocar_no_botao(pagina, "#voz-tela")
+            if not caixa:
+                registrar({"fase": fase, "erro": "o botão TELA não está à vista",
+                           "estado": pagina.avaliar(ESTADO_DA_TELA)})
+                continue
+            esperando, _ = esperar_a_tela(pagina, lambda e: e["esperando"] == "true", 4)
+            tocados = responder_ao_aviso(ACEITAR if aceitar else RECUSAR,
+                                         "aviso-do-android" if aceitar else None)
+            estado, ok = esperar_a_tela(
+                pagina, (lambda e: e["pressionado"] == "true" and e["esperando"] == "false") if aceitar
+                else (lambda e: e["pressionado"] == "false" and e["esperando"] == "false"))
+            registrar({"fase": fase, "toque": caixa, "enquanto_o_aviso": esperando,
+                       "tocados": tocados, "estado": estado, "ok": ok})
+        elif fase == "botao-tela-parar":
+            # O mesmo botão, no ar: para.
+            caixa = tocar_no_botao(pagina, "#voz-tela")
+            estado, ok = esperar_a_tela(pagina, lambda e: e["pressionado"] == "false")
+            registrar({"fase": fase, "toque": caixa, "estado": estado, "ok": ok})
+        elif fase == "parar-pela-notificacao":
+            # «Parar a tela» na notificação. A gaveta aberta fica na foto; o
+            # toque vai pelo mesmo `Intent` do `PendingIntent` do botão
+            # (`TELA_PARAR`; o serviço não é exportado, precisa do `adb
+            # root`): com o cronômetro da chamada correndo, o `uiautomator`
+            # nunca acha a tela parada e não diz onde o botão está. O toque de
+            # dedo no botão foi feito à mão na prova (RELATORIO).
+            adb("shell", "cmd", "statusbar", "expand-notifications")
+            time.sleep(2.5)
+            foto("notificacao-com-parar-a-tela")
+            adb("shell", "am", "startservice", "-n", f"{PACOTE}/.celular.ChamadaService",
+                "-a", "tech.datadev.seele.chamada.TELA_PARAR")
+            time.sleep(1.5)
+            adb("shell", "cmd", "statusbar", "collapse")
+            estado, ok = esperar_a_tela(pagina, lambda e: e["pressionado"] == "false")
+            registrar({"fase": fase, "como": "intent TELA_PARAR", "estado": estado, "ok": ok})
+        elif fase == "ajustes-fora":
+            # «O que o celular não faz», nos Ajustes do celular.
+            tocar_no_botao(pagina, "#cel-aba-ajustes")
+            time.sleep(1)
+            pagina.avaliar("document.getElementById('cel-secao-fora').scrollIntoView({block: 'center'})")
+            time.sleep(0.5)
+            tocar_no_botao(pagina, "#cel-secao-fora")
+            time.sleep(1.5)
+            registrar({"fase": fase, "texto": pagina.avaliar(
+                "(() => { const p = document.getElementById('cel-painel-fora'); return p && !p.hidden ? p.innerText : null; })()")})
         elif fase == "parar-tela":
             resposta = pagina.avaliar("""window.__TAURI__.core.invoke('parar_de_compartilhar',
                 {carimbo: {sessao: 1, geracao: 1}}).then(() => 'parada').catch((e) => JSON.stringify(e))""")
