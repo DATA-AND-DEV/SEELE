@@ -64,6 +64,7 @@ mod recorte;
 // CONFIGURAÇÕES › CONTA: a conta SEELE no aparelho (plano alcance e conta, C3).
 mod conta;
 mod rede;
+mod vigia_da_conta;
 // A ponte de um amigo (desenho de alcance, §3): a opção, o lado da sala e o
 // último degrau de uma ligação. A rede medida é dela.
 mod rede_medida;
@@ -16364,6 +16365,9 @@ fn main() {
             // CONTA (plano alcance e conta, C3): com sessão aberta, as listas
             // da conta somam às deste PC ao abrir, em segundo plano.
             tauri::async_runtime::spawn(conta::sincronizar_ao_abrir(app.handle().clone()));
+            // Tempo real (2.0.7): a conta que muda no painel ou noutro
+            // aparelho chega aqui na hora, pela espera longa do serviço.
+            tauri::async_runtime::spawn(vigia_da_conta::vigiar(app.handle().clone()));
             tracing::info!(millis = arranque.elapsed().as_millis(), "janela pronta");
             Ok(())
         })

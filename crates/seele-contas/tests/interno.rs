@@ -1025,3 +1025,80 @@ async fn os_mods_atuais_da_frota_recusam_o_torto_e_tiram_a_pendente_tratada() {
         404
     );
 }
+
+/// A espera longa do titular (`GET /v1/eventos`, 2.0.7) acorda quando a frota
+/// relata a aparência real de um servidor dele, e um relato igual (só a hora
+/// do relato muda) não mexe na marca.
+#[tokio::test]
+async fn o_relato_da_aparencia_acorda_a_espera_do_titular() {
+    use std::time::{Duration, Instant};
+    let ambiente = com_frota().await;
+    let ana = Pessoa::nova(7, "ana@exemplo.com");
+    conta_confirmada(&ambiente, &ana).await;
+    let sessao = entrar(&ambiente, &ana, "PC").await;
+    servidor_da(&ambiente, &ana, ID).await;
+    for (sha, bytes) in [(sha(PNG), PNG), (sha(GIF), GIF)] {
+        let caminho = format!("/interno/v1/imagens-de-servidor/{sha}");
+        let carimbo = ambiente.relogio.agora().to_string();
+        let assinatura = assinar(&frota(), "PUT", &caminho, &carimbo, bytes);
+        let r = ambiente
+            .pedir_com(
+                "PUT",
+                &caminho,
+                bytes,
+                None,
+                "127.0.0.1",
+                &[
+                    ("Seele-Frota-Carimbo", &carimbo),
+                    ("Seele-Frota-Assinatura", &assinatura),
+                ],
+            )
+            .await;
+        assert_eq!(r.status, 204, "{r:?}");
+    }
+    let marcas = ambiente
+        .com_sessao("GET", "/v1/eventos", None, &sessao)
+        .await
+        .corpo;
+    let caminho = format!(
+        "/v1/eventos?listas={}&aparencia={}&conta={}&efeitos={}",
+        marcas["listas"],
+        marcas["aparencia"].as_str().unwrap(),
+        marcas["conta"].as_str().unwrap(),
+        marcas["efeitos"],
+    );
+    let atual = format!("/interno/v1/servidores-na-vps/{ID}/aparencia-atual");
+    let resumo = json!({
+        "nome": "Casa da Ana",
+        "icone": descrever("image/png", PNG),
+        "icone_animado": null,
+        "banner": descrever("image/gif", GIF),
+        "ultima_ordem": null,
+    });
+    let espera = async {
+        let inicio = Instant::now();
+        let r = ambiente.com_sessao("GET", &caminho, None, &sessao).await;
+        (r, inicio.elapsed())
+    };
+    let relato = async {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let r = pedir_como_frota(&ambiente, "PUT", &atual, Some(resumo.clone())).await;
+        assert_eq!(r.status, 204, "{r:?}");
+    };
+    let ((r, levou), ()) = tokio::join!(espera, relato);
+    assert_eq!(r.status, 200, "{r:?}");
+    assert_ne!(r.corpo["aparencia"], marcas["aparencia"]);
+    assert_eq!(r.corpo["listas"], marcas["listas"]);
+    assert!(levou < Duration::from_secs(3), "{levou:?}");
+
+    // O mesmo relato, uma hora depois: a marca fica.
+    let depois = r.corpo;
+    ambiente.relogio.avancar(3600);
+    let r = pedir_como_frota(&ambiente, "PUT", &atual, Some(resumo)).await;
+    assert_eq!(r.status, 204, "{r:?}");
+    let agora = ambiente
+        .com_sessao("GET", "/v1/eventos", None, &sessao)
+        .await
+        .corpo;
+    assert_eq!(agora["aparencia"], depois["aparencia"]);
+}

@@ -20,6 +20,9 @@
 //! **Sem estado em memória que não possa cair:** desafios, sessões, limites de
 //! tentativa e a fila de e-mail moram no banco. Matar o processo no meio de
 //! qualquer coisa e subir de novo não perde nada que importe.
+//! A única coisa em memória são os sinos da espera longa (`GET /v1/eventos`,
+//! desde a 2.0.7): quem espera é acordado por eles, e um reinício só faz cada
+//! aparelho pedir de novo.
 
 pub mod administracao;
 mod aparencia_real;
@@ -29,6 +32,7 @@ mod chave_do_servico;
 mod cobranca;
 mod correio;
 mod cripto;
+mod eventos;
 mod http;
 mod interno;
 mod limites;

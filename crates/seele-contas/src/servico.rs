@@ -35,6 +35,9 @@ pub struct Servico {
     /// deles juntos e esgotaria a memória de uma VPS pequena. Os outros
     /// pedidos esperam a vez (o SQLite já os põe em fila de qualquer jeito).
     pub(crate) vagas: tokio::sync::Semaphore,
+    /// Os sinos da espera longa (`GET /v1/eventos`): quem grava na conta
+    /// toca o dela, e quem espera acorda.
+    pub(crate) sinos: crate::eventos::Sinos,
 }
 
 impl std::fmt::Debug for Servico {
@@ -82,6 +85,7 @@ impl Servico {
         let vagas = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 8));
         Ok(Arc::new(Servico {
             vagas: tokio::sync::Semaphore::new(vagas),
+            sinos: crate::eventos::Sinos::default(),
             hash_de_ninguem,
             config,
             relogio,

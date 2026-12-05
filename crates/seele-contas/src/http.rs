@@ -292,6 +292,11 @@ async fn ler_e_atender(
         frota,
         cabecalhos,
     };
+    // A espera longa não segura vaga enquanto espera: ela pega uma só para
+    // ler a sessão e as marcas (`crate::eventos`).
+    if pedido.metodo == "GET" && pedido.caminho == "/v1/eventos" {
+        return crate::eventos::esperar(servico, pedido).await;
+    }
     let Ok(_vaga) = servico.vagas.acquire().await else {
         return Resposta::erro(503, "interno");
     };

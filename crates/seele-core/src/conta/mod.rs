@@ -45,7 +45,7 @@ use seele_conta::listas::Lista;
 use seele_conta::senha::{self, Parametros};
 use seele_conta::{cofre, frase, Aleatorio};
 
-pub use seele_conta::api::Aparelho;
+pub use seele_conta::api::{Aparelho, MarcasDaConta};
 pub use seele_conta::frase::{sugerir as sugerir_palavra, Frase, PALAVRAS_NA_FRASE};
 pub use seele_conta::senha::PARAMETROS;
 pub use seele_conta::{listas, Aleatorio as FonteDeAcaso};
@@ -660,6 +660,26 @@ impl Conta {
         let sessao = self.sessao()?;
         let resposta = self.cliente()?.aparelhos(&sessao).await;
         self.vencida(resposta).map(|r| r.aparelhos)
+    }
+
+    /// **A espera longa da conta** (`GET /v1/eventos`, desde a 2.0.7): sem
+    /// marcas, as de agora, na hora; com elas, as de agora assim que alguma
+    /// andar (o perfil trocado no painel ou noutro aparelho, a aparência de um
+    /// servidor na VPS, o plano), ou as mesmas depois de 25 s. Quem chama
+    /// compara e sincroniza; o serviço não lê as listas.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDaConta::NaoEntrou`], [`ErroDaConta::SessaoVencida`] (a sessão
+    /// é esquecida, como nas outras rotas), e os de rede; um serviço antigo,
+    /// sem a rota, responde `http_404`.
+    pub async fn esperar_mudanca(
+        &self,
+        tem: Option<&MarcasDaConta>,
+    ) -> Result<MarcasDaConta, ErroDaConta> {
+        let sessao = self.sessao()?;
+        let resposta = self.cliente()?.eventos(&sessao, tem).await;
+        self.vencida(resposta)
     }
 
     /// Encerra um aparelho pela lista: só corta a sincronização dele (decisão
