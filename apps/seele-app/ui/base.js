@@ -1987,8 +1987,8 @@ if (typeof matchMedia === "function") {
 // ---------------------------------------------- os efeitos dos outros (2.0.6)
 //
 // **Quem vê escolhe** (pedido do dono de 05/12, CONFIGURAÇÕES › APARÊNCIA): o
-// brilho e o carimbo nos cartões de servidor, a moldura animada e o selo no
-// perfil das pessoas. Cada um é `null` (nunca escolhido: ligado), `true` ou
+// brilho e o carimbo nos cartões de servidor, a moldura animada, o selo no
+// perfil das pessoas e o banner dos servidores. Cada um é `null` (nunca escolhido: ligado), `true` ou
 // `false`. **O sistema vence no que se mexe**: com `prefers-reduced-motion`,
 // o brilho e a moldura animada ficam desligados, escolha a pessoa o que
 // escolher (é a regra do produto, `acessibilidade.css`, que vem por último).
@@ -1997,7 +1997,7 @@ if (typeof matchMedia === "function") {
 // `seele:efeitos-dos-outros` (para quem desenha: os cartões, os perfis).
 
 /** Os efeitos dos outros desta pessoa, como o Rust os guarda. */
-let efeitosDosOutros = Object.freeze({ brilho: null, carimbo: null, moldura: null, selo: null });
+let efeitosDosOutros = Object.freeze({ brilho: null, carimbo: null, moldura: null, selo: null, banner: null });
 
 /** Os que se mexem: o movimento reduzido do sistema os desliga. */
 const EFEITOS_QUE_SE_MEXEM = new Set(["brilho", "moldura"]);
@@ -2036,6 +2036,7 @@ async function lerEfeitosDosOutros() {
       carimbo: umEfeito(lido.carimbo),
       moldura: umEfeito(lido.moldura),
       selo: umEfeito(lido.selo),
+      banner: umEfeito(lido.banner),
     });
   } catch (falha) {
     console.debug("efeitos_dos_outros:", falha);

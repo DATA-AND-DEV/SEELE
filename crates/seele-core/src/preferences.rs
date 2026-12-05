@@ -102,7 +102,8 @@ const EFEITOS_DOS_OUTROS: &str = "efeitos_dos_outros";
 
 /// **Os efeitos especiais dos outros que esta pessoa quer ver** (2.0.6,
 /// CONFIGURAÇÕES › APARÊNCIA, pedido do dono de 05/12): o brilho e o carimbo
-/// nos cartões de servidor, a moldura animada e o selo no perfil das pessoas.
+/// nos cartões de servidor, a moldura animada, o selo no perfil das pessoas e
+/// o banner dos servidores.
 ///
 /// Cada um é `None` («automático»), `Some(true)` ou `Some(false)`. O
 /// automático liga, menos o que se mexe (o brilho e a moldura) quando o
@@ -124,13 +125,18 @@ pub struct EfeitosDosOutros {
     /// O selo no perfil das pessoas (Premium, Beta tester).
     #[serde(default)]
     pub selo: Option<bool>,
+    /// O banner dos servidores, nos cartões da inicial e no alto da lista de
+    /// canais. Acrescentado depois: quem não o conhece o ignora (o `serde`
+    /// não recusa campo a mais, e [`Self::ler`] pula nome desconhecido).
+    #[serde(default)]
+    pub banner: Option<bool>,
 }
 
 impl EfeitosDosOutros {
     /// O nome do item `Preferencia` na conta.
     pub const NOME: &'static str = "efeitos_dos_outros";
 
-    /// A linha no arquivo: `brilho:auto carimbo:sim moldura:nao selo:auto`.
+    /// A linha no arquivo: `brilho:auto carimbo:sim moldura:nao selo:auto banner:auto`.
     fn escrever(&self) -> String {
         let um = |v: Option<bool>| match v {
             None => "auto",
@@ -138,11 +144,12 @@ impl EfeitosDosOutros {
             Some(false) => "nao",
         };
         format!(
-            "brilho:{} carimbo:{} moldura:{} selo:{}",
+            "brilho:{} carimbo:{} moldura:{} selo:{} banner:{}",
             um(self.brilho),
             um(self.carimbo),
             um(self.moldura),
-            um(self.selo)
+            um(self.selo),
+            um(self.banner)
         )
     }
 
@@ -163,6 +170,7 @@ impl EfeitosDosOutros {
                 "carimbo" => efeitos.carimbo = valor,
                 "moldura" => efeitos.moldura = valor,
                 "selo" => efeitos.selo = valor,
+                "banner" => efeitos.banner = valor,
                 _ => {}
             }
         }
@@ -1616,6 +1624,7 @@ mod tests {
             carimbo: None,
             moldura: Some(true),
             selo: Some(false),
+            banner: Some(false),
         };
         {
             let mut p = Preferences::open(caminho.clone()).expect("abrir");
@@ -1635,6 +1644,23 @@ mod tests {
             }
         );
         assert_eq!(EfeitosDosOutros::ler(&escolha.escrever()), escolha);
+        // A linha de antes do banner (2.0.6 sem ele) lê com o banner automático.
+        assert_eq!(
+            EfeitosDosOutros::ler("brilho:nao carimbo:auto moldura:auto selo:sim"),
+            EfeitosDosOutros {
+                brilho: Some(false),
+                selo: Some(true),
+                ..EfeitosDosOutros::default()
+            }
+        );
+        // E o JSON que viaja pela conta, com e sem o campo novo.
+        let antigo: EfeitosDosOutros =
+            serde_json::from_str(r#"{"brilho":false,"carimbo":null,"moldura":null,"selo":true}"#)
+                .expect("json de antes");
+        assert_eq!(antigo.banner, None);
+        let novo: EfeitosDosOutros = serde_json::from_str(r#"{"banner":false,"futuro":true}"#)
+            .expect("json com campo a mais");
+        assert_eq!(novo.banner, Some(false));
     }
 
     /// O canal beta: quem nunca escolheu fica no estável, a escolha atravessa

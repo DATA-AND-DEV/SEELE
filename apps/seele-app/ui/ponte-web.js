@@ -2463,7 +2463,7 @@ function efeitosDosOutrosNaOrigem() {
     lido = null;
   }
   const de = (nome) => valorDeEfeito(lido?.[nome]);
-  return { brilho: de("brilho"), carimbo: de("carimbo"), moldura: de("moldura"), selo: de("selo") };
+  return { brilho: de("brilho"), carimbo: de("carimbo"), moldura: de("moldura"), selo: de("selo"), banner: de("banner") };
 }
 
 /**
@@ -4184,6 +4184,7 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
       carimbo: valorDeEfeito(efeitos?.carimbo),
       moldura: valorDeEfeito(efeitos?.moldura),
       selo: valorDeEfeito(efeitos?.selo),
+      banner: valorDeEfeito(efeitos?.banner),
     };
     if (!gravarNaOrigem(CHAVES_DA_ORIGEM.efeitos, JSON.stringify(limpo))) throw "disco";
     return null;

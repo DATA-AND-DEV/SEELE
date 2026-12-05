@@ -75,6 +75,15 @@ const MUTANTES = {
   'movimento-reduzido-ignorado': ['base.js',
     'return EFEITOS_QUE_SE_MEXEM.has(nome) && movimentoReduzido();',
     'return false;'],
+  'banner-ignora-quem-ve': ['camada-servidores.js',
+    'const mostra = faixa.dataset.carregado !== undefined && efeitoDosOutrosLigado("banner");',
+    'const mostra = faixa.dataset.carregado !== undefined;'],
+  'cabecalho-ignora-quem-ve': ['banner-do-servidor.js',
+    'const mostra = Boolean(uri) && (typeof efeitoDosOutrosLigado !== "function" || efeitoDosOutrosLigado("banner"));',
+    'const mostra = Boolean(uri);'],
+  'brilho-fica-no-banner-escondido': ['camada-servidores.js',
+    '(botao.querySelector(":scope > .servidor-banner:not([hidden])") ?? botao).append(brilho);',
+    '(botao.querySelector(":scope > .servidor-banner") ?? botao).append(brilho);'],
   'chave-da-conta-nao-redesenha': ['camada-conta.js',
     'if (mensagem?.payload?.conta) relerOsMeusEfeitos();',
     'void mensagem;'],
@@ -91,7 +100,7 @@ const CONHECIDOS = [
     impressao: null, caminho_bps: null, codigo: CODIGO_MEU, tem_banner: false, tem_icone_animado: false },
   { alvo: '216.238.100.11:9001', apelido: 'Alex', voice_room: null, visto_em: agora - 7200,
     nome: 'Clube do Vale', icone: bytes(ICONE_PNG), caminhos: [], bilhete: null,
-    impressao: null, caminho_bps: null, codigo: CODIGO_DELE, tem_banner: false, tem_icone_animado: false },
+    impressao: null, caminho_bps: null, codigo: CODIGO_DELE, tem_banner: true, tem_icone_animado: false },
 ];
 const PERFIS = [
   [1, 'Alex', '#f47732', 'Pulso'],
@@ -141,6 +150,7 @@ function ponte(t) {
     meu_selo: () => ({ tipo: 'premium_beta', nome: 'Premium · Beta tester', mostrar: mundo.dono.selo }),
     perfis: t.perfis,
     selos: t.selos,
+    banner_do_conhecido: ({ alvo }) => (alvo === '216.238.100.11:9001' ? `data:image/png;base64,${t.icone}` : null),
     nomes_dos_servidores: ({ codigos }) => { anotar('nomes_dos_servidores', { codigos }); perguntar(codigos || []); return {}; },
     selos_dos_servidores: ({ codigos }) => Object.fromEntries((codigos || []).filter((c) => mundo.guardado[c]).map((c) => [c, mundo.guardado[c]])),
     esquecer_selos_dos_servidores: () => { anotar('esquecer_selos_dos_servidores'); return null; },
@@ -181,7 +191,7 @@ async function abrir(browser, porta, { largura = 1440, reduzido = false, relogio
   if (relogio) await page.clock.install();
   await page.addInitScript(ponte, {
     tabela: respostas({ snapshot: null, microfones: [], saidas: [], amigos: [], servidores: [], conhecidos: CONHECIDOS, contatos_da_agenda: [], pacotes_no_cache: [], aceites_de_mods: [] }),
-    perfis: PERFIS, selos: SELOS, meu: CODIGO_MEU, dele: CODIGO_DELE, agora,
+    perfis: PERFIS, selos: SELOS, meu: CODIGO_MEU, dele: CODIGO_DELE, agora, icone: ICONE_PNG,
   });
   await page.goto(`http://127.0.0.1:${porta}`);
   await page.locator('#botao-hospedar').waitFor({ state: 'attached' });
@@ -197,6 +207,16 @@ const cartoes = (page) => page.locator('#boot-servidores-lista li .servidor-linh
   carimbo: l.querySelectorAll('.servidor-carimbo').length,
   barras: l.querySelectorAll('.servidor-barras').length,
 })));
+/** O banner de um cartão: à vista, e se o brilho mora nele. */
+const bannerDe = (page, codigo) => page.locator(`.servidor-linha[data-codigo="${codigo}"]`).evaluate((l) => {
+  const faixa = l.querySelector(':scope > .servidor-banner');
+  return {
+    aVista: Boolean(faixa) && !faixa.hidden && faixa.getBoundingClientRect().height > 0,
+    marca: l.hasAttribute('data-banner'),
+    brilhoNoBanner: Boolean(l.querySelector('.servidor-banner .servidor-brilho')),
+    brilhoNoCartao: Boolean(l.querySelector(':scope > .servidor-brilho')),
+  };
+});
 const doCartao = async (page, codigo) => (await cartoes(page)).find((c) => c.codigo === codigo);
 const pedidos = (page, cmd) => page.evaluate((cmd) => mundo.pedidos.filter((p) => p.cmd === cmd).map((p) => p.args), cmd);
 
@@ -235,13 +255,13 @@ async function rodar(motor, browser, porta) {
     await capturarCaixa(page, '#boot-servidores', 'inicial-padrao', motor);
     await abrirSecao(page, 'secao-aparencia');
     await page.locator('#efeitos-dos-outros').scrollIntoViewIfNeeded();
-    for (const nome of ['brilho', 'carimbo', 'moldura', 'selo']) {
+    for (const nome of ['brilho', 'carimbo', 'moldura', 'selo', 'banner']) {
       assert.equal(await page.isChecked(`#efeito-dos-outros-${nome}`), true, `${motor}: a chave ${nome} nasceu desligada`);
       assert.equal(await page.isDisabled(`#efeito-dos-outros-${nome}`), false);
     }
     await capturarCaixa(page, '#painel-aparencia', 'aparencia-efeitos-ligados', motor);
     await trocar(page, 'efeito-dos-outros-brilho');
-    assert.deepEqual((await pedidos(page, 'escolher_efeitos_dos_outros')).at(-1), { brilho: false, carimbo: null, moldura: null, selo: null });
+    assert.deepEqual((await pedidos(page, 'escolher_efeitos_dos_outros')).at(-1), { brilho: false, carimbo: null, moldura: null, selo: null, banner: null });
     let meu = await doCartao(page, CODIGO_MEU);
     assert.equal(meu.brilho, 0, `${motor}: quem vê desligou o brilho e a faixa ficou`);
     assert.equal(meu.carimbo, 1, `${motor}: desligar o brilho tirou o carimbo`);
@@ -257,6 +277,22 @@ async function rodar(motor, browser, porta) {
     await page.evaluate(() => escolherEfeitoDosOutros('carimbo', true));
     await page.waitForTimeout(150);
     assert.deepEqual(await doCartao(page, CODIGO_MEU), { codigo: CODIGO_MEU, selo: 'premium_beta', brilho: 1, carimbo: 1, barras: 1 }, `${motor}: ligar de novo não devolveu`);
+
+    // ---- 1b. O banner: quem vê o desliga; o brilho volta para o cartão.
+    assert.deepEqual(await bannerDe(page, CODIGO_DELE), { aVista: true, marca: true, brilhoNoBanner: true, brilhoNoCartao: false }, `${motor}: o banner do outro, por padrão`);
+    await page.evaluate(() => escolherEfeitoDosOutros('banner', false));
+    await page.waitForTimeout(150);
+    assert.deepEqual(await bannerDe(page, CODIGO_DELE), { aVista: false, marca: false, brilhoNoBanner: false, brilhoNoCartao: true }, `${motor}: quem vê desligou o banner e ele ficou`);
+    assert.deepEqual((await pedidos(page, 'escolher_efeitos_dos_outros')).at(-1), { brilho: true, carimbo: true, moldura: null, selo: null, banner: false });
+    await capturarCaixa(page, '#boot-servidores', 'inicial-sem-banner', motor);
+    // O cabeçalho da lista de canais também.
+    const cabecalho = () => page.evaluate(() => !document.getElementById('canais-servidor-banner').hidden);
+    await page.evaluate((icone) => { bannerDesenhado.uri = `data:image/png;base64,${icone}`; pintarBanner(); }, ICONE_PNG);
+    assert.equal(await cabecalho(), false, `${motor}: o banner do cabeçalho apareceu desligado`);
+    await page.evaluate(() => escolherEfeitoDosOutros('banner', true));
+    await page.waitForTimeout(150);
+    assert.equal(await cabecalho(), true, `${motor}: ligar não devolveu o banner do cabeçalho`);
+    assert.deepEqual(await bannerDe(page, CODIGO_DELE), { aVista: true, marca: true, brilhoNoBanner: true, brilhoNoCartao: false }, `${motor}: ligar não devolveu o banner do cartão`);
 
     // ---- 2. Chegou de outro aparelho.
     await page.evaluate(() => { mundo.outros = { brilho: false, carimbo: null, moldura: false, selo: null }; __emitir('seele://efeitos-dos-outros'); });
@@ -357,7 +393,7 @@ async function rodar(motor, browser, porta) {
       assert.equal(await page.isChecked(`#efeito-dos-outros-${nome}`), false, `${motor}: ${nome} ligado com movimento reduzido`);
       assert.equal(await page.isDisabled(`#efeito-dos-outros-${nome}`), true, `${motor}: ${nome} se muda com movimento reduzido`);
     }
-    for (const nome of ['carimbo', 'selo']) assert.equal(await page.isChecked(`#efeito-dos-outros-${nome}`), true);
+    for (const nome of ['carimbo', 'selo', 'banner']) assert.equal(await page.isChecked(`#efeito-dos-outros-${nome}`), true);
     assert.equal(await page.textContent('#efeitos-dos-outros-nota'), await page.evaluate(() => FRASES_DOS_EFEITOS_DOS_OUTROS.pelosistema));
     assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-sem-moldura-animada')), true);
     await capturarCaixa(page, '#painel-aparencia', 'aparencia-movimento-reduzido', motor);
