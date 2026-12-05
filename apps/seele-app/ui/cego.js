@@ -206,7 +206,7 @@ function blocoDoConviteCego() {
   doLink.campo.id = "cego-convite-link";
   doLink.botao.id = "cego-convite-link-copiar";
   link.hidden = true;
-  // **O mesmo convite no navegador** (`https://seele.sh/#…`), para quem não
+  // **O mesmo convite no navegador** (`https://<origem do navegador>/#…`), para quem não
   // tem o app: a mesma chave, o mesmo uso único.
   const doNavegador = linhaDeCopiarCego({
     rotulo: FRASES_DO_CEGO.linkDoNavegador,
@@ -803,7 +803,7 @@ function corpoDaMensagemCega(mensagem) {
  * numa versão depois que a 2.0.3 estiver com todos (decisão do t6f, 04/12).
  *
  * **Continua desligado na 2.0.6** (05/12): o link do navegador sai do link
- * do app, e o curto do navegador (`https://seele.sh/#CÓDIGO?…&cego=…`) só
+ * do app, e o curto do navegador (`https://<origem do navegador>/#CÓDIGO?…&cego=…`) só
  * leva a chave numa página com o `cego=` do link curto, que sai junto com a
  * 2.0.6. O completo abre em qualquer página, sem depender do ponto de
  * encontro. Quem entrou pelo código já recebe o curto, que é a única forma

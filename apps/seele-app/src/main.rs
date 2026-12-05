@@ -14726,7 +14726,7 @@ fn link_do_convite_cego(
 
 /// **O link do navegador de um convite cego** (relato do dono, 05/12: «não
 /// consigo pegar o link de navegador»): o `seele://` que o
-/// [`link_do_convite_cego`] devolveu, na forma `https://seele.sh/#…`, para
+/// [`link_do_convite_cego`] devolveu, na forma `https://<origem do navegador>/#…`, para
 /// quem não tem o app. O convite de sempre vira o link completo, e o curto
 /// vira o link curto do navegador, os dois com o `cego=`. `None` para o que
 /// não é convite. Não depende da sessão: é só a escrita do link.

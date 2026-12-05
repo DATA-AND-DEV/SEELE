@@ -12,7 +12,7 @@
 //    e o link que volta (`ConviteCegoCriado`) aparece no campo LINK DE
 //    CONVITE e na lista dos criados agora, cada um com o seu COPIAR.
 //    Ao lado do link do app, o **link do navegador** do mesmo convite
-//    (`https://seele.sh/#…`), também na lista; no alto, «Você é o dono deste
+//    (`https://<origem do navegador>/#…`), também na lista; no alto, «Você é o dono deste
 //    servidor» quando o servidor diz, e o **link do servidor** (`seele://`
 //    com o código, sem nome conferido). Relato do dono de 05/12.
 // 2. **O aviso ao dono não abre a seção por cima da tela de entrada**: só
@@ -35,6 +35,14 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { servir, respostas, retrato } = require("./telas.cjs");
+// A origem da página do navegador vem do produto (`seele_proto::uri::ORIGEM_DO_NAVEGADOR`),
+// lida do `uri.rs` como em `link-do-navegador.cjs`: escrita aqui, ela seria a segunda
+// cópia que o guarda `a_origem_do_web_app_e_escrita_num_lugar_so` recusa.
+const ORIGEM_DO_NAVEGADOR = /pub const ORIGEM_DO_NAVEGADOR: &str = "([^"]+)";/.exec(
+  fs.readFileSync(path.join(__dirname, "../../../crates/seele-proto/src/uri.rs"), "utf8"),
+)?.[1];
+if (!ORIGEM_DO_NAVEGADOR) throw new Error("a ORIGEM_DO_NAVEGADOR não foi achada no uri.rs: a leitura desta bancada quebrou");
+const NAVEGADOR = `https://${ORIGEM_DO_NAVEGADOR}/#`;
 
 const argumentos = process.argv.slice(2);
 const so_capturas = argumentos.includes("--antes");
@@ -45,7 +53,7 @@ const sufixo = `${so_capturas ? "antes" : "depois"}${no_webkit ? "-webkit" : ""}
 
 const CODIGO = "7QK2M-9XH4T-PB3NV-C8RJ5";
 
-function ponte({ fixas, retrato1, celular, codigo }) {
+function ponte({ fixas, retrato1, celular, codigo, navegador }) {
   window.__retrato = retrato1;
   window.chamadas = [];
   window.ouvintes = [];
@@ -67,7 +75,7 @@ function ponte({ fixas, retrato1, celular, codigo }) {
         if (cmd === "link_do_convite_cego") return `seele://203.0.113.10:9000?fp=4a1c…77d0&convite=${args.token}&cego=SEGREDO${args.token}`;
         // A escrita de verdade é do Rust (`seele_proto::uri::link_do_navegador_do_convite`,
         // com testes lá): aqui só a forma, para a tela.
-        if (cmd === "link_do_navegador_do_convite_cego") return `https://seele.sh/#${String(args.link).slice("seele://".length)}`;
+        if (cmd === "link_do_navegador_do_convite_cego") return `${navegador}${String(args.link).slice("seele://".length)}`;
         // O que o servidor diz a esta pessoa: a dona (`window.__dono`, sim por padrão).
         if (cmd === "pedir_cargos") return { quadro: null, suas: { proprietario: window.__dono ?? true, permissoes: [] }, apelidos: {}, ultima_recusa: null };
         return Object.hasOwn(fixas, cmd) ? structuredClone(fixas[cmd]) : null;
@@ -122,6 +130,7 @@ async function abrirSessao(navegador, { viewport, celular, extra = {} }) {
     retrato1: R,
     celular,
     codigo: CODIGO,
+    navegador: NAVEGADOR,
   });
   await aba.goto(`http://127.0.0.1:${servidor.address().port}/`);
   await aba.waitForTimeout(700);
@@ -215,9 +224,9 @@ const CEGO = { tem_a_chave: true, epoca: 1, epocas: [1], esperando: false, aviso
         criado.linkVisivel && criado.copiar && /convite=T2&cego=SEGREDOT2/.test(criado.link), criado);
       confere(`${largura}: ao lado do link do app, o link do navegador do mesmo convite, com COPIAR`,
         criado.navegadorVisivel && criado.copiarNavegador &&
-        criado.navegador === "https://seele.sh/#203.0.113.10:9000?fp=4a1c…77d0&convite=T2&cego=SEGREDOT2", criado);
+        criado.navegador === NAVEGADOR + "203.0.113.10:9000?fp=4a1c…77d0&convite=T2&cego=SEGREDOT2", criado);
       confere(`${largura}: cada convite da lista leva também o link do navegador`,
-        criado.lista.length === 2 && criado.lista.every((i) => i.navegador?.startsWith("https://seele.sh/#") && i.navegador.endsWith(i.link.slice("seele://".length))),
+        criado.lista.length === 2 && criado.lista.every((i) => i.navegador?.startsWith(NAVEGADOR) && i.navegador.endsWith(i.link.slice("seele://".length))),
         criado.lista);
       confere(`${largura}: os links criados agora ficam listados, o mais novo primeiro, cada um com COPIAR`,
         criado.lista.length === 2 && criado.lista[0].rotulo === "Bruno" && /convite=T2/.test(criado.lista[0].link) &&
