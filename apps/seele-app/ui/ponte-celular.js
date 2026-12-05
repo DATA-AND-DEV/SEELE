@@ -20,6 +20,12 @@
 //   seele:celular-microfone  { estado: "cortado" | "devolvido", motivo }
 //   seele:celular-vista      { estado: "frente" | "fundo" }
 //
+// e as margens do sistema (barras e recorte da câmera, em px CSS) em
+// `--nativo-seguro-topo|pe|esq|dir` no `<html>`: o app desenha de ponta a
+// ponta e o WebView do Android nem sempre as põe no `env(safe-area-inset-*)`.
+// A interface usa o maior dos dois. Pedidas uma vez ao carregar e trocadas
+// a cada `seele://celular-margens` (girar a tela, a barra aparecer).
+//
 // No navegador a interface emite os mesmos três a partir do que a página vê;
 // é isso que deixa os `celular-*.js` iguais nas duas pontes.
 //
@@ -46,6 +52,17 @@
       invocarNaJanela("celular_pedir_permissoes", { quais }),
     abrirAjustes: () => invocarNaJanela("celular_abrir_ajustes"),
   });
+
+  const assentarMargens = (margens) => {
+    if (!margens) return;
+    const raiz = document.documentElement.style;
+    for (const lado of ["topo", "pe", "esq", "dir"]) {
+      const valor = Number(margens[lado]);
+      raiz.setProperty(`--nativo-seguro-${lado}`, `${Number.isFinite(valor) ? valor : 0}px`);
+    }
+  };
+  ouvirNaJanela("seele://celular-margens", (evento) => assentarMargens(evento.payload));
+  invocarNaJanela("celular_margens").then(assentarMargens, () => {});
 
   for (const nome of ["acao", "microfone", "vista"]) {
     ouvirNaJanela(`seele://celular-${nome}`, (evento) => {

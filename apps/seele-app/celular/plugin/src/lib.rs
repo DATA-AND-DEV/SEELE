@@ -75,8 +75,25 @@ pub struct Permissoes {
     pub notificacoes: Permissao,
 }
 
+/// **As margens que o sistema ocupa** por cima do app (barra de status,
+/// barra de navegação, recorte da câmera), em pixels CSS (dp no Android,
+/// pontos no iOS). O app desenha de ponta a ponta, e o WebView do Android nem
+/// sempre as põe no `env(safe-area-inset-*)`: a interface lê estas como
+/// `--nativo-seguro-*` (combinado com o t19b).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Margens {
+    /// Em cima.
+    pub topo: f32,
+    /// Embaixo.
+    pub pe: f32,
+    /// À esquerda.
+    pub esq: f32,
+    /// À direita.
+    pub dir: f32,
+}
+
 /// O que vem do sistema para o Rust.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "tipo", rename_all = "kebab-case")]
 pub enum Aviso {
     /// Um botão da notificação (ou do controle da tela bloqueada).
@@ -96,6 +113,8 @@ pub enum Aviso {
         /// `frente` ou `fundo`.
         estado: String,
     },
+    /// As margens do sistema mudaram (a tela girou, a barra apareceu).
+    Margens(Margens),
 }
 
 // Público para o símbolo do método nativo sair na biblioteca do app (o Java o
@@ -213,6 +232,19 @@ mod testes {
             Aviso::Vista {
                 estado: "fundo".into()
             }
+        );
+        // O Kotlin manda as margens no mesmo canal, com a chave `tipo` ao lado.
+        let margens: Aviso =
+            serde_json::from_str(r#"{"tipo":"margens","topo":24.0,"pe":48,"esq":0,"dir":29.5}"#)
+                .unwrap();
+        assert_eq!(
+            margens,
+            Aviso::Margens(Margens {
+                topo: 24.0,
+                pe: 48.0,
+                esq: 0.0,
+                dir: 29.5
+            })
         );
     }
 

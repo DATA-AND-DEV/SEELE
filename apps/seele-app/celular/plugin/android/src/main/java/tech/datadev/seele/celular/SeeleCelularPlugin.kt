@@ -14,7 +14,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.view.View
+import android.webkit.WebView
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.Permission
@@ -102,6 +106,47 @@ class SeeleCelularPlugin(private val activity: Activity) : Plugin(activity) {
             activity.startService(intent)
         }
         invoke.resolve()
+    }
+
+    /** As últimas margens avisadas, para só avisar quando mudam. */
+    private var ultimasMargens: JSObject? = null
+
+    /**
+     * As margens que o sistema ocupa por cima do app (barras e recorte da
+     * câmera), em dp, que é o pixel do CSS. O app desenha de ponta a ponta e
+     * o WebView nem sempre as põe no `env(safe-area-inset-*)`: a interface as
+     * lê como `--nativo-seguro-*`.
+     */
+    private fun medirMargens(vista: View): JSObject {
+        val margens = ViewCompat.getRootWindowInsets(vista)
+            ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        val densidade = vista.resources.displayMetrics.density
+        return JSObject().apply {
+            put("topo", (margens?.top ?: 0) / densidade)
+            put("pe", (margens?.bottom ?: 0) / densidade)
+            put("esq", (margens?.left ?: 0) / densidade)
+            put("dir", (margens?.right ?: 0) / densidade)
+        }
+    }
+
+    override fun load(webView: WebView) {
+        super.load(webView)
+        // Um ouvinte de layout, e não o `OnApplyWindowInsetsListener`: aquele
+        // é um por vista, e trocá-lo tiraria o do Tauri. Girar a tela, a
+        // barra aparecer ou sumir, tudo passa por um novo layout.
+        webView.viewTreeObserver.addOnGlobalLayoutListener {
+            val agora = medirMargens(webView)
+            if (agora.toString() != ultimasMargens?.toString()) {
+                ultimasMargens = agora
+                avisar(JSObject(agora.toString()).apply { put("tipo", "margens") })
+            }
+        }
+    }
+
+    @Command
+    fun margens(invoke: Invoke) {
+        val vista = activity.window.decorView
+        invoke.resolve(medirMargens(vista))
     }
 
     @Command

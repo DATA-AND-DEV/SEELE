@@ -9,7 +9,7 @@ use tauri::{
     Runtime,
 };
 
-use crate::{Aviso, Chamada, Permissao, Permissoes};
+use crate::{Aviso, Chamada, Margens, Permissao, Permissoes};
 
 #[cfg(target_os = "android")]
 const PACOTE_ANDROID: &str = "tech.datadev.seele.celular";
@@ -120,6 +120,17 @@ impl<R: Runtime> Celular<R> {
         self.0
             .run_mobile_plugin::<serde_json::Value>("abrirAjustes", ())
             .map(|_| ())
+            .map_err(|erro| erro.to_string())
+    }
+
+    /// As margens do sistema agora ([`Margens`]).
+    ///
+    /// # Errors
+    ///
+    /// O texto do erro do lado nativo.
+    pub fn margens(&self) -> Result<Margens, String> {
+        self.0
+            .run_mobile_plugin::<Margens>("margens", ())
             .map_err(|erro| erro.to_string())
     }
 

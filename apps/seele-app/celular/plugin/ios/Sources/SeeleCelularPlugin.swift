@@ -108,6 +108,21 @@ class SeeleCelularPlugin: Plugin {
     invoke.resolve()
   }
 
+  /// As margens seguras da janela, em pontos (o pixel do CSS). No iOS o
+  /// WKWebView já as dá ao `env(safe-area-inset-*)`; a interface usa o maior
+  /// dos dois, então isto só cobre o caso de o `env()` vir zerado.
+  @objc public func margens(_ invoke: Invoke) throws {
+    DispatchQueue.main.async {
+      let janela = UIApplication.shared.connectedScenes
+        .compactMap { ($0 as? UIWindowScene)?.windows.first { $0.isKeyWindow } }
+        .first
+      let margens = janela?.safeAreaInsets ?? .zero
+      invoke.resolve([
+        "topo": margens.top, "pe": margens.bottom, "esq": margens.left, "dir": margens.right,
+      ])
+    }
+  }
+
   private func estadoDoMicrofone() -> String {
     if #available(iOS 17.0, *) {
       switch AVAudioApplication.shared.recordPermission {

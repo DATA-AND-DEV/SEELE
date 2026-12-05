@@ -17,12 +17,14 @@
 //!   notificação agem aqui, no mesmo caminho do `set_muted` e do
 //!   `leave_voice_room` (a página pode estar dormindo), e viram eventos
 //!   `seele://celular-*` que o `ui/ponte-celular.js` traduz para a interface;
-//! - **as permissões** do microfone e do aviso fixo, em três comandos.
+//! - **as permissões** do microfone e do aviso fixo, em três comandos;
+//! - **as margens do sistema** (barras e recorte da câmera), que o WebView do
+//!   Android nem sempre põe no `env(safe-area-inset-*)`.
 
 use std::time::Duration;
 
 use tauri::{AppHandle, Emitter as _, Manager as _, Runtime};
-use tauri_plugin_seele_celular::{Aviso, Celular, Chamada, Permissoes};
+use tauri_plugin_seele_celular::{Aviso, Celular, Chamada, Margens, Permissoes};
 
 /// De quanto em quanto tempo o vigia olha se há chamada. A entrada na sala é
 /// um toque na tela, então o serviço nasce com o app ainda na frente — que é
@@ -219,6 +221,9 @@ fn atender<R: Runtime>(app: &AppHandle<R>, aviso: Aviso) {
                 serde_json::json!({ "estado": estado }),
             );
         }
+        Aviso::Margens(margens) => {
+            let _ = app.emit("seele://celular-margens", margens);
+        }
     }
 }
 
@@ -260,6 +265,17 @@ pub(crate) async fn celular_pedir_permissoes<R: Runtime>(
 #[tauri::command]
 pub(crate) async fn celular_abrir_ajustes<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     app.state::<Celular<R>>().abrir_ajustes()
+}
+
+/// As margens do sistema agora (`--nativo-seguro-*` na interface). A ponte
+/// pede uma vez ao carregar; depois chegam pelo `seele://celular-margens`.
+///
+/// # Errors
+///
+/// O texto do erro do sistema.
+#[tauri::command]
+pub(crate) async fn celular_margens<R: Runtime>(app: AppHandle<R>) -> Result<Margens, String> {
+    app.state::<Celular<R>>().margens()
 }
 
 #[cfg(test)]

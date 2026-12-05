@@ -16306,6 +16306,8 @@ fn main() {
             celular::celular_pedir_permissoes,
             #[cfg(mobile)]
             celular::celular_abrir_ajustes,
+            #[cfg(mobile)]
+            celular::celular_margens,
             abrir_no_navegador,
             abrir_o_teste_de_rede,
             previa_de_link,
