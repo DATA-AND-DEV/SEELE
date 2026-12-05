@@ -12778,6 +12778,34 @@ async fn icone_animado_do_conhecido(app: AppHandle, alvo: String) -> Option<Stri
     .flatten()
 }
 
+/// **A aparência real dos servidores da VPS desta conta**, gravada nos
+/// conhecidos (conserto «banner antes», relato do dono de 05/12): o banner, o
+/// ícone animado, o ícone e o nome de cada servidor da lista cujo código é o
+/// de um servidor na VPS de que a conta é titular, pela leitura do painel
+/// (`GET /v1/servidores-na-vps`). O cartão da inicial passa a mostrar o banner
+/// sem que este aparelho tenha entrado, e o novo quando o dono o troca pelo
+/// painel. Devolve os endereços cujo cartão mudou (a tela só redesenha
+/// então); sem conta, sem rede ou sem servidor na VPS, nenhum.
+#[tauri::command]
+async fn trazer_aparencias_da_vps(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<Vec<String>, ()> {
+    let Ok(aberta) = conta.conta(&config_dir(&app)) else {
+        return Ok(Vec::new());
+    };
+    match aberta
+        .trazer_aparencias_da_vps(&caminho_dos_conhecidos(&app))
+        .await
+    {
+        Ok(mudaram) => Ok(mudaram),
+        Err(erro) => {
+            tracing::debug!(%erro, "a aparência dos servidores da VPS não veio");
+            Ok(Vec::new())
+        }
+    }
+}
+
 /// **Os nomes `seele://` dos códigos pedidos**, conferidos pelo serviço de
 /// contas e guardados neste aparelho (`nomes_dos_servidores.rs`): é o que a
 /// tela escreve embaixo do nome do servidor no lugar do IP:porta (pedido do
@@ -16542,6 +16570,7 @@ fn main() {
             banner_do_conhecido,
             icone_animado_do_conhecido,
             nomes_dos_servidores,
+            trazer_aparencias_da_vps,
             selos_dos_servidores,
             mods_instalados,
             mod_request,

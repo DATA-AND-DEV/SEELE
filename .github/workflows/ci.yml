@@ -1183,6 +1183,15 @@ jobs:
       - run: node apps/seele-app/bancada/banner-largura.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # O banner da VPS no cartão antes da primeira entrada (conserto «banner
+      # antes», 05/12): o produtor roda o seele-contas e o núcleo de verdade, e a
+      # bancada desenha a inicial com o que ele gravou.
+      - run: cargo test --quiet --package seele-core --test conta_no_aparelho --no-run
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+      - run: node apps/seele-app/bancada/banner-antes.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
       # O servidor conectado no próprio cartão da entrada, sem a segunda lista
       # das conversas abertas (2.0.3, captura do dono de 04/12).
       - run: node apps/seele-app/bancada/conectados-no-cartao.cjs
