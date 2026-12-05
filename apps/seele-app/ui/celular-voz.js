@@ -219,6 +219,26 @@
     }
   }
 
+  // **No app nativo o microfone abre «ao falar»** (design-celular; t19c, no
+  // emulador): o celular não tem tecla, e segurar um botão enquanto se joga
+  // não dá. Uma vez por aparelho: se o retrato chega na tecla e ninguém
+  // escolheu aqui, troca pela voz pelo mesmo caminho dos Ajustes
+  // (`escolherModo`, de `tela-server.js`) e avisa onde mudar. Depois disso,
+  // o que a pessoa escolher em Ajustes vale, tecla inclusive. Na web do
+  // celular o padrão da página já é a voz (`modoDeVozGuardado`).
+  const VOZ_ASSENTADA = "seele.celular.voz-assentada";
+  function assentarAVozNoNativo(modo) {
+    if (!document.documentElement.hasAttribute("data-nativo") || !modo) return;
+    try {
+      if (localStorage.getItem(VOZ_ASSENTADA)) return;
+      localStorage.setItem(VOZ_ASSENTADA, "1");
+    } catch {
+      return;
+    }
+    if (modo !== "PushToTalk" || typeof escolherModo !== "function") return;
+    escolherModo("VoiceActivated").then(() => CELULAR.ajudante("avisar")?.(PALAVRAS.vozAoFalar));
+  }
+
   // Um controle só troca de glifo e de palavra quando o estado dele muda: o
   // snapshot chega a cada 500 ms, e redesenhar o mesmo SVG a cada vez é
   // trabalho e é ruído para o leitor de tela.
@@ -248,6 +268,7 @@
     // O `link` é o `LinkState` de `seele-ffi`: "Online", ou a bateria interna
     // (`{ InternalBattery: {…} }`) quando cai — como a CHAMADA do desktop lê.
     const segurarAgora = snapshot.voice_mode === "PushToTalk";
+    assentarAVozNoNativo(snapshot.voice_mode);
     if (!aqui || snapshot.link !== "Online" || !segurarAgora) soltar();
     chamadaLa = aqui || typeof chamadaEmOutraSessao !== "function" ? null : chamadaEmOutraSessao();
     // Com a chamada noutro servidor o MUDO alterna, e não segura: o dedo

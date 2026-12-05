@@ -233,3 +233,22 @@
     if (evento.pointerType !== "mouse" && document.documentElement.dataset.celEntrada !== "toque") document.documentElement.dataset.celEntrada = "toque";
   }, true);
 })();
+
+// **O que rola alcança o teclado** (WCAG 2.1.1; axe `scrollable-region-focusable`):
+// a conversa e o painel dos Ajustes rolam e podem não ter nada focável dentro
+// (mensagens só de texto, a seção do perfil). Com `tabindex` e nome, o teclado
+// externo e o leitor de tela entram e rolam; no toque o anel não acende
+// (`data-cel-entrada`, acima).
+(() => {
+  if (document.documentElement.dataset.casca !== "celular") return;
+  const abas = FRASES_DO_CELULAR.voz.abas;
+  for (const [no, nome] of [
+    [document.getElementById("lista-mensagens"), abas.conversa],
+    [document.querySelector("#tela-server .server-painel"), abas.ajustes],
+  ]) {
+    if (!no) continue;
+    no.tabIndex = 0;
+    if (no.tagName === "DIV") no.setAttribute("role", "region");
+    no.setAttribute("aria-label", nome);
+  }
+})();

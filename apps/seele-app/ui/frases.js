@@ -4017,6 +4017,7 @@ const FRASES_DO_CELULAR = Object.freeze({
     noAr: "Falando",
     segurarParaFalar: "Segure para falar",
     falandoSolte: "Falando. Solte para parar.",
+    vozAoFalar: "O microfone liga sozinho quando você fala. Dá para mudar em Ajustes › Áudio.",
     fala: (quem) => `${quem} fala`,
     naSala: (n) => `${n} na sala`,
     // A linha de estado da CHAMADA, como no protótipo («3 na chamada»).
