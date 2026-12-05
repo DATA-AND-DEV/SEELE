@@ -66,7 +66,7 @@ const conversa = () => [
             const grupo = li.querySelector(".mensagem-acoes");
             const botoes = [...grupo.querySelectorAll(":scope > button")].filter((b) => getComputedStyle(b).display !== "none");
             const caixa = (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: r.height }; };
-            const corpo = li.querySelector(".mensagem-corpo, .mensagem-texto");
+            const corpo = li.querySelector(".mensagem-conteudo > .corpo, .mensagem-miolo");
             const cabeca = li.querySelector(".mensagem-autor")?.parentElement;
             return {
               grupo: caixa(grupo),
@@ -98,9 +98,8 @@ const conversa = () => [
             if (comecaMinuscula) assert.equal(b.inicial, "uppercase", `${onde}: «${b.texto}» começa minúsculo ao lado de «Remover»: ${dito}`);
           }
           assert.ok(barra.grupo.height <= 32, `${onde}: a barra tem ${barra.grupo.height} px de altura: ${dito}`);
-          if (barra.corpo) {
-            assert.ok(barra.grupo.bottom <= barra.corpo.top + 6, `${onde}: a barra desce por cima do texto da mensagem: ${dito}`);
-          }
+          assert.ok(barra.corpo, `${onde}: a cena não achou o texto da mensagem: ${dito}`);
+          assert.ok(barra.grupo.bottom <= barra.corpo.top + 6, `${onde}: a barra desce por cima do texto da mensagem: ${dito}`);
 
           // 2. O rótulo do campo: fora da vista e ainda o nome do campo.
           const rotulo = await page.evaluate(() => {

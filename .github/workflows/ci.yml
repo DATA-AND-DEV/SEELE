@@ -796,6 +796,27 @@ jobs:
       - run: node apps/seele-app/bancada/anexo-com-previa-aberta.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # O visualizador de imagens (2.0.5): tela cheia, zoom pela roda, pinça e
+      # duplo clique, arrasto, setas, Copiar e Salvar, GIF animando, Esc e
+      # clique fora; Chromium e WebKit, 1440 e 390.
+      - run: node apps/seele-app/bancada/visualizador-de-imagens.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # Quem está fora do ar com a foto (2.0.5): na lista, nas mensagens antigas,
+      # no «Perfis» e na ficha (foto, banner e recado).
+      - run: node apps/seele-app/bancada/perfis-de-quem-esta-fora.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # Um GIF de 3 MB no perfil anima no botão da entrada (2.0.5): o Chromium e o
+      # WebView2 descartam variável CSS acima de 2 MiB.
+      - run: node apps/seele-app/bancada/perfil-com-gif-grande.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # A barra de ações da mensagem em botões e o rótulo do campo fora da vista
+      # na janela estreita (2.0.5).
+      - run: node apps/seele-app/bancada/barra-da-mensagem.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # As portas das gavetas na janela estreita (1.0.1): uma barra com a
       # superfície dos painéis, na grade, com cada porta do lado do que ela abre.
       - run: node apps/seele-app/bancada/navegacao-estreita.cjs
