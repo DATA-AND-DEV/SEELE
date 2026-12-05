@@ -486,7 +486,7 @@ if (require.main === module) (async () => {
         await navegador.close();
       }
     }
-    console.log("palco-da-chamada: ok");
+    console.log("palco-em-destaque: ok");
   } finally {
     servidor.close();
   }
