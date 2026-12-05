@@ -8,7 +8,8 @@
 //! - [`senha`]: Argon2id(senha, sal) → a chave de autenticação (o servidor só
 //!   guarda o hash dela) e a chave do cofre (nunca sai do aparelho).
 //! - [`cofre`]: a chave da identidade selada com a chave do cofre.
-//! - [`listas`]: servidores, amigos, perfil e preferências, cifrados por item
+//! - [`listas`]: servidores, amigos, perfil, preferências e o Cloudflare da
+//!   pessoa (desde a 2.0.6), cifrados por item
 //!   com uma chave que sai da identidade (decisão N), com id opaco e junção
 //!   por item.
 //! - [`imagens`]: a foto e a capa do perfil completo, seladas com uma subchave

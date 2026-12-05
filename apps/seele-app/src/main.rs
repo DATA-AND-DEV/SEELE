@@ -12972,7 +12972,7 @@ fn configurar_relay_cloudflare(
     token: String,
 ) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
     let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
-    rede::configurar(&relay, &id, &token)
+    rede::configurar(&relay, &id, &token).inspect(|_| conta::sincronizar_depois_de_salvar(&app))
 }
 
 /// Dá ou retira o aceite do relay da Cloudflare.
@@ -12987,7 +12987,7 @@ fn aceitar_relay_cloudflare(
     aceito: bool,
 ) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
     let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
-    rede::aceitar(&relay, aceito)
+    rede::aceitar(&relay, aceito).inspect(|_| conta::sincronizar_depois_de_salvar(&app))
 }
 
 /// Troca o teto do mês do relay da Cloudflare, em GB.
@@ -13002,7 +13002,7 @@ fn teto_do_relay_cloudflare(
     gb: u32,
 ) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
     let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
-    rede::definir_teto(&relay, gb)
+    rede::definir_teto(&relay, gb).inspect(|_| conta::sincronizar_depois_de_salvar(&app))
 }
 
 /// Apaga a chave da Cloudflare desta máquina.
@@ -13016,7 +13016,7 @@ fn esquecer_relay_cloudflare(
     relay: State<'_, rede::RelayDoApp>,
 ) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
     let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
-    rede::esquecer(&relay)
+    rede::esquecer(&relay).inspect(|_| conta::sincronizar_depois_de_salvar(&app))
 }
 
 /// TESTAR A CHAVE: pede credenciais à Cloudflare e as joga fora.
@@ -13037,6 +13037,11 @@ async fn testar_relay_cloudflare(
 // O SFU da Cloudflare na conta de quem hospeda, no mesmo arquivo e com o mesmo
 // teto do relay (`teto_do_relay_cloudflare` troca os dois). A regra é do
 // núcleo (`seele_core::nuvem`); nunca o segredo nem o token voltam à tela.
+//
+// Com a conta SEELE aberta (desde a 2.0.6), toda mudança aqui e no relay leva
+// a configuração para a conta numa rodada em segundo plano
+// (`conta::sincronizar_depois_de_salvar`), cifrada de ponta a ponta: as outras
+// máquinas da pessoa a recebem sem pedir de novo.
 
 /// A nuvem de voz e tela, como está agora.
 ///
@@ -13066,6 +13071,7 @@ fn configurar_nuvem_cloudflare(
 ) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
     let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
     rede::configurar_nuvem(&relay, &id, &segredo)
+        .inspect(|_| conta::sincronizar_depois_de_salvar(&app))
 }
 
 /// Cria o app do SFU na conta pelo token da API (o token não é guardado).
@@ -13081,7 +13087,9 @@ async fn criar_nuvem_cloudflare(
     token: String,
 ) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
     let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
-    rede::criar_nuvem(&relay, &conta, &token).await
+    rede::criar_nuvem(&relay, &conta, &token)
+        .await
+        .inspect(|_| conta::sincronizar_depois_de_salvar(&app))
 }
 
 /// Dá ou retira o aceite da nuvem.
@@ -13096,7 +13104,7 @@ fn aceitar_nuvem_cloudflare(
     aceito: bool,
 ) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
     let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
-    rede::aceitar_nuvem(&relay, aceito)
+    rede::aceitar_nuvem(&relay, aceito).inspect(|_| conta::sincronizar_depois_de_salvar(&app))
 }
 
 /// Apaga o App ID e o segredo do SFU desta máquina.
@@ -13110,7 +13118,7 @@ fn esquecer_nuvem_cloudflare(
     relay: State<'_, rede::RelayDoApp>,
 ) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
     let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
-    rede::esquecer_nuvem(&relay)
+    rede::esquecer_nuvem(&relay).inspect(|_| conta::sincronizar_depois_de_salvar(&app))
 }
 
 /// TESTAR A NUVEM: uma sessão vazia no SFU, que não gasta nada.
@@ -13521,22 +13529,44 @@ async fn conta_desistir_da_troca(
     conta::tela(&conta, &config)
 }
 
-/// Sai da conta neste PC. A identidade fica (decisão H).
+/// Se esta máquina tem o Cloudflare configurado (a chave do relay ou o app
+/// da nuvem): com ele, a tela pergunta, ao sair da conta, se ele fica só
+/// nesta máquina ou sai daqui (desde a 2.0.6). Nunca a chave.
 ///
 /// # Errors
 ///
-/// `"disco"`.
+/// `"disco"`, com o arquivo ilegível (`rede::RelayDoApp::relay`).
+#[tauri::command]
+fn conta_tem_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+) -> Result<bool, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    Ok(relay.estado().configurado || rede::estado_da_nuvem(&relay).configurado)
+}
+
+/// Sai da conta neste PC. A identidade fica (decisão H). `cloudflare` é a
+/// escolha da tela para o Cloudflare desta máquina (desde a 2.0.6): nada ou
+/// `"manter"` (fica só nesta máquina), ou `"apagar"` (sai daqui; a conta e as
+/// outras máquinas ficam com ele).
+///
+/// # Errors
+///
+/// `"disco"`; `"formato"` com outra escolha.
 #[tauri::command]
 async fn conta_sair(
     app: AppHandle,
     conta: State<'_, conta::ContaDoApp>,
+    relay: State<'_, rede::RelayDoApp>,
+    cloudflare: Option<String>,
 ) -> Result<conta::TelaDaConta, String> {
     let config = config_dir(&app);
+    let escolha = conta::CloudflareAoSair::da_tela(cloudflare.as_deref())?;
     conta
-        .conta(&config)?
-        .sair()
-        .await
-        .map_err(|e| conta::codigo(&e))?;
+        .sair(&config, escolha, || {
+            relay.relay(std::path::Path::new(&config))
+        })
+        .await?;
     conta::tela(&conta, &config)
 }
 
@@ -16337,6 +16367,7 @@ fn main() {
             conta_confirmar_troca,
             conta_desistir_da_troca,
             conta_sair,
+            conta_tem_cloudflare,
             conta_aparelhos,
             conta_encerrar_aparelho,
             conta_trocar_senha,

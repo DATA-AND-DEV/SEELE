@@ -1717,10 +1717,29 @@ const NUVEM_NO_APP = false;
 
 for (const bloco of document.querySelectorAll("[data-nuvem-no-app]")) bloco.hidden = !NUVEM_NO_APP;
 
+/**
+ * Se a conta SEELE está aberta: com ela, a configuração da Cloudflare vai
+ * junto com a conta (desde a 2.0.6, `seele_core::relay_cloudflare`, «Na
+ * conta»), e apagar a chave aqui a apaga dos outros computadores também.
+ */
+let contaAbertaNaRede = false;
+
+/** Diz se a chave vai junto com a conta ou fica só neste computador. */
+async function desenharContaDoRelay() {
+  try {
+    const tela = await invoke("conta_estado");
+    contaAbertaNaRede = Boolean(tela?.estado?.entrou);
+  } catch {
+    contaAbertaNaRede = false;
+  }
+  $("rede-relay-conta").textContent = contaAbertaNaRede ? FRASES_DO_RELAY.naConta : FRASES_DO_RELAY.soAqui;
+}
+
 /** Desenha a seção REDE a partir do estado do Rust. */
 async function desenharRede() {
   desenharPonteDeAmigo().catch((falha) => console.warn("ponte de amigo:", falha));
   desenharNuvem().catch((falha) => console.warn("nuvem:", falha));
+  desenharContaDoRelay().catch((falha) => console.warn("rede:", falha));
   desenharAceiteDoRelay();
   $("rede-relay-onde").textContent = FRASES_DO_RELAY.onde;
   $("rede-relay-por-app").textContent = FRASES_DO_RELAY.porApp;
@@ -1779,9 +1798,20 @@ $("rede-relay-guardar").addEventListener("click", async () => {
 });
 
 $("rede-relay-esquecer").addEventListener("click", () => {
-  mexerNoRelay(() => invoke("esquecer_relay_cloudflare"), FRASES_DO_RELAY.esquecida).catch((falha) =>
-    console.warn("rede:", falha),
-  );
+  mexerNoRelay(
+    () => invoke("esquecer_relay_cloudflare"),
+    contaAbertaNaRede ? FRASES_DO_RELAY.esquecidaDaConta : FRASES_DO_RELAY.esquecida,
+  ).catch((falha) => console.warn("rede:", falha));
+});
+
+// **A configuração chegou da conta** (outro computador a guardou, trocou ou
+// apagou): a seção se redesenha com o estado novo, e diz de onde veio.
+listen("seele://cloudflare-da-conta", () => {
+  desenharRede()
+    .then(() => {
+      $("rede-relay-status").textContent = FRASES_DO_RELAY.chegouDaConta;
+    })
+    .catch((falha) => console.warn("rede:", falha));
 });
 
 $("rede-relay-aceitar").addEventListener("click", () => {

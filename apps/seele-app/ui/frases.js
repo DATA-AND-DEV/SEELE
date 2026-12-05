@@ -5181,7 +5181,14 @@ const FRASES_DO_RELAY = Object.freeze({
     "O uso da conta inteira está no painel da Cloudflare.",
   onde:
     "No painel da Cloudflare, em Realtime › TURN, crie uma chave e copie o identificador dela e o código de acesso (API token). " +
-    "Os dois ficam só neste computador e só vão à Cloudflare.",
+    "Os dois ficam neste computador e só vão à Cloudflare e, com a sua conta SEELE aberta, à sua conta, cifrados.",
+  // A configuração na conta (2.0.6): `conta_estado` diz se a conta está aberta.
+  naConta:
+    "Com a sua conta SEELE aberta, a chave, o aceite e o limite vão junto com a conta, cifrados de ponta a ponta: " +
+    "nos seus outros computadores, basta entrar na conta. O serviço de contas guarda só o cifrado e não consegue lê-los.",
+  soAqui:
+    "A chave fica só neste computador. Entre na sua conta SEELE (em Conta) para levá-la aos seus outros computadores sem colar de novo.",
+  chegouDaConta: "A configuração da sua Cloudflare chegou da sua conta: este computador já usa a mesma.",
   semChave: "Nenhuma chave guardada. Sem ela, a ligação que não abre direto não usa o retransmissor.",
   comChave: (final) => `Chave guardada neste computador, terminada em ${final}. O código de acesso não aparece de novo.`,
   aceito: "Aceito: quando a conexão direta não abrir, o retransmissor da sua conta é usado.",
@@ -5201,6 +5208,7 @@ const FRASES_DO_RELAY = Object.freeze({
     `Em ${mes}, o uso chegou ao limite de ${teto} GB: o SEELE parou de usar o retransmissor até o mês virar, ou até você aumentar o limite.`,
   guardada: "Chave guardada neste computador.",
   esquecida: "Chave apagada deste computador.",
+  esquecidaDaConta: "Chave apagada deste computador e da sua conta: os seus outros computadores também deixam de usá-la.",
   aceiteGuardado: "Aceite guardado.",
   aceiteRetirado: "Aceite retirado: o retransmissor não é usado.",
   tetoGuardado: (gb) => `Limite guardado: ${gb} GB por mês.`,
@@ -5391,6 +5399,14 @@ const FRASES_DA_CONTA = Object.freeze({
   seloEscondido: "O selo não aparece para ninguém. Ele continua seu.",
   seloNaoGuardado: "Não deu para guardar a escolha neste aparelho.",
   saiu: "Você saiu da conta. Este computador continua sendo você.",
+  // O Cloudflare ao sair (2.0.6): a conta leva a configuração do Cloudflare
+  // entre os computadores; sair pergunta o que fica neste.
+  sairCloudflare:
+    "A configuração da sua Cloudflare veio junto com a conta. Ao sair, ela pode ficar só neste computador " +
+    "(as ligações daqui continuam usando a sua Cloudflare) ou ser apagada daqui. " +
+    "Nos dois casos, a conta e os seus outros computadores continuam com ela.",
+  saiuMantendoCloudflare: "Você saiu da conta. A configuração da Cloudflare ficou só neste computador.",
+  saiuApagandoCloudflare: "Você saiu da conta. A configuração da Cloudflare foi apagada deste computador; a conta continua com ela.",
   criada: "Conta criada. Mandamos um e-mail de confirmação.",
   confirmado: "E-mail confirmado. Agora é só entrar.",
   entrouAgora: "Pronto, você entrou.",

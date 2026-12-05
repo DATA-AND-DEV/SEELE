@@ -885,3 +885,407 @@ mod perfil_completo {
         );
     }
 }
+
+/// **O Cloudflare da pessoa vai junto com a conta** (desde a 2.0.6): a chave
+/// TURN, o app do SFU, os aceites e o teto, num item cifrado das listas. As
+/// credenciais daqui são falsas, e nenhuma chamada vai à Cloudflare.
+mod cloudflare {
+    use super::*;
+    use base64::Engine as _;
+    use seele_core::conta::listas::{ChaveDoCloudflare, Cloudflare};
+    use seele_core::conta::sincronia::FontesDaLinha;
+    use seele_core::relay_cloudflare::RelayCloudflare;
+    use std::sync::Mutex;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    const ID_FALSO: &str = "idturnfalso0123456789abcdef0a1b";
+    const TOKEN_FALSO: &str = "tokenFalsoQueNuncaPodeIrEmClaro_9f8e7d6c5b4a39281706f5e4d3c2b1a0";
+    const APP_FALSO: &str = "appsfufalsofedcba9876543210ab12";
+    const SEGREDO_FALSO: &str = "segredoFalsoDoSfuQueNuncaSaiEmClaro_1a2b3c4d5e6f7a8b9c0d1e2f3a4b";
+    const TOKEN_NOVO: &str = "tokenNovoTambemFalso_00112233445566778899aabbccddeeff";
+
+    /// O relay da Cloudflare de uma casa (o arquivo de sempre, na pasta dela).
+    fn relay(casa: &Casa) -> Arc<RelayCloudflare> {
+        Arc::new(RelayCloudflare::abrir(casa.arquivo("relay-cloudflare")).unwrap())
+    }
+
+    fn fontes(casa: &Casa, aparelho: &str, relay: &Arc<RelayCloudflare>) -> FontesDaLinha {
+        FontesDaLinha::nova(casa.caminho(), aparelho).com_cloudflare(Arc::clone(relay))
+    }
+
+    /// Configura tudo como a tela faria: a chave, o app, os dois aceites e o
+    /// teto.
+    fn configurado(relay: &RelayCloudflare) {
+        relay.configurar(ID_FALSO, TOKEN_FALSO).unwrap();
+        relay.configurar_sfu(APP_FALSO, SEGREDO_FALSO).unwrap();
+        relay.aceitar(true).unwrap();
+        relay.aceitar_nuvem(true).unwrap();
+        relay.definir_teto_gb(321).unwrap();
+    }
+
+    fn esperado(token: &str) -> Cloudflare {
+        Cloudflare {
+            turn: Some(ChaveDoCloudflare {
+                id: ID_FALSO.to_owned(),
+                segredo: token.to_owned(),
+            }),
+            sfu: Some(ChaveDoCloudflare {
+                id: APP_FALSO.to_owned(),
+                segredo: SEGREDO_FALSO.to_owned(),
+            }),
+            aceite_relay: Some(seele_core::relay_cloudflare::VERSAO_DO_ACEITE),
+            aceite_nuvem: Some(seele_core::nuvem::credencial::VERSAO_DO_ACEITE_DA_NUVEM),
+            teto_gb: Some(321),
+        }
+    }
+
+    /// Dois aparelhos da mesma pessoa, já na conta.
+    async fn dois_aparelhos(servidor: &Servidor) -> (Casa, Conta, Casa, Conta) {
+        let pc = Casa::com_identidade(7);
+        let conta_pc = conta_criada(servidor, &pc).await;
+        conta_pc.entrar(EMAIL, SENHA).await.unwrap();
+        let nb = Casa::com_identidade(7);
+        let conta_nb = nb.conta(servidor, "notebook");
+        conta_nb.entrar(EMAIL, SENHA).await.unwrap();
+        (pc, conta_pc, nb, conta_nb)
+    }
+
+    #[tokio::test]
+    async fn configurar_numa_maquina_chega_a_outra_e_trocar_e_apagar_viajam() {
+        let servidor = Servidor::subir().await;
+        let (pc, conta_pc, nb, conta_nb) = dois_aparelhos(&servidor).await;
+        let (relay_pc, relay_nb) = (relay(&pc), relay(&nb));
+
+        // O PC configura e sincroniza: um item sobe.
+        configurado(&relay_pc);
+        let feito = conta_pc
+            .sincronizar(&mut fontes(&pc, "PC da sala", &relay_pc))
+            .await
+            .unwrap();
+        assert_eq!(feito.levou, 1, "{feito:?}");
+        assert!(!feito.cloudflare, "nada chegou ao PC");
+
+        // O notebook, que nunca viu a chave, a recebe e passa a usá-la sem
+        // pedir nada: o mesmo estado na tela, e a mesma configuração.
+        assert!(!relay_nb.estado().configurado);
+        let feito = conta_nb
+            .sincronizar(&mut fontes(&nb, "notebook", &relay_nb))
+            .await
+            .unwrap();
+        assert!(feito.cloudflare, "{feito:?}");
+        assert_eq!(feito.levou, 0, "o notebook devolveu o que recebeu");
+        assert_eq!(relay_nb.para_a_conta(), Some(esperado(TOKEN_FALSO)));
+        let (tela_pc, tela_nb) = (relay_pc.estado(), relay_nb.estado());
+        assert!(tela_nb.configurado && tela_nb.aceito);
+        assert_eq!(tela_nb.final_da_chave, tela_pc.final_da_chave);
+        assert_eq!(tela_nb.teto_gb, 321);
+        assert!(relay_nb.estado_da_nuvem().configurado);
+        assert!(relay_nb.estado_da_nuvem().aceito);
+        // E ficou no arquivo, não só na memória: reaberto, é o mesmo.
+        assert_eq!(
+            RelayCloudflare::abrir(nb.arquivo("relay-cloudflare"))
+                .unwrap()
+                .para_a_conta(),
+            Some(esperado(TOKEN_FALSO))
+        );
+
+        // Trocar no notebook chega ao PC.
+        relay_nb.configurar(ID_FALSO, TOKEN_NOVO).unwrap();
+        let feito = conta_nb
+            .sincronizar(&mut fontes(&nb, "notebook", &relay_nb))
+            .await
+            .unwrap();
+        assert_eq!(feito.levou, 1);
+        let feito = conta_pc
+            .sincronizar(&mut fontes(&pc, "PC da sala", &relay_pc))
+            .await
+            .unwrap();
+        assert!(feito.cloudflare);
+        assert_eq!(relay_pc.para_a_conta(), Some(esperado(TOKEN_NOVO)));
+
+        // Apagar no PC (a chave e o app) chega ao notebook: as chaves saem de
+        // lá, e o aceite e o teto ficam, como no «esquecer» de sempre.
+        relay_pc.esquecer_chave().unwrap();
+        relay_pc.esquecer_sfu().unwrap();
+        let feito = conta_pc
+            .sincronizar(&mut fontes(&pc, "PC da sala", &relay_pc))
+            .await
+            .unwrap();
+        assert_eq!(feito.levou, 1, "a marca de apagado sobe");
+        let feito = conta_nb
+            .sincronizar(&mut fontes(&nb, "notebook", &relay_nb))
+            .await
+            .unwrap();
+        assert!(feito.cloudflare);
+        assert_eq!(relay_nb.para_a_conta(), None);
+        let tela = relay_nb.estado();
+        assert!(!tela.configurado);
+        assert!(tela.aceito, "o aceite fica");
+        assert_eq!(tela.teto_gb, 321, "o teto fica");
+        assert!(!relay_nb.estado_da_nuvem().configurado);
+
+        // Sem mudança, nenhuma rodada leva nem traz nada.
+        for (conta, casa, relay, nome) in [
+            (&conta_pc, &pc, &relay_pc, "PC da sala"),
+            (&conta_nb, &nb, &relay_nb, "notebook"),
+        ] {
+            let feito = conta
+                .sincronizar(&mut fontes(casa, nome, relay))
+                .await
+                .unwrap();
+            assert_eq!((feito.trouxe, feito.levou), (0, 0), "{nome}: {feito:?}");
+            assert!(!feito.cloudflare);
+        }
+    }
+
+    #[tokio::test]
+    async fn so_trocar_a_chave_turn_leva_a_troca_e_o_app_do_sfu_fica() {
+        let servidor = Servidor::subir().await;
+        let (pc, conta_pc, nb, conta_nb) = dois_aparelhos(&servidor).await;
+        let (relay_pc, relay_nb) = (relay(&pc), relay(&nb));
+        configurado(&relay_pc);
+        conta_pc
+            .sincronizar(&mut fontes(&pc, "PC da sala", &relay_pc))
+            .await
+            .unwrap();
+        conta_nb
+            .sincronizar(&mut fontes(&nb, "notebook", &relay_nb))
+            .await
+            .unwrap();
+        // Só a chave TURN sai no notebook: o item muda (não é apagado).
+        relay_nb.esquecer_chave().unwrap();
+        conta_nb
+            .sincronizar(&mut fontes(&nb, "notebook", &relay_nb))
+            .await
+            .unwrap();
+        conta_pc
+            .sincronizar(&mut fontes(&pc, "PC da sala", &relay_pc))
+            .await
+            .unwrap();
+        let mut sem_turn = esperado(TOKEN_FALSO);
+        sem_turn.turn = None;
+        assert_eq!(relay_pc.para_a_conta(), Some(sem_turn));
+        assert!(!relay_pc.estado().configurado);
+        assert!(relay_pc.estado_da_nuvem().configurado);
+    }
+
+    #[tokio::test]
+    async fn quem_entra_com_outra_chave_fica_com_a_da_conta() {
+        let servidor = Servidor::subir().await;
+        let (pc, conta_pc, nb, conta_nb) = dois_aparelhos(&servidor).await;
+        let (relay_pc, relay_nb) = (relay(&pc), relay(&nb));
+        configurado(&relay_pc);
+        conta_pc
+            .sincronizar(&mut fontes(&pc, "PC da sala", &relay_pc))
+            .await
+            .unwrap();
+        // O notebook tinha uma chave só dele, de antes da conta.
+        relay_nb.configurar("idDoNotebook", TOKEN_NOVO).unwrap();
+        conta_nb
+            .sincronizar(&mut fontes(&nb, "notebook", &relay_nb))
+            .await
+            .unwrap();
+        assert_eq!(relay_nb.para_a_conta(), Some(esperado(TOKEN_FALSO)));
+    }
+
+    #[tokio::test]
+    async fn sem_o_relay_nas_fontes_o_item_da_conta_nao_e_tocado() {
+        let servidor = Servidor::subir().await;
+        let (pc, conta_pc, nb, conta_nb) = dois_aparelhos(&servidor).await;
+        let relay_pc = relay(&pc);
+        configurado(&relay_pc);
+        conta_pc
+            .sincronizar(&mut fontes(&pc, "PC da sala", &relay_pc))
+            .await
+            .unwrap();
+        // Um notebook cujo relay não abriu sincroniza sem ele: não aplica e
+        // não apaga o que não tem.
+        let feito = conta_nb
+            .sincronizar(&mut FontesDaLinha::nova(nb.caminho(), "notebook"))
+            .await
+            .unwrap();
+        assert!(!feito.cloudflare);
+        assert_eq!(feito.levou, 0);
+        assert!(!nb.arquivo("relay-cloudflare").exists());
+        // E o PC continua com ela depois de sincronizar de novo.
+        let feito = conta_pc
+            .sincronizar(&mut fontes(&pc, "PC da sala", &relay_pc))
+            .await
+            .unwrap();
+        assert_eq!((feito.trouxe, feito.levou), (0, 0));
+        assert_eq!(relay_pc.para_a_conta(), Some(esperado(TOKEN_FALSO)));
+    }
+
+    #[tokio::test]
+    async fn sair_da_conta_mantem_so_nesta_maquina_ou_apaga_daqui_sem_tocar_nas_outras() {
+        let servidor = Servidor::subir().await;
+        let (pc, conta_pc, nb, conta_nb) = dois_aparelhos(&servidor).await;
+        let (relay_pc, relay_nb) = (relay(&pc), relay(&nb));
+        configurado(&relay_pc);
+        conta_pc
+            .sincronizar(&mut fontes(&pc, "PC da sala", &relay_pc))
+            .await
+            .unwrap();
+        conta_nb
+            .sincronizar(&mut fontes(&nb, "notebook", &relay_nb))
+            .await
+            .unwrap();
+
+        // O notebook sai e escolhe «manter só nesta máquina»: fica com ela.
+        conta_nb.sair().await.unwrap();
+        assert_eq!(relay_nb.para_a_conta(), Some(esperado(TOKEN_FALSO)));
+
+        // Entra de novo, sai e escolhe «apagar daqui»: sai só do notebook.
+        conta_nb.entrar(EMAIL, SENHA).await.unwrap();
+        conta_nb
+            .sincronizar(&mut fontes(&nb, "notebook", &relay_nb))
+            .await
+            .unwrap();
+        conta_nb.sair().await.unwrap();
+        relay_nb.esquecer_chaves().unwrap();
+        assert_eq!(relay_nb.para_a_conta(), None);
+        let feito = conta_pc
+            .sincronizar(&mut fontes(&pc, "PC da sala", &relay_pc))
+            .await
+            .unwrap();
+        assert_eq!((feito.trouxe, feito.levou), (0, 0), "{feito:?}");
+        assert_eq!(relay_pc.para_a_conta(), Some(esperado(TOKEN_FALSO)));
+
+        // E, ao entrar de novo, o notebook a recebe da conta.
+        conta_nb.entrar(EMAIL, SENHA).await.unwrap();
+        conta_nb
+            .sincronizar(&mut fontes(&nb, "notebook", &relay_nb))
+            .await
+            .unwrap();
+        assert_eq!(relay_nb.para_a_conta(), Some(esperado(TOKEN_FALSO)));
+    }
+
+    /// Um intermediário entre o app e o serviço que grava cada byte que o app
+    /// manda (cabeçalhos e corpos), para inspecionar o que vai ao serviço.
+    struct Gravador {
+        url: String,
+        enviado: Arc<Mutex<Vec<u8>>>,
+    }
+
+    impl Gravador {
+        async fn na_frente_de(destino: &str) -> Self {
+            let destino = destino.trim_start_matches("http://").to_owned();
+            let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}", ouvinte.local_addr().unwrap());
+            let enviado: Arc<Mutex<Vec<u8>>> = Arc::default();
+            let gravado = Arc::clone(&enviado);
+            tokio::spawn(async move {
+                while let Ok((cliente, _)) = ouvinte.accept().await {
+                    let servico = tokio::net::TcpStream::connect(&destino).await.unwrap();
+                    let (mut cliente_le, mut cliente_escreve) = cliente.into_split();
+                    let (mut servico_le, mut servico_escreve) = servico.into_split();
+                    let gravado = Arc::clone(&gravado);
+                    tokio::spawn(async move {
+                        let mut pedaco = [0u8; 8192];
+                        while let Ok(n) = cliente_le.read(&mut pedaco).await {
+                            if n == 0 {
+                                break;
+                            }
+                            gravado.lock().unwrap().extend_from_slice(&pedaco[..n]);
+                            if servico_escreve.write_all(&pedaco[..n]).await.is_err() {
+                                break;
+                            }
+                        }
+                        let _ = servico_escreve.shutdown().await;
+                    });
+                    tokio::spawn(async move {
+                        let _ = tokio::io::copy(&mut servico_le, &mut cliente_escreve).await;
+                        let _ = cliente_escreve.shutdown().await;
+                    });
+                }
+            });
+            Self { url, enviado }
+        }
+
+        fn texto(&self) -> String {
+            String::from_utf8_lossy(&self.enviado.lock().unwrap()).into_owned()
+        }
+    }
+
+    /// As formas em que um segredo se reconheceria num pedido: em claro, em
+    /// base64 (as duas variantes) e em hexadecimal.
+    fn formas(segredo: &str) -> Vec<String> {
+        vec![
+            segredo.to_owned(),
+            base64::engine::general_purpose::STANDARD.encode(segredo),
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(segredo),
+            segredo.bytes().map(|b| format!("{b:02x}")).collect(),
+        ]
+    }
+
+    fn sem_segredo(onde: &str, texto: &str) {
+        let texto = texto.to_ascii_lowercase();
+        for segredo in [ID_FALSO, TOKEN_FALSO, APP_FALSO, SEGREDO_FALSO] {
+            for forma in formas(segredo) {
+                assert!(
+                    !texto.contains(&forma.to_ascii_lowercase()),
+                    "{onde}: um segredo foi em claro ({forma})"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn o_que_vai_ao_servico_e_o_que_ele_guarda_nunca_tem_a_chave_em_claro() {
+        let servidor = Servidor::subir().await;
+        let gravador = Gravador::na_frente_de(&servidor.url).await;
+        let pc = Casa::com_identidade(7);
+        let conta_pc = conta_criada(&servidor, &pc).await;
+        // O PC fala com o serviço pelo gravador.
+        let pelo_gravador = Conta::abrir(ConfigDaConta {
+            home: pc.caminho().to_path_buf(),
+            pasta_da_identidade: pc.caminho().to_path_buf(),
+            url: gravador.url.clone(),
+            aparelho: "PC da sala".to_owned(),
+            parametros: LEVE,
+        })
+        .unwrap();
+        drop(conta_pc);
+        pelo_gravador.entrar(EMAIL, SENHA).await.unwrap();
+        let relay_pc = relay(&pc);
+        configurado(&relay_pc);
+        let feito = pelo_gravador
+            .sincronizar(&mut fontes(&pc, "PC da sala", &relay_pc))
+            .await
+            .unwrap();
+        assert_eq!(feito.levou, 1);
+        relay_pc.configurar(ID_FALSO, TOKEN_NOVO).unwrap();
+        pelo_gravador
+            .sincronizar(&mut fontes(&pc, "PC da sala", &relay_pc))
+            .await
+            .unwrap();
+
+        // O que foi enviado: o POST das listas está lá, e nenhum segredo.
+        let enviado = gravador.texto();
+        assert!(
+            enviado.contains("POST /v1/listas"),
+            "o gravador não viu o envio"
+        );
+        assert!(
+            enviado.contains(EMAIL),
+            "o gravador vê os corpos em claro (o e-mail do entrar)"
+        );
+        sem_segredo("o que foi ao serviço", &enviado);
+        for forma in formas(TOKEN_NOVO) {
+            assert!(!enviado
+                .to_ascii_lowercase()
+                .contains(&forma.to_ascii_lowercase()));
+        }
+
+        // O que o serviço guardou (o banco inteiro, com o diário) e o que ele
+        // exporta da conta.
+        for entrada in std::fs::read_dir(servidor._pasta.path()).unwrap() {
+            let bytes = std::fs::read(entrada.unwrap().path()).unwrap();
+            sem_segredo("o banco do serviço", &String::from_utf8_lossy(&bytes));
+        }
+        sem_segredo(
+            "a exportação da conta",
+            &pelo_gravador.exportar().await.unwrap(),
+        );
+    }
+}

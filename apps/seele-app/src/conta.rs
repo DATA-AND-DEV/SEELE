@@ -19,6 +19,7 @@ use seele_ffi::conta::listas::{
 };
 use seele_ffi::conta::sincronia::{FontesDaLinha, Sincronizou};
 use seele_ffi::conta::{Conta, EstadoDaConta, ResumoDaTroca, TrocaPendente};
+use seele_ffi::relay_cloudflare::RelayCloudflare;
 
 /// A conta deste app, aberta uma vez e dividida entre os comandos.
 #[derive(Default)]
@@ -86,7 +87,11 @@ impl ContaDoApp {
     /// # Errors
     ///
     /// O código da falha.
-    pub(crate) async fn sincronizar(&self, config: &str) -> Result<Sincronizou, String> {
+    pub(crate) async fn sincronizar(
+        &self,
+        config: &str,
+        cloudflare: Option<Arc<RelayCloudflare>>,
+    ) -> Result<Sincronizou, String> {
         let _vez = self.sincronia.lock().await;
         let conta = self.conta(config)?;
         let aparelho = nome_do_aparelho();
@@ -97,6 +102,13 @@ impl ContaDoApp {
                 perfil_completo_daqui(config),
                 armazem(config).pasta_das_imagens(),
             );
+        // O Cloudflare da pessoa vai junto com a conta (desde a 2.0.6), pela
+        // instância única do relay: o que chega vale na hora para a tela e as
+        // ligações. Sem o relay (arquivo ilegível), o item da conta não é
+        // aplicado nem apagado.
+        if let Some(relay) = cloudflare {
+            fontes = fontes.com_cloudflare(relay);
+        }
         let feito = conta
             .sincronizar(&mut fontes)
             .await
@@ -116,6 +128,60 @@ impl ContaDoApp {
     }
 }
 
+/// O que fazer com o Cloudflare desta máquina ao sair da conta: a tela
+/// pergunta (`conta_sair`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CloudflareAoSair {
+    /// Fica só nesta máquina, como estava (o padrão).
+    Manter,
+    /// Sai daqui (a chave e o app); a conta e as outras máquinas ficam com ele.
+    Apagar,
+}
+
+impl CloudflareAoSair {
+    /// A escolha como a tela a manda: nada ou `"manter"`, ou `"apagar"`.
+    ///
+    /// # Errors
+    ///
+    /// `"formato"` com outra palavra.
+    pub(crate) fn da_tela(escolha: Option<&str>) -> Result<Self, String> {
+        match escolha {
+            None | Some("manter") => Ok(Self::Manter),
+            Some("apagar") => Ok(Self::Apagar),
+            Some(_) => Err("formato".to_owned()),
+        }
+    }
+}
+
+impl ContaDoApp {
+    /// **Sai da conta** neste aparelho e, se a pessoa escolheu, apaga o
+    /// Cloudflare daqui. Com a vez da sincronização: uma rodada no meio não
+    /// vê o Cloudflare sumir antes de a sessão acabar (veria uma marca de
+    /// apagado e a levaria às outras máquinas). Apagado depois de sair, ele
+    /// sai só daqui: a conta e as outras máquinas ficam com ele.
+    ///
+    /// # Errors
+    ///
+    /// O código da falha; `"disco"` se o Cloudflare não saiu daqui (a conta
+    /// já saiu).
+    pub(crate) async fn sair(
+        &self,
+        config: &str,
+        cloudflare: CloudflareAoSair,
+        relay: impl FnOnce() -> Result<Arc<RelayCloudflare>, String>,
+    ) -> Result<(), String> {
+        let _vez = self.sincronia.lock().await;
+        self.conta(config)?.sair().await.map_err(|e| codigo(&e))?;
+        if cloudflare == CloudflareAoSair::Apagar {
+            relay()?.esquecer_chaves().map_err(|erro| {
+                tracing::warn!(erro = %format!("{erro:#}"), "o Cloudflare não saiu desta máquina");
+                "disco".to_owned()
+            })?;
+        }
+        Ok(())
+    }
+}
+
 /// O evento que diz à tela que o perfil padrão mudou pela conta: ela o relê e
 /// o leva aos servidores que o seguem (`ui/perfil-padrao.js`).
 pub(crate) const EVENTO_DO_PERFIL_DA_CONTA: &str = "seele://perfil-padrao-da-conta";
@@ -127,6 +193,18 @@ pub(crate) const EVENTO_DO_PERFIL_DA_CONTA: &str = "seele://perfil-padrao-da-con
 /// disco e a lista à vista só os mostrava ao reabrir o app (relato do dono de
 /// 05/12, no Windows).
 pub(crate) const EVENTO_DOS_SERVIDORES_DA_CONTA: &str = "seele://servidores-da-conta";
+
+/// O evento que diz à tela que a configuração do Cloudflare desta máquina
+/// mudou pela conta (chegou, trocou ou foi apagada noutra máquina): ela relê
+/// o estado do relay e da nuvem (`ui/configuracoes.js`). Não leva nada.
+pub(crate) const EVENTO_DO_CLOUDFLARE_DA_CONTA: &str = "seele://cloudflare-da-conta";
+
+/// O relay da Cloudflare do app, se ele abre: o que a rodada da conta usa.
+fn relay_do_app(app: &tauri::AppHandle, config: &str) -> Option<Arc<RelayCloudflare>> {
+    use tauri::Manager as _;
+    app.try_state::<crate::rede::RelayDoApp>()
+        .and_then(|estado| estado.relay(Path::new(config)).ok())
+}
 
 /// Uma rodada de sincronização, e o que a casca faz quando o perfil chegou da
 /// conta: o retrato desta máquina sai da foto nova, e a tela fica sabendo. A
@@ -142,7 +220,14 @@ pub(crate) async fn sincronizar_e_avisar(
 ) -> Result<Sincronizou, String> {
     use tauri::Emitter as _;
     let config = crate::config_dir(app);
-    let feito = estado.sincronizar(&config).await?;
+    let feito = estado
+        .sincronizar(&config, relay_do_app(app, &config))
+        .await?;
+    if feito.cloudflare {
+        if let Err(erro) = app.emit(EVENTO_DO_CLOUDFLARE_DA_CONTA, ()) {
+            tracing::warn!(%erro, "a tela não soube do Cloudflare que chegou da conta");
+        }
+    }
     if feito.perfil_completo.is_some() || feito.perfil.is_some() {
         crate::retrato_do_perfil_padrao(app).await;
         if let Err(erro) = app.emit(EVENTO_DO_PERFIL_DA_CONTA, ()) {
@@ -155,9 +240,10 @@ pub(crate) async fn sincronizar_e_avisar(
     Ok(feito)
 }
 
-/// **Salvou o perfil padrão**: com a conta aberta, uma rodada em segundo
-/// plano leva o perfil inteiro (e as imagens novas) para a conta. Sem conta,
-/// nada (nem um pedido à rede).
+/// **Salvou o perfil padrão** (ou mudou o Cloudflare em CONFIGURAÇÕES ›
+/// REDE): com a conta aberta, uma rodada em segundo plano leva o perfil
+/// inteiro (e as imagens novas) e a configuração do Cloudflare para a conta.
+/// Sem conta, nada (nem um pedido à rede).
 pub(crate) fn sincronizar_depois_de_salvar(app: &tauri::AppHandle) {
     use tauri::Manager as _;
     let app = app.clone();
@@ -171,7 +257,7 @@ pub(crate) fn sincronizar_depois_de_salvar(app: &tauri::AppHandle) {
             return;
         }
         if let Err(falha) = sincronizar_e_avisar(&app, &estado).await {
-            tracing::info!(falha, "o perfil padrão salvo não foi para a conta agora");
+            tracing::info!(falha, "o que mudou aqui não foi para a conta agora");
         }
     });
 }
@@ -586,6 +672,65 @@ mod testes {
 
     const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
 
+    #[test]
+    fn a_escolha_do_cloudflare_ao_sair_vem_da_tela_e_o_padrao_e_manter() {
+        assert_eq!(
+            CloudflareAoSair::da_tela(None),
+            Ok(CloudflareAoSair::Manter)
+        );
+        assert_eq!(
+            CloudflareAoSair::da_tela(Some("manter")),
+            Ok(CloudflareAoSair::Manter)
+        );
+        assert_eq!(
+            CloudflareAoSair::da_tela(Some("apagar")),
+            Ok(CloudflareAoSair::Apagar)
+        );
+        assert_eq!(
+            CloudflareAoSair::da_tela(Some("Apagar")),
+            Err("formato".to_owned())
+        );
+    }
+
+    /// **Sair da conta** mantém o Cloudflare só nesta máquina, ou o apaga
+    /// daqui, como a pessoa escolheu (sem sessão aberta, nada vai à rede). As
+    /// credenciais são falsas.
+    #[test]
+    fn sair_mantem_ou_apaga_o_cloudflare_desta_maquina() {
+        let dir = pasta_de_config("sair-cloudflare");
+        let config = dir.to_str().unwrap();
+        let relay = Arc::new(RelayCloudflare::abrir(dir.join(crate::rede::ARQUIVO)).unwrap());
+        relay.configurar("idfalso0123", "tokenFalso-0123").unwrap();
+        relay
+            .configurar_sfu("appfalso0123", "segredoFalso-0123")
+            .unwrap();
+        relay.aceitar(true).unwrap();
+        let estado = ContaDoApp::default();
+        tauri::async_runtime::block_on(async {
+            estado
+                .sair(config, CloudflareAoSair::Manter, || {
+                    panic!("manter não abre o relay")
+                })
+                .await
+                .unwrap();
+            assert!(relay.para_a_conta().is_some(), "manter apagou");
+            estado
+                .sair(config, CloudflareAoSair::Apagar, || Ok(Arc::clone(&relay)))
+                .await
+                .unwrap();
+        });
+        assert_eq!(relay.para_a_conta(), None, "apagar não apagou");
+        assert!(relay.estado().aceito, "o aceite fica");
+        assert_eq!(
+            RelayCloudflare::abrir(dir.join(crate::rede::ARQUIVO))
+                .unwrap()
+                .para_a_conta(),
+            None,
+            "o arquivo ficou com a chave"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// **Um padrão nunca salvo não sobe**: num aparelho novo, o perfil da
     /// conta chega e não é coberto por um vazio.
     #[test]
@@ -774,7 +919,7 @@ mod testes {
                 entrou,
                 seele_ffi::conta::Entrou::MesmaPessoa { .. }
             ));
-            let subiu = maquina_a.sincronizar(&a).await.unwrap();
+            let subiu = maquina_a.sincronizar(&a, None).await.unwrap();
             assert_eq!(subiu.perfil_falhou, None);
 
             // B já tem a identidade dela (a do primeiro uso): entrar pede a
@@ -787,13 +932,13 @@ mod testes {
                     assert!(conta_b.confirmar_troca(troca).unwrap().entrou);
                 }
             }
-            let chegou = maquina_b.sincronizar(&b).await.unwrap();
+            let chegou = maquina_b.sincronizar(&b, None).await.unwrap();
             assert!(
                 chegou.perfil_completo.is_some(),
                 "o perfil inteiro não chegou à B"
             );
             // Uma segunda rodada de cada lado não muda nada.
-            let de_novo = maquina_a.sincronizar(&a).await.unwrap();
+            let de_novo = maquina_a.sincronizar(&a, None).await.unwrap();
             assert!(
                 de_novo.perfil_completo.is_none(),
                 "a A recebeu de volta o que mandou"

@@ -244,6 +244,69 @@ fn juntar_abre_as_listas_e_mostra_servidores_e_amigos() {
     assert_eq!(lista.versao(), 2);
 }
 
+/// **O Cloudflare da pessoa não entra na página** (desde a 2.0.6): o item vem
+/// do serviço junto com os outros, e o `listas_juntar` o deixa de fora sem
+/// abrir: nem a lista que volta ao JavaScript, nem a vista, nem os ids que
+/// mudaram falam dele, e o resto chega como sempre. E a página não o grava.
+/// As credenciais são falsas.
+#[test]
+fn o_cloudflare_da_conta_nao_chega_a_pagina_nem_e_gravado_por_ela() {
+    use seele_conta::listas::{ChaveDoCloudflare, Cloudflare};
+    let identidade = [7u8; 32];
+    let segredo = "tokenFalsoQueONavegadorNuncaVe_0123456789abcdef";
+    let cloudflare = Conteudo::Cloudflare(Cloudflare {
+        turn: Some(ChaveDoCloudflare {
+            id: "idturnfalsoparaapagina".to_owned(),
+            segredo: segredo.to_owned(),
+        }),
+        sfu: None,
+        aceite_relay: Some(1),
+        aceite_nuvem: None,
+        teto_gb: Some(10),
+    });
+    let id_da_cloudflare = ChaveDasListas::da_identidade(&identidade).id_da_cloudflare();
+    let resposta = RespostaListas {
+        itens: vec![
+            item_remoto(&identidade, cloudflare, 1),
+            item_remoto(&identidade, amigo("ana-1234", "Ana"), 2),
+        ],
+        versao: 2,
+    };
+    let saida = chamar(json!({
+        "acao": "listas_juntar",
+        "identidade": b64(&identidade),
+        "lista": null,
+        "resposta": resposta,
+    }));
+    assert!(saida.get("erro").is_none(), "{saida}");
+    let texto = saida.to_string();
+    assert!(
+        !texto.contains(segredo),
+        "o segredo chegou à página: {texto}"
+    );
+    assert!(!texto.contains("idturnfalso"), "{texto}");
+    assert!(
+        !texto.contains(&id_da_cloudflare),
+        "o item nem aparece: {texto}"
+    );
+    assert!(!texto.contains("cloudflare"), "{texto}");
+    assert_eq!(saida["mudaram"].as_array().unwrap().len(), 1);
+    assert_eq!(saida["ilegiveis"], json!([]));
+    assert_eq!(saida["amigos"][0]["codigo"], "ana-1234");
+    let lista: Lista = serde_json::from_value(saida["lista"].clone()).unwrap();
+    assert_eq!(lista.versao(), 2, "a versão anda, para não pedir de novo");
+
+    let mudou = chamar(json!({
+        "acao": "listas_mudar",
+        "identidade": b64(&identidade),
+        "lista": null,
+        "conteudo": { "tipo": "cloudflare", "turn": { "id": "x", "segredo": "y" } },
+        "agora_ms": 1,
+        "aparelho": "navegador",
+    }));
+    assert_eq!(mudou["erro"], "formato", "{mudou}");
+}
+
 #[test]
 fn juntar_com_a_chave_de_outra_identidade_nao_le_nada() {
     let resposta = RespostaListas {

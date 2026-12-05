@@ -928,6 +928,7 @@ impl Conta {
             perfil,
             perfil_completo,
             perfil_falhou,
+            cloudflare: fontes.cloudflare_mudou(),
         })
     }
 
