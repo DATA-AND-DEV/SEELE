@@ -448,7 +448,7 @@ function linhaDoServidor(conhecido, aberta = null) {
   // Da VPS ou da conta, e não deste aparelho: no navegador, entra pela porta
   // da aba CONTA (`abrirOServidorDaConta`), e não pela chave guardada.
   if (conhecido.daVps) botao.dataset.daVps = "";
-  if (conhecido.caminhoDaConta) botao.dataset.caminhoDaConta = conhecido.caminhoDaConta;
+  if (conhecido.chaveDaConta) botao.dataset.chaveDaConta = conhecido.chaveDaConta;
 
   const nome = conhecido.nome || conhecido.alvo;
   // **O ladrilho traz a imagem do servidor quando há uma.**
@@ -749,9 +749,12 @@ async function cliqueNaListaDeServidores(evento, doDialogo) {
   }
   // No navegador, um servidor da conta ou da VPS que esta página ainda não
   // conhece não tem chave guardada: entra pelo link, como na aba CONTA.
-  const daConta = linha.dataset.caminhoDaConta || ("daVps" in linha.dataset ? linha.dataset.alvo : "");
-  if (PONTE_NO_LUGAR_DO_TAURI && daConta && typeof abrirOServidorDaConta === "function") {
-    abrirOServidorDaConta(daConta);
+  if (PONTE_NO_LUGAR_DO_TAURI && linha.dataset.chaveDaConta && typeof abrirOServidorDaContaPelaChave === "function") {
+    abrirOServidorDaContaPelaChave(linha.dataset.chaveDaConta);
+    return;
+  }
+  if (PONTE_NO_LUGAR_DO_TAURI && "daVps" in linha.dataset && typeof abrirOServidorDaConta === "function") {
+    abrirOServidorDaConta(linha.dataset.alvo);
     return;
   }
   irParaOServidor(linha.dataset.alvo, linha.dataset.apelido, null, linha.dataset.nome);

@@ -3925,7 +3925,8 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   // **E os da conta aberta na página** (relato do dono de 05/12: entrar na
   // conta traz os servidores para a tela inicial, no app e no navegador): os
   // que a página ainda não conhece (pelo endereço ou pela impressão), sem
-  // «Remover» e entrando pela porta da aba CONTA (`caminhoDaConta`).
+  // «Remover» e entrando pela porta da aba CONTA (`chaveDaConta`, a chave
+  // natural do item: o convite fica na conta da página e não vem ao cartão).
   conhecidos: async () => {
     let daqui = [];
     try {
@@ -3950,12 +3951,11 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
     const enderecos = new Set(daqui.map((c) => c.alvo));
     const impressoes = new Set(daqui.map((c) => c.impressao).filter(Boolean));
     for (const servidor of daConta) {
-      const caminho = servidor.convite || servidor.endereco;
       if (enderecos.has(servidor.endereco) || impressoes.has(servidor.chave)) continue;
       enderecos.add(servidor.endereco);
-      const codigo = typeof servidor.endereco === "string" && servidor.endereco.startsWith("#") ? servidor.endereco.slice(1) : null;
+      const codigo = servidor.endereco.startsWith("#") ? servidor.endereco.slice(1) : null;
       daqui.push({
-        alvo: servidor.endereco || caminho,
+        alvo: servidor.endereco,
         apelido: "",
         voice_room: null,
         visto_em: 0,
@@ -3966,7 +3966,7 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
         caminho_bps: null,
         ...(codigo ? { codigo } : {}),
         daConta: true,
-        caminhoDaConta: caminho,
+        chaveDaConta: servidor.chave,
       });
     }
     return daqui;

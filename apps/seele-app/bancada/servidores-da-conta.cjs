@@ -234,6 +234,7 @@ if (require.main === module) (async () => {
           estado: "dentro", email: "dono@exemplo.com", publica: null, lembrada: false, amigos: [],
           servidores: [
             { chave: "ab".repeat(32), nome: "Eszuiz0boys", endereco: `#${esquizo}`, convite: null, icone: null, hospedado_em: null },
+            { chave: "cd".repeat(32), nome: "Teste", endereco: "216.238.100.11:9001", convite: "seele://7JYFP-0GJV9-SRZ2E-1AVFY?t=SEGREDO-DE-MENTIRA", icone: null, hospedado_em: null },
             { chave: "hospedado/c1/mesa", nome: "El Serve Dor", endereco: null, convite: null, icone: null, hospedado_em: "MacBook" },
           ],
         }),
@@ -247,14 +248,17 @@ if (require.main === module) (async () => {
       // A conta da página sincronizou (`conta-web.js`, `avisar`).
       document.dispatchEvent(new CustomEvent("seele:conta-web"));
     }, { esquizo: CODIGO_ESQUIZO, saguadins: CODIGO_SAGUADINS });
-    await esperarCartoes(web, 2, "no navegador, a conta aberta não trouxe os servidores para a tela inicial");
+    await esperarCartoes(web, 3, "no navegador, a conta aberta não trouxe os servidores para a tela inicial");
     const daWeb = await cartoes(web);
-    assert.deepEqual(daWeb.map((c) => c.alvo), [`#${CODIGO_ESQUIZO}`, `#${CODIGO_SAGUADINS}`],
-      "no navegador: o da conta (sem o hospedado) e o da VPS que faltava, sem repetir o código");
-    assert.deepEqual(daWeb.map((c) => c.remover), [false, false], "no navegador, cartão da conta ou da VPS não tem «Remover»");
+    assert.deepEqual(daWeb.map((c) => c.alvo), [`#${CODIGO_ESQUIZO}`, "216.238.100.11:9001", `#${CODIGO_SAGUADINS}`],
+      "no navegador: os da conta (sem o hospedado) e o da VPS que faltava, sem repetir o código");
+    assert.match(daWeb[0].nome, /Eszuiz0boys/, "o da conta vem antes do da VPS de mesmo código");
+    assert.deepEqual(daWeb.map((c) => c.remover), [false, false, false], "no navegador, cartão da conta ou da VPS não tem «Remover»");
     await web.click(`#boot-servidores-lista button[data-alvo="#${CODIGO_SAGUADINS}"]`);
-    await web.click(`#boot-servidores-lista button[data-alvo="#${CODIGO_ESQUIZO}"]`);
-    assert.deepEqual(await web.evaluate(() => window.abertosPelaConta), [`#${CODIGO_SAGUADINS}`, `#${CODIGO_ESQUIZO}`],
+    await web.click(`#boot-servidores-lista button[data-alvo="216.238.100.11:9001"]`);
+    assert.equal(await web.evaluate(() => document.documentElement.outerHTML.includes("SEGREDO-DE-MENTIRA")), false,
+      "o convite da conta foi parar no DOM do cartão");
+    assert.deepEqual(await web.evaluate(() => window.abertosPelaConta), [`#${CODIGO_SAGUADINS}`, "seele://7JYFP-0GJV9-SRZ2E-1AVFY?t=SEGREDO-DE-MENTIRA"],
       "no navegador, o cartão da conta não entra pela porta da aba CONTA");
     assert.deepEqual(errosWeb, [], `o console da página no navegador: ${errosWeb.join(" | ")}`);
     if (capturas) await web.screenshot({ path: path.join(capturas, "inicial-no-navegador.png") });

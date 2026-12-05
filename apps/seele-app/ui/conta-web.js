@@ -657,14 +657,25 @@ async function abrirOServidorDaConta(caminho) {
 
 /**
  * **Os servidores da conta aberta** que a tela inicial da página mostra ao lado
- * dos dela (`conhecidos` da `ponte-web.js`): os que têm por onde entrar, e não
- * os hospedados num aparelho (o banco não sai de lá). `[]` sem conta.
+ * dos dela (`conhecidos` da `ponte-web.js`): os que têm endereço, e não os
+ * hospedados num aparelho (o banco não sai de lá). `[]` sem conta.
  */
 function servidoresDaContaNaPagina() {
   if (!PONTE_NO_LUGAR_DO_TAURI || !contaDaPaginaAtual) return [];
   const lido = contaDaPaginaAtual.ler();
   if (lido.estado !== "dentro") return [];
-  return lido.servidores.filter((servidor) => !servidor.hospedado_em && (servidor.convite || servidor.endereco));
+  return lido.servidores.filter((servidor) => !servidor.hospedado_em && typeof servidor.endereco === "string" && servidor.endereco);
+}
+
+/**
+ * O clique num cartão da conta na tela inicial: o cartão leva só a chave do
+ * item, e o convite (um segredo) sai daqui, da conta aberta, direto para a
+ * identidade, como no ENTRAR da aba CONTA.
+ */
+function abrirOServidorDaContaPelaChave(chave) {
+  const servidor = servidoresDaContaNaPagina().find((s) => s.chave === chave);
+  if (servidor) return abrirOServidorDaConta(servidor.convite || servidor.endereco);
+  return undefined;
 }
 
 function itemDoAmigoDaConta(amigo) {
