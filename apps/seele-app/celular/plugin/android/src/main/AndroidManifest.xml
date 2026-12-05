@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  O que a chamada pede ao Android. Entra no app pela fusão de manifestos do
+  Gradle; o app gerado (`gen/android`) não precisa repetir nada.
+
+  - RECORD_AUDIO: o microfone. Pedido em tempo de uso, com a folha que explica.
+  - FOREGROUND_SERVICE_MICROPHONE: desde o Android 14, a única forma de seguir
+    capturando com o app fora da frente é um serviço em primeiro plano deste tipo.
+  - FOREGROUND_SERVICE_MEDIA_PLAYBACK: o mesmo serviço também toca a voz dos outros.
+  - POST_NOTIFICATIONS: o aviso fixo da chamada (Android 13+). Sem ela o serviço
+    sobe igual, só a notificação não aparece na gaveta.
+  - WAKE_LOCK: a CPU e o Wi-Fi acordados com a tela apagada, só durante a chamada.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <application>
+        <service
+            android:name="tech.datadev.seele.celular.ChamadaService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|mediaPlayback" />
+    </application>
+</manifest>

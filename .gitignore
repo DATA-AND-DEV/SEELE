@@ -69,3 +69,10 @@ CLAUDE.md
 
 # O que as bancadas escrevem ao rodar (capturas de tela), que não é fonte.
 docs/evidencias/
+
+# O casco do celular: o que o `tauri-plugin` copia para dentro do plugin a cada
+# build (a API do Tauri para Kotlin e Swift) e o que o Gradle e o Xcode geram.
+/apps/seele-app/celular/plugin/.tauri/
+/apps/seele-app/celular/plugin/android/.tauri/
+/apps/seele-app/celular/plugin/android/build/
+/apps/seele-app/celular/plugin/ios/.build/

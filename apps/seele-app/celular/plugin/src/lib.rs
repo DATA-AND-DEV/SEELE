@@ -1,0 +1,232 @@
+//! **A ponte do SEELE com o sistema do celular.**
+//!
+//! A voz do SEELE é toda do Rust (`seele-ffi`, áudio pelo `cpal`: AAudio no
+//! Android, CoreAudio no iOS) e não depende da página: é isso que a deixa viva
+//! com o app no fundo, coisa que a aba do navegador do celular não consegue. O
+//! que falta ao Rust é o que só o sistema dá, e é isto que mora aqui:
+//!
+//! - **Android**: o serviço em primeiro plano do tipo `microphone` (com
+//!   `mediaPlayback`), que é a única forma de o Android 14+ deixar um app
+//!   capturar o microfone sem estar na frente; a notificação fixa dele, com
+//!   «Desligar microfone» e «Sair da chamada»; o foco de áudio que se abaixa em
+//!   vez de largar; e o aviso de quando o sistema silencia a captura (uma
+//!   ligação, outro app com prioridade).
+//! - **iOS**: a `AVAudioSession` em `playAndRecord` + `voiceChat`, misturando
+//!   com o som dos outros apps (o jogo continua tocando junto), e a volta
+//!   depois de uma interrupção (ligação, Siri).
+//!
+//! Sem comando que a página chame: quem fala com o plugin é o Rust do app
+//! (`src/celular.rs`), pelos métodos de [`Celular`]. No computador o plugin
+//! existe e não faz nada, para o workspace compilar igual nos três sistemas.
+
+// Nos testes o `unwrap` é o relatório da falha, como no resto do workspace.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+use serde::{Deserialize, Serialize};
+use tauri::{
+    plugin::{Builder, TauriPlugin},
+    Runtime,
+};
+
+/// O que a notificação da chamada mostra (Android) e o que a sessão de áudio
+/// precisa saber (iOS).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Chamada {
+    /// «Na chamada · <sala>».
+    pub titulo: String,
+    /// O nome do servidor.
+    pub texto: String,
+    /// Se o microfone está desligado: troca o rótulo do botão.
+    pub mudo: bool,
+}
+
+/// O estado de uma permissão, nos três valores que a interface usa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Permissao {
+    /// Pode usar.
+    Concedida,
+    /// A pessoa disse não (no Android, «não perguntar de novo» também).
+    Negada,
+    /// Ainda não perguntado, ou pode perguntar de novo.
+    Perguntar,
+}
+
+impl Permissao {
+    /// Do estado que o Tauri devolve (`granted`, `denied`, `prompt`,
+    /// `prompt-with-rationale`) para o da interface.
+    #[must_use]
+    pub fn do_sistema(estado: &str) -> Self {
+        match estado {
+            "granted" => Self::Concedida,
+            "denied" => Self::Negada,
+            _ => Self::Perguntar,
+        }
+    }
+}
+
+/// As duas permissões da voz.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Permissoes {
+    /// O microfone.
+    pub microfone: Permissao,
+    /// O aviso fixo da chamada (só pedido no Android 13+; no resto, `Concedida`).
+    pub notificacoes: Permissao,
+}
+
+/// O que vem do sistema para o Rust.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "tipo", rename_all = "kebab-case")]
+pub enum Aviso {
+    /// Um botão da notificação (ou do controle da tela bloqueada).
+    Acao {
+        /// `mudo` ou `sair`.
+        acao: String,
+    },
+    /// O sistema cortou ou devolveu o microfone.
+    Microfone {
+        /// `cortado` ou `devolvido`.
+        estado: String,
+        /// `ligacao`, `outro-app`, `sistema` ou `desconhecido`.
+        motivo: String,
+    },
+    /// O app foi para o fundo, ou voltou para a frente.
+    Vista {
+        /// `frente` ou `fundo`.
+        estado: String,
+    },
+}
+
+// Público para o símbolo do método nativo sair na biblioteca do app (o Java o
+// procura pelo nome); ninguém o chama pelo Rust.
+#[cfg(target_os = "android")]
+#[doc(hidden)]
+pub mod jni_inicio;
+#[cfg(mobile)]
+mod movel;
+#[cfg(mobile)]
+pub use movel::Celular;
+
+/// No computador não há sistema a quem pedir nada: tudo responde «pronto».
+#[cfg(desktop)]
+pub struct Celular<R: Runtime>(std::marker::PhantomData<fn() -> R>);
+
+#[cfg(desktop)]
+impl<R: Runtime> Celular<R> {
+    /// Nada a ligar.
+    ///
+    /// # Errors
+    ///
+    /// Nunca.
+    pub fn entrar_na_chamada(&self, _chamada: &Chamada) -> Result<(), String> {
+        Ok(())
+    }
+    /// Nada a desligar.
+    ///
+    /// # Errors
+    ///
+    /// Nunca.
+    pub fn sair_da_chamada(&self) -> Result<(), String> {
+        Ok(())
+    }
+    /// Tudo concedido.
+    ///
+    /// # Errors
+    ///
+    /// Nunca.
+    pub fn permissoes(&self) -> Result<Permissoes, String> {
+        Ok(Permissoes {
+            microfone: Permissao::Concedida,
+            notificacoes: Permissao::Concedida,
+        })
+    }
+    /// O mesmo de [`Self::permissoes`].
+    ///
+    /// # Errors
+    ///
+    /// Nunca.
+    pub async fn pedir_permissoes(&self, _quais: &[String]) -> Result<Permissoes, String> {
+        self.permissoes()
+    }
+    /// Nada a abrir.
+    ///
+    /// # Errors
+    ///
+    /// Nunca.
+    pub fn abrir_ajustes(&self) -> Result<(), String> {
+        Ok(())
+    }
+    /// Ninguém avisa nada.
+    pub fn ouvir(&self, _ouvinte: impl Fn(Aviso) + Send + Sync + 'static) {}
+}
+
+/// O plugin. O app o registra e depois usa `app.state::<Celular<R>>()`.
+#[must_use]
+pub fn init<R: Runtime>() -> TauriPlugin<R> {
+    Builder::new("seele-celular")
+        .setup(|app, api| {
+            use tauri::Manager as _;
+            #[cfg(mobile)]
+            app.manage(movel::registrar(api)?);
+            #[cfg(desktop)]
+            {
+                let _ = api;
+                app.manage(Celular::<R>(std::marker::PhantomData));
+            }
+            Ok(())
+        })
+        .build()
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn o_estado_do_sistema_vira_o_da_interface() {
+        assert_eq!(Permissao::do_sistema("granted"), Permissao::Concedida);
+        assert_eq!(Permissao::do_sistema("denied"), Permissao::Negada);
+        assert_eq!(Permissao::do_sistema("prompt"), Permissao::Perguntar);
+        assert_eq!(
+            Permissao::do_sistema("prompt-with-rationale"),
+            Permissao::Perguntar
+        );
+    }
+
+    #[test]
+    fn os_avisos_do_sistema_chegam_pelo_tipo() {
+        let acao: Aviso = serde_json::from_str(r#"{"tipo":"acao","acao":"mudo"}"#).unwrap();
+        assert_eq!(
+            acao,
+            Aviso::Acao {
+                acao: "mudo".into()
+            }
+        );
+        let mic: Aviso =
+            serde_json::from_str(r#"{"tipo":"microfone","estado":"cortado","motivo":"ligacao"}"#)
+                .unwrap();
+        assert!(matches!(mic, Aviso::Microfone { .. }));
+        let vista: Aviso = serde_json::from_str(r#"{"tipo":"vista","estado":"fundo"}"#).unwrap();
+        assert_eq!(
+            vista,
+            Aviso::Vista {
+                estado: "fundo".into()
+            }
+        );
+    }
+
+    #[test]
+    fn a_chamada_vai_em_camel_case() {
+        let texto = serde_json::to_string(&Chamada {
+            titulo: "Na chamada · Geral".into(),
+            texto: "Casa".into(),
+            mudo: true,
+        })
+        .unwrap();
+        assert_eq!(
+            texto,
+            r#"{"titulo":"Na chamada · Geral","texto":"Casa","mudo":true}"#
+        );
+    }
+}

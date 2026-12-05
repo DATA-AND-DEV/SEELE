@@ -1,0 +1,47 @@
+[package]
+name = "tauri-plugin-seele-celular"
+description = "A ponte do SEELE com o sistema do celular: o serviço da chamada no Android e a sessão de áudio no iOS."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+# O `tauri-plugin` lê este nome para achar o pacote Swift e a biblioteca
+# Android; o `links` é o que ele usa para passar os caminhos ao app.
+links = "tauri-plugin-seele-celular"
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.151"
+tracing = "0.1.44"
+
+# **A máquina Java para o Rust** (`src/jni_inicio.rs`): o `cpal` a acha pelo
+# `ndk-context`, e o `reqwest` confere certificados pelo
+# `rustls-platform-verifier`, que precisa dela. Os três já estão na árvore do
+# Android (pelo `cpal` e pelo `reqwest`): zero crate novo.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.22", default-features = false }
+ndk-context = "0.1"
+rustls-platform-verifier = { version = "0.7", default-features = false }
+
+[build-dependencies]
+tauri-plugin = { version = "2.5", features = ["build"] }
+
+# **A folha do workspace, com uma troca**: `unsafe_code = "deny"` no lugar do
+# `forbid`, para o `allow` de um arquivo só (`src/jni_inicio.rs`: o método
+# nativo que o Kotlin chama e os ponteiros que o `ndk-context` pede), como o
+# `seele-video` faz com o VideoToolbox (ADR 0041). Em qualquer outro arquivo
+# deste crate o compilador continua recusando. O resto é copiado do workspace
+# de propósito: `[lints]` é tudo ou nada.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+indexing_slicing = "warn"

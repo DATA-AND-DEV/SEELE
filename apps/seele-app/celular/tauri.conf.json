@@ -1,0 +1,52 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "SEELE",
+  "version": "2.0.5",
+  "identifier": "tech.datadev.seele",
+  "build": {
+    "frontendDist": "../ui",
+    "beforeBuildCommand": "cargo xtask wasm-nativo",
+    "beforeDevCommand": "cargo xtask wasm-nativo"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "SEELE",
+        "create": false,
+        "theme": "Dark"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://rendzvous.seele.sh; worker-src blob:"
+    },
+    "withGlobalTauri": true
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "../icons/32x32.png",
+      "../icons/128x128.png",
+      "../icons/128x128@2x.png",
+      "../icons/icon.icns",
+      "../icons/icon.png"
+    ],
+    "category": "SocialNetworking",
+    "shortDescription": "Voz e texto auto-hospedados",
+    "longDescription": "SEELE no celular: conversa por voz e texto num servidor que você mesmo hospeda, com a voz seguindo enquanto você joga.",
+    "android": {
+      "minSdkVersion": 26
+    },
+    "iOS": {
+      "minimumSystemVersion": "15.0"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/DATA-AND-DEV/SEELE-RELEASES/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZDOTdGMTgyRjBCMTY3OTcKUldTWFo3SHdndkdYL0tSdHhYelQwK2srWVVSc2xoZVRKb2F3b3R2Y0tWWFdIelE3L3hkZDBSbHMK"
+    }
+  }
+}

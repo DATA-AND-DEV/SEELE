@@ -20,12 +20,17 @@ members = [
     "crates/seele-conta",
     "crates/seele-motor-web",
     "apps/seele-app",
+    "apps/seele-app/celular",
+    "apps/seele-app/celular/plugin",
     "apps/seele-instalador",
     "crates/seele-conformance",
     "crates/seele-contas",
     "crates/seele-frota",
     "xtask",
 ]
+# A cópia do `swift-rs` que o casco do celular usa (`[patch.crates-io]` no fim
+# deste arquivo) não é membro: é a dependência do Tauri, com uma linha a mais.
+exclude = ["apps/seele-app/celular/vendor/swift-rs"]
 
 # Every crate specs/01-arquitetura.md names now exists. Each arrived with the
 # first code that belonged to it, never before (risk R10): `seele-server` with
@@ -109,3 +114,11 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.str0m]
 opt-level = 3
+
+# **O `swift-rs` com o build nativo do SwiftPM** (só o iOS o usa: é o que o
+# Tauri chama para compilar a parte Swift dele e dos plugins). A 1.0.7 de
+# crates.io, com uma linha a mais; o motivo e quando tirar em
+# `apps/seele-app/celular/vendor/LEIA-ME.md`.
+[patch.crates-io]
+swift-rs = { path = "apps/seele-app/celular/vendor/swift-rs" }
+
