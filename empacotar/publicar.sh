@@ -1418,7 +1418,9 @@ todas_as_bancadas_de_navegador() {
     cargo build --quiet --package seele-contas ||
         BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS seele-contas"
     uma_bancada node apps/seele-app/bancada/conta-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_conta.wasm target/debug/seele-contas
-    uma_bancada node apps/seele-app/bancada/conta-traz-tudo.cjs target/debug/seele-contas
+    cargo build --quiet --package seele-encontro ||
+        BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS seele-encontro"
+    uma_bancada node apps/seele-app/bancada/conta-traz-tudo.cjs target/debug/seele-contas target/debug/seele-encontro
     uma_bancada node apps/seele-app/bancada/recorte-do-perfil.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     uma_bancada node apps/seele-app/bancada/recorte-da-imagem-do-servidor.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     # O servidor de verdade da bancada da sessão pelo navegador (Tarefa 2.6 da F4).

@@ -89,6 +89,12 @@
   border-left-color: var(--seele-laranja-nerv);
 }
 
+/* No navegador, a recepção pelo código parada (sem o ponto de encontro) não é
+   erro: o quadro fica neutro enquanto a página tenta de novo sozinha. */
+.boot-codigo[data-recebe="espera"] {
+  border-left-color: var(--seele-linha);
+}
+
 .boot-codigo .nota {
   margin: 0;
 }

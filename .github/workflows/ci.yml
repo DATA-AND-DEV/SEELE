@@ -1038,10 +1038,14 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 5
       # Logou pelo navegador, traz tudo: perfil, servidores e amigos, contra o
-      # `seele-contas` de verdade (2.0.7).
-      - run: node apps/seele-app/bancada/conta-traz-tudo.cjs target/debug/seele-contas
+      # `seele-contas` de verdade (2.0.7). E o SEU CÓDIGO da página sem o ponto
+      # de encontro e com ele de volta, contra um `seele-encontro` de verdade:
+      # uma das voltas espera o relógio de 60 s, por isso o prazo de 10 min.
+      - run: cargo build --quiet --package seele-encontro
         if: ${{ !cancelled() }}
-        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/conta-traz-tudo.cjs target/debug/seele-contas target/debug/seele-encontro
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
       # O passo de recorte da foto e da capa do perfil (1.0.1), com o mesmo
       # `.wasm`: a página inteira, com a ponte, escolhe uma imagem gerada na
       # hora, recorta, e confere pelos pixels do que o perfil padrão guardou

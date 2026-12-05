@@ -6,8 +6,8 @@
 //     cargo build --release -p seele-web --target wasm32-unknown-unknown --features prova,conta
 //     cp target/wasm32-unknown-unknown/release/seele_web{,_conta}.wasm
 //     cargo build --release -p seele-web --target wasm32-unknown-unknown --features prova
-//     cargo build -p seele-contas
-//     PLAYWRIGHT=… node apps/seele-app/bancada/conta-traz-tudo.cjs [target/debug/seele-contas]
+//     cargo build -p seele-contas -p seele-encontro
+//     PLAYWRIGHT=… node apps/seele-app/bancada/conta-traz-tudo.cjs [target/debug/seele-contas] [target/debug/seele-encontro]
 //
 // (o mesmo que o `cargo xtask web` faz com os dois `.wasm`).
 //
@@ -46,7 +46,8 @@ const raiz = path.resolve(__dirname, "../../..");
 const ui = path.join(raiz, "apps/seele-app/ui");
 const pastaDosWasm = path.join(raiz, "target/wasm32-unknown-unknown/release");
 const binarioDoServico = path.resolve(process.argv[2] ?? path.join(raiz, "target/debug/seele-contas"));
-for (const arquivo of [binarioDoServico, path.join(pastaDosWasm, "seele_web.wasm"), path.join(pastaDosWasm, "seele_web_conta.wasm")]) {
+const binarioDoEncontro = path.resolve(process.argv[3] ?? path.join(raiz, "target/debug/seele-encontro"));
+for (const arquivo of [binarioDoServico, binarioDoEncontro, path.join(pastaDosWasm, "seele_web.wasm"), path.join(pastaDosWasm, "seele_web_conta.wasm")]) {
   if (!fs.existsSync(arquivo)) {
     console.error(`conta-traz-tudo: falta ${arquivo} (veja o cabeçalho deste arquivo)`);
     process.exit(2);
@@ -122,6 +123,42 @@ function servirAPagina() {
     origem: `http://127.0.0.1:${servidor.address().port}`,
     servico: (url) => { urlDoServico = url; },
   })));
+}
+
+// ------------------------------------------------- o ponto de encontro
+
+// **O SEU CÓDIGO no navegador** (2.0.7, pedido do coordenador). A página
+// recebe ligações pelo código pelo ponto de encontro (ADR 0068): registra um
+// convite em `https://<PONTO_PADRAO>/chamada/1` (`seele-web/src/chamada.rs`).
+// A bancada desvia esse endereço, pela rota do Playwright, para um
+// `seele-encontro` de verdade nesta máquina, aberto ou fechado conforme o
+// caso: sem ele, o quadro diz uma frase neutra, sem o laranja de erro, com
+// «Tentar receber de novo»; com ele de volta, a página volta a receber
+// sozinha, sem ninguém tocar no botão.
+const ORIGEM_DO_PONTO = "https://rendzvous.seele.sh";
+const FRASE_SEM_PONTO = "Agora ninguém consegue ligar para você pelo código nesta página. Seus amigos continuam falando com você pelos servidores.";
+const FRASE_RECEBENDO = "Recebendo ligações.";
+
+async function portaLivre() {
+  const s = http.createServer();
+  await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
+  const porta = s.address().port;
+  await new Promise((ok) => s.close(ok));
+  return porta;
+}
+
+async function subirOPonto(origem) {
+  const porta = await portaLivre();
+  const filho = spawn(binarioDoEncontro, ["--porta", "0", "--rede-local", "--sinal", `127.0.0.1:${porta}`, "--origem", origem], { stdio: ["ignore", "ignore", "pipe"] });
+  let saida = "";
+  filho.stderr.on("data", (b) => { saida += b; });
+  const url = `http://127.0.0.1:${porta}/chamada/1`;
+  for (let n = 0; n < 100; n++) {
+    try { if ((await fetch(url, { headers: { Origin: origem } })).status < 500) return { filho, url }; } catch { /* ainda subindo */ }
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+  filho.kill();
+  throw new Error(`o seele-encontro não atendeu em ${url}:\n${saida}`);
 }
 
 // ------------------------------------------------- o serviço de contas
@@ -228,9 +265,9 @@ async function criarAConta(servico) {
 
 // ------------------------------------------------- a volta, no navegador
 
-async function rodar(motor, tipo, pagina0, servico, conta, { celular = false } = {}) {
+async function rodar(motor, tipo, pagina0, servico, conta, { celular = false, ponto = null, volta = null } = {}) {
   const navegador = await tipo.launch({ headless: true });
-  const nome = celular ? `${motor} celular 390` : motor;
+  const nome = `${celular ? `${motor} celular 390` : motor}${volta ? ` (o ponto volta: ${volta})` : ""}`;
   try {
     const ctx = await navegador.newContext(celular
       ? { viewport: { width: 390, height: 844 }, isMobile: motor === "chromium", hasTouch: true }
@@ -239,10 +276,18 @@ async function rodar(motor, tipo, pagina0, servico, conta, { celular = false } =
     // casca do celular, entrando pelo «Entrar» do alto do início
     // (`#cel-entrar-conta`, design-celular) e não pela engrenagem.
     if (celular) await ctx.addInitScript(() => localStorage.setItem("seele.casca", "celular"));
-    // Nada sai da máquina: só a página e o serviço (o ponto de encontro das
-    // chamadas, que a página procura sozinha, é recusado aqui).
+    // Nada sai da máquina: só a página e o serviço, e o ponto de encontro das
+    // chamadas desviado para o de bancada quando o caso o abre (`pontoAberto`).
     const locais = [pagina0.origem, new URL(servico.url).origin];
-    await ctx.route("**/*", (rota) => (locais.includes(new URL(rota.request().url()).origin) ? rota.continue() : rota.abort()));
+    let pontoAberto = false;
+    await ctx.route("**/*", async (rota) => {
+      const url = new URL(rota.request().url());
+      if (locais.includes(url.origin)) return rota.continue();
+      if (pontoAberto && ponto && url.origin === ORIGEM_DO_PONTO && url.pathname === "/chamada/1") {
+        return rota.fulfill({ response: await rota.fetch({ url: ponto.url }) });
+      }
+      return rota.abort();
+    });
     const pagina = await ctx.newPage();
     const erros = [];
     const avisos = [];
@@ -338,8 +383,59 @@ async function rodar(motor, tipo, pagina0, servico, conta, { celular = false } =
         lista: [...document.querySelectorAll("#boot-servidores-lista > li")].filter((li) => li.checkVisibility()).length,
       }));
       assert.ok(visivel.perfil && visivel.lista === 3, `${nome}: o perfil e os servidores da conta não estão à vista: ${JSON.stringify(visivel)}`);
-      if (capturas) await pagina.screenshot({ path: path.join(capturas, `celular-inicio-com-a-conta-390-${motor}.png`), fullPage: true });
-    } else if (capturas) await pagina.screenshot({ path: path.join(capturas, `${motor}-tela-inicial.png`) });
+    }
+
+    // 4. O SEU CÓDIGO no navegador: sem o ponto de encontro, sem tom de erro.
+    const lerOCodigo = () => pagina.evaluate(() => {
+      const quadro = document.getElementById("boot-codigo");
+      const sonda = document.createElement("span");
+      sonda.style.color = "var(--seele-laranja-nerv)";
+      document.body.append(sonda);
+      const laranja = getComputedStyle(sonda).color;
+      sonda.remove();
+      return {
+        frase: document.getElementById("boot-codigo-estado")?.textContent.trim() ?? "",
+        recebe: quadro?.dataset.recebe ?? null,
+        botoes: [...(quadro?.querySelectorAll("button") ?? [])].filter((b) => !b.hidden && b.checkVisibility()).map((b) => b.textContent.trim()).filter((t) => t !== "Copiar"),
+        bordaLaranja: Boolean(quadro) && getComputedStyle(quadro).borderLeftColor === laranja,
+        documento: window.marcaDoDocumento ?? null,
+      };
+    });
+    const esperarOCodigo = async (frase, prazo) => {
+      await pagina.waitForFunction((f) => document.getElementById("boot-codigo-estado")?.textContent.trim() === f, frase, { timeout: prazo })
+        .catch(async () => { throw new Error(`${nome}: o SEU CÓDIGO não chegou a «${frase}»: ${JSON.stringify(await lerOCodigo())}`); });
+      return lerOCodigo();
+    };
+    await pagina.evaluate(() => { window.marcaDoDocumento = "o mesmo"; });
+    const semPonto = await esperarOCodigo(FRASE_SEM_PONTO, PRAZO_MS);
+    assert.equal(semPonto.recebe, "espera", `${nome}: sem o ponto, o quadro não ficou no tom neutro: ${JSON.stringify(semPonto)}`);
+    assert.equal(semPonto.bordaLaranja, false, `${nome}: sem o ponto, o quadro ficou laranja (tom de erro): ${JSON.stringify(semPonto)}`);
+    assert.deepEqual(semPonto.botoes, ["Tentar receber de novo"], `${nome}: o botão do quadro sem o ponto: ${JSON.stringify(semPonto)}`);
+    if (capturas) {
+      await pagina.locator("#boot-codigo").scrollIntoViewIfNeeded();
+      await pagina.screenshot({ path: path.join(capturas, `${celular ? "celular-codigo-sem-ponto-390" : "codigo-sem-ponto-1440"}-${motor}.png`) });
+    }
+    console.log(`conta-traz-tudo: ${nome}: 4. sem o ponto de encontro, o SEU CÓDIGO diz a frase neutra, sem laranja, com «Tentar receber de novo»`);
+
+    // 5. O ponto volta, e a página volta a receber sozinha (ninguém toca no
+    // botão): pela rede que volta, pela aba que fica visível, ou pelo relógio
+    // de 60 s.
+    if (ponto && volta) {
+      pontoAberto = true;
+      const voltou = Date.now();
+      if (volta === "rede") await pagina.evaluate(() => window.dispatchEvent(new Event("online")));
+      if (volta === "aba") await pagina.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      const recebendo = await esperarOCodigo(FRASE_RECEBENDO, volta === "relogio" ? 75_000 : PRAZO_MS);
+      assert.equal(recebendo.recebe, "sim", `${nome}: recebendo, o quadro não diz que recebe: ${JSON.stringify(recebendo)}`);
+      assert.deepEqual(recebendo.botoes, [], `${nome}: recebendo, o botão ficou: ${JSON.stringify(recebendo)}`);
+      assert.equal(recebendo.documento, "o mesmo", `${nome}: a página recarregou`);
+      console.log(`conta-traz-tudo: ${nome}: 5. o ponto voltou e, ${((Date.now() - voltou) / 1000).toFixed(1)} s depois, «${FRASE_RECEBENDO}» sem tocar no botão`);
+    }
+    if (capturas && volta !== "relogio") {
+      await pagina.evaluate(() => scrollTo(0, 0));
+      if (celular) await pagina.screenshot({ path: path.join(capturas, `celular-inicio-com-a-conta-390-${motor}.png`), fullPage: true });
+      else await pagina.screenshot({ path: path.join(capturas, `${motor}-tela-inicial.png`) });
+    }
 
     assert.deepEqual(erros, [], `${motor}: erros na página`);
     assert.notEqual(antes, conta.perfil.nome_exibido);
@@ -355,15 +451,19 @@ async function rodar(motor, tipo, pagina0, servico, conta, { celular = false } =
   const pagina = await servirAPagina();
   const servico = await subirOServico(pagina.origem, pasta);
   pagina.servico(servico.url);
+  const ponto = await subirOPonto(pagina.origem);
   try {
     const conta = await criarAConta(servico);
     console.log(`conta-traz-tudo: a conta tem foto de ${conta.foto.length} e capa de ${conta.capa.length} bytes (GIF), 3 servidores (1 hospedado), 1 amigo e 1 servidor na VPS`);
     const motores = (process.env.MOTORES ?? "chromium,webkit").split(",");
-    for (const motor of motores) await rodar(motor, engines[motor](), pagina, servico, conta);
-    for (const motor of motores) await rodar(motor, engines[motor](), pagina, servico, conta, { celular: true });
+    for (const motor of motores) await rodar(motor, engines[motor](), pagina, servico, conta, { ponto, volta: "rede" });
+    for (const motor of motores) await rodar(motor, engines[motor](), pagina, servico, conta, { celular: true, ponto, volta: "aba" });
+    // O relógio de 60 s, uma vez (a espera é de verdade).
+    await rodar(motores[0], engines[motores[0]](), pagina, servico, conta, { celular: true, ponto, volta: "relogio" });
     console.log("conta-traz-tudo: ok");
   } finally {
     servico.filho.kill();
+    ponto.filho.kill();
     pagina.servidor.close();
     fs.rmSync(pasta, { recursive: true, force: true });
   }

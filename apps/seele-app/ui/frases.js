@@ -3768,7 +3768,11 @@ const SALA_PESSOAL = Object.freeze({
     subindo: "Iniciando o recebimento de ligações…",
     desligada: "Ligações pelo código desligadas.",
     falhou: "Ligações pelo código paradas.",
-    falhouNoNavegador: "Não foi possível receber ligações.",
+    // No navegador (2.0.7): sem tom de erro. A página recebe pelo código pelo
+    // ponto de encontro (ADR 0068); sem ele, as conversas pelos servidores
+    // seguem, e a página tenta de novo sozinha (`pessoal-web-entrada.js`).
+    falhouNoNavegador: "Agora ninguém consegue ligar para você pelo código nesta página. Seus amigos continuam falando com você pelos servidores.",
+    tentarReceberDeNovo: "Tentar receber de novo",
     semNoticia: "Conferindo o recebimento de ligações…",
   }),
 

@@ -57,10 +57,13 @@ function desenharEstadoDaSala() {
   }
   // O bloco da entrada: diz a verdade da sala em todo estado.
   $("boot-codigo-estado").textContent = fraseDoCodigo(estadoDoCodigoPessoal());
+  // No navegador, a recepção parada não é erro (2.0.7): o quadro fica no tom
+  // neutro («espera»), sem o laranja, enquanto a página tenta de novo sozinha.
+  const naPagina = typeof PONTE_NO_LUGAR_DO_TAURI !== "undefined" && PONTE_NO_LUGAR_DO_TAURI;
   $("boot-codigo").dataset.recebe =
     codigoEstado?.estado === "NoAr" && codigoEstado.registro?.registro === "Registrado"
       ? "sim"
-      : "nao";
+      : naPagina && codigoEstado?.estado === "Falhou" ? "espera" : "nao";
 
   // «Receber ligações» está marcado em todo estado menos o desligado: a sala
   // subindo, no ar ou que falhou ao subir são todas «quero receber».
