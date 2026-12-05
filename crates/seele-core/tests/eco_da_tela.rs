@@ -101,6 +101,44 @@ fn a_regua_distingue_os_dois_tons() {
 /// tom fica abaixo de 0,0005 (medido neste Mac).
 const LIMIAR_DO_ECO: f64 = 0.001;
 
+/// **A guarda que roda em qualquer máquina**, inclusive na bateria do Windows,
+/// que vai pelo ssh e não tem saída de som (lá a medição acústica pula).
+///
+/// O eco do Windows era uma linha: o som da tela inteira abria o loopback da
+/// saída inteira. Se alguém voltar a abri-lo em `video.rs`, ou tirar a
+/// exclusão do SEELE, ou tirar o pedido de exclusão do macOS, isto reprova no
+/// Mac e no Windows, sem precisar de caixa de som nem de permissão.
+#[test]
+fn o_som_da_tela_nunca_volta_a_ser_a_saida_inteira() {
+    let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let video = std::fs::read_to_string(raiz.join("src/video.rs")).expect("ler video.rs");
+    // Só o código: os comentários contam a história, e podem nomear o antigo.
+    let codigo: String = video
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !codigo.contains("CapturaDaSaida::abrir"),
+        "seele-core/src/video.rs voltou a abrir o loopback da saída inteira \
+         (`CapturaDaSaida::abrir`). Ele leva a voz que o SEELE toca, e quem assiste \
+         a uma tela compartilhada ouve a própria voz de volta — o relato da 2.0.4."
+    );
+    assert!(
+        codigo.contains("SomDoPrograma::abrir_tudo_menos(este)")
+            && codigo.contains("let este = std::process::id();"),
+        "o som da tela inteira do Windows deixou de tirar a árvore deste processo \
+         (`SomDoPrograma::abrir_tudo_menos(std::process::id())`)."
+    );
+
+    let macos = std::fs::read_to_string(raiz.join("../seele-video/src/captura/macos.rs"))
+        .expect("ler a captura do macOS");
+    assert!(
+        macos.contains(".with_excludes_current_process_audio(true)"),
+        "a captura do macOS deixou de pedir `excludesCurrentProcessAudio`."
+    );
+}
+
 #[cfg(target_os = "macos")]
 mod no_mac {
     use super::{fracao_em, LIMIAR_DO_ECO};
