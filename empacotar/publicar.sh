@@ -191,6 +191,9 @@ PONTO_DO_PORTAO="${SEELE_ENCONTRO_DO_PORTAO:-$PONTO_PADRAO_DO_PORTAO}"
 PARCIAL=nao
 SEM_ASSINATURA=nao
 SO_CONFERIR=nao
+# Se o .app do macOS vai sair ad-hoc (`conferir_identidade_do_mac`): o AVISO
+# volta no fim.
+MAC_AD_HOC=nao
 SO_ATIVACAO=nao
 LINHA_LEGADA=nao
 
@@ -1519,6 +1522,7 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/transmissao-que-cai.cjs
     uma_bancada node apps/seele-app/bancada/previas-de-tela.cjs
     uma_bancada node apps/seele-app/bancada/gravacao-de-tela-negada.cjs
+    uma_bancada node apps/seele-app/bancada/refazer-permissao-de-tela.cjs
     uma_bancada node apps/seele-app/bancada/apoio-na-ajuda.cjs
     uma_bancada node apps/seele-app/bancada/teste-de-conexao.cjs
     uma_bancada node apps/seele-app/bancada/instalavel.cjs
@@ -2164,6 +2168,31 @@ print(config.get("plugins", {}).get("updater", {}).get("pubkey", "").strip())' \
         "Para empacotar assim mesmo, e sem botão de atualizar: --sem-assinatura"
 }
 
+# Com que identidade o `.app` do macOS vai sair, dito **antes** de compilar.
+#
+# Sem o certificado «SEELE Assinatura» no chaveiro (nem `APPLE_SIGNING_IDENTITY`),
+# o pacote sai ad-hoc, e depois desta atualização quem usa o Mac refaz a
+# permissão de gravar a tela (relato do dono em 05/12/2026). Não reprova: o
+# pacote funciona, e o app oferece «Refazer a permissão» ao abrir. Mas o AVISO
+# vem aqui, em negrito, onde ainda dá para parar e rodar o script do
+# certificado. Uma `APPLE_SIGNING_IDENTITY` que não existe reprova: quem a pôs
+# pediu aquela. `empacotar/assinatura-do-mac.sh` diz o resto.
+conferir_identidade_do_mac() {
+    pedido macos || return 0
+    . "$RAIZ/empacotar/assinatura-do-mac.sh"
+    if ! cim_identidade=$(escolher_identidade_do_mac); then
+        morrer "APPLE_SIGNING_IDENTITY=«${APPLE_SIGNING_IDENTITY}» não está em nenhum chaveiro desta máquina." \
+            "Confira com: security find-identity -p codesigning" \
+            "Ou tire a variável: sem ela vale «${IDENTIDADE_DO_MAC_PADRAO}», ou ad-hoc sem ele."
+    fi
+    if [ "$cim_identidade" = "-" ]; then
+        MAC_AD_HOC=sim
+        aviso_ad_hoc_do_mac
+    else
+        passo "macOS: o .app será assinado com «${cim_identidade}» (a permissão de gravar a tela atravessa as versões)"
+    fi
+}
+
 conferir_docker() {
     pedido linux || return 0
     if ! command -v docker >/dev/null 2>&1; then
@@ -2780,6 +2809,7 @@ conferir_ponto_de_encontro
 preflight_de_ativacao
 limpar_entrega
 conferir_chave
+conferir_identidade_do_mac
 conferir_docker
 conferir_windows
 conferir_github
@@ -3474,6 +3504,11 @@ printf '%s\n' \
 "arquivo chegou inteiro» e os .sig continuam respondendo «veio de quem tem a" \
 "chave do projeto». «Veio daquele código» é a pergunta que fica sem resposta, e" \
 "ela está escrita no corpo do release para quem baixar não descobrir sozinho."
+
+if [ "${MAC_AD_HOC:-nao}" = sim ] && pedido macos; then
+    printf '\n'
+    aviso_ad_hoc_do_mac
+fi
 
 if [ -n "$FALHAS" ]; then
     printf '\n'

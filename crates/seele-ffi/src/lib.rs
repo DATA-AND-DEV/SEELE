@@ -444,6 +444,28 @@ pub fn permissao_de_microfone() -> PermissaoDeMicrofone {
     seele_core::consentimento_do_microfone().into()
 }
 
+/// O que o sistema responde sobre gravar a tela, **sem sessão**.
+///
+/// A mesma consulta de [`Connection::permissao_de_tela`], livre pelo mesmo
+/// motivo de [`permissao_de_microfone`]: a abertura do app quer saber se a
+/// permissão de gravar a tela ainda vale depois de uma atualização, e a tela
+/// inicial não tem `Connection` para perguntar. Só olha, e não pede nada.
+#[must_use]
+pub fn permissao_de_tela_sem_sessao() -> PermissaoDeTela {
+    permissao_daqui(seele_core::permissao_de_tela())
+}
+
+/// Pede ao sistema a permissão de gravar a tela, **sem sessão**.
+///
+/// O mesmo pedido de [`Connection::pedir_permissao_de_tela`], para a saída de
+/// «Refazer a permissão» da abertura: depois de apagar a decisão velha, é o
+/// pedido que põe o app de novo na lista dos Ajustes, para a pessoa ligar.
+/// Só por aperto de botão, como o outro.
+#[must_use]
+pub fn pedir_permissao_de_tela_sem_sessao() -> PermissaoDeTela {
+    permissao_daqui(seele_core::pedir_permissao_de_tela())
+}
+
 /// A impressão digital da identidade desta máquina.
 ///
 /// A mesma chave com que este computador entra em qualquer servidor, e a mesma
@@ -766,6 +788,23 @@ pub fn assentar_o_padrao_do_microfone(
         std::env::var(VARIAVEL_DA_IDENTIDADE).ok().as_deref(),
         ajustes,
     )
+}
+
+/// Se esta máquina já tinha a identidade do SEELE: é a janela que a cria, então
+/// perguntado **antes** de a janela existir, sim quer dizer que o app já era
+/// usado aqui.
+///
+/// Só diz se o arquivo existe, e não o abre: a chave é desta FFI, e o app
+/// recebe dela só o que precisa. Serve à abertura do app no macOS, que oferece
+/// refazer a permissão de gravar a tela a quem já usava, depois de uma
+/// atualização que trocou a assinatura (`gravacao_de_tela.rs` do app).
+#[must_use]
+pub fn ja_usava_esta_maquina(home: &str) -> bool {
+    arquivo_da_identidade_com(
+        Path::new(home),
+        std::env::var(VARIAVEL_DA_IDENTIDADE).ok().as_deref(),
+    )
+    .exists()
 }
 
 /// O mesmo, com o valor de `SEELE_IDENTIDADE` dito por quem chama, pela razão

@@ -291,6 +291,35 @@ grudar no macOS; o workflow o troca pela identidade de verdade quando o segredo
 existe, e o mantém quando não existe. Sem ele — nem ad-hoc nem real — o macOS
 pergunta pelo microfone a cada abertura e nunca lembra da resposta.
 
+### Sem a conta paga: o certificado «SEELE Assinatura»
+
+O ad-hoc segura a permissão **dentro** de uma versão, e não entre versões: o
+requisito designado dele é o hash do código (`cdhash H"…"`), e cada versão tem
+outro. Depois de atualizar, a gravação de tela aparece ligada nos Ajustes e não
+vale (relato do dono em 05/12/2026, com a 2.0.5).
+
+Sem pagar a Apple, o conserto é um certificado de assinatura de código
+**autoassinado**, criado uma vez no chaveiro de login de quem publica, com a
+chave privada não exportável:
+
+```sh
+zsh empacotar/certificado/criar-certificado-seele.zsh
+```
+
+(A mesma cópia fica em `SEELE-RELEASES/certificado/`.) Com ele no chaveiro,
+`empacotar/macos.sh` e `empacotar/publicar.sh` assinam o `.app` e o `seeled` de
+dentro com «SEELE Assinatura» sozinhos (`empacotar/assinatura-do-mac.sh`), e o
+requisito passa a ser `identifier "tech.datadev.seele" and certificate root =
+H"…"`, igual em todas as versões. Sem ele, o pacote sai ad-hoc com um AVISO em
+negrito, antes do build e no fim. `APPLE_SIGNING_IDENTITY` continua mandando
+quando posta.
+
+Não vale para o Gatekeeper (a primeira abertura de um SEELE baixado continua
+pelo «Abrir mesmo assim») e não vale no `release.yml`: o certificado nunca sai
+do Mac de quem publica, então o CI continua ad-hoc. Na travessia (a primeira
+versão assinada assim), o app oferece «Refazer a permissão» ao abrir
+(`apps/seele-app/src/gravacao_de_tela.rs`).
+
 ---
 
 ## Empacotar à mão, com as chaves

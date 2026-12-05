@@ -773,6 +773,12 @@ jobs:
       - run: node apps/seele-app/bancada/gravacao-de-tela-negada.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # Refazer a permissão de gravar a tela (relato de 05/12/2026): a caixa da
+      # abertura depois de uma atualização que trocou a assinatura, no WebKit,
+      # que é o motor da janela no macOS.
+      - run: node apps/seele-app/bancada/refazer-permissao-de-tela.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/apoio-na-ajuda.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5

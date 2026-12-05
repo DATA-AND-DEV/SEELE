@@ -87,6 +87,7 @@
 <!-- cargos (cargos-ui) -->
 <link rel="stylesheet" href="cargos.css">
 <link rel="stylesheet" href="camada-travessia.css">
+<link rel="stylesheet" href="camada-refazer-tela.css">
 <link rel="stylesheet" href="camada-ajuda.css">
 <link rel="stylesheet" href="camada-nomear.css">
 <link rel="stylesheet" href="camada-recorte.css">
@@ -6413,6 +6414,12 @@
         <p id="compartilhar-permissao-nota" class="nota"></p>
         <button id="compartilhar-pedir" class="botao" type="button" hidden>Pedir permissão ao macOS</button>
         <!--
+          Para quem já permitiu nos Ajustes e o SEELE continua sem gravar: abre
+          `#refazer-tela`, que apaga a decisão velha deste app e pede de novo.
+          Só no macOS, e só enquanto o pedido ainda está na tela.
+        -->
+        <button id="compartilhar-ja-permiti" class="botao botao-secundario" type="button" hidden></button>
+        <!--
           As saídas de quem o macOS negou (o laço relatado na 1.0.0): os passos
           nos Ajustes, e três botões que fazem cada um uma coisa só — abrir a
           página, apagar a decisão guardada deste app, reabrir. Nenhum roda
@@ -6651,6 +6658,40 @@
       <button id="travessia-prosseguir" type="button" class="botao"></button>
     </div>
     <p id="travessia-erro" class="erro" role="alert" hidden></p>
+  </div>
+</div>
+
+<!--
+  **Refazer a permissão de gravar a tela** (relato do dono em 05/12/2026: «em
+  Privacidade está permitido, mas não compartilha»). O macOS guarda a
+  permissão junto da assinatura do app; quando uma atualização a troca, a linha
+  antiga continua ligada nos Ajustes e não vale para a versão nova. Esta caixa
+  abre sozinha na primeira abertura depois disso (`gravacao_de_tela.rs`,
+  `oferta_da_abertura`), e pela caixa de compartilhar quando a pessoa diz que já
+  permitiu.
+
+  `role="alertdialog"` como `#travessia`: o foco nasce no AGORA NÃO, a saída
+  que não muda nada, e o Escape também a usa. REFAZER só roda no aperto, e a
+  linha embaixo dele diz antes o que ele faz. Depois dele a caixa mostra os
+  passos nos Ajustes e o REABRIR. Global, fora das telas: abre sobre a entrada
+  ou sobre a sessão. Desenhada por `camada-refazer-tela.js`; os textos saem de
+  `FRASES_DO_REFAZER_A_PERMISSAO`.
+-->
+<div id="refazer-tela" class="camada-refazer-tela" role="alertdialog" aria-modal="true"
+     aria-labelledby="refazer-tela-titulo" aria-describedby="refazer-tela-diz" hidden>
+  <div class="refazer-tela-caixa">
+    <p id="refazer-tela-marca" class="refazer-tela-marca"></p>
+    <h2 id="refazer-tela-titulo" class="refazer-tela-titulo"></h2>
+    <p id="refazer-tela-diz" class="refazer-tela-diz"></p>
+    <ol id="refazer-tela-passos" class="refazer-tela-passos" hidden></ol>
+    <p id="refazer-tela-nota" class="refazer-tela-nota" hidden></p>
+    <p id="refazer-tela-o-que-faz" class="refazer-tela-o-que-faz" hidden></p>
+    <div class="refazer-tela-acoes">
+      <button id="refazer-tela-agora-nao" type="button" class="botao botao-secundario"></button>
+      <button id="refazer-tela-reabrir" type="button" class="botao" hidden></button>
+      <button id="refazer-tela-refazer" type="button" class="botao"></button>
+    </div>
+    <p id="refazer-tela-erro" class="erro" role="alert" hidden></p>
   </div>
 </div>
 
@@ -7223,6 +7264,7 @@
 -->
 <script src="palco-imagem.js"></script>
 <script src="camada-compartilhar.js"></script>
+<script src="camada-refazer-tela.js"></script>
 <script src="tela-server.js"></script>
 <script src="banner-do-servidor.js"></script>
 <!-- O menu do nome do servidor: a porta das configurações do servidor (Interface 2.0). -->
