@@ -185,7 +185,10 @@ async function chavesAntigasDaPagina() {
  * - `wasm()`: um operador novo da conta no `.wasm` (`conta_operar`);
  * - `buscar`, `acaso(n)`, `agora()`, `antigas()`, `amigosDaPagina()`: o
  *   `fetch`, o `crypto.getRandomValues`, o relógio, as chaves antigas e os
- *   amigos desta página, trocados na bancada.
+ *   amigos desta página, trocados na bancada;
+ * - `perfilNaPagina(perfil, abrirImagem)`: leva o perfil da conta ao padrão
+ *   desta origem (`aplicarOPerfilDaContaNaOrigem`, da `ponte-web.js`) e diz se
+ *   ele mudou.
  */
 function criarContaDaPagina({
   servico = urlDoServicoDeContas(),
@@ -195,6 +198,8 @@ function criarContaDaPagina({
   agora = () => Date.now(),
   antigas = chavesAntigasDaPagina,
   amigosDaPagina = () => contatosPessoaisWeb(true),
+  perfilNaPagina = (perfil, abrirImagem) =>
+    (typeof aplicarOPerfilDaContaNaOrigem === "function" ? aplicarOPerfilDaContaNaOrigem(perfil, abrirImagem) : false),
 } = {}) {
   /** A conta aberta, só na memória: `null` fora dela. */
   let aberta = null;
@@ -300,6 +305,45 @@ function criarContaDaPagina({
     aberta.lista = resposta.lista;
     aberta.servidores = resposta.servidores ?? [];
     aberta.amigos = resposta.amigos ?? [];
+    aberta.perfil = resposta.perfil ?? null;
+  }
+
+  /**
+   * **Logou, traz o perfil** (pedido do dono de 05/12: entrou pelo navegador e
+   * não veio nem o nome, nem a foto). O perfil das listas vai ao padrão desta
+   * origem (`perfilNaPagina`); as imagens vêm do cofre da conta
+   * (`GET /v1/imagens/{id}`), abertas pelo `imagem_abrir` com a chave das
+   * listas, e o sha256 aberto tem de ser o do perfil. Mudou: a tela relê
+   * (`seele://perfil-padrao-da-conta`, o mesmo evento do app).
+   */
+  async function trazerOPerfil(operar) {
+    const perfil = aberta?.perfil;
+    if (!perfil) return;
+    const { sessao, identidade } = aberta;
+    const abrirImagem = async (imagem) => {
+      const controle = new AbortController();
+      const relogio = setTimeout(() => controle.abort(), PRAZO_DO_PEDIDO_DA_CONTA_MS);
+      let cifrado;
+      try {
+        const resposta = await buscar(`${servico}/v1/imagens/${encodeURIComponent(imagem.id)}`, {
+          method: "GET",
+          headers: { authorization: `Bearer ${sessao}` },
+          credentials: "omit",
+          signal: controle.signal,
+        });
+        if (!resposta.ok) throw { status: resposta.status };
+        cifrado = new Uint8Array(await resposta.arrayBuffer());
+      } finally {
+        clearTimeout(relogio);
+      }
+      const aberto = operar({ acao: "imagem_abrir", identidade, cifrado: base64url(cifrado) });
+      if (aberto.erro) throw aberto.erro;
+      if (aberto.sha256 !== String(imagem.sha256 ?? "").toLowerCase()) throw "imagem-de-outro";
+      return { bytes: deBase64url(aberto.bytes), tipo: aberto.tipo };
+    };
+    if ((await perfilNaPagina(perfil, abrirImagem)) && typeof emitirNaPonte === "function") {
+      emitirNaPonte("seele://perfil-padrao-da-conta", null);
+    }
   }
 
   /** Sobe o que mudou aqui e ainda não subiu. */
@@ -359,6 +403,13 @@ function criarContaDaPagina({
       }
       await enviar(operar);
       await regravarALembranca();
+      if (aberta?.sessao === sessao) {
+        try {
+          await trazerOPerfil(operar);
+        } catch (falha) {
+          console.warn("conta: o perfil da conta não veio para a página:", falha);
+        }
+      }
       avisar();
     })().finally(() => { sincronizando = null; });
     return sincronizando;

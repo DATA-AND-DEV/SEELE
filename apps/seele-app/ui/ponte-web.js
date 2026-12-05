@@ -3416,6 +3416,110 @@ async function trocarAImagemDoPadrao(lado, imagem, bytes) {
 }
 
 /**
+ * A assinatura do perfil da conta (`PerfilCompleto` das listas): os textos e o
+ * sha256 de cada imagem. É por ela que a página sabe que já aplicou este perfil.
+ */
+function assinaturaDoPerfilDaConta(perfil) {
+  return JSON.stringify([
+    perfil.nome_exibido ?? "", perfil.pronomes ?? "", perfil.status ?? "", perfil.bio ?? "",
+    String(perfil.cor ?? "").toLowerCase(), perfil.efeito ?? "", perfil.foto?.sha256 ?? null, perfil.capa?.sha256 ?? null,
+  ]);
+}
+
+/**
+ * **Logou, traz o perfil** (pedido do dono de 05/12: entrou na conta pelo
+ * navegador e não veio nem o nome, nem a foto). O perfil da conta
+ * (`PerfilCompleto`, a forma do `perfil` das respostas das listas do `.wasm`)
+ * vira o padrão desta origem: os textos pela regra do servidor, e cada imagem
+ * que a origem ainda não tem pelo sha256 vem de `abrirImagem(imagem)` (o cofre
+ * da conta, aberto e conferido em `conta-web.js`) e é conferida de novo aqui.
+ *
+ * Só quando o perfil da conta mudou desde a última vez que esta origem o
+ * aplicou (a assinatura fica em `padrao/da-conta`): o que a pessoa ajustou aqui
+ * depois não é desfeito a cada sincronia. O perfil feito só do nome antigo (o
+ * do app 2.0.1, revisão zero) troca só o nome. Uma imagem que não veio deixa a
+ * de antes e a assinatura sem gravar: a próxima rodada tenta de novo.
+ *
+ * Devolve `true` quando o padrão mudou (a tela relê, pelo
+ * `seele://perfil-padrao-da-conta`).
+ */
+async function aplicarOPerfilDaContaNaOrigem(perfil, abrirImagem) {
+  if (!perfil || typeof perfil !== "object") return false;
+  const assinatura = assinaturaDoPerfilDaConta(perfil);
+  const jaAplicada = await noBancoDoPadrao(["padrao"], "readonly", (loja) => loja.get("da-conta"));
+  if (jaAplicada === assinatura) return false;
+  const padrao = await padraoGuardado();
+  const regra = await regraDoPadrao();
+  const campos = ["nome_exibido", "pronomes", "status", "bio", "cor", "efeito"];
+  const soONome = !(perfil.revisao > 0);
+  const lido = regra.validar(Object.fromEntries(campos.map((k) => [k, soONome && k !== "nome_exibido" ? padrao[k] : perfil[k]])));
+  if (lido.falha) {
+    console.warn("ponte: o perfil da conta não passou pela regra do servidor:", lido.falha);
+    return false;
+  }
+  const novo = { ...padrao, ...Object.fromEntries(campos.map((k) => [k, lido.ok[k]])) };
+  const chegaram = new Map();
+  let completo = true;
+  if (!soONome) {
+    for (const lado of ["foto", "capa"]) {
+      const daConta = perfil[lado];
+      if (!daConta) {
+        novo[lado] = null;
+        continue;
+      }
+      const hash = String(daConta.sha256 ?? "").toLowerCase();
+      if (padrao.foto?.hash === hash || padrao.capa?.hash === hash) {
+        novo[lado] = padrao.foto?.hash === hash ? padrao.foto : padrao.capa;
+        continue;
+      }
+      try {
+        const { bytes } = await abrirImagem(daConta);
+        const conferido = regra.conferir(bytes);
+        if (conferido.falha) throw conferido.falha;
+        if ((await hashDaImagemDoPadrao(bytes)) !== hash) throw "sha256";
+        chegaram.set(hash, bytes);
+        novo[lado] = { hash, tipo: conferido.tipo, bytes: bytes.length };
+      } catch (falha) {
+        console.warn(`ponte: a ${lado} do perfil da conta não veio:`, falha);
+        completo = false;
+      }
+    }
+  }
+  const mudou = campos.some((k) => padrao[k] !== novo[k]) || padrao.foto?.hash !== novo.foto?.hash || padrao.capa?.hash !== novo.capa?.hash;
+  if (mudou) novo.revisao = padrao.revisao + 1;
+  try {
+    await noBancoDoPadrao(["padrao", "imagens"], "readwrite", (padroes, imagens) => {
+      for (const [hash, bytes] of chegaram) imagens.put(bytes, hash);
+      if (mudou) padroes.put(novo, "padrao");
+      for (const antes of [padrao.foto, padrao.capa]) {
+        if (antes && antes.hash !== novo.foto?.hash && antes.hash !== novo.capa?.hash) imagens.delete(antes.hash);
+      }
+      if (completo) padroes.put(assinatura, "da-conta");
+      return null;
+    });
+  } catch (falha) {
+    console.warn("ponte: o perfil da conta não foi gravado nesta origem:", falha);
+    return false;
+  }
+  // A foto também é o retrato desta origem, como em `guardarAImagemDoPadrao`.
+  const foto = novo.foto && chegaram.get(novo.foto.hash);
+  if (foto) {
+    const png = await encolherAImagem(new Blob([foto], { type: tipoDaImagemDoPerfil(foto) }));
+    if (!png || !gravarNaOrigem(CHAVES_DA_ORIGEM.retrato, dataUriDoPng(png))) {
+      console.warn("ponte: a foto da conta virou o perfil padrão, mas o retrato desta origem não");
+    }
+  }
+  // E o nome é o apelido desta origem: é ele que o «Seu perfil» da tela
+  // inicial escreve (`apelido_local`), como o `levar_o_nome_ao_apelido` do app.
+  const nome = novo.nome_exibido.trim();
+  if (nome && guardadoNaOrigem(CHAVES_DA_ORIGEM.apelido) !== nome) {
+    if (!gravarNaOrigem(CHAVES_DA_ORIGEM.apelido, semQuebras(nome))) console.warn("ponte: o nome da conta não virou o apelido desta origem");
+    return true;
+  }
+  return mudou;
+}
+
+/**
  * `guardar_imagem_do_perfil_padrao`: a imagem que espera sob a `alca`,
  * recortada, conferida pela regra do servidor e guardada pelo hash. A foto
  * também vira o retrato desta origem (o ícone nativo que sobe em cada
