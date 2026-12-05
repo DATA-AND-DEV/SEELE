@@ -503,3 +503,154 @@ async fn a_fala_e_o_mudo_da_pessoa_saem_so_do_aparelho_da_chamada() -> Result<()
     );
     Ok(())
 }
+
+/// **O aparelho tirado não desfaz a chamada do outro.** Depois de tirado, A
+/// pede para sair da sala (o SAIR DA SALA de uma tela velha) e depois fecha
+/// o app. Nem um nem outro pode levar junto o assento ou a voz de B, que é
+/// a mesma pessoa no mesmo lugar: a sala que A lembrava já não é dele.
+#[tokio::test(flavor = "multi_thread")]
+async fn o_aparelho_tirado_saindo_e_fechando_nao_tira_o_outro_da_chamada() -> Result<()> {
+    let _vaga = vaga::minha();
+    let Cena {
+        daemon,
+        mut a,
+        mut b,
+        mut q,
+        ..
+    } = a_e_q_na_sala_e_b_chega((71, 72)).await?;
+    let eu = a.pessoa();
+    b.entrar(SALA).await?;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    a.absorver(Duration::from_millis(400)).await;
+    b.absorver(Duration::from_millis(200)).await;
+    q.absorver(Duration::from_millis(200)).await;
+
+    // A, tirado, pede para sair da sala.
+    a.enlace.sair_da_voice_room().await?;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let vistas_q = q.absorver(Duration::from_millis(400)).await;
+    let vistas_b = b.absorver(Duration::from_millis(300)).await;
+    assert_eq!(
+        daemon.server().occupancy.lock().await.quantos(SALA),
+        2,
+        "o SAIR DA SALA do aparelho tirado levantou a conta da cadeira do outro"
+    );
+    assert!(
+        !vistas_q.iter().any(|m| matches!(
+            m,
+            ServerMessage::PersonLeft { person, .. } if *person == eu
+        )),
+        "Q viu a conta sair da sala, com ela na chamada pelo outro aparelho"
+    );
+    assert!(
+        !chamadas_noutro_aparelho(&vistas_b)
+            .iter()
+            .any(|(sala, _, _)| sala.is_none()),
+        "B ouviu que a conta saiu da chamada em que ele está"
+    );
+    assert!(ouve(&q, &b, 700).await, "B parou de ouvir Q");
+    assert!(ouve(&b, &q, 800).await, "Q parou de ouvir B");
+
+    // E A fecha o app.
+    a.enlace.sair().await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let vistas_q = q.absorver(Duration::from_millis(400)).await;
+    assert_eq!(daemon.server().occupancy.lock().await.quantos(SALA), 2);
+    assert!(
+        !vistas_q.iter().any(|m| matches!(
+            m,
+            ServerMessage::PersonLeft { person, .. } | ServerMessage::PersonGone { person }
+                if *person == eu
+        )),
+        "fechar o aparelho tirado tirou a conta da sala, ou do servidor"
+    );
+    assert!(ouve(&q, &b, 900).await, "fechar A cortou a voz de B");
+    assert!(
+        ouve(&b, &q, 1000).await,
+        "fechar A cortou a voz de B para Q"
+    );
+    Ok(())
+}
+
+/// Escuta este aparelho por `por`: a tela anunciada na sala, e se a imagem
+/// de alguma tela começou a chegar (o servidor liga sozinho a primeira tela
+/// da sala para quem está nela, e assistir pede a mesma coisa).
+async fn ouvir_a_tela(
+    aparelho: &mut Aparelho,
+    por: Duration,
+) -> (Option<seele_proto::ids::ScreenId>, bool) {
+    let (mut anunciada, mut abriu) = (None, false);
+    let fim = tokio::time::Instant::now() + por;
+    while tokio::time::Instant::now() < fim {
+        match tokio::time::timeout(Duration::from_millis(50), aparelho.enlace.proximo()).await {
+            Ok(Aviso::TelaAbriu { .. }) => abriu = true,
+            Ok(Aviso::Mensagem(mensagem)) => {
+                if let ServerMessage::ScreenShareStarted { screen, .. } = &*mensagem {
+                    anunciada = Some(*screen);
+                }
+                aparelho.sala.apply(&mensagem);
+            }
+            _ => {}
+        }
+    }
+    (anunciada, abriu)
+}
+
+/// **O aparelho tirado não assiste à tela da sala de onde saiu.** A tela de
+/// uma sala é de quem está sentado nela (`WatchScreen` confere a sala da
+/// conexão): a conexão tirada esquece a sala no instante da retirada, e nem
+/// o servidor a liga sozinho nem um pedido de assistir que ela mande depois
+/// abre imagem nenhuma. B, que está na chamada, é o controle: ele recebe.
+#[tokio::test(flavor = "multi_thread")]
+async fn o_aparelho_tirado_nao_assiste_a_tela_da_sala_de_onde_saiu() -> Result<()> {
+    let _vaga = vaga::minha();
+    let Cena {
+        mut a, mut b, q, ..
+    } = a_e_q_na_sala_e_b_chega((73, 74)).await?;
+    b.entrar(SALA).await?;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    a.absorver(Duration::from_millis(300)).await;
+    b.absorver(Duration::from_millis(300)).await;
+    assert_eq!(
+        a.sala.chamada_tirada,
+        Some(SALA),
+        "a cena não tirou A da chamada"
+    );
+
+    // Q compartilha a tela, com quadros-chave de mentira sempre: a imagem só
+    // abre para quem assiste quando chega o primeiro.
+    let (entrada, quadros) = seele_core::de_fora::canal_de_fora(640, 360);
+    let alimentar = tokio::spawn(async move {
+        loop {
+            let _ = entrada.quadro(true, vec![0x65; 2_000]);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    });
+    q.enlace
+        .compartilhar_tela(
+            seele_core::PedidoDeTela::DeFora(quadros),
+            seele_core::LimitesDeTela::default(),
+        )
+        .await?;
+    let (anunciada, b_recebe) = ouvir_a_tela(&mut b, Duration::from_secs(3)).await;
+    let tela = anunciada.expect("a sala não ouviu a tela de Q começar");
+    let b_recebe = b_recebe || {
+        b.enlace.assistir(tela, true).await?;
+        ouvir_a_tela(&mut b, Duration::from_secs(2)).await.1
+    };
+    assert!(
+        b_recebe,
+        "B, na chamada, não recebeu a tela: o controle do teste não vale"
+    );
+
+    let (_, sozinha) = ouvir_a_tela(&mut a, Duration::from_millis(500)).await;
+    a.enlace.assistir(tela, true).await?;
+    let (_, pedida) = ouvir_a_tela(&mut a, Duration::from_millis(1500)).await;
+    assert!(
+        !sozinha && !pedida,
+        "o aparelho tirado da chamada assiste à tela da sala de onde saiu \
+         (ligada sozinha: {sozinha}; pedida: {pedida})"
+    );
+    alimentar.abort();
+    Ok(())
+}
