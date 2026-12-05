@@ -3941,16 +3941,6 @@ const SO_NO_APP_DO_SEELE = (aparelho) => Object.freeze({
   telaEntrePessoas: ["A tela entre pessoas", `No navegador, a tela de quem transmite vem só pelo servidor: ${aparelho} não a repassa a ninguém.`],
 });
 
-/** O que é pelo SEELE no computador: a outra metade da lista do celular. */
-const NO_COMPUTADOR = Object.freeze({
-  moderar: ["Moderar", "Expulsar, banir, mover pessoas e remover mensagens de outros é pelo SEELE no computador."],
-  salasECanais: ["Salas e canais", "Criar, renomear e apagar salas de voz e canais é pelo SEELE no computador."],
-  nomeEImagem: ["Nome e imagem do servidor", "Pelo SEELE no computador. A aparência do servidor se edita aqui, em «Este servidor»."],
-  compartilhar: ["Compartilhar a tela", "Compartilhar é pelo SEELE no computador. A tela de quem compartilha aparece na chamada."],
-  testeDoMicrofone: ["Testar o microfone fora da sala", "Fora de sala, o teste é pelo SEELE no computador. O celular só abre o microfone numa sala de voz."],
-  saidaDeSom: ["Escolher a saída de som", "O navegador do celular não escolhe a saída: troque entre fone, Bluetooth e alto-falante pelo controle de som do celular."],
-});
-
 /**
  * O que acontece com as conversas quando um servidor de outra versão abre noutra
  * janela do SEELE: uma frase só, para as três telas que a dizem.
@@ -4013,8 +4003,6 @@ const FRASES_DO_CELULAR = Object.freeze({
     lotada: "Cheia",
     mudo: "Mudo",
     entrarMudo: (sala) => `Entrar sem microfone em ${sala}`,
-    salasECanais: NO_COMPUTADOR.salasECanais[0],
-    foraSalas: NO_COMPUTADOR.salasECanais[1],
     mudoNaoRespondeu: "O botão «Mudo» não respondeu, e a entrada na sala não foi feita.",
     // A gaveta dos canais (protótipo aprovado, `main.tsx`): o X e o véu fecham.
     fecharCanais: "Fechar canais",
@@ -4023,9 +4011,6 @@ const FRASES_DO_CELULAR = Object.freeze({
   conversa: Object.freeze({
     escrever: (canal) => `Escrever em #${canal}`,
     anexar: "Anexar uma foto, um vídeo ou um arquivo",
-    renomearTitulo: "Renomear o canal",
-    salasECanais: NO_COMPUTADOR.salasECanais[0],
-    foraSalas: NO_COMPUTADOR.salasECanais[1],
   }),
   folhas: Object.freeze({
     // A prévia do tema (D-estilo-1): o diálogo recolhido num selo do núcleo.
@@ -4044,13 +4029,12 @@ const FRASES_DO_CELULAR = Object.freeze({
     editarMinha: "Editar minha mensagem",
     apagarMinha: "Apagar minha mensagem",
     remover: "Remover",
-    foraRemover: "Remover a mensagem de outra pessoa é pelo SEELE no computador.",
+    removerDeOutro: "Remover a mensagem",
     sinal: "Qualidade da conexão",
     volume: (n) => `Volume desta pessoa: ${n}%`,
     volumeDe: (quem) => `volume de ${quem}`,
     moderar: "Moderar",
     verPerfil: "Ver perfil",
-    foraModerar: "Expulsar, banir e mover pessoas é pelo SEELE no computador.",
     anexar: "Anexar",
     midia: "Foto ou vídeo",
     arquivo: "Arquivo",
@@ -4065,10 +4049,23 @@ const FRASES_DO_CELULAR = Object.freeze({
     audio: "Áudio",
     esteServidor: "Este servidor",
     modsDesteServidor: "Mods deste servidor",
-    foraDoCelular: "Disponível só no computador",
-    foraDoCelularSub: "O que fica no app do SEELE, e o que é pelo SEELE no computador.",
-    baixar: "Baixar o SEELE",
-    grupos: Object.freeze([["Só no app do SEELE", SO_NO_APP_DO_SEELE("este aparelho")], ["No SEELE para computador", NO_COMPUTADOR]]),
+    // **O que o celular não faz** (design-celular, 05/12, regra do dono): só
+    // hospedar. Mostrar a tela depende do aparelho: o Android nativo mostra
+    // quando a ponte diz `podeMostrarTela`; o iPhone ainda não; o navegador do
+    // celular não deixa. Moderar, salas, canais, cargos e MODs são do celular.
+    foraDoCelular: "O que o celular não faz",
+    foraDoCelularSub: "Criar um servidor seu",
+    baixar: "Baixar o SEELE para computador",
+    gruposFora: (plataforma, podeMostrarTela) => Object.freeze([
+      ["No computador", Object.freeze({
+        hospedar: ["Criar um servidor seu", "O servidor funciona num computador, que fica ligado enquanto as pessoas usam. Entrar, conversar, falar, moderar e cuidar das salas e dos canais dá pelo celular.", true],
+      })],
+      ...(podeMostrarTela ? [] : [["Neste celular", Object.freeze({
+        tela: ["Mostrar a sua tela", plataforma
+          ? "Neste celular, mostrar a tela chega numa próxima versão. A tela dos outros você vê normalmente."
+          : "O navegador do celular não deixa mostrar a tela. A tela dos outros você vê normalmente."],
+      })]]),
+    ]),
     instalar: "Adicionar à tela inicial",
     instalarSub: "O SEELE com ícone próprio no celular, sem loja.",
     instalarAgora: "Instalar",
@@ -4953,7 +4950,6 @@ const FRASES_DA_FICHA = Object.freeze({
   volumeDe: (quem) => `Volume de ${quem}`,
   moderar: "Moderar",
   moderarDe: (quem) => `Moderar ${quem}: expulsar, banir ou mover`,
-  moderarFora: "Moderar é pelo SEELE no computador.",
   // O estado na ficha de um membro que não está conectado (1.0.1): o nome do
   // grupo da lista, e não um estado que ninguém mediu.
   foraDoAr: "Desconectado",

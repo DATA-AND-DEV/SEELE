@@ -37,15 +37,17 @@
   // ------------------------------------------------------------- o filtro
   //
   // A busca e os recortes só escondem linhas da lista: o desenho e a
-  // reconciliação continuam do desktop. «Na sala» é quem está num grupo com
-  // ocupação (n/m); «Fora», quem está fora de sala.
+  // reconciliação continuam do desktop. «Na sala» é quem está no grupo de uma
+  // sala de voz (`grupoDeSala` marca o grupo com `data-sala`); «Fora», quem
+  // está fora de sala. A conta pela marca, e não pelo texto da ocupação: o
+  // texto deixou de ter a barra («2», e não «2/8») e a conta dava zero.
   const filtro = document.getElementById("pessoas-filtro");
   filtro.hidden = false;
   const busca = document.getElementById("pessoas-busca");
   const recortes = [...filtro.querySelectorAll("[data-recorte]")];
   let recorte = "todas";
 
-  const naSala = (linha) => /\//.test(linha.closest(".roster-grupo")?.querySelector(".roster-sala-conta")?.textContent ?? "");
+  const naSala = (linha) => linha.closest(".roster-grupo")?.dataset.sala !== undefined;
   const semAcento = (texto) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
   function aplicarFiltro() {

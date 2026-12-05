@@ -165,10 +165,10 @@
     acoes.push({ texto: PALAVRAS.copiar, dados: { acao: "copiar" }, fazer: () => navigator.clipboard?.writeText(texto) });
     if (editar) acoes.push({ texto: PALAVRAS.editarMinha, dados: { acao: "editar" }, fazer: editar });
     if (propria) acoes.push({ texto: PALAVRAS.apagarMinha, dados: { acao: "apagar" }, fazer: remover });
+    // A de outra pessoa, para quem modera: o mesmo REMOVER do desktop, que
+    // pergunta antes (design-celular, 05/12: o celular modera).
+    if (!propria && podeRemoverDosOutros) acoes.push({ texto: PALAVRAS.removerDeOutro, dados: { acao: "remover" }, fazer: remover });
     const antes = [h("p", { class: "cel-folha-nota cel-folha-citacao", text: texto })];
-    if (!propria && podeRemoverDosOutros) {
-      antes.push(h("p", { class: "cel-fora" }, h("span", { class: "rotulo", text: PALAVRAS.remover }), PALAVRAS.foraRemover));
-    }
     folhaDeAcoes("cel-folha-mensagem", PALAVRAS.mensagemDe(autor, hora), antes, acoes);
   }
 

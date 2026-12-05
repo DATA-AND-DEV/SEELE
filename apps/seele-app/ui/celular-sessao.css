@@ -814,10 +814,66 @@
   cursor: pointer;
 }
 
-/* A gestão de salas e canais é pelo SEELE no computador; o que fica é a frase
-   dita uma vez, embaixo dos canais. A ajuda mora em AJUSTES. */
-:root[data-casca="celular"] .painel-canais :is(#nova-voice_room, #nova-linha, #ajuda-abrir, .voice_room-apagar, .linha-controles) {
+/* A ajuda mora em AJUSTES. **Criar, renomear e apagar salas e canais existem
+   no celular** (design-celular, 05/12: a única coisa que o celular não faz é
+   hospedar): o `+` de cada grupo e os controles de cada fileira aparecem para
+   quem pode, com 44 de alvo. Quem decide se há o que oferecer é o
+   `tela-sessao.js` (`may_manage_voice_rooms`). */
+:root[data-casca="celular"] .painel-canais #ajuda-abrir {
   display: none;
+}
+
+:root[data-casca="celular"] .painel-canais .canais-cabeca {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+:root[data-casca="celular"] .painel-canais :is(#nova-voice_room, #nova-linha) {
+  display: grid;
+  place-items: center;
+  width: var(--cel-alvo);
+  height: var(--cel-alvo);
+  margin: 0 -9px 0 0;
+  opacity: 1;
+  font-size: calc(20px * var(--cel-escala));
+  color: var(--seele-osso-apagado);
+  background: none;
+  border: 0;
+  border-radius: var(--seele-raio-miudo);
+}
+
+:root[data-casca="celular"] .painel-canais :is(#nova-voice_room, #nova-linha)[hidden] {
+  display: none;
+}
+
+:root[data-casca="celular"] #lista-linhas .linha-fileira {
+  display: flex;
+  align-items: center;
+}
+
+:root[data-casca="celular"] #lista-linhas .linha-fileira > .linha {
+  flex: 1;
+  min-width: 0;
+}
+
+:root[data-casca="celular"] .painel-canais .linha-controles {
+  display: flex;
+  flex-direction: row;
+  flex: none;
+}
+
+:root[data-casca="celular"] .painel-canais :is(.linha-controles > button, .voice_room-apagar, .voice_room-renomear) {
+  display: grid;
+  place-items: center;
+  width: var(--cel-alvo);
+  height: var(--cel-alvo);
+  min-width: var(--cel-alvo);
+  opacity: 1;
+  color: var(--seele-rotulo-painel);
+  background: none;
+  border: 0;
+  border-radius: var(--seele-raio-miudo);
 }
 
 /* ---- a lista: «Canais de texto» primeiro, e depois «Salas de voz», como no
@@ -1394,9 +1450,12 @@
   min-width: var(--cel-alvo);
 }
 
-/* A porta dos banidos não aparece: moderar é pelo SEELE no computador. */
-:root[data-casca="celular"] .roster-banidos {
-  display: none;
+/* A porta dos banidos, para quem modera: um alvo inteiro no pé da lista. */
+:root[data-casca="celular"] .roster-banidos:not([hidden]) {
+  display: flex;
+  align-items: center;
+  min-height: var(--cel-alvo);
+  width: 100%;
 }
 
 /* O autor no osso e a hora no rótulo do painel: o apagado do desktop é, pelo
@@ -3274,4 +3333,11 @@
 :root[data-casca="celular"] .painel-canais div.canais-servidor[data-banner] > .cel-gaveta-fechar {
   position: relative;
   z-index: 3;
+}
+
+/* **Instalar MOD de uma pasta não existe no celular** (design-celular, 05/12):
+   o nativo não escolhe pasta e o navegador não instala dela. O dono à
+   distância liga e desliga pelo catálogo assinado, na mesma seção. */
+:root[data-casca="celular"] #mods-instalar {
+  display: none;
 }

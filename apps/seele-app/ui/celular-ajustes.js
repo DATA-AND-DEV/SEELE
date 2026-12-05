@@ -194,7 +194,7 @@
   }
 
   const fora = secaoNova("cel-secao-fora", PALAVRAS.foraDoCelular, PALAVRAS.foraDoCelularSub, "desligar",
-    PALAVRAS.grupos.map(([grupo, itens]) => h("section", { class: "cel-fora-grupo" },
+    PALAVRAS.gruposFora(document.documentElement.dataset.nativo, globalThis.CELULAR_NATIVO?.podeMostrarTela === true).map(([grupo, itens]) => h("section", { class: "cel-fora-grupo" },
       h("h3", { class: "rotulo", text: grupo }),
       h("ul", {}, Object.values(itens).map(([nome, frase, comLink]) => h("li", {},
         h("strong", { text: nome }),

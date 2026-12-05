@@ -210,12 +210,9 @@
     }
   }
 
-  // ------------------------------------------- o que fica no computador
+  // ------------------------------------------------- os canais de texto
 
   const listaDeCanais = doDesktop("lista-linhas");
-  const foraSalas = h("p", { class: "cel-fora", hidden: true },
-    h("span", { class: "rotulo", text: PALAVRAS.salasECanais }), PALAVRAS.foraSalas);
-  listaDeCanais.after(foraSalas);
 
   // Escolher um canal é pedir para lê-lo: a conversa dele está na outra aba.
   listaDeCanais.addEventListener("click", (evento) => {
@@ -237,7 +234,6 @@
       quandoMudo();
       quandoMudo = null;
     }
-    foraSalas.hidden = snapshot.may_manage_voice_rooms !== true;
     desenharGaveta();
   });
 

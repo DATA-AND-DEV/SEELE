@@ -7692,10 +7692,13 @@ fn a_lista_de_banidos_e_de_quem_pode_banir_e_nunca_fica_muda() {
         tag_with_id(&read("ui/index.html"), "abrir-banidos").contains(" hidden"),
         "a porta dos banidos nasce à vista, antes de o retrato dizer quem pode banir"
     );
+    // O celular modera como o computador (design-celular, 05/12): a porta
+    // aparece lá também, e só quando o retrato a revela (`[hidden]` vence).
+    let css_do_celular = without_comments(&read("ui/celular-sessao.css"));
     assert!(
-        without_comments(&read("ui/celular-sessao.css"))
-            .contains(":root[data-casca=\"celular\"] .roster-banidos {\n  display: none;"),
-        "a porta dos banidos aparece no celular, onde moderar é pelo computador"
+        css_do_celular.contains(":root[data-casca=\"celular\"] .roster-banidos:not([hidden]) {")
+            && !css_do_celular.contains(":root[data-casca=\"celular\"] .roster-banidos {\n  display: none;"),
+        "a porta dos banidos não aparece no celular para quem pode banir, ou aparece sem o retrato"
     );
 
     let abrir = body_of(&script, "async function abrirBanidos()");
