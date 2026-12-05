@@ -228,10 +228,17 @@ async function criarAConta(servico) {
 
 // ------------------------------------------------- a volta, no navegador
 
-async function rodar(motor, tipo, pagina0, servico, conta) {
+async function rodar(motor, tipo, pagina0, servico, conta, { celular = false } = {}) {
   const navegador = await tipo.launch({ headless: true });
+  const nome = celular ? `${motor} celular 390` : motor;
   try {
-    const ctx = await navegador.newContext({ viewport: { width: 1440, height: 900 } });
+    const ctx = await navegador.newContext(celular
+      ? { viewport: { width: 390, height: 844 }, isMobile: motor === "chromium", hasTouch: true }
+      : { viewport: { width: 1440, height: 900 } });
+    // **O celular** (junção 2.0.7, pedido do coordenador): a mesma volta na
+    // casca do celular, entrando pelo «Entrar» do alto do início
+    // (`#cel-entrar-conta`, design-celular) e não pela engrenagem.
+    if (celular) await ctx.addInitScript(() => localStorage.setItem("seele.casca", "celular"));
     // Nada sai da máquina: só a página e o serviço (o ponto de encontro das
     // chamadas, que a página procura sozinha, é recusado aqui).
     const locais = [pagina0.origem, new URL(servico.url).origin];
@@ -246,15 +253,23 @@ async function rodar(motor, tipo, pagina0, servico, conta) {
     assert.equal(await pagina.evaluate(() => PONTE_NO_LUGAR_DO_TAURI), true, "a página não está no modo navegador");
     const antes = await pagina.evaluate(() => document.getElementById("boot-perfil-nome").textContent);
 
-    await pagina.evaluate(() => abrirServer("tela-boot"));
-    await pagina.click("#secao-conta-web");
+    if (celular) {
+      assert.equal(await pagina.evaluate(() => document.documentElement.dataset.casca), "celular", `${nome}: a casca não é a do celular`);
+      await pagina.click("#cel-entrar-conta");
+    } else {
+      await pagina.evaluate(() => abrirServer("tela-boot"));
+      await pagina.click("#secao-conta-web");
+    }
     await pagina.waitForSelector("#painel-conta-web:not([hidden])");
+    assert.equal(await pagina.evaluate(() => document.body.innerText.includes("A conta ainda não está disponível")), false,
+      `${nome}: a página diz que a conta não está disponível`);
+    if (celular && capturas) await pagina.screenshot({ path: path.join(capturas, `celular-conta-entrar-390-${motor}.png`) });
     await pagina.fill("#conta-web-email", EMAIL);
     await pagina.fill("#conta-web-senha", SENHA);
     const clicou = Date.now();
     await pagina.click("#conta-web-entrar");
     await pagina.waitForFunction(() => !document.getElementById("conta-web-dentro").hidden, null, { timeout: 90000 })
-      .catch(async () => { throw new Error(`${motor}: não entrou: «${await pagina.textContent("#conta-web-status")}»`); });
+      .catch(async () => { throw new Error(`${nome}: não entrou: «${await pagina.textContent("#conta-web-status")}»`); });
     const entrou = Date.now();
     await pagina.evaluate(() => fecharServerMesmo());
 
@@ -287,7 +302,7 @@ async function rodar(motor, tipo, pagina0, servico, conta) {
       assert.equal(sha(Uint8Array.from(padrao[lado].dados)), sha(conta[lado]), `${motor}: o armazém desta origem não tem os bytes da ${lado} da conta`);
       assert.equal(padrao[lado].naTela, true, `${motor}: a ${lado} que vai à tela não decodifica`);
     }
-    console.log(`conta-traz-tudo: ${motor}: 1. o perfil (nome, textos, foto e capa em GIF) chegou à tela inicial`);
+    console.log(`conta-traz-tudo: ${nome}: 1. o perfil (nome, textos, foto e capa em GIF) chegou à tela inicial`);
 
     // 2. Os servidores: os dois salvos e o da VPS, sem o hospedado.
     await pagina.waitForFunction(() => document.querySelectorAll("#boot-servidores-lista > li").length === 3, null, { timeout: PRAZO_MS })
@@ -295,7 +310,7 @@ async function rodar(motor, tipo, pagina0, servico, conta) {
     const servidores = await pagina.textContent("#boot-servidores-lista");
     for (const nome of ["Eszuiz0boys", "Teste", "Saguadins"]) assert.ok(servidores.includes(nome), `${motor}: falta o ${nome} na tela inicial: ${servidores}`);
     assert.ok(!servidores.includes("Mesa do Mac"), `${motor}: o hospedado no Mac entrou na tela inicial`);
-    console.log(`conta-traz-tudo: ${motor}: 2. os servidores salvos e o da VPS na tela inicial`);
+    console.log(`conta-traz-tudo: ${nome}: 2. os servidores salvos e o da VPS na tela inicial`);
 
     // 3. Os amigos.
     // O nome do amigo é o `value` do campo de renomear (`linhaDoAmigo`).
@@ -312,12 +327,23 @@ async function rodar(motor, tipo, pagina0, servico, conta) {
         throw new Error(`${motor}: o amigo da conta não apareceu: ${JSON.stringify(visto).slice(0, 600)}\navisos: ${avisos.join("\n")}`);
       });
     const tudo = Date.now();
-    console.log(`conta-traz-tudo: ${motor}: 3. o amigo da conta na tela inicial`);
-    if (capturas) await pagina.screenshot({ path: path.join(capturas, `${motor}-tela-inicial.png`) });
+    console.log(`conta-traz-tudo: ${nome}: 3. o amigo da conta na tela inicial`);
+    if (celular) {
+      // O «Entrar» do alto passou a dizer «Conta».
+      const rotulo = await pagina.evaluate(() => document.getElementById("cel-entrar-conta").textContent.trim());
+      assert.equal(rotulo, "Conta", `${nome}: o botão do alto do início não virou «Conta»: «${rotulo}»`);
+      // E o que chegou está à vista no início do celular, não só no DOM.
+      const visivel = await pagina.evaluate(() => ({
+        perfil: document.getElementById("boot-perfil")?.checkVisibility() ?? false,
+        lista: [...document.querySelectorAll("#boot-servidores-lista > li")].filter((li) => li.checkVisibility()).length,
+      }));
+      assert.ok(visivel.perfil && visivel.lista === 3, `${nome}: o perfil e os servidores da conta não estão à vista: ${JSON.stringify(visivel)}`);
+      if (capturas) await pagina.screenshot({ path: path.join(capturas, `celular-inicio-com-a-conta-390-${motor}.png`), fullPage: true });
+    } else if (capturas) await pagina.screenshot({ path: path.join(capturas, `${motor}-tela-inicial.png`) });
 
     assert.deepEqual(erros, [], `${motor}: erros na página`);
     assert.notEqual(antes, conta.perfil.nome_exibido);
-    console.log(`conta-traz-tudo: ${motor}: entrar levou ${((entrou - clicou) / 1000).toFixed(1)} s (o Argon2id); depois, o perfil em ${((perfilVisto - entrou) / 1000).toFixed(1)} s e tudo em ${((tudo - entrou) / 1000).toFixed(1)} s, sem recarregar`);
+    console.log(`conta-traz-tudo: ${nome}: entrar levou ${((entrou - clicou) / 1000).toFixed(1)} s (o Argon2id); depois, o perfil em ${((perfilVisto - entrou) / 1000).toFixed(1)} s e tudo em ${((tudo - entrou) / 1000).toFixed(1)} s, sem recarregar`);
     await ctx.close();
   } finally {
     await navegador.close();
@@ -334,6 +360,7 @@ async function rodar(motor, tipo, pagina0, servico, conta) {
     console.log(`conta-traz-tudo: a conta tem foto de ${conta.foto.length} e capa de ${conta.capa.length} bytes (GIF), 3 servidores (1 hospedado), 1 amigo e 1 servidor na VPS`);
     const motores = (process.env.MOTORES ?? "chromium,webkit").split(",");
     for (const motor of motores) await rodar(motor, engines[motor](), pagina, servico, conta);
+    for (const motor of motores) await rodar(motor, engines[motor](), pagina, servico, conta, { celular: true });
     console.log("conta-traz-tudo: ok");
   } finally {
     servico.filho.kill();
