@@ -356,8 +356,20 @@
         || testeDeConexaoPara(desfecho),
     });
 
+    // Na espera, ENTRAR AGORA bate de novo com o mesmo nome: o campo saiu.
+    const apelidoDaEspera = desfecho?.apelido ?? apelidoDoAparelho();
+    let esperaBateu = false;
+    const entrarDeNovo = () => {
+      if (esperaBateu) return;
+      esperaBateu = true;
+      entrar(lido, apelidoDaEspera);
+    };
+
     const acoes = [];
-    if (estado === "armazenamento-indisponivel") {
+    if (naPortaria && podeEntrar) {
+      acoes.push(botao(f.entrarAgora, entrarDeNovo));
+      acoes.push(botao(f.sairDaEspera, sair, "botao-fantasma"));
+    } else if (estado === "armazenamento-indisponivel") {
       const repetir = botao(doEstado.tentar, async () => {
         repetir.disabled = true;
         const minha = desenho;
@@ -386,14 +398,17 @@
     mostrar([
       h("div", { class: "cel-entrada-cartao" },
         cabecaDaEspera,
-        h("p", { class: "cel-entrada-sobre", text: f.sobre }),
+        !naPortaria && h("p", { class: "cel-entrada-sobre", text: f.sobre }),
         // O nome do servidor quando o link o traz (um servidor já visto); sem
         // ele, «Entrar no servidor»: o endereço é detalhe técnico (D-titulo).
         titulo(f.tituloDe(lido.nome)),
-        h("p", { class: "cel-entrada-onde", text: f.ondeMora }),
+        // **Na espera, o formulário sai** (t6f): o nome já foi, e o que resta é
+        // o que acontece quando o dono aprovar.
+        naPortaria ? h("p", { class: "cel-entrada-nota cel-entrada-ao-aprovar", text: f.aoAprovar(apelidoDaEspera) })
+          : h("p", { class: "cel-entrada-onde", text: f.ondeMora }),
         avisoDoDesfecho,
         !naAba && avisoDoEstado,
-        campo && [
+        campo && !naPortaria && [
           h("h2", { class: "cel-entrada-pergunta", text: f.pergunta }),
           h("label", { class: "cel-entrada-campo", for: "cel-entrada-apelido" }, rotulo(f.apelido)),
           ajudaDoApelido,
@@ -401,11 +416,11 @@
         ],
         campoDaSenha && [h("label", { class: "cel-entrada-campo", for: "cel-entrada-senha" }, rotulo(f.senha)), campoDaSenha,
           h("p", { class: "cel-entrada-nota", id: "cel-entrada-senha-nota", text: f.senhaNota })],
-        podeEntrar && (estado === "pronto" || estado === "numa-aba") && h("p", { class: "cel-entrada-nota", text: f.primeiraEntrada }),
+        podeEntrar && !naPortaria && (estado === "pronto" || estado === "numa-aba") && h("p", { class: "cel-entrada-nota", text: f.primeiraEntrada }),
         // Quem tem conta entra nela daqui, e a conta traz o resto (D1).
-        podeEntrar && h("p", { class: "cel-entrada-conta" }, f.temConta, " ",
+        podeEntrar && !naPortaria && h("p", { class: "cel-entrada-conta" }, f.temConta, " ",
           h("button", { class: "cel-entrada-link", type: "button", onclick: () => CELULAR.ajudante("abrirConta")?.() }, f.entrarNaConta)),
-        naAba && avisoDoEstado,
+        naAba && !naPortaria && avisoDoEstado,
         ficha && h("details", { class: "cel-entrada-detalhes" }, h("summary", { text: f.detalhes }), ficha),
         lido.persistencia && h("p", { class: "cel-entrada-nota", text: PALAVRAS.persistencia[lido.persistencia] })),
     ], acoes);

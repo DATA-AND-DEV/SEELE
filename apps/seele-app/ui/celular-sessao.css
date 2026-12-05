@@ -3395,6 +3395,19 @@
   display: none;
 }
 
+/* A Chama no lugar dos dois quadrados do desktop (t6f: pareciam imagem
+   quebrada); `celular-casca.js` a põe. */
+:root[data-casca="celular"] #tela-fim .fim-simbolo {
+  display: none;
+}
+
+:root[data-casca="celular"] #tela-fim .cel-fim-simbolo {
+  display: block;
+  width: 72px;
+  height: 72px;
+  margin-bottom: 8px;
+}
+
 /* O título do fim no tamanho de um título de tela do celular, e não de cartaz
    (design-celular, D8): 32, e o motivo logo abaixo, à vista sem rolar. */
 :root[data-casca="celular"] #tela-fim .fim-titulo {
@@ -3459,7 +3472,7 @@
 :root[data-casca="celular"] .cel-aviso-passa {
   position: fixed;
   left: 50%;
-  top: calc(var(--cel-seguro-topo) + var(--cel-topo) + 8px);
+  top: var(--cel-aviso-topo, calc(var(--cel-seguro-topo) + var(--cel-topo) + 8px));
   z-index: 40;
   max-width: min(92vw, 420px);
   margin: 0;

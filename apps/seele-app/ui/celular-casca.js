@@ -251,4 +251,16 @@
     if (no.tagName === "DIV") no.setAttribute("role", "region");
     no.setAttribute("aria-label", nome);
   }
+
+  // **O fim com a marca** (t6f): os dois quadrados do «sem ligação» do desktop
+  // pareciam imagem quebrada no celular. A Chama parada, a mesma da tela de
+  // entrar, no lugar deles; desenho, sem nome para o leitor de tela.
+  const simboloDoFim = document.querySelector("#tela-fim .fim-simbolo");
+  if (simboloDoFim) {
+    const chama = document.createElement("img");
+    chama.className = "cel-fim-simbolo";
+    chama.src = "marca-simbolo.svg";
+    chama.alt = "";
+    simboloDoFim.before(chama);
+  }
 })();

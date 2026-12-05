@@ -325,6 +325,19 @@
     trocar();
   }
 
+  // A frase do estado da conta nasce «—» até o desktop a escrever; no celular
+  // o traço solto parecia um campo vazio no alto do cartão (t6f). Ela só
+  // aparece com texto.
+  const estadoDaConta = document.getElementById("conta-estado");
+  if (estadoDaConta) {
+    const mostrarSeTiver = () => {
+      const vazio = ["", "—"].includes(estadoDaConta.textContent.trim());
+      if (estadoDaConta.hidden !== vazio) estadoDaConta.hidden = vazio;
+    };
+    new MutationObserver(mostrarSeTiver).observe(estadoDaConta, { childList: true, characterData: true, subtree: true });
+    mostrarSeTiver();
+  }
+
   const doDesktop = (id) => document.getElementById(id).closest("li");
 
   // **A CONTA, primeira da lista** (design-celular, D1 e D2; o dono: «quem

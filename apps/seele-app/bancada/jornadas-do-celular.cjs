@@ -124,7 +124,12 @@ const CENAS = [
   { nome: "j1-entrando", jornada: 1, web: true, passos: identidadeStub("async () => new Promise(() => {})") + entrarComoAlex,
     confere: `exige(/Entrando/.test(document.body.innerText) && !/8383/.test(document.body.innerText), "a tela de entrar não diz «Entrando…» sem o endereço");` },
   { nome: "j1-espera", jornada: 1, web: true, espera: 1500, passos: identidadeStub("async () => { throw { Refused: { reason: 'AdmissionPending' } }; }") + entrarComoAlex,
-    confere: `exige(vis($(".cel-entrada-espera")), "a espera da aprovação não aparece");` },
+    confere: `
+      exige(vis($(".cel-entrada-espera")), "a espera da aprovação não aparece");
+      exige(!vis($("#cel-entrada-apelido")) && !vis($(".cel-entrada-pergunta")), "na espera, o formulário do nome continua à vista embaixo do cartão");
+      const botoes = [...document.querySelectorAll(".cel-entrada-pe button")].filter(vis).map(texto);
+      exige(JSON.stringify(botoes) === '["Entrar agora","Sair da espera"]', "a espera não oferece só «Entrar agora» e «Sair da espera»: " + JSON.stringify(botoes));
+      exige(/Quando o dono aprovar.*como Alex/.test(texto($(".cel-entrada-ao-aprovar"))), "a espera não diz o que acontece quando o dono aprovar");` },
   { nome: "j1-recusado", jornada: 1, web: true, espera: 1500, passos: identidadeStub("async () => { throw { SemCaminho: true }; }") + entrarComoAlex,
     confere: `
       exige(!/O motivo que ele deu:/.test(document.body.innerText), "o recusado sem frase diz «O motivo que ele deu:» sem motivo");
@@ -151,6 +156,7 @@ const CENAS = [
   { nome: "j2-conta-no-servidor", jornada: 2, conta: true, resposta: { messages: CONVERSA }, passos: `CELULAR.ajudante('abrirConta')();`, espera: 900,
     confere: `
       exige(vis($("#painel-conta")), "a conta não abre de dentro do servidor");
+      exige(![...document.querySelectorAll("#painel-conta p")].some((p) => vis(p) && texto(p) === "—"), "o cartão da conta mostra um «—» solto, como campo vazio");
       exige(vis($("#voz")), "abrir a conta escondeu a faixa da chamada");
       exige($(".cel-ajustes-lista li:first-child #secao-conta, .cel-ajustes-lista > li:first-child .server-secao#secao-conta") !== null, "a conta não é a primeira dos ajustes");` },
 
@@ -184,10 +190,14 @@ const CENAS = [
     passos: `document.dispatchEvent(new CustomEvent('seele:celular-microfone',{detail:{estado:'cortado',motivo:'ligacao'}})); await new Promise(r=>setTimeout(r,200)); document.dispatchEvent(new CustomEvent('seele:celular-microfone',{detail:{estado:'devolvido'}}));`,
     confere: `
       exige(!vis($("#cel-mic-cortado")), "a faixa do microfone cortado fica depois de ele voltar");
-      exige(vis($("#cel-aviso-passa")) && /microfone voltou/.test(texto($("#cel-aviso-passa"))), "não avisa que o microfone voltou");` },
+      exige(vis($("#cel-aviso-passa")) && /microfone voltou/.test(texto($("#cel-aviso-passa"))), "não avisa que o microfone voltou");
+      const cabecas = [...document.querySelectorAll("#tela-sessao .cel-topo, #tela-sessao .linha-barra")].filter(vis).map((e) => e.getBoundingClientRect().bottom);
+      exige($("#cel-aviso-passa") && $("#cel-aviso-passa").getBoundingClientRect().top >= Math.max(0, ...cabecas) - 0.5, "o aviso que passa cobre o cabeçalho da conversa");` },
   { nome: "j3-voltou-do-jogo", jornada: 3, resposta: { messages: CONVERSA }, espera: 300,
     passos: `document.dispatchEvent(new CustomEvent('seele:celular-vista',{detail:{estado:'fundo'}})); document.dispatchEvent(new CustomEvent('seele:celular-vista',{detail:{estado:'frente'}}));`,
-    confere: `exige(vis($("#cel-aviso-passa")) && /Você continuou em/.test(texto($("#cel-aviso-passa"))), "voltar do jogo não diz que a chamada continuou");` },
+    confere: `exige(vis($("#cel-aviso-passa")) && /Você continuou em/.test(texto($("#cel-aviso-passa"))), "voltar do jogo não diz que a chamada continuou");
+      const cabecas = [...document.querySelectorAll("#tela-sessao .cel-topo, #tela-sessao .linha-barra")].filter(vis).map((e) => e.getBoundingClientRect().bottom);
+      exige($("#cel-aviso-passa") && $("#cel-aviso-passa").getBoundingClientRect().top >= Math.max(0, ...cabecas) - 0.5, "o aviso que passa cobre o cabeçalho da conversa");` },
   { nome: "j3-voz-no-nativo", jornada: 3, resposta: { messages: CONVERSA }, espera: 600,
     passos: nativo(false) + `localStorage.removeItem("seele.celular.voz-assentada"); window.__modos = [];
       const original = escolherModo; escolherModo = async (m) => { window.__modos.push(m); };
@@ -238,7 +248,21 @@ const CENAS = [
   { nome: "j8-pessoas", jornada: 8, resposta: { messages: CONVERSA }, passos: `CELULAR.ajudante('abrirAba')('pessoas');`,
     confere: `exige(texto($("#titulo-pessoas > span:first-child")) === "Pessoas", "a tela da aba Pessoas se chama " + texto($("#titulo-pessoas > span:first-child")));` },
   { nome: "j8-fim", jornada: 8, retrato: { ended: "Kicked" },
-    confere: `exige([...document.querySelectorAll("#tela-fim button")].some((b) => vis(b) && /Voltar ao início|Entrar de novo/.test(texto(b))), "o fim não oferece «Voltar ao início»");` },
+    confere: `
+      exige([...document.querySelectorAll("#tela-fim button")].some((b) => vis(b) && /Voltar ao início|Entrar de novo/.test(texto(b))), "o fim não oferece «Voltar ao início»");
+      exige(!vis($("#tela-fim .fim-simbolo")) && vis($("#tela-fim .cel-fim-simbolo")) && $("#tela-fim .cel-fim-simbolo").naturalWidth > 0, "o fim mostra os dois quadrados do desktop, e não a Chama");` },
+  // As margens do app nativo (t19c, Pixel 7 no emulador, 6be01b50): em pé,
+  // 51,8 no alto e 24 no pé; deitado, 51,8 à esquerda, 28,2 no alto, 24 no pé.
+  { nome: "j8-margens-do-app", jornada: 8, paisagem: true, resposta: { messages: CONVERSA },
+    passos: `const deitado = innerWidth > innerHeight; const r = document.documentElement.style;
+      r.setProperty("--nativo-seguro-topo", deitado ? "28.2px" : "51.8px"); r.setProperty("--nativo-seguro-pe", "24px");
+      r.setProperty("--nativo-seguro-esq", deitado ? "51.8px" : "0px"); document.documentElement.dataset.nativo = "android";`,
+    confere: `
+      const deitado = innerWidth > innerHeight, alto = deitado ? 28.2 : 51.8, esq = deitado ? 51.8 : 0;
+      const topo = [...document.querySelectorAll("#tela-sessao .cel-topo > *, #tela-sessao .linha-barra")].filter(vis);
+      exige(topo.length && topo.every((e) => e.getBoundingClientRect().top >= alto - 0.5), "o alto da tela fica embaixo da barra de status do Android");
+      const abas = $(".cel-abas"); exige(vis(abas) && innerHeight - abas.getBoundingClientRect().bottom >= 0 && [...abas.querySelectorAll("button, a")].every((b) => b.getBoundingClientRect().bottom <= innerHeight - 24 + 0.5), "as abas ficam embaixo da barra de navegação do Android");
+      exige([...document.querySelectorAll("#tela-sessao button")].filter(vis).every((b) => b.getBoundingClientRect().left >= esq - 0.5), "deitado, um botão fica embaixo do recorte da câmera");` },
 ];
 
 // ------------------------------------------------------- os mutantes
@@ -250,6 +274,13 @@ const MUTANTES = {
     } else if (podeEntrar) {`, para: `      acoes.push(campoDaSenha ? botao(f.entrarComASenha, iniciarComASenha) : botao(f.entrar, iniciar));
       acoes.push(botao(f.agoraNao, sair, "botao"));
     } else if (podeEntrar) {`, so: "j1-convite" },
+  "espera-com-formulario": { arquivo: "celular-entrada.js", de: "campo && !naPortaria && [", para: "campo && [", so: "j1-espera" },
+  "conta-traco": { arquivo: "celular-ajustes.js", de: `const vazio = ["", "—"].includes(estadoDaConta.textContent.trim());`, para: "const vazio = false;", so: "j2-conta-no-servidor" },
+  "aviso-no-topo": { arquivo: "celular-microfone.js", de: "    alturaDoAviso();\n", para: "", so: "j3-voltou" },
+  "fim-quadrados": { arquivo: "celular-sessao.css", de: `#tela-fim .fim-simbolo {
+  display: none;`, para: `#tela-fim .fim-simbolo {
+  display: block;`, so: "j8-fim" },
+  "margens-so-env": { arquivo: "celular-base.css", de: "--cel-seguro-topo: max(env(safe-area-inset-top, 0px), var(--nativo-seguro-topo, 0px));", para: "--cel-seguro-topo: env(safe-area-inset-top, 0px);", so: "j8-margens-do-app" },
   "recusado-sem-caminho": { arquivo: "celular-entrada.js", de: "return PALAVRAS.desfechos.recusadoSemFrase;", para: "return PALAVRAS.desfechos.recusado;", so: "j1-recusado" },
   "sem-entrar-no-inicio": { arquivo: "celular-ajustes.js", de: `document.getElementById("botao-server").before(entrarNaConta);`, para: "void entrarNaConta;", so: "j2-inicio" },
   "remover-de-uma-vez": { arquivo: "celular-entrada.js", de: `if (!esquecer || esquecer.dataset.celConfirmar === "sim") return;`, para: "return;", so: "j2-remover-armado" },

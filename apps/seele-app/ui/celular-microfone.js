@@ -42,8 +42,20 @@
   const passa = h("p", { id: "cel-aviso-passa", class: "cel-aviso-passa", role: "status", hidden: true });
   sessao.append(passa);
   let apagarOPassa = null;
+  // **Abaixo do cabeçalho da aba**, e não do topo só (t6f: cobria o «# geral»
+  // da conversa): o fim do cabeçalho à vista é medido a cada aviso, porque
+  // cada aba tem o seu (a linha do canal, o título de PESSOAS, a queda).
+  const CABECAS = "#tela-sessao .cel-topo, #tela-sessao .linha-barra, #tela-sessao .pessoas-cartela, #bateria .bateria-caixa";
+  function alturaDoAviso() {
+    const fins = [...document.querySelectorAll(CABECAS)]
+      .filter((e) => e.checkVisibility?.() ?? e.offsetParent !== null)
+      .map((e) => e.getBoundingClientRect().bottom)
+      .filter((fim) => fim > 0 && fim < innerHeight / 2);
+    if (fins.length) passa.style.setProperty("--cel-aviso-topo", `${Math.round(Math.max(...fins)) + 8}px`);
+  }
   function avisar(texto) {
     porOTexto(passa, texto);
+    alturaDoAviso();
     porOEscondido(passa, false);
     clearTimeout(apagarOPassa);
     apagarOPassa = setTimeout(() => porOEscondido(passa, true), 4000);

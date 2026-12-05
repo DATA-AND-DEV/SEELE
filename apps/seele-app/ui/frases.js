@@ -2387,7 +2387,8 @@ const FRASES_DA_ESPERA = Object.freeze({
   titulo: "Esperando a aprovação do dono do servidor",
   naoEErro: "Não é carregamento nem erro: o seu pedido chegou ao servidor, e só falta o dono do servidor aprovar.",
   // A «ENTRAR EM» do celular não confere sozinha.
-  naoEErroCelular: "Não é erro: o pedido chegou ao servidor, e o convite não foi gasto. Quando o dono do servidor aprovar, toque «Entrar» de novo.",
+  // O que fazer quando o dono aprovar fica na linha embaixo (`FRASES_DO_CELULAR.entrada.entrarEm.aoAprovar`).
+  naoEErroCelular: "Não é erro: o pedido chegou ao servidor, e o convite não foi gasto.",
   // A caixa de sair.
   tituloSair: "Você só está esperando a aprovação",
   nadaErrado: "Nada deu errado. O pedido chegou, e o dono do servidor só ainda não decidiu.",
@@ -4190,6 +4191,13 @@ const FRASES_DO_CELULAR = Object.freeze({
         "Ele não abre no navegador. Abra-o no app, ou peça ao dono do servidor o link do navegador."]),
     }),
     entrarEm: Object.freeze({
+      // A espera da aprovação (t6f): o formulário sai, e fica o que fazer.
+      // A ENTRAR EM do celular não bate sozinha (a do desktop bate a cada 15 s).
+      aoAprovar: (apelido) => apelido
+        ? `Quando o dono aprovar, toque em «Entrar agora»: você entra como ${apelido}, sem pedir de novo.`
+        : "Quando o dono aprovar, toque em «Entrar agora»: você entra sem pedir de novo.",
+      entrarAgora: "Entrar agora",
+      sairDaEspera: "Sair da espera",
       titulo: "Entrar em",
       endereco: "Endereço do servidor",
       impressao: "Identificação do servidor",
