@@ -758,6 +758,17 @@ async function desenharSomDaCaptura() {
       "Compartilhe só uma janela ou desmarque «Incluir som».";
     return;
   }
+  if (dito === "SemSomDoComputador") {
+    // O Windows anterior à build 20348: ele não consegue tirar o SEELE do som,
+    // e o produto prefere não mandar som a mandar a voz de todos de volta.
+    const som = $("compartilhar-som");
+    if (som) { som.checked = false; som.disabled = true; }
+    aviso.dataset.exclusao = "sem-som-do-computador";
+    aviso.textContent =
+      "Este Windows não consegue separar o som da chamada do resto do computador, " +
+      "então a tela vai sem o som do computador. Sua voz continua normal.";
+    return;
+  }
   // `SemCaptura`, ou a pergunta falhou. Nos dois casos não há o que prometer, e
   // dizer qualquer coisa sobre eco seria falar de uma captura que não existe.
   aviso.dataset.exclusao = "nao-se-sabe";

@@ -1,5 +1,12 @@
 //! O som da tela compartilhada seguindo a troca de aparelho.
 //!
+//! **Desde a 2.0.6 a transmissão não passa por aqui.** O som de um monitor
+//! compartilhado no Windows deixou de ser o *loopback* da saída inteira — ele
+//! levava a voz que o SEELE toca, e quem assistia se ouvia de volta — e passou
+//! a ser a ativação por processo que tira a árvore do SEELE
+//! (`video::som_sem_o_seele`), que não tem aparelho a seguir. O seguidor fica
+//! com a prova dele para quem voltar a precisar de um aparelho aberto.
+//!
 //! # O defeito
 //!
 //! `video::som_da_maquina` abria o *loopback* **uma vez** — `CapturaDaSaida::

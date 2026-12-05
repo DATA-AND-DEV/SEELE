@@ -15,7 +15,7 @@
 //! resolvido.»
 //!
 //! Então o que atravessa para a tela não é «resolvido/não resolvido»: é uma de
-//! três respostas, e uma delas é «não sei».
+//! quatro respostas, e uma delas é «o som do computador não vai».
 //!
 //! # O que este módulo **não** é
 //!
@@ -38,6 +38,14 @@ pub enum ExclusaoDoSom {
     /// compartilhar uma janela ou um aplicativo em vez do monitor, ou transmitir
     /// sem áudio.
     NaoExcluido,
+    /// O sistema não consegue tirar o SEELE do som, e por isso a transmissão
+    /// **sai sem o som do computador**.
+    ///
+    /// É o Windows anterior à build 20348: o único som que ele empresta é o da
+    /// saída inteira, com a conversa dentro, e mandar a voz de todo mundo de
+    /// volta a eles é pior que não mandar som nenhum. A tela tem de dizer que
+    /// o som do computador não vai — e não que vai junto.
+    SemSomDoComputador,
     /// Esta máquina não compartilha tela, então a pergunta não se aplica.
     SemCaptura,
 }
@@ -54,13 +62,18 @@ pub enum ExclusaoDoSom {
 ///
 /// # Windows
 ///
-/// O caminho é o loopback da saída inteira — `CapturaDaSaida::abrir` —, e ele
-/// não tem como excluir um processo: quem excluiria é a API de loopback **por
-/// processo** da WASAPI (`AUDIOCLIENT_ACTIVATION_PARAMS` com
-/// `PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE`, do Windows 10 2004), e o
-/// `cpal` não a expõe. Enquanto isso não for escrito, a resposta honesta é
-/// [`ExclusaoDoSom::NaoExcluido`] — **não** «não sei», porque aqui se sabe: a
-/// saída inteira entra.
+/// O som de um monitor é o da máquina **menos a árvore do SEELE**: a ativação
+/// de loopback por processo da WASAPI (`AUDIOCLIENT_ACTIVATION_PARAMS` com
+/// `PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE` e o PID deste processo),
+/// e o de uma janela é o da árvore dela. Até a 2.0.5 o monitor levava o
+/// loopback da saída inteira, que não tem como tirar um processo, e quem
+/// assistia ouvia a própria voz — medido no Windows de prova: a voz tocada pelo
+/// SEELE dava fração 0,0355 naquele som, e 0,0000 no de agora.
+///
+/// A ativação por processo é da build 20348. Abaixo dela não há como excluir,
+/// e a transmissão sai sem o som do computador: é
+/// [`exclusao_medida_no_sistema`] que confere a build e responde
+/// [`ExclusaoDoSom::SemSomDoComputador`] ali.
 ///
 /// # Os outros
 ///
@@ -79,11 +92,32 @@ pub const fn exclusao_do_som_deste_processo() -> ExclusaoDoSom {
     }
     #[cfg(target_os = "windows")]
     {
-        ExclusaoDoSom::NaoExcluido
+        // Como no macOS, o caso bom com a ressalva: a build não se sabe em
+        // tempo de compilação, e quem a confere é `exclusao_medida_no_sistema`.
+        ExclusaoDoSom::Excluido
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         ExclusaoDoSom::SemCaptura
+    }
+}
+
+/// A primeira build do Windows com a ativação de loopback por processo.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+const BUILD_DO_LOOPBACK_POR_PROCESSO: u32 = 20_348;
+
+/// O que o Windows desta build faz com o som do SEELE na transmissão.
+///
+/// Separada de quem lê a build para ser provada em qualquer máquina.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn exclusao_no_windows(build: Option<u32>) -> ExclusaoDoSom {
+    match build {
+        Some(build) if build < BUILD_DO_LOOPBACK_POR_PROCESSO => ExclusaoDoSom::SemSomDoComputador,
+        // Ilegível lê como o caso bom pela mesma razão do macOS, e aqui o erro
+        // custa menos ainda: se a ativação não abrir, a transmissão sai sem o
+        // som do computador — `seele_core::video::som_sem_o_seele` —, e nunca
+        // com a saída inteira.
+        _ => ExclusaoDoSom::Excluido,
     }
 }
 
@@ -107,10 +141,39 @@ pub fn exclusao_medida_no_sistema() -> ExclusaoDoSom {
         // haver eco.
         ExclusaoDoSom::Excluido
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        exclusao_no_windows(build_do_windows())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         exclusao_do_som_deste_processo()
     }
+}
+
+/// A build deste Windows, lida do `ver` — `10.0.19045.xxxx` dá `19045`.
+///
+/// Pela mesma razão do `sw_vers` no macOS: um processo e uma linha, sem
+/// dependência nova.
+#[cfg(target_os = "windows")]
+fn build_do_windows() -> Option<u32> {
+    let saida = std::process::Command::new("cmd")
+        .args(["/d", "/c", "ver"])
+        .output()
+        .ok()?;
+    build_no_texto_do_ver(&String::from_utf8_lossy(&saida.stdout))
+}
+
+/// Tira a build de `Microsoft Windows [versão 10.0.26300.9974]`, em qualquer
+/// idioma: é o terceiro número da sequência `a.b.c`.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn build_no_texto_do_ver(texto: &str) -> Option<u32> {
+    let comeco = texto.find(|c: char| c.is_ascii_digit())?;
+    let numeros: String = texto[comeco..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    numeros.split('.').nth(2)?.parse().ok()
 }
 
 /// A versão maior deste macOS, lida do `sw_vers`.
@@ -135,13 +198,16 @@ fn versao_maior_do_macos() -> Option<u32> {
 mod testes {
     use super::*;
 
-    /// A resposta desta máquina é uma das três, e nunca um palpite silencioso.
+    /// A resposta desta máquina é uma das quatro, e nunca um palpite silencioso.
     #[test]
-    fn a_resposta_e_uma_das_tres() {
+    fn a_resposta_e_uma_das_quatro() {
         let dito = exclusao_do_som_deste_processo();
         assert!(matches!(
             dito,
-            ExclusaoDoSom::Excluido | ExclusaoDoSom::NaoExcluido | ExclusaoDoSom::SemCaptura
+            ExclusaoDoSom::Excluido
+                | ExclusaoDoSom::NaoExcluido
+                | ExclusaoDoSom::SemSomDoComputador
+                | ExclusaoDoSom::SemCaptura
         ));
     }
 
@@ -158,15 +224,47 @@ mod testes {
         assert_ne!(exclusao_do_som_deste_processo(), ExclusaoDoSom::SemCaptura);
     }
 
-    /// **No Windows a resposta é «não excluído», e não «não sei».**
+    /// **No Windows, a resposta segue a build, e nunca é «vai junto».**
     ///
-    /// Aqui se sabe: `CapturaDaSaida::abrir` abre o loopback da saída inteira, e
-    /// a saída inteira inclui a conversa que este processo está tocando. Um «não
-    /// sei» ali seria mais macio e menos verdadeiro.
+    /// Desde a 2.0.6 nenhum caminho do Windows leva a saída inteira: com a
+    /// ativação por processo, o SEELE sai do som; sem ela, o som do computador
+    /// não vai. `NaoExcluido` ali seria a tela dizendo «as pessoas vão ouvir a
+    /// própria voz» de uma transmissão que não leva som nenhum.
+    #[test]
+    fn no_windows_a_resposta_segue_a_build() {
+        assert_eq!(
+            exclusao_no_windows(Some(19_045)),
+            ExclusaoDoSom::SemSomDoComputador
+        );
+        assert_eq!(
+            exclusao_no_windows(Some(20_347)),
+            ExclusaoDoSom::SemSomDoComputador
+        );
+        assert_eq!(exclusao_no_windows(Some(20_348)), ExclusaoDoSom::Excluido);
+        assert_eq!(exclusao_no_windows(Some(26_300)), ExclusaoDoSom::Excluido);
+        assert_eq!(exclusao_no_windows(None), ExclusaoDoSom::Excluido);
+    }
+
+    /// O texto do `ver` em português e em inglês, como o Windows de prova o
+    /// escreve.
+    #[test]
+    fn a_build_sai_do_texto_do_ver() {
+        assert_eq!(
+            build_no_texto_do_ver("\r\nMicrosoft Windows [versão 10.0.26300.9974]\r\n"),
+            Some(26_300)
+        );
+        assert_eq!(
+            build_no_texto_do_ver("Microsoft Windows [Version 10.0.19045.3803]"),
+            Some(19_045)
+        );
+        assert_eq!(build_no_texto_do_ver("sem número"), None);
+        assert_eq!(build_no_texto_do_ver("Windows 10.0"), None);
+    }
+
     #[cfg(target_os = "windows")]
     #[test]
-    fn no_windows_a_saida_inteira_entra() {
-        assert_eq!(exclusao_do_som_deste_processo(), ExclusaoDoSom::NaoExcluido);
+    fn no_windows_nunca_se_diz_que_a_saida_inteira_vai() {
+        assert_ne!(exclusao_medida_no_sistema(), ExclusaoDoSom::NaoExcluido);
     }
 
     /// A medida no sistema concorda com a de compilação, ou é mais conservadora.
@@ -182,6 +280,10 @@ mod testes {
         }
         if codigo == ExclusaoDoSom::SemCaptura {
             assert_eq!(medida, ExclusaoDoSom::SemCaptura);
+        }
+        // E a medida só desce de «excluído» para uma resposta sem promessa.
+        if medida == ExclusaoDoSom::Excluido {
+            assert_eq!(codigo, ExclusaoDoSom::Excluido);
         }
     }
 }

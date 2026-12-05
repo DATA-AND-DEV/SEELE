@@ -48,6 +48,7 @@ use windows::Win32::Media::Audio::{
     IAudioCaptureClient, IAudioClient, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
     AUDCLNT_STREAMFLAGS_LOOPBACK, AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0,
     AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS,
+    PROCESS_LOOPBACK_MODE, PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
     PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
     WAVEFORMATEX,
 };
@@ -126,16 +127,20 @@ const fn formato() -> WAVEFORMATEX {
 /// Devolve o que o COM respondeu. As causas que importam a quem lê o log: o
 /// Windows é anterior à build 20348 e não conhece esta ativação; ou o processo
 /// alvo não existe mais.
-fn abrir_cliente(processo: u32) -> ResultadoCom<(IAudioClient, IAudioCaptureClient, HANDLE)> {
+fn abrir_cliente(
+    processo: u32,
+    modo: PROCESS_LOOPBACK_MODE,
+) -> ResultadoCom<(IAudioClient, IAudioCaptureClient, HANDLE)> {
     let mut parametros = AUDIOCLIENT_ACTIVATION_PARAMS {
         ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
         Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
             ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
                 TargetProcessId: processo,
-                // **A árvore, e não o processo.** O navegador toca no processo
-                // de renderização, e não naquele dono da janela; capturar só o
-                // pai devolveria silêncio para o caso mais comum de todos.
-                ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
+                // **A árvore, e não o processo**, nos dois modos. O navegador
+                // toca no processo de renderização, e não naquele dono da
+                // janela; e o SEELE tem o WebView2 como filho, que toca os sons
+                // da casca. Ver [`Alcance`].
+                ProcessLoopbackMode: modo,
             },
         },
     };
@@ -325,15 +330,55 @@ pub struct SomDoPrograma {
 /// som da imagem cada vez mais. É a mesma razão que a fila do macOS escreve.
 const FOLGA_DO_ANEL: usize = TAXA as usize / 2;
 
+/// Que parte da máquina uma captura por processo ouve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Alcance {
+    /// Só a árvore do processo: a janela compartilhada.
+    SoAArvore,
+    /// Tudo o que a máquina toca **menos** a árvore do processo.
+    ///
+    /// É o som de um monitor compartilhado sem a conversa que o SEELE está
+    /// tocando — `PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE` com o
+    /// PID do próprio SEELE. O loopback da saída inteira (`laco.rs`) não tem
+    /// como tirar um processo, e foi por ele que quem assistia a uma tela
+    /// inteira compartilhada do Windows ouvia a própria voz de volta.
+    TudoMenosAArvore,
+}
+
+impl Alcance {
+    const fn modo(self) -> PROCESS_LOOPBACK_MODE {
+        match self {
+            Self::SoAArvore => PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
+            Self::TudoMenosAArvore => PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
+        }
+    }
+}
+
 impl SomDoPrograma {
     /// Abre a captura da árvore deste processo.
     ///
     /// # Errors
     ///
     /// [`String`] com o que o Windows respondeu. Quem chama trata a falha caindo
-    /// para o som da máquina — pior que o som só da janela, e melhor que o
-    /// silêncio.
+    /// para [`Self::abrir_tudo_menos`] o SEELE — pior que o som só da janela, e
+    /// melhor que o silêncio.
     pub fn abrir(processo: u32) -> Result<Self, String> {
+        Self::abrir_com(processo, Alcance::SoAArvore)
+    }
+
+    /// Abre a captura de **tudo o que a máquina toca, menos** a árvore de
+    /// `processo` — o som de um monitor compartilhado, com o PID do SEELE.
+    ///
+    /// # Errors
+    ///
+    /// [`String`] com o que o Windows respondeu (anterior à build 20348, ou o
+    /// processo não existe). **Quem chama não cai para o loopback da saída
+    /// inteira**: ele leva a voz recebida de volta à sala. Cai para o silêncio.
+    pub fn abrir_tudo_menos(processo: u32) -> Result<Self, String> {
+        Self::abrir_com(processo, Alcance::TudoMenosAArvore)
+    }
+
+    fn abrir_com(processo: u32, alcance: Alcance) -> Result<Self, String> {
         let anel = Arc::new(Mutex::new(std::collections::VecDeque::new()));
         let parar = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (conta, ouve) = std::sync::mpsc::channel();
@@ -346,9 +391,9 @@ impl SomDoPrograma {
                 // A abertura acontece **aqui**, e é por isso que o resultado dela
                 // volta por um canal: os objetos criados nesta linha não podem
                 // sair dela.
-                let aberto = abrir_cliente(processo).map_err(|erro| {
+                let aberto = abrir_cliente(processo, alcance.modo()).map_err(|erro| {
                     format!(
-                        "não abri o som do processo {processo}: {erro}. \
+                        "não abri o som ({alcance:?}) do processo {processo}: {erro}. \
                          Esta captura existe a partir do Windows 10 build 20348."
                     )
                 });
