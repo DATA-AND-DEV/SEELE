@@ -1066,6 +1066,17 @@ jobs:
       - run: node apps/seele-app/bancada/tempo-real-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada webkit
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # Um lugar na chamada (protocolo 20): a mesma conta no app (o motor do
+      # desktop, `aparelho_da_mesma_conta`) e no navegador (a página com o
+      # `.wasm`); entrar por um pergunta antes de tirar o outro.
+      - run: cargo build --quiet --package seele-conformance --example aparelho_da_mesma_conta
+        if: ${{ !cancelled() }}
+      - run: node apps/seele-app/bancada/um-lugar-na-chamada.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/debug/examples/aparelho_da_mesma_conta chromium
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/um-lugar-na-chamada.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/debug/examples/aparelho_da_mesma_conta webkit
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # A voz e a tela pela nuvem na página (N7, ADR 0075): ouvir, falar,
       # transmitir e assistir pelo SFU de teste que o `servidor_da_bancada`
       # sobe com `--nuvem-de-teste` (nenhuma chamada à Cloudflare, nenhuma

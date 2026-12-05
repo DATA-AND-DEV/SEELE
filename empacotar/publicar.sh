@@ -1429,6 +1429,10 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/tempo-real-da-conta.cjs
     uma_bancada node apps/seele-app/bancada/tempo-real-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada chromium
     uma_bancada node apps/seele-app/bancada/tempo-real-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada webkit
+    cargo build --quiet --package seele-conformance --example aparelho_da_mesma_conta ||
+        BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS aparelho_da_mesma_conta"
+    uma_bancada node apps/seele-app/bancada/um-lugar-na-chamada.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/debug/examples/aparelho_da_mesma_conta chromium
+    uma_bancada node apps/seele-app/bancada/um-lugar-na-chamada.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/debug/examples/aparelho_da_mesma_conta webkit
     # A voz e a tela pela nuvem (N7, ADR 0075), contra o SFU de teste que o
     # mesmo servidor sobe com `--nuvem-de-teste`: nada chama a Cloudflare.
     uma_bancada node apps/seele-app/bancada/nuvem-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_cifra.wasm target/debug/examples/servidor_da_bancada chromium
