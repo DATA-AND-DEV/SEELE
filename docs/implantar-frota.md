@@ -532,12 +532,30 @@ com as imagens de até 4 MiB por `PUT /interno/v1/imagens-de-servidor/…`), e o
 painel a lê em `GET /v1/servidores-na-vps` (`aparencia_atual`), com as
 imagens só para o titular. Ver `docs/implantar-contas.md`.
 
+**Desde a 2.0.6 os MODs também vêm do painel.** O dono pede o conjunto
+inteiro no painel (`POST /v1/servidores-na-vps/{id}/mods`, assinado com a ação
+`mods-do-servidor`); o controlador lê o `mods_pendente`, confere a assinatura
+contra o titular (`seele_frota::mods_do_dono`) e, com o servidor no ar,
+entrega `Ordem::InstalarMod` ao agente, que escreve `<carimbo>-mod.ordem` na
+caixa `ordens-do-dono/`. A vigia do `seeled` (a mesma dos 5 s da aparência,
+`frota::mods`) confere de novo contra o `--proprietario` e aplica pelo mesmo
+caminho do `DefinirConjuntoDeMods` do app (`mods::a_distancia`): catálogo
+assinado, hash publicado, revogações, a `base` contra o conjunto de agora.
+Ordem de outra chave, de outro servidor, repetida ou mais velha que outra
+junto sai sem mudar nada; «outra mudança em andamento» fica na caixa para a
+próxima volta. A volta: o agente lê `seeled mods --json` junto com a
+aparência (pelo banco) e o põe em `mods` de cada servidor; o controlador o leva
+às contas (`PUT …/mods-atuais`, só quando muda), e o painel lê
+`mods_atuais`. Um agente 2.0.5 entende a mesma `InstalarMod` e escreve a
+mesma caixa, mas o `seeled` 2.0.5 não a lê: o pedido fica guardado até o
+`seeled` ser trocado. O `seeled` precisa de `--mods` (a unidade da frota já o
+passa).
+
 ## O que falta (os próximos passos)
 
 - **Tirar o ícone ou o banner pelo painel.** A ordem de aparência só põe ou
   troca (campo vazio não mexe), porque `null` e `""` assinam igual; tirar
-  continua pelo app. Os mods não passam pela caixa: o dono os muda pelo app
-  (acima).
+  continua pelo app.
 - **Baixar a cópia cifrada na carência.** O desenho quer que o grupo possa
   levar o servidor dormindo para casa. Falta a ordem «exportar» no agente
   (`seeled backup` com a unidade parada, num `.tar` cifrado como já está) e uma

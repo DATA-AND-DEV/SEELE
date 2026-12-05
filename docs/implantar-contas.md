@@ -350,7 +350,8 @@ Todas com a sessão de sempre (`Authorization: Bearer`), salvo onde se diz
 - **`POST /v1/aviso-de-cobranca`**: o webhook do provedor; com `SemCobranca`,
   404.
 - **`GET /v1/servidores-na-vps`** → `{servidores:[{id, codigo_do_servidor|null,
-  estado, aparencia_pendente?, aparencia_atual?}]}`, os de que a conta é
+  estado, aparencia_pendente?, aparencia_atual?, mods_pendente?,
+  mods_atuais?}]}`, os de que a conta é
   titular, menos os apagados. **`POST /v1/servidores-na-vps/{id}/aparencia`**
   com um objeto JSON (a ordem que o navegador do dono assinou; o serviço só a
   guarda) → `200 {}`. Desde a 2.0.5 a `imagem` e o `banner` (data URL em
@@ -370,6 +371,27 @@ Todas com a sessão de sempre (`Authorization: Bearer`), salvo onde se diz
   titular, com o `Content-Type` guardado (PNG, JPEG, GIF ou WebP) e
   `Cache-Control: private, max-age=31536000, immutable`. Outra conta, servidor
   apagado, hash não citado ou grande demais: `404 nao_encontrado`.
+- **`POST /v1/servidores-na-vps/{id}/mods`** (2.0.6, com a sessão, só o
+  titular): o conjunto **inteiro** de MODs que o dono quer ligado (instalar e
+  remover são o mesmo pedido), `{ligados: [{id, versao, hash}], base,
+  chave_publica, desafio, assinatura}`, na forma do protocolo (até 12 MODs, id
+  até 96 bytes, versão até 32, hash em 64 hex, sem repetir; `base` vazia ou a
+  `identidade` do conjunto que o painel viu). A assinatura é a da chave da
+  sessão (a identidade do titular, a de dono do servidor) sobre a ação
+  `mods-do-servidor` e os campos `[id, base, quantos, id₁, versão₁, hash₁,
+  …]`, com um desafio deste serviço, **que é gasto**. → `200 {}`; `404
+  nao_encontrado` (não é titular, apagado); `403 nao_e_o_dono` (a chave da
+  ordem não é a da sessão), `desafio_invalido`, `assinatura_invalida`; `400`
+  fora da forma. Fica em `mods_pendente` até o servidor tratar. **O catálogo
+  não é conferido aqui**: quem baixa e confere (catálogo assinado, hash
+  publicado, revogação) é o `seeled`, e a recusa volta em `mods_atuais`.
+- **`mods_atuais`** (2.0.6): o conjunto real, como o `seeled mods --json` diz
+  pela frota: `{identidade, ligados: [{id, versao, hash}], ultima_ordem,
+  visto_em}`; `ultima_ordem` `{assinatura_sha256, resultado:
+  "aplicada"|"recusada", motivo?, mod_id?, quando}` ou `null`. O `motivo` é o
+  código do `seeled` (`catalogo_fora_do_ar`, `conteudo_divergente`,
+  `revogada`, `conjunto_mudou`, `nao_serve`…). Quando ela trata a
+  `mods_pendente` (o SHA-256 do texto da `assinatura`), a pendente sai.
 
 Os nomes seguem `seele_proto::nome_do_servidor::NomeDoServidor::ler`: 3 a 32
 caracteres de `[a-z0-9-]` (maiúsculas viram minúsculas), sem hífen nas pontas,
@@ -406,6 +428,11 @@ fora dos reservados (`seele`, `admin`, `suporte`, `localhost`, `www`, `api`,
   `404`; falta alguma imagem de até 4 MiB: `409 {"erro": "imagens_ausentes",
   "faltam": [sha256…]}` (a frota manda e repete). Um servidor que vira
   `apagado` perde a aparência real.
+- **`PUT /interno/v1/servidores-na-vps/{id}/mods-atuais`** (2.0.6):
+  `{identidade, ligados, ultima_ordem}` como o `seeled mods --json` imprime →
+  `204`; servidor que não existe ou apagado: `404`; fora da forma: `400`. Um
+  servidor que vira `apagado` perde os MODs reais e o pedido guardado. A lista
+  interna (`GET /interno/v1/servidores-na-vps`) traz `mods_pendente?`.
 - **Autenticação:** `Seele-Frota-Carimbo` (segundos Unix em decimal, até
   ±300 s do relógio do serviço) e `Seele-Frota-Assinatura`: base64url sem `=`
   (com `=` também passa) da Ed25519 da frota sobre `seele/frota/interno/v1\n`
