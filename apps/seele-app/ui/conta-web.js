@@ -64,6 +64,12 @@ const PRAZO_DO_BANCO_DA_CONTA_MS = 3_000;
 const PRAZO_DO_PEDIDO_DA_CONTA_MS = 15_000;
 /** O nome deste aparelho na lista de aparelhos da conta. */
 const APARELHO_DA_PAGINA = "Navegador";
+/**
+ * O código de um servidor (ADR 0069) na forma de exibição: quatro grupos de
+ * cinco, no alfabeto de Crockford. Quem confere o dígito é a entrada; este é
+ * só o filtro de quem vira cartão.
+ */
+const CODIGO_DE_SERVIDOR_DA_VPS = /^[0-9A-HJKMNP-TV-Z]{5}(-[0-9A-HJKMNP-TV-Z]{5}){3}$/;
 /** Bytes de acaso por item que sobe (o nonce do selo). */
 const ACASO_POR_ITEM = 12;
 
@@ -476,6 +482,38 @@ function criarContaDaPagina({
     return { ok: true };
   }
 
+  /**
+   * **Os servidores da VPS desta conta** (`GET /v1/servidores-na-vps`), para
+   * a tela inicial (relato do dono de 05/12): os que têm código, na forma do
+   * `ServidorNaVps` do app (`seele_core::conta::vps`). `[]` fora da conta.
+   */
+  async function servidoresNaVps() {
+    if (!aberta) return [];
+    const sessao = aberta.sessao;
+    let veio;
+    try {
+      veio = await pedir("GET", "/v1/servidores-na-vps", undefined, sessao);
+    } catch (falha) {
+      if (falha?.status === 401) {
+        await fechar("sessao-encerrada");
+        return [];
+      }
+      throw falha;
+    }
+    if (!aberta || aberta.sessao !== sessao) return [];
+    const nome = (aparencia) => (typeof aparencia?.nome === "string" ? aparencia.nome.trim() : "") || null;
+    return (Array.isArray(veio?.servidores) ? veio.servidores : []).flatMap((servidor) => {
+      const codigo = typeof servidor?.codigo_do_servidor === "string" ? servidor.codigo_do_servidor.trim().toUpperCase() : "";
+      if (!CODIGO_DE_SERVIDOR_DA_VPS.test(codigo) || servidor.estado === "apagado") return [];
+      return [{
+        id: String(servidor.id ?? ""),
+        codigo,
+        nome: nome(servidor.aparencia_atual) ?? nome(servidor.aparencia_pendente),
+        estado: String(servidor.estado ?? ""),
+      }];
+    });
+  }
+
   /** O que a tela lê. Nunca a chave nem a sessão. */
   function ler() {
     if (!aberta) return { estado: "fora", servico: Boolean(servico), motivo: ultimoMotivo };
@@ -494,7 +532,7 @@ function criarContaDaPagina({
     return aberta ? { id: "conta", chave: aberta.chave, publica: aberta.publica } : null;
   }
 
-  return { entrar, retomar, sair, sincronizar, ler, chaveAberta, arquivo: () => noBancoDaContaWeb("arquivo", "readonly", (loja) => loja.getAll()) };
+  return { entrar, retomar, sair, sincronizar, ler, chaveAberta, servidoresNaVps, arquivo: () => noBancoDaContaWeb("arquivo", "readonly", (loja) => loja.getAll()) };
 }
 
 // ------------------------------------------------- a conta desta página
@@ -592,18 +630,41 @@ function itemDoServidorDaConta(servidor) {
   if (caminho) {
     const botao = elemento("button", "botao-fantasma", FRASES_DA_CONTA_WEB.entrarNoServidor);
     botao.type = "button";
-    botao.addEventListener("click", async () => {
-      try {
-        const identidade = await identidadeDaPagina();
-        await identidade.abrir(caminho);
-        document.dispatchEvent(new Event("seele:link-do-navegador"));
-      } catch (falha) {
-        console.warn("conta: o servidor da conta não abriu:", falha);
-      }
-    });
+    botao.addEventListener("click", () => abrirOServidorDaConta(caminho));
     li.append(botao);
   }
   return li;
+}
+
+/**
+ * **Abre um servidor da conta nesta página**: o convite, ou o endereço. Um
+ * endereço `#CÓDIGO` (ADR 0069, a chave do servidor nos conhecidos do app) vira
+ * o link curto `seele://CÓDIGO`, que é o que a identidade da página lê. Quem
+ * conecta é o CONECTAR de sempre (`seele:link-do-navegador`). Também o clique
+ * num cartão da conta ou da VPS na tela inicial (`camada-servidores.js`).
+ */
+async function abrirOServidorDaConta(caminho) {
+  const texto = String(caminho ?? "").trim();
+  const link = texto.startsWith("#") ? `seele://${texto.slice(1)}` : texto;
+  try {
+    const identidade = await identidadeDaPagina();
+    await identidade.abrir(link);
+    document.dispatchEvent(new Event("seele:link-do-navegador"));
+  } catch (falha) {
+    console.warn("conta: o servidor da conta não abriu:", falha);
+  }
+}
+
+/**
+ * **Os servidores da conta aberta** que a tela inicial da página mostra ao lado
+ * dos dela (`conhecidos` da `ponte-web.js`): os que têm por onde entrar, e não
+ * os hospedados num aparelho (o banco não sai de lá). `[]` sem conta.
+ */
+function servidoresDaContaNaPagina() {
+  if (!PONTE_NO_LUGAR_DO_TAURI || !contaDaPaginaAtual) return [];
+  const lido = contaDaPaginaAtual.ler();
+  if (lido.estado !== "dentro") return [];
+  return lido.servidores.filter((servidor) => !servidor.hospedado_em && (servidor.convite || servidor.endereco));
 }
 
 function itemDoAmigoDaConta(amigo) {

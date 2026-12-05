@@ -359,6 +359,9 @@ const COMANDOS_DA_PAGINA = new Set(["focar_voz"]);
 const COMANDOS_DA_PONTE = new Set([
   // O convite por nome (emenda de 03/12/2026 ao ADR 0069): `resolverONomeNaPagina`.
   "resolver_nome",
+  // Os servidores da VPS da conta aberta na página, para a tela inicial
+  // (`contaDaPagina().servidoresNaVps()`; relato do dono de 05/12).
+  "servidores_na_vps_da_conta",
   "avisos_dos_dados_locais",
   "meu_codigo", "amigos", "contatos_da_agenda", "adicionar_amigo", "tirar_dos_amigos",
   "dar_nome_na_agenda", "bloquear", "estado_da_sala", "receber_ligacoes", "atender", "recusar", "encerrar_a_ligacao",
@@ -3919,10 +3922,15 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   },
   // Os SERVIDORES DESTE APARELHO da identidade, na forma do `Conhecido` do
   // desktop. Sem identidade, a lista vazia, como o desktop sem o arquivo.
+  // **E os da conta aberta na página** (relato do dono de 05/12: entrar na
+  // conta traz os servidores para a tela inicial, no app e no navegador): os
+  // que a página ainda não conhece (pelo endereço ou pela impressão), sem
+  // «Remover» e entrando pela porta da aba CONTA (`caminhoDaConta`).
   conhecidos: async () => {
+    let daqui = [];
     try {
       const identidade = await identidadeDaPagina();
-      return (await identidade.conhecidos()).map((servidor) => ({
+      daqui = (await identidade.conhecidos()).map((servidor) => ({
         alvo: servidor.endereco,
         apelido: servidor.apelido ?? "",
         voice_room: null,
@@ -3936,7 +3944,39 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
       }));
     } catch (falha) {
       console.warn("ponte: os servidores deste aparelho não abriram:", falha);
-      return [];
+      daqui = [];
+    }
+    const daConta = typeof servidoresDaContaNaPagina === "function" ? servidoresDaContaNaPagina() : [];
+    const enderecos = new Set(daqui.map((c) => c.alvo));
+    const impressoes = new Set(daqui.map((c) => c.impressao).filter(Boolean));
+    for (const servidor of daConta) {
+      const caminho = servidor.convite || servidor.endereco;
+      if (enderecos.has(servidor.endereco) || impressoes.has(servidor.chave)) continue;
+      enderecos.add(servidor.endereco);
+      const codigo = typeof servidor.endereco === "string" && servidor.endereco.startsWith("#") ? servidor.endereco.slice(1) : null;
+      daqui.push({
+        alvo: servidor.endereco || caminho,
+        apelido: "",
+        voice_room: null,
+        visto_em: 0,
+        nome: servidor.nome || null,
+        caminhos: [],
+        bilhete: null,
+        impressao: null,
+        caminho_bps: null,
+        ...(codigo ? { codigo } : {}),
+        daConta: true,
+        caminhoDaConta: caminho,
+      });
+    }
+    return daqui;
+  },
+  servidores_na_vps_da_conta: async () => {
+    if (typeof contaDaPagina !== "function") return [];
+    try {
+      return await contaDaPagina().servidoresNaVps();
+    } catch (falha) {
+      return Promise.reject(falha === "sem-rede" ? "sem_rede" : "servico");
     }
   },
   esquecer: async ({ alvo } = {}) => {
