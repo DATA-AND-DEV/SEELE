@@ -90,6 +90,17 @@ pub struct Margens {
     pub esq: f32,
     /// À direita.
     pub dir: f32,
+    /// **A altura do teclado do sistema** por cima do app, a contar da borda
+    /// de baixo da tela (inclui a barra de gestos), e `0` com ele fechado.
+    ///
+    /// O app desenha de ponta a ponta (`enableEdgeToEdge`), e nesse modo o
+    /// Android não encolhe a janela quando o teclado abre: o WebView segue com
+    /// a altura inteira, o `visualViewport` não muda e a caixa de escrever da
+    /// sessão ficava atrás do teclado. A interface lê este número como
+    /// `--nativo-teclado` e encolhe a sessão por ele (`celular-casca.js`).
+    /// O iOS não o manda: lá o `visualViewport` já encolhe.
+    #[serde(default)]
+    pub teclado: f32,
 }
 
 /// O que vem do sistema para o Rust.
@@ -249,7 +260,23 @@ mod testes {
                 topo: 24.0,
                 pe: 48.0,
                 esq: 0.0,
-                dir: 29.5
+                dir: 29.5,
+                teclado: 0.0,
+            })
+        );
+        // O teclado vem do Android; o iOS não o manda, e ele vale zero.
+        let com_teclado: Aviso = serde_json::from_str(
+            r#"{"tipo":"margens","topo":52,"pe":24,"esq":0,"dir":0,"teclado":336.5}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            com_teclado,
+            Aviso::Margens(Margens {
+                topo: 52.0,
+                pe: 24.0,
+                esq: 0.0,
+                dir: 0.0,
+                teclado: 336.5,
             })
         );
     }

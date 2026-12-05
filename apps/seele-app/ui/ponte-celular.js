@@ -24,7 +24,9 @@
 // `--nativo-seguro-topo|pe|esq|dir` no `<html>`: o app desenha de ponta a
 // ponta e o WebView do Android nem sempre as põe no `env(safe-area-inset-*)`.
 // A interface usa o maior dos dois. Pedidas uma vez ao carregar e trocadas
-// a cada `seele://celular-margens` (girar a tela, a barra aparecer).
+// a cada `seele://celular-margens` (girar a tela, a barra aparecer). No
+// mesmo aviso vem a altura do teclado (`--nativo-teclado` e o evento
+// `seele:celular-teclado`), que no Android não encolhe a janela.
 //
 // No navegador a interface emite os mesmos três a partir do que a página vê;
 // é isso que deixa os `celular-*.js` iguais nas duas pontes.
@@ -72,6 +74,15 @@
     for (const lado of ["topo", "pe", "esq", "dir"]) {
       const valor = Number(margens[lado]);
       raiz.setProperty(`--nativo-seguro-${lado}`, `${Number.isFinite(valor) ? valor : 0}px`);
+    }
+    // **O teclado do sistema**, só no Android: de ponta a ponta a janela não
+    // encolhe por ele e o `visualViewport` não muda. Quem encolhe a sessão é o
+    // `celular-casca.js`, que ouve o evento.
+    const teclado = Number(margens.teclado);
+    const altura = Number.isFinite(teclado) && teclado > 0 ? teclado : 0;
+    if (raiz.getPropertyValue("--nativo-teclado") !== `${altura}px`) {
+      raiz.setProperty("--nativo-teclado", `${altura}px`);
+      document.dispatchEvent(new CustomEvent("seele:celular-teclado", { detail: { altura } }));
     }
   };
   ouvirNaJanela("seele://celular-margens", (evento) => assentarMargens(evento.payload));

@@ -148,17 +148,24 @@
 
   const vista = window.visualViewport;
   const telasDoTeclado = [sessao, document.getElementById("tela-boot")];
+  // **O teclado do app de Android**, que o `visualViewport` não vê: o app
+  // desenha de ponta a ponta, e nesse modo o sistema não encolhe a janela
+  // quando o teclado abre. A altura dele chega pela ponte do nativo
+  // (`ponte-celular.js`, evento `seele:celular-teclado`); no navegador e no
+  // iOS fica em zero e vale o `visualViewport`.
+  let tecladoDoNativo = 0;
   function acompanharOTeclado() {
     const campo = document.activeElement;
     const escrevendo = !!campo && (campo.tagName === "TEXTAREA" || campo.tagName === "INPUT");
     // Contra a altura da raiz, e não a da janela: no Safari do iOS o
     // `innerHeight` encolhe junto com o teclado (medido no iOS 27: 714 sem ele,
     // 384 com ele, e o `clientHeight` da raiz em 714 nos dois).
-    const aberto = escrevendo && vista.height < raiz.clientHeight - 120;
+    const altura = Math.min(vista.height, raiz.clientHeight - tecladoDoNativo);
+    const aberto = escrevendo && altura < raiz.clientHeight - 120;
     for (const tela of telasDoTeclado) {
       tela.toggleAttribute("data-teclado", aberto);
       if (aberto) {
-        tela.style.setProperty("--cel-visivel", `${vista.height}px`);
+        tela.style.setProperty("--cel-visivel", `${altura}px`);
         tela.style.setProperty("--cel-visivel-topo", `${vista.offsetTop}px`);
       }
     }
@@ -168,6 +175,11 @@
     vista.addEventListener("scroll", acompanharOTeclado);
     document.addEventListener("focusin", acompanharOTeclado);
     document.addEventListener("focusout", () => requestAnimationFrame(acompanharOTeclado));
+    document.addEventListener("seele:celular-teclado", (evento) => {
+      const altura = Number(evento.detail?.altura);
+      tecladoDoNativo = Number.isFinite(altura) && altura > 0 ? altura : 0;
+      acompanharOTeclado();
+    });
   }
 
   // -------------------------------------------------------------- o voltar

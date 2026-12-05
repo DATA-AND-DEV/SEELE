@@ -20,6 +20,7 @@ import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
@@ -208,14 +209,32 @@ class SeeleCelularPlugin(private val activity: Activity) : Plugin(activity) {
      * lê como `--nativo-seguro-*`.
      */
     private fun medirMargens(vista: View): JSObject {
-        val margens = ViewCompat.getRootWindowInsets(vista)
+        val recortes = ViewCompat.getRootWindowInsets(vista)
+        val margens = recortes
             ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        // O teclado: de ponta a ponta o sistema não encolhe a janela por ele, e
+        // o WebView não fica sabendo (o `visualViewport` segue com a altura
+        // inteira). A interface encolhe a sessão por este número.
+        val teclado = if (recortes?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
+            recortes.getInsets(WindowInsetsCompat.Type.ime()).bottom
+        } else {
+            0
+        }
         val densidade = vista.resources.displayMetrics.density
         return JSObject().apply {
             put("topo", (margens?.top ?: 0) / densidade)
             put("pe", (margens?.bottom ?: 0) / densidade)
             put("esq", (margens?.left ?: 0) / densidade)
             put("dir", (margens?.right ?: 0) / densidade)
+            put("teclado", teclado / densidade)
+        }
+    }
+
+    private fun avisarSeAsMargensMudaram(vista: View) {
+        val agora = medirMargens(vista)
+        if (agora.toString() != ultimasMargens?.toString()) {
+            ultimasMargens = agora
+            avisar(JSObject(agora.toString()).apply { put("tipo", "margens") })
         }
     }
 
@@ -224,13 +243,28 @@ class SeeleCelularPlugin(private val activity: Activity) : Plugin(activity) {
         // Um ouvinte de layout, e não o `OnApplyWindowInsetsListener`: aquele
         // é um por vista, e trocá-lo tiraria o do Tauri. Girar a tela, a
         // barra aparecer ou sumir, tudo passa por um novo layout.
-        webView.viewTreeObserver.addOnGlobalLayoutListener {
-            val agora = medirMargens(webView)
-            if (agora.toString() != ultimasMargens?.toString()) {
-                ultimasMargens = agora
-                avisar(JSObject(agora.toString()).apply { put("tipo", "margens") })
+        webView.viewTreeObserver.addOnGlobalLayoutListener { avisarSeAsMargensMudaram(webView) }
+        // O teclado abrir ou fechar muda os recortes sem novo layout (a janela
+        // não encolhe): quem avisa é o fim da animação dele. Um callback de
+        // animação, e não o `OnApplyWindowInsetsListener`, pelo mesmo motivo
+        // de cima (nem o Tauri nem o wry põem um na vista do WebView).
+        ViewCompat.setWindowInsetsAnimationCallback(
+            webView,
+            object : WindowInsetsAnimationCompat.Callback(
+                WindowInsetsAnimationCompat.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE
+            ) {
+                override fun onProgress(
+                    insets: WindowInsetsCompat,
+                    runningAnimations: MutableList<WindowInsetsAnimationCompat>
+                ): WindowInsetsCompat = insets
+
+                override fun onEnd(animation: WindowInsetsAnimationCompat) {
+                    if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) {
+                        avisarSeAsMargensMudaram(webView)
+                    }
+                }
             }
-        }
+        )
     }
 
     @Command

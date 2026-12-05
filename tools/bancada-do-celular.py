@@ -2463,6 +2463,43 @@ def aba_servidor(pg: Page) -> list[str]:
     return falhas
 
 
+def teclado_do_nativo(pg: Page) -> list[str]:
+    """**O teclado do app de Android não esconde a caixa de escrever**
+    (sessao-android, achado no emulador).
+
+    O app desenha de ponta a ponta, e nesse modo o Android não encolhe a janela
+    quando o teclado abre: o `visualViewport` segue com a altura inteira, a
+    sessão não ganhava o `data-teclado` e a caixa de escrever ficava atrás do
+    teclado. A altura dele chega pela ponte do nativo
+    (`seele:celular-teclado`, de `ponte-celular.js`), que aqui o caso emite
+    como o Android emitiria, com o foco no campo."""
+    falhas = []
+    tecla = 336
+    if not exigir_toque(pg, "#cel-aba-conversa", falhas):
+        return falhas
+    pg.focus("#campo-mensagem")
+    pg.evaluate("(a) => document.dispatchEvent(new CustomEvent('seele:celular-teclado', { detail: { altura: a } }))", tecla)
+    pg.wait_for_timeout(300)
+    aberto = pg.evaluate("""() => {
+        const s = document.getElementById("tela-sessao"), f = document.getElementById("form-mensagem").getBoundingClientRect();
+        return { teclado: s.hasAttribute("data-teclado"), pe: Math.round(f.bottom), alto: innerHeight,
+                 abas: !!document.querySelector(".cel-abas")?.checkVisibility() };
+    }""")
+    limite = aberto["alto"] - tecla
+    if not aberto["teclado"] or aberto["pe"] > limite + 1 or aberto["pe"] < limite - 60:
+        falhas.append(f"com o teclado do nativo aberto ({tecla} px), a caixa de escrever não fica logo acima dele: {aberto}")
+    if aberto["abas"]:
+        falhas.append(f"com o teclado aberto, as abas continuam à vista: {aberto}")
+    pg.evaluate("() => document.dispatchEvent(new CustomEvent('seele:celular-teclado', { detail: { altura: 0 } }))")
+    pg.wait_for_timeout(300)
+    fechado = pg.evaluate("""() => ({ teclado: document.getElementById("tela-sessao").hasAttribute("data-teclado"),
+        pe: Math.round(document.querySelector(".cel-abas").getBoundingClientRect().bottom), alto: innerHeight })""")
+    if fechado["teclado"] or fechado["pe"] > fechado["alto"] + 1:
+        falhas.append(f"com o teclado fechado, a sessão não volta à altura inteira: {fechado}")
+    pg.locator("#campo-mensagem").blur()
+    return falhas
+
+
 def aba_conversa(pg: Page) -> list[str]:
     """A aba CONVERSA (Tarefa 6): a conversa do desktop no tamanho do polegar.
 
@@ -4371,6 +4408,7 @@ CASOS: dict[str, Caso] = {
     "entrada": Caso(levar=entrada, entrar=False, raiz="#tela-boot"),
     # A engrenagem do início depois de um `resize` (hotfix da 0.19.1).
     "engrenagem-do-inicio": Caso(levar=engrenagem_do_inicio, entrar=False, medir=False),
+    "teclado-do-nativo": Caso(levar=teclado_do_nativo, medir=False, http=True),
     "entrada-desfechos": Caso(levar=entrada_desfechos, entrar=False, medir=False, http=True),
     # D-celular-3: a impressão conferida, com as frases da entrada direta, só no celular.
     "entrada-direta": Caso(levar=entrada_direta, entrar=False, medir=False),
@@ -4488,6 +4526,10 @@ def main() -> int:
     argumentos = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     argumentos.add_argument("saida", type=pathlib.Path)
     argumentos.add_argument("--so", default=None, help="g3, ou o nome de um caso de CASOS")
+    # Os casos rodam no Chromium (o motor do WebView do Android e do WebView2);
+    # `--motor webkit` os repete no WebKit (o do Safari do iPhone e do
+    # WKWebView), para o que precisa valer nos dois.
+    argumentos.add_argument("--motor", choices=("chromium", "webkit"), default="chromium")
     opcoes = argumentos.parse_args()
     if opcoes.so and opcoes.so != "g3" and opcoes.so not in CASOS:
         argumentos.error(f"não há caso {opcoes.so!r}; os casos são: g3, {', '.join(CASOS)}")
@@ -4500,7 +4542,7 @@ def main() -> int:
             falhas += g3(p, opcoes.saida, temporaria / "g3")
         casos = {k: v for k, v in CASOS.items() if opcoes.so in (None, k)}
         if casos:
-            navegador = p.chromium.launch()
+            navegador = getattr(p, opcoes.motor).launch()
             for nome, caso in casos.items():
                 falhas += rodar_caso(navegador, temporaria / "casos", opcoes.saida, nome, caso)
             navegador.close()
