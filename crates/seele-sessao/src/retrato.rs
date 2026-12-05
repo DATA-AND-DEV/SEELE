@@ -17,7 +17,7 @@
 //! que o `Connection::snapshot` montava dentro dele.
 
 use seele_proto::control::{Permission, TemaDoServidor};
-use seele_proto::ids::{PersonId, ScreenId};
+use seele_proto::ids::{PersonId, ScreenId, VoiceRoomId};
 
 use crate::state::Room;
 
@@ -965,6 +965,10 @@ pub struct FotoDaSala {
     pub icone_animado_do_servidor: Option<BannerDoServidor>,
     /// O teto da tela do uso justo (protocolo 18), `None` livre.
     pub teto_da_tela: Option<crate::state::TetoDaTela>,
+    /// A chamada desta conta noutro aparelho (protocolo 20), `None` sem ela.
+    pub chamada_noutro_aparelho: Option<crate::state::ChamadaNoutroAparelho>,
+    /// A sala de onde este aparelho foi tirado por outro (protocolo 20).
+    pub chamada_tirada: Option<VoiceRoomId>,
 }
 
 /// **O banner do servidor como a casca o vê** (protocolo 18, SEELE 2.0.2): a
@@ -1083,6 +1087,20 @@ pub struct RetratoDaSala {
     /// quando livre, para o retrato de sempre continuar byte a byte o mesmo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub teto_da_tela: Option<crate::state::TetoDaTela>,
+    /// **A chamada desta conta noutro aparelho** (protocolo 20, um lugar na
+    /// chamada): a sala e o nome do aparelho, quando a mesma conta está
+    /// sentada por outra conexão. A casca pergunta antes de entrar por esta:
+    /// «Você está na chamada em outro aparelho (app no Mac). Entrar aqui tira
+    /// o outro da chamada.» Fora do JSON quando `None`, para o retrato de
+    /// sempre continuar o mesmo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chamada_noutro_aparelho: Option<crate::state::ChamadaNoutroAparelho>,
+    /// **A sala de onde este aparelho foi tirado** porque a mesma conta entrou
+    /// na chamada por outro (protocolo 20): a casca diz «Você entrou na
+    /// chamada em outro aparelho.» com «Voltar para cá». Fora do JSON quando
+    /// `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chamada_tirada: Option<VoiceRoomId>,
 }
 
 impl FotoDaSala {
@@ -1129,6 +1147,8 @@ impl FotoDaSala {
             banner_do_servidor: self.banner_do_servidor,
             icone_animado_do_servidor: self.icone_animado_do_servidor,
             teto_da_tela: self.teto_da_tela,
+            chamada_noutro_aparelho: self.chamada_noutro_aparelho,
+            chamada_tirada: self.chamada_tirada,
         }
     }
 }
@@ -1189,6 +1209,8 @@ pub fn foto_da_sala(
         banner_do_servidor: room.banner.map(BannerDoServidor::from),
         icone_animado_do_servidor: room.icone_animado.map(BannerDoServidor::from),
         teto_da_tela: room.teto_da_tela,
+        chamada_noutro_aparelho: room.chamada_noutro_aparelho.clone(),
+        chamada_tirada: room.chamada_tirada,
     }
 }
 

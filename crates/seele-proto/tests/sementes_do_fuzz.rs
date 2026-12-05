@@ -350,6 +350,15 @@ fn sementes() -> BTreeMap<&'static str, DoAlvo> {
             }),
         }),
     );
+    // O 20: a chamada da mesma conta noutro aparelho (um lugar na chamada).
+    controle.insert(
+        "servidor-chamada-noutro-aparelho".to_owned(),
+        quadro(&ServerMessage::ChamadaNoutroAparelho {
+            voice_room: Some(seele_proto::ids::VoiceRoomId(2)),
+            aparelho: "app no Mac".to_owned(),
+            tirou_esta: true,
+        }),
+    );
     // O 18: o teto da tela do uso justo (SEELE 2.0.2).
     controle.insert(
         "servidor-teto-da-tela".to_owned(),

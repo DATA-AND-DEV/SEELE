@@ -221,6 +221,9 @@ pub const fn desde(mensagem: &ServerMessage) -> u8 {
         // respostas só vão a quem pediu, e um par 18 nem tem como pedir.
         ServerMessage::ConjuntoDeModsDefinido { .. }
         | ServerMessage::ConjuntoDeModsRecusado { .. } => 19,
+        // Um lugar na chamada (SEELE 2.0.6): o 20. Um par 19 tirado da
+        // chamada lê a frase num `Alert`, e o informado não recebe nada.
+        ServerMessage::ChamadaNoutroAparelho { .. } => 20,
     }
 }
 

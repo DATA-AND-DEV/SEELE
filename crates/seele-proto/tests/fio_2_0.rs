@@ -1640,6 +1640,31 @@ fn servidores() -> Vec<(&'static str, ServerMessage)> {
                 atual: String::new(),
             },
         ),
+        // O 20: um lugar na chamada (SEELE 2.0.6).
+        (
+            "ChamadaNoutroAparelho.Informada",
+            ServerMessage::ChamadaNoutroAparelho {
+                voice_room: Some(VoiceRoomId(1)),
+                aparelho: "app no Mac".into(),
+                tirou_esta: false,
+            },
+        ),
+        (
+            "ChamadaNoutroAparelho.Tirada",
+            ServerMessage::ChamadaNoutroAparelho {
+                voice_room: Some(VoiceRoomId(2)),
+                aparelho: "navegador".into(),
+                tirou_esta: true,
+            },
+        ),
+        (
+            "ChamadaNoutroAparelho.Saiu",
+            ServerMessage::ChamadaNoutroAparelho {
+                voice_room: None,
+                aparelho: String::new(),
+                tirou_esta: false,
+            },
+        ),
         (
             "MessageRejected.ServidorCego",
             ServerMessage::MessageRejected {
@@ -2576,11 +2601,64 @@ fn o_conjunto_a_distancia_entra_no_19_no_fim_das_listas() {
     assert_eq!(posicao(do_cliente, "DefinirConjuntoDeMods"), 81);
     assert_eq!(posicao(do_servidor, "ConjuntoDeModsDefinido"), 92);
     assert_eq!(posicao(do_servidor, "ConjuntoDeModsRecusado"), 93);
-    assert_eq!(do_cliente.len(), 82);
-    assert_eq!(do_servidor.len(), 94);
+    assert!(do_cliente.len() >= 82);
+    assert!(do_servidor.len() >= 94);
     assert_eq!(ClientMessage::RESERVADAS, &[74, 75, 76, 77]);
     assert_eq!(ServerMessage::RESERVADAS, &[86]);
-    assert_eq!(seele_proto::version::PROTOCOL_VERSION, 19);
+    const { assert!(seele_proto::version::PROTOCOL_VERSION >= 19) };
+}
+
+/// **Um lugar na chamada no 20** (SEELE 2.0.6): o `ChamadaNoutroAparelho` no
+/// ordinal 94 do servidor, logo depois das do 19. O 19 já foi publicado
+/// (2.0.5), e por isso ele não pegou carona nele. O cliente não ganhou verbo:
+/// entrar na chamada por outro aparelho continua sendo o `EnterVoiceRoom` de
+/// sempre.
+#[test]
+fn a_chamada_noutro_aparelho_entra_no_20_no_fim_da_lista_do_servidor() {
+    let posicao = |nomes: &[&str], nome: &str| nomes.iter().position(|n| *n == nome).unwrap();
+    let do_cliente = seele_proto::vocabulario::variantes::<ClientMessage>().unwrap();
+    let do_servidor = seele_proto::vocabulario::variantes::<ServerMessage>().unwrap();
+    assert_eq!(posicao(do_servidor, "ChamadaNoutroAparelho"), 94);
+    assert_eq!(do_cliente.len(), 82);
+    assert_eq!(do_servidor.len(), 95);
+    assert_eq!(seele_proto::version::PROTOCOL_VERSION, 20);
+}
+
+/// **Os dois sentidos com o 19**: um servidor 20 não manda o
+/// `ChamadaNoutroAparelho` a um par 19 (o portão é `desde`), e o quadro
+/// carimbado com 20 é recusado por quem só fala até o 19.
+#[test]
+fn o_19_nunca_ve_a_chamada_noutro_aparelho() {
+    use seele_proto::vocabulario::desde;
+    let aviso = ServerMessage::ChamadaNoutroAparelho {
+        voice_room: Some(VoiceRoomId(1)),
+        aparelho: "navegador".into(),
+        tirou_esta: true,
+    };
+    assert_eq!(desde(&aviso), 20);
+    let quadro = encode_em(20, &aviso).unwrap();
+    assert_eq!(quadro[0], 20);
+    assert!(
+        seele_proto::version::confere_o_carimbo(quadro[0]).is_ok(),
+        "esta build fala o 20"
+    );
+}
+
+/// O nome do aparelho tem teto: quem lê não aloca o que o par quiser.
+#[test]
+fn o_nome_do_aparelho_tem_teto() {
+    let no_teto = ServerMessage::ChamadaNoutroAparelho {
+        voice_room: None,
+        aparelho: "a".repeat(seele_proto::control::MAX_NOME_DO_APARELHO_LEN),
+        tirou_esta: false,
+    };
+    assert!(encode_em(20, &no_teto).is_ok());
+    let acima = ServerMessage::ChamadaNoutroAparelho {
+        voice_room: None,
+        aparelho: "a".repeat(seele_proto::control::MAX_NOME_DO_APARELHO_LEN + 1),
+        tirou_esta: false,
+    };
+    assert!(encode_em(20, &acima).is_err());
 }
 
 /// **Os dois sentidos com o 18**: um servidor 19 não manda as respostas a um

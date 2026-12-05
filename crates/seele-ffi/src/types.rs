@@ -927,6 +927,16 @@ pub struct Snapshot {
     /// quando livre.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub teto_da_tela: Option<seele_core::state::TetoDaTela>,
+    /// **A chamada desta conta noutro aparelho** (protocolo 20, um lugar na
+    /// chamada): a sala e o nome do aparelho. A casca pergunta antes de
+    /// entrar por este. Fora do JSON quando `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chamada_noutro_aparelho: Option<seele_core::state::ChamadaNoutroAparelho>,
+    /// **A sala de onde este aparelho foi tirado** por outro da mesma conta
+    /// (protocolo 20): «Você entrou na chamada em outro aparelho.» com
+    /// «Voltar para cá». Fora do JSON quando `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chamada_tirada: Option<seele_core::VoiceRoomId>,
     /// Measurements.
     pub telemetry: Telemetry,
     /// The last thing worth surfacing.

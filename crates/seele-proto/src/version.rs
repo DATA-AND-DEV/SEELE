@@ -292,7 +292,17 @@ use thiserror::Error;
 /// de um servidor 18 negocia o 18, não manda o pedido
 /// ([`crate::vocabulario::desde_do_cliente`]) e diz ao dono que o servidor
 /// precisa ser atualizado.
-pub const PROTOCOL_VERSION: u8 = 19;
+///
+/// **20 desde 05/12/2026: um lugar na chamada** (SEELE 2.0.6). O 19 está
+/// publicado (v2.0.5). A mesma conta continua entrando no servidor por vários
+/// aparelhos, mas a chamada fica num só, como no Discord; entra
+/// `ServerMessage::ChamadaNoutroAparelho` (ordinal 94), só às outras conexões
+/// da mesma chave, para que entrar por um aparelho pergunte antes de tirar o
+/// outro. **Um par 19 continua entrando** e não o recebe
+/// ([`crate::vocabulario::desde`]): tirado da chamada, ele lê a frase num
+/// `Alert` `OperatorNotice`. Um app 20 diante de um servidor 19 entra como
+/// antes, sem a pergunta.
+pub const PROTOCOL_VERSION: u8 = 20;
 
 /// O primeiro número da linha 1. **Congelado** (ADR 0058), e desde a linha 2 o
 /// único número dela: a linha 1 não recebe versão nova (ADR 0063).
@@ -589,7 +599,7 @@ mod tests {
     /// `assert!` abaixo.
     #[test]
     fn a_linha_dois_fala_dez_e_onze_e_a_0_16_fica_de_fora() {
-        assert_eq!(PROTOCOL_VERSION, 19);
+        assert_eq!(PROTOCOL_VERSION, 20);
         assert_eq!(VERSAO_MINIMA, 10);
         assert!(
             confere_o_carimbo(8).is_err(),
@@ -741,7 +751,7 @@ mod tests {
     /// anúncio de MODs —, e de que o anúncio continua alcançado pela global.
     #[test]
     fn a_api_de_pedidos_preserva_o_limiar_do_anuncio_original() {
-        assert_eq!(PROTOCOL_VERSION, 19);
+        assert_eq!(PROTOCOL_VERSION, 20);
         assert_eq!(
             crate::mods::VERSAO_DO_ANUNCIO,
             5,
