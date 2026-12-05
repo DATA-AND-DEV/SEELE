@@ -287,6 +287,9 @@ async function aGradeUsaOEspaco(navegador, servidor, motor) {
 async function osDefeitosDaCaptura(navegador, servidor, motor) {
   for (const largura of [1440, 1024]) {
     const { pagina, contexto, erros } = await abrir(navegador, servidor, motor, { n: 2, camera: true, semNome: true }, { largura, altura: largura === 1440 ? 900 : 720 });
+    // O painel de membros se redesenha no tique da sessão: espera a situação.
+    await pagina.waitForFunction(() => [...document.querySelectorAll(".pessoa-situacao")]
+      .some((no) => no.checkVisibility() && no.textContent.trim() === "Câmera ligada"), null, { timeout: 4000 }).catch(() => {});
     const visto = await pagina.evaluate(() => {
       const visivel = (no) => Boolean(no) && no.checkVisibility();
       const textoVisivel = [...$("vista-chamada").querySelectorAll("*")]
@@ -306,6 +309,7 @@ async function osDefeitosDaCaptura(navegador, servidor, motor) {
         vocesAVista: textoVisivel.filter((t) => /\(você\)$/.test(t)).length,
         cartoes,
         situacao: $("chamada-situacao").textContent,
+        membros: [...document.querySelectorAll(".pessoa-situacao")].filter(visivel).map((no) => no.textContent.trim()),
         aviso: $("chamada-aviso").textContent,
         compartilhar: $("operador-vista").dataset.modo,
         lista: document.body.innerText,
@@ -324,6 +328,10 @@ async function osDefeitosDaCaptura(navegador, servidor, motor) {
     // (b)
     assert.equal(visto.cartoes[0].estado, "câmera ligada", `${motor} (b): o cartão do dono diz «${visto.cartoes[0].estado}»`);
     assert.equal(visto.compartilhar, "compartilhar", `${motor} (b): o COMPARTILHAR TELA mudou de estado pela câmera`);
+    // O painel de membros (à vista a 1440; a 1024 ele recolhe atrás de «Pessoas»).
+    if (largura === 1440) {
+      assert.ok(visto.membros.includes("Câmera ligada") && !visto.membros.includes("Compartilhando tela"), `${motor} ${largura} (b): o painel de membros: ${JSON.stringify(visto.membros)}`);
+    }
     // (c)
     assert.equal(visto.cartoes[1].nome, "Pessoa sem nome", `${motor} (c): o cartão sem nome: «${visto.cartoes[1].nome}»`);
     assert.equal(visto.cartoes[1].avatar, "?", `${motor} (c): o avatar de quem não tem nome: «${visto.cartoes[1].avatar}»`);
@@ -402,6 +410,12 @@ async function oPalco(navegador, servidor, motor) {
     await oPalcoTomaAProporcao(pagina, motor, largura, daCamera, "a própria câmera");
     await aFaixa(pagina, motor, largura);
     await capturar(pagina, `palco-camera-${largura}-${motor}`);
+    // O Escape também devolve a câmera à grade; e um clique a destaca de novo.
+    await pagina.keyboard.press("Escape");
+    e = await estado();
+    assert.deepEqual([e.foco, e.arranjo, e.chamadaAberta], [null, "grade", true], `${motor} ${largura}: o Escape não tirou a câmera do palco: ${JSON.stringify(e)}`);
+    await pagina.locator("#camera-previa").click();
+    await esperarFoco("camera");
 
     // Clicar na tela de Bia, na faixa, troca o que está no palco.
     await pagina.locator("#palco-imagem").click();
@@ -496,6 +510,8 @@ async function oPalcoTomaAProporcao(pagina, motor, largura, proporcao, oque) {
       alturaLivre: controles.top - antes.getBoundingClientRect().bottom - px(estilo.paddingTop) - px(estilo.paddingBottom) - alturaDaFaixa,
       folgaEsquerda: Math.min(d.left, ...faixa.map((f) => f.left)) - caixa.esquerda,
       folgaDireita: caixa.direita - blocoDireita,
+      areaLivre: (caixa.direita - caixa.esquerda) * (controles.top - antes.getBoundingClientRect().bottom - px(estilo.paddingTop) - px(estilo.paddingBottom)),
+      naFaixa: faixa.length,
       folgaCima: g.top - antes.getBoundingClientRect().bottom,
       folgaBaixo: controles.top - g.bottom,
       alturaDaGrade: caixa.baixo - caixa.alto,
@@ -505,6 +521,10 @@ async function oPalcoTomaAProporcao(pagina, motor, largura, proporcao, oque) {
   assert.ok(m.w >= m.larguraLivre - 3 || m.h >= m.alturaLivre - 3, `${motor} ${largura}: ${oque} no palco não cresceu até o espaço livre: ${JSON.stringify(m)}`);
   assert.ok(Math.abs(m.folgaEsquerda - m.folgaDireita) <= 3, `${motor} ${largura}: ${oque} no palco não está centrado na largura: ${JSON.stringify(m)}`);
   assert.ok(Math.abs(m.folgaCima - m.folgaBaixo) <= 3, `${motor} ${largura}: ${oque} no palco não está centrado na altura: ${JSON.stringify(m)}`);
+  // Com pouca gente na faixa, o palco é o principal da chamada: pelo menos
+  // metade do espaço livre (com a faixa ao lado de uma coluna larga e baixa,
+  // ele ficava com um terço, e faixas vazias em cima e embaixo).
+  if (m.naFaixa <= 4) assert.ok(m.w * m.h >= m.areaLivre * 0.5, `${motor} ${largura}: ${oque} no palco ocupa só ${Math.round((100 * m.w * m.h) / m.areaLivre)}% do espaço livre: ${JSON.stringify(m)}`);
   if (m.arranjo === "palco") assert.ok(m.alturaDaGrade <= m.h + 2, `${motor} ${largura}: a faixa ao lado ficou mais alta que o palco: ${JSON.stringify(m)}`);
 }
 
@@ -536,6 +556,27 @@ async function aFaixa(pagina, motor, largura) {
   assert.ok(f.every((q) => Math.abs(q.h - f[0].h) <= 1), `${motor} ${largura}: na faixa, alturas diferentes: ${JSON.stringify(f)}`);
   assert.ok(f.every((q) => q.cabe), `${motor} ${largura}: na faixa, nome cortado: ${JSON.stringify(f.filter((q) => !q.cabe))}`);
   assert.ok(f.every((q) => q.rotuloEmBaixo), `${motor} ${largura}: na faixa, o nome cobre o meio do vídeo: ${JSON.stringify(f)}`);
+}
+
+// ------------------------------------------------------------------ 5b
+/**
+ * **O palco com muita gente**: nove pessoas e a tela de Bia. A fileira de baixo
+ * não cabe com o nome inteiro, e a faixa vai para o lado: da altura do palco,
+ * rolando, com o nome inteiro em cada cartão.
+ */
+async function oPalcoComMuitaGente(navegador, servidor, motor) {
+  for (const largura of [1440, 1024]) {
+    const { pagina, contexto, erros } = await abrir(navegador, servidor, motor, { n: 9, camera: true, tela: true }, { largura, altura: largura === 1440 ? 900 : 720 });
+    const e = await pagina.evaluate(() => ({ foco: $("chamada-grade").dataset.foco ?? null, arranjo: $("chamada-grade").dataset.arranjo ?? null }));
+    assert.deepEqual(e, { foco: "tela", arranjo: "palco" }, `${motor} ${largura}: com nove pessoas a faixa não foi para o lado: ${JSON.stringify(e)}`);
+    await oPalcoTomaAProporcao(pagina, motor, largura, 1280 / 720, "a tela de Bia, com nove pessoas");
+    await aFaixa(pagina, motor, largura);
+    const rola = await pagina.evaluate(() => $("chamada-grade").scrollHeight > $("chamada-grade").clientHeight + 1);
+    assert.equal(rola, true, `${motor} ${largura}: a faixa com nove pessoas não rola`);
+    await capturar(pagina, `palco-nove-pessoas-${largura}-${motor}`);
+    assert.deepEqual(erros, []);
+    await contexto.close();
+  }
 }
 
 // ------------------------------------------------------------------ 6
@@ -602,6 +643,8 @@ if (require.main === module) (async () => {
         console.log(`  ✓ ${motor}: os defeitos (a), (b) e (c) da captura`);
         await oPalco(navegador, servidor, motor);
         console.log(`  ✓ ${motor}: o palco (entra sozinha, desfaz, câmera, troca, Esc, câmera de outro)`);
+        await oPalcoComMuitaGente(navegador, servidor, motor);
+        console.log(`  ✓ ${motor}: o palco com nove pessoas (a faixa ao lado, da altura do palco, rolando)`);
         await aTelaCheia(navegador, servidor, motor, false);
         await aTelaCheia(navegador, servidor, motor, true);
         console.log(`  ✓ ${motor}: a tela cheia (app e navegador; tela e câmera; Esc)`);
