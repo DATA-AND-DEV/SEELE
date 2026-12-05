@@ -15,7 +15,7 @@
 //   donos: a tela inicial relê os selos).
 //
 // **Só na página.** No app a conta é do Rust, e este arquivo não faz nada.
-// Sem conta, nada vai à rede (confere o estado local a cada 3 s). Com a aba
+// Sem conta, nada vai à rede (confere o estado local a cada segundo). Com a aba
 // escondida, a espera para e volta quando ela aparece: a primeira resposta
 // de volta já traz o que mudou enquanto isso. Uma falha de rede espera e
 // tenta de novo, dobrando até um minuto; um serviço sem a rota (antigo) é
@@ -27,7 +27,7 @@
 const vigiaDaContaWeb = (() => {
   const RECUO_INICIAL_MS = 1000;
   const RECUO_MAXIMO_MS = 60_000;
-  const SEM_SESSAO_MS = 3000;
+  const SEM_SESSAO_MS = 1000;
   const SERVICO_ANTIGO_MS = 10 * 60_000;
 
   /**

@@ -38,7 +38,7 @@ pub(crate) const EVENTO_DA_CONTA: &str = "seele://conta-mudou";
 pub(crate) const EVENTO_DOS_EFEITOS: &str = "seele://efeitos-premium";
 
 /// De quanto em quanto tempo o vigia confere, sem rede, se a conta abriu.
-const SEM_SESSAO: Duration = Duration::from_secs(3);
+const SEM_SESSAO: Duration = Duration::from_secs(1);
 /// A primeira espera depois de uma falha de rede.
 const RECUO_INICIAL: Duration = Duration::from_secs(1);
 /// A maior espera depois de falhas seguidas.
