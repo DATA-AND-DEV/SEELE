@@ -15,8 +15,17 @@
 //! troca de chave e **mantém o remetente** (o contrato da N5).
 //!
 //! Quem recebe decifra com as duas chaves mais novas
-//! ([`Decifrador::decifrar_cego`]); uma carga decifrada de até 2 bytes é a voz
-//! calada, e é ignorada.
+//! ([`Decifrador::decifrar_cego`]).
+//!
+//! **A voz de até 2 bytes segue como num servidor comum.** É o quadro de
+//! silêncio do DTX do Opus, que a voz deste app numera e manda nas pausas de
+//! quem fala com o portão aberto (`crate::voice`). Até a 2.0.5 ele era largado
+//! aqui depois de decifrado, com o número já gasto: o buffer de jitter via uma
+//! lacuna de sequência, que é perda (M1.9), e o relato de recepção levava ao
+//! servidor uma perda que não houve — o sinal de quem só ouvia caía para 70
+//! num caminho limpo (relato de 05/12/2026;
+//! `seele-conformance/tests/sinal_num_servidor_cego.rs`). Decodificado, ele é
+//! silêncio, como sempre foi num servidor comum.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -65,7 +74,7 @@ pub enum Entrada {
     Claro,
     /// Decifrado: vai ao decodificador.
     Decifrado(Vec<u8>),
-    /// Não abriu, repetido, ou a voz calada: não vai a lugar nenhum.
+    /// Não abriu, ou repetido: não vai a lugar nenhum.
     Largar,
 }
 
@@ -169,7 +178,6 @@ impl MidiaCega {
             return Entrada::Claro;
         }
         match estado.decifrador.decifrar_cego(carga, quadro) {
-            Ok((_, claro)) if carga == Carga::Voz && claro.len() <= 2 => Entrada::Largar,
             Ok((_, claro)) => Entrada::Decifrado(claro),
             Err(_) => Entrada::Largar,
         }
@@ -329,8 +337,11 @@ mod testes {
         assert_eq!(quem_fala.pedidos(), 0, "a época nova não pede remetente");
     }
 
+    /// O quadro de silêncio do DTX (até 2 bytes) gastou um número de
+    /// sequência: largado, ele seria uma lacuna, e lacuna é perda. Chega ao
+    /// decodificador como num servidor comum.
     #[test]
-    fn a_voz_calada_decifrada_e_ignorada() {
+    fn a_voz_calada_decifrada_segue_ao_decodificador() {
         let midia = MidiaCega::default();
         midia.chaves(true, &[chave(1)]);
         let _ = midia.cifrar(Fonte::Voz, b"x");
@@ -340,6 +351,9 @@ mod testes {
         };
         let ouve = MidiaCega::default();
         ouve.chaves(true, &[chave(1)]);
-        assert_eq!(ouve.decifrar(Carga::Voz, &calada), Entrada::Largar);
+        assert_eq!(
+            ouve.decifrar(Carga::Voz, &calada),
+            Entrada::Decifrado(vec![0xf8, 0xff])
+        );
     }
 }

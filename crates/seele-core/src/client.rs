@@ -302,7 +302,8 @@ impl MediaChannel {
     ///
     /// Fails when the connection closes.
     pub async fn next(&self) -> Result<Vec<u8>> {
-        // Num servidor cego o que não abre (ou é a voz calada) não chega.
+        // Num servidor cego o que não abre não chega (a voz calada chega: ver
+        // `crate::midia_cega`).
         loop {
             let datagrama = self.next_cru().await?;
             if let Some(datagrama) = self.cega.decifrar_datagrama(datagrama) {
