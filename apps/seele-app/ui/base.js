@@ -3937,8 +3937,22 @@ function ligarOFechoDosTuneis(mod, instancia) {
 /** Nome público de um retrato específico; a tag e o alias ficam internos. */
 function apelidoNoRetrato(id, legado, mapa) {
   const detalhe = mapa?.[String(id)];
-  return Array.isArray(detalhe) && /^[0-9A-Z]{4}$/.test(detalhe[1])
-    ? detalhe[0] : legado;
+  const apresentada = Array.isArray(detalhe) && /^[0-9A-Z]{4}$/.test(detalhe[1]);
+  const nome = apresentada ? detalhe[0] : legado;
+  // **Nunca um buraco no lugar do nome** (relato do dono em 05/12/2026: «Cria
+  // de GRU e  estão falando», «A internet de  está instável», o cartão sem
+  // nome). Uma conta nascida com o apelido vazio — a entrada do navegador do
+  // celular deixava o campo passar, e o servidor gravava a base vazia — chega
+  // com a base `""` e o alias `#TAG`. A tag é interna (ver acima), e o vazio
+  // não é nome: quem é uma pessoa de verdade (um id) e não tem nome ganha o
+  // rótulo que diz isso, e não uma frase com um espaço no meio.
+  // (O alias sozinho só conta quando a apresentação não chegou: com ela, a
+  // base é o que a pessoa escolheu, mesmo que se pareça com um alias.)
+  const vazio = String(nome ?? "").trim() === "" || (!apresentada && /^#[0-9A-Z]{4}$/.test(String(nome).trim()));
+  if (typeof id === "number" && vazio) {
+    return typeof NOME_DE_QUEM_NAO_TEM_NOME === "string" ? NOME_DE_QUEM_NAO_TEM_NOME : "Pessoa sem nome";
+  }
+  return nome;
 }
 
 function projetarORetrato(snapshot, casca) {

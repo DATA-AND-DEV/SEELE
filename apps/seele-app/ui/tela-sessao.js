@@ -1258,6 +1258,8 @@ function vestirItemDaTrilha(botao, abreviacao, nomeInteiro, uri) {
  * `relogio` e o `marcaSync` que já moram lá.
  */
 function iniciaisDoApelido(apelido) {
+  // Quem não tem nome não tem iniciais (`NOME_DE_QUEM_NAO_TEM_NOME`).
+  if (typeof NOME_DE_QUEM_NAO_TEM_NOME === "string" && apelido === NOME_DE_QUEM_NAO_TEM_NOME) return "?";
   const partes = apelido.split(".").filter((parte) => parte.length > 0);
   const primeira = [...(partes[0] ?? "")];
   const segunda = [...(partes[1] ?? "")];
@@ -3566,8 +3568,16 @@ function desenharPessoas(snapshot) {
   // grupo leva o nome da sala. O número é quantas pessoas estão ali (o limite
   // fica na coluna das salas, na dica de cada uma).
   const ocupadas = snapshot.voice_rooms.filter((voice_room) => voice_room.people.length > 0);
-  const transmitindo = new Set(
-    (Array.isArray(snapshot.transmissoes) ? snapshot.transmissoes : []).map((t) => String(t.de)),
+  // Quem transmite, e **o quê**: a câmera não é «Compartilhando tela»
+  // (relato do dono em 05/12/2026, com a própria câmera ligada). O tipo vem da
+  // abertura do fluxo (`tipoDaTransmissao`, em `camera.js`); a própria câmera
+  // a janela já sabe.
+  const transmitindo = new Map(
+    (Array.isArray(snapshot.transmissoes) ? snapshot.transmissoes : []).map((t) => [
+      String(t.de),
+      t.e_minha && typeof ehAMinhaCamera === "function" && ehAMinhaCamera(t.tela) ? "camera"
+        : (typeof tipoDaTransmissao === "function" ? tipoDaTransmissao(t.tela) : null) ?? "ao-vivo",
+    ]),
   );
   const grupos = ocupadas
     .map((voice_room) =>
@@ -3601,7 +3611,7 @@ function desenharPessoas(snapshot) {
               moderar: quemPodeSerModerado(pessoa, snapshot),
               // PONTE-NO-SERVIDOR: por qual ponte a pessoa entrou (ADR 0074).
               pelaPonte: pessoa.pela_ponte ?? null,
-              compartilhando: transmitindo.has(String(pessoa.id)),
+              compartilhando: transmitindo.get(String(pessoa.id)) ?? null,
             },
             snapshot.audio_available,
           ),
@@ -4436,9 +4446,12 @@ function linhaNativaDoRoster(pessoa, temAudio, comoDetalhe = false) {
     identidade.append(elemento(
       "span",
       "pessoa-situacao",
-      pessoa.compartilhando ? "Compartilhando tela" : pessoa.emSala ? "Na chamada" : "Disponível",
+      pessoa.compartilhando === "camera" ? "Câmera ligada"
+        : pessoa.compartilhando === "monitor" || pessoa.compartilhando === "window" ? "Compartilhando tela"
+        : pessoa.compartilhando ? "Ao vivo"
+        : pessoa.emSala ? "Na chamada" : "Disponível",
     ));
-    if (pessoa.compartilhando) {
+    if (pessoa.compartilhando && pessoa.compartilhando !== "camera") {
       const tela = glifo("tela");
       tela.classList.add("pessoa-situacao-tela");
       identidade.append(tela);

@@ -2733,8 +2733,10 @@ const FRASES_DA_GRAVACAO_DE_TELA = Object.freeze({
  */
 const FRASES_DA_TELA_NA_GRADE = Object.freeze({
   ver: "Ver tela",
+  // A câmera (a de alguém no palco, ou a própria, no quadro dela).
+  verCamera: "Destacar",
   verTodos: "Ver todos na sala",
-  dicaDeVer: "ampliar esta tela dentro da chamada (clique na imagem ou Esc para voltar)",
+  dicaDeVer: "pôr no palco da chamada (clique na imagem de novo ou Esc para voltar à grade)",
   dicaDeVerTodos: "voltar para a grade com todos na sala (Esc)",
   // O quadro de uma tela que a sala oferece e que não está na imagem agora:
   // uma pessoa assiste a uma por vez (`palco-imagem.js`).
@@ -4972,14 +4974,27 @@ const FRASES_DA_FICHA = Object.freeze({
  * A linha de estado da chamada, sob o nome da sala (protótipo aprovado da
  * 2.0): quantos estão na chamada e quem fala.
  */
+/**
+ * O nome de quem não tem nome (`apelidoNoRetrato`, em `base.js`): uma conta que
+ * nasceu com o apelido vazio. Diz o que se sabe — é uma pessoa, e ela não se
+ * nomeou —, em vez de deixar um buraco na frase.
+ */
+const NOME_DE_QUEM_NAO_TEM_NOME = "Pessoa sem nome";
+
 const FRASES_DA_SITUACAO_DA_CHAMADA = Object.freeze({
   quantos: (n) => (n === 1 ? "1 na chamada" : `${n} na chamada`),
   falando: (nomes) =>
     nomes.length === 1
       ? `${nomes[0]} está falando`
       : `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]} estão falando`,
-  // O estado de cada pessoa, embaixo do nome no cartão.
+  // O estado de cada pessoa, embaixo do nome no cartão, **pelo tipo do que ela
+  // transmite** (relato do dono em 05/12/2026: a própria câmera aparecia como
+  // «compartilhando a tela», com o COMPARTILHAR TELA apagado). Sem o tipo — a
+  // abertura do fluxo é que o declara, e quem não assiste não a recebe —, a
+  // frase não afirma tela nem câmera.
   compartilhando: "compartilhando a tela",
+  camera: "câmera ligada",
+  aoVivo: "ao vivo",
   fala: "falando",
   mudo: "microfone silenciado",
   semSom: "som desligado",

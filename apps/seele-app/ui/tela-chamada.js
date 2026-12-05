@@ -334,7 +334,14 @@ function desenharPalco(snapshot, voice_room) {
     // ver (NÃO VER): aí a caixa fica, porque é nela que o VER mora. O texto e
     // o estado continuam escritos nele (a bancada os lê), e COMPARTILHAR mora
     // na barra de baixo, e só lá.
-    palco.hidden = !(snapshot && snapshot.transmissoes && snapshot.transmissoes.length > 0);
+    //
+    // **Só as transmissões dos outros** (relato do dono em 05/12/2026): a
+    // própria transmissão contava, e com a própria câmera ligada o palco
+    // aparecia vazio com «Ninguém está compartilhando a tela» — por cima da
+    // prévia da câmera, que morava dentro dele. Quem transmite não assiste a
+    // si mesmo pelo servidor, e a câmera tem o quadro dela.
+    palco.hidden = !(snapshot && Array.isArray(snapshot.transmissoes) &&
+      snapshot.transmissoes.some((transmissao) => !transmissao.e_minha));
     desenharOQuadroDaTela(palco);
     $("palco-parada").hidden = true;
     $("palco-controles").hidden = true;
@@ -345,6 +352,16 @@ function desenharPalco(snapshot, voice_room) {
 
   palco.dataset.transmitindo = "sim";
   palco.hidden = false;
+  // **A tela de alguém entra no palco sozinha quando começa** (como no
+  // Discord; pedido do dono em 05/12/2026). Uma vez por transmissão, só a tela
+  // (a câmera de alguém fica na grade, ao lado das pessoas), só a dos outros
+  // e só no computador. Desfaz-se com «Ver todos na sala», com o Escape ou
+  // com outro clique na imagem — e ela não volta sozinha depois disso.
+  if (!tela.e_minha && (palavras.tipo === "monitor" || palavras.tipo === "window") &&
+      !telasQueJaEntraramNoPalco.has(tela.tela) && !naCascaDoCelular()) {
+    telasQueJaEntraramNoPalco.add(tela.tela);
+    destaque = "palco";
+  }
   desenharOQuadroDaTela(palco);
 
   // `tela.de` é o identificador de quem compartilha, e o nome vem do roster da
@@ -417,15 +434,55 @@ function desenharPalco(snapshot, voice_room) {
  */
 let focoNaTela = false;
 
+/**
+ * **O que está no palco da chamada** (pedido do dono em 05/12/2026: «eu clico e
+ * ele fica em evidência, como no Discord»): `"palco"` (a imagem que chega — a
+ * tela ou a câmera de alguém, ou o espelho da própria tela), `"camera"` (a
+ * própria câmera, no quadro dela), ou `null` (a grade).
+ *
+ * Uma pessoa recebe **uma** transmissão por vez (`palco-imagem.js`: uma cópia
+ * na descida, um decodificador), e isso não muda aqui: pôr no palco a tela de
+ * outra pessoa é trocar a imagem do palco para ela (`trocarDeTransmissao`) e
+ * destacá-lo. `focoNaTela` continua dizendo se o palco da imagem está em
+ * destaque, que é o que os gestos antigos («Ver tela», o clique na imagem)
+ * liam.
+ */
+let destaque = null;
+
+/**
+ * As transmissões que já entraram no palco sozinhas, para entrarem **uma vez**:
+ * a tela de alguém que começa a ser assistida vai para o palco (como no
+ * Discord); quem volta à grade com «Ver todos na sala» não a vê voltar a cada
+ * redesenho.
+ */
+const telasQueJaEntraramNoPalco = new Set();
+
 /** Amplia ou devolve a tela à grade. */
 function trocarFocoDaTela(ligado) {
-  focoNaTela = Boolean(ligado);
+  destacarQuadro(ligado ? "palco" : null);
+}
+
+/** Põe um quadro no palco da chamada (`"palco"`, `"camera"`), ou volta à grade (`null`). */
+function destacarQuadro(qual) {
+  destaque = qual === "palco" || qual === "camera" ? qual : null;
   aplicarFocoDaTela();
 }
 
 /**
- * Escreve o foco na grade e no botão, só quando muda (a chamada redesenha duas
- * vezes por segundo, e a tela parada não muda o DOM — `base.js`).
+ * Se esta casca não tem o palco da chamada (a do celular: lá a tela já tem a
+ * largura toda). Quem diz é a folha (`palco-da-chamada.css`, pela variável
+ * `--palco-da-chamada`), e não a marca da casca: o desktop não a lê (o guarda
+ * G3, `tests/celular.rs`).
+ */
+function naCascaDoCelular() {
+  const grade = $("chamada-grade");
+  return !grade || getComputedStyle(grade).getPropertyValue("--palco-da-chamada").trim() !== "1";
+}
+
+/**
+ * Escreve o destaque na grade e nos botões, só quando muda (a chamada
+ * redesenha duas vezes por segundo, e a tela parada não muda o DOM —
+ * `base.js`).
  */
 function aplicarFocoDaTela() {
   const palco = $("palco");
@@ -433,15 +490,34 @@ function aplicarFocoDaTela() {
   const botao = $("palco-foco");
   if (!palco || !grade) return;
   const comImagem = !palco.hidden && palco.dataset.transmitindo === "sim";
-  if (!comImagem) focoNaTela = false;
-  if (focoNaTela) porODado(grade, "foco", "tela");
+  const camera = $("quadro-minha-camera");
+  const comCamera = Boolean(camera) && !camera.hidden;
+  if ((destaque === "palco" && !comImagem) || (destaque === "camera" && !comCamera)) destaque = null;
+  focoNaTela = destaque === "palco";
+  const foco = destaque === "palco" ? "tela" : destaque;
+  if (foco) porODado(grade, "foco", foco);
   else if ("foco" in grade.dataset) delete grade.dataset.foco;
-  if (!botao) return;
+  for (const [qual, no] of [["palco", $("palco-quadro")], ["camera", camera]]) {
+    if (!no) continue;
+    if (destaque === qual) porODado(no, "destacado", "sim");
+    else if ("destacado" in no.dataset) delete no.dataset.destacado;
+  }
   const F = FRASES_DA_TELA_NA_GRADE;
-  porOEscondido(botao, !comImagem);
-  porOTexto(botao, focoNaTela ? F.verTodos : F.ver);
-  porOTitulo(botao, focoNaTela ? F.dicaDeVerTodos : F.dicaDeVer);
-  porOAtributo(botao, "aria-pressed", focoNaTela ? "true" : "false");
+  if (botao) {
+    const daCamera = palco.dataset.tipo === "camera";
+    porOEscondido(botao, !comImagem);
+    porOTexto(botao, focoNaTela ? F.verTodos : daCamera ? F.verCamera : F.ver);
+    porOTitulo(botao, focoNaTela ? F.dicaDeVerTodos : F.dicaDeVer);
+    porOAtributo(botao, "aria-pressed", focoNaTela ? "true" : "false");
+  }
+  const botaoDaCamera = $("quadro-minha-camera-foco");
+  if (botaoDaCamera) {
+    const ligado = destaque === "camera";
+    porOTexto(botaoDaCamera, ligado ? F.verTodos : F.verCamera);
+    porOTitulo(botaoDaCamera, ligado ? F.dicaDeVerTodos : F.dicaDeVer);
+    porOAtributo(botaoDaCamera, "aria-pressed", ligado ? "true" : "false");
+  }
+  arrumarAGrade();
 }
 
 /** O quadro do palco acompanha o palco: some com ele, e leva o foco junto. */
@@ -449,6 +525,91 @@ function desenharOQuadroDaTela(palco) {
   const quadro = $("palco-quadro");
   if (quadro) porOEscondido(quadro, palco.hidden);
   aplicarFocoDaTela();
+}
+
+// ------------------------------------------------ o arranjo da grade
+
+/** A proporção de todo quadro da grade: a de uma tela, e a de uma câmera deitada. */
+const PROPORCAO_DO_QUADRO = 16 / 9;
+
+/**
+ * **A grade usa o espaço da chamada** (relato do dono em 05/12/2026: os
+ * cartões ficavam pequenos no canto, com a área inteira vazia embaixo).
+ *
+ * Sem tamanho fixo: para a quantidade de quadros e o espaço que a coluna do
+ * meio tem agora, escolhe o número de colunas que deixa cada quadro maior,
+ * sempre em 16:9 — um quadro sozinho ocupa a área; nove viram três por três.
+ * Com um quadro no palco, ele fica com a altura toda e os outros descem para a
+ * faixa ao lado, em trilhas do tamanho exato deles (sem esticar os vãos).
+ *
+ * Só no computador, e fora da ligação pessoal: o celular e a ligação têm o
+ * arranjo deles (`celular-sessao.css`, `camada-sala.css`). O que este cálculo
+ * decide são variáveis (`--colunas`, `--largura-do-quadro`…); quem desenha é
+ * `palco-da-chamada.css`.
+ */
+function arrumarAGrade() {
+  const grade = $("chamada-grade");
+  if (!grade) return;
+  const vista = $("vista-chamada");
+  const fora = naCascaDoCelular() || naVistaPessoal() || !vista || vista.hidden;
+  if (fora) {
+    if ("arranjo" in grade.dataset) delete grade.dataset.arranjo;
+    return;
+  }
+  const estilo = getComputedStyle(grade);
+  const px = (valor) => parseFloat(valor) || 0;
+  const largura = grade.clientWidth - px(estilo.paddingLeft) - px(estilo.paddingRight);
+  const altura = grade.clientHeight - px(estilo.paddingTop) - px(estilo.paddingBottom);
+  if (largura <= 0 || altura <= 0) return;
+  const vaoColuna = px(estilo.columnGap);
+  const vaoLinha = px(estilo.rowGap);
+  const quadros = [...grade.children].filter((no) => !no.hidden);
+  const por = (nome, valor) => {
+    if (grade.style.getPropertyValue(nome) !== valor) grade.style.setProperty(nome, valor);
+  };
+
+  const destacado = quadros.find((no) => no.dataset.destacado === "sim");
+  if (destacado) {
+    const naFileira = quadros.length - 1;
+    porODado(grade, "arranjo", naFileira > 0 ? "palco" : "palco-sozinho");
+    const larguraDaFileira = Math.round(Math.min(Math.max(largura * 0.2, 140), 260));
+    por("--largura-da-fileira", `${larguraDaFileira}px`);
+    por("--altura-na-fileira", `${Math.round(larguraDaFileira / PROPORCAO_DO_QUADRO)}px`);
+    por("--na-fileira", String(Math.max(1, naFileira)));
+    por("--altura-do-palco", `${Math.floor(altura)}px`);
+    return;
+  }
+
+  porODado(grade, "arranjo", "grade");
+  const n = Math.max(1, quadros.length);
+  let melhor = { colunas: 1, largura: 0 };
+  for (let colunas = 1; colunas <= n; colunas += 1) {
+    const linhas = Math.ceil(n / colunas);
+    const pelaLargura = (largura - vaoColuna * (colunas - 1)) / colunas;
+    const pelaAltura = ((altura - vaoLinha * (linhas - 1)) / linhas) * PROPORCAO_DO_QUADRO;
+    const cabe = Math.min(pelaLargura, pelaAltura);
+    if (cabe > melhor.largura) melhor = { colunas, largura: cabe };
+  }
+  // Numa janela baixa demais o quadro não encolhe até sumir: fica com o
+  // tamanho de um cartão legível (um quinto da largura, no mínimo), e a grade
+  // rola.
+  const piso = Math.min(largura, Math.max(160, largura / 5));
+  const final = Math.floor(Math.max(melhor.largura, piso));
+  const colunas = melhor.largura >= piso ? melhor.colunas
+    : Math.max(1, Math.floor((largura + vaoColuna) / (final + vaoColuna)));
+  por("--colunas", String(colunas));
+  por("--largura-do-quadro", `${final}px`);
+  const linhas = Math.ceil(n / colunas);
+  const alturaDosQuadros = linhas * (final / PROPORCAO_DO_QUADRO) + vaoLinha * (linhas - 1);
+  if (alturaDosQuadros > altura + 1) porODado(grade, "transborda", "sim");
+  else if ("transborda" in grade.dataset) delete grade.dataset.transborda;
+}
+
+// A coluna do meio muda de tamanho com a janela, com o painel de pessoas e com
+// a bandeja de baixo: a grade se refaz com ela. Mudar as variáveis não muda o
+// tamanho da própria grade (quem o decide é a coluna), e o observador não volta.
+if (typeof ResizeObserver === "function" && $("chamada-grade")) {
+  new ResizeObserver(() => arrumarAGrade()).observe($("chamada-grade"));
 }
 
 /** Os quadros das outras telas, por número da transmissão: repintados, e não refeitos. */
@@ -481,7 +642,11 @@ function quadrosDasTelas(snapshot, voice_room) {
       const botao = elemento("button", "chamada-quadro-outra-ver");
       botao.type = "button";
       botao.append(elemento("span", "chamada-quadro-rotulo"), elemento("span", "chamada-quadro-acao"));
+      // **Clicar põe no palco** (pedido do dono em 05/12/2026): troca a imagem
+      // para esta transmissão e a destaca, como o clique num quadro do
+      // Discord. No celular não há palco: só a troca.
       botao.addEventListener("click", () => {
+        if (!naCascaDoCelular()) destacarQuadro("palco");
         trocarDeTransmissao(transmissao.tela).catch((falha) => console.warn("trocar de transmissão:", falha));
       });
       quadro.append(botao);
@@ -503,7 +668,10 @@ function quadrosDasTelas(snapshot, voice_room) {
   for (const chave of [...quadrosDasOutrasTelas.keys()]) {
     if (!vistos.has(chave)) quadrosDasOutrasTelas.delete(chave);
   }
-  return palco ? [palco, ...outras] : outras;
+  // A própria câmera é um quadro dela, logo depois do palco
+  // (`#quadro-minha-camera`; `desenharAPreviaDaCamera`, em `camera.js`).
+  const camera = $("quadro-minha-camera");
+  return [palco, camera, ...outras].filter(Boolean);
 }
 
 /**
@@ -768,12 +936,15 @@ function desenharCartoes(snapshot, voice_room) {
   // Sem elas (fora de sala, sozinho, ou uma casca cujo núcleo não as manda), o
   // cartão fica sem barras, e não com barras inventadas.
   const barras = new Map((snapshot?.qualidade?.pessoas ?? []).map((b) => [b.id, b]));
-  const transmitindo = new Set(
-    (Array.isArray(snapshot?.transmissoes) ? snapshot.transmissoes : []).map((t) => String(t.de)),
+  // O que cada pessoa transmite, pelo tipo (`tipoDaTransmissao`, em
+  // `camera.js`): «câmera ligada» não é «compartilhando a tela».
+  const transmitindo = new Map(
+    (Array.isArray(snapshot?.transmissoes) ? snapshot.transmissoes : [])
+      .map((t) => [String(t.de), (t.e_minha && ehAMinhaCamera(t.tela)) ? "camera" : tipoDaTransmissao(t.tela) ?? "ao-vivo"]),
   );
   const cartoes = voice_room.people.map((pessoa) => {
     const cartao = existentes.get(pessoa.nickname) ?? cartaoDoPersono(pessoa);
-    pintarCartao(cartao, pessoa, barras.get(pessoa.id) ?? null, transmitindo.has(String(pessoa.id)));
+    pintarCartao(cartao, pessoa, barras.get(pessoa.id) ?? null, transmitindo.get(String(pessoa.id)) ?? null);
     return cartao;
   });
 
@@ -783,6 +954,7 @@ function desenharCartoes(snapshot, voice_room) {
   // onde a tela se estica (`tela-chamada.css`).
   const naFaixa = String(Math.max(1, telas.length - 1 + cartoes.length));
   if (grade.style.getPropertyValue("--quadros-na-faixa") !== naFaixa) grade.style.setProperty("--quadros-na-faixa", naFaixa);
+  arrumarAGrade();
 }
 
 /**
@@ -843,13 +1015,16 @@ function cartaoDoPersono(pessoa) {
  * função já não as desenha, e uma casca que soubesse que 85 é nominal
  * discordaria do terminal no dia em que um dos dois fosse atualizado.
  */
-function pintarCartao(cartao, pessoa, barras = null, compartilhando = false) {
+function pintarCartao(cartao, pessoa, barras = null, transmite = null) {
   cartao.dataset.fala = pessoa.speaking ? "sim" : "nao";
 
   // As iniciais **e** o retrato: as primeiras são o que se vê de quem não pôs
   // imagem, e `vestirAvatar` as substitui quando há uma.
   const avatar = cartao.querySelector(".chamada-avatar");
-  avatar.textContent = iniciaisDoCartao(apelidoApresentado(pessoa.id, pessoa.nickname));
+  // Quem não tem nome não tem iniciais: «PS» de «Pessoa sem nome» seriam as
+  // iniciais de um nome que ninguém escolheu.
+  const apelidoDoAvatar = apelidoApresentado(pessoa.id, pessoa.nickname);
+  avatar.textContent = apelidoDoAvatar === NOME_DE_QUEM_NAO_TEM_NOME ? "?" : iniciaisDoCartao(apelidoDoAvatar);
   vestirAvatar(avatar, pessoa.id);
   // A moldura do efeito do perfil oficial em volta da foto (0.19, §5.2 e
   // §5.3): a animação é do produto (`perfis.css`) e para com o movimento
@@ -873,7 +1048,9 @@ function pintarCartao(cartao, pessoa, barras = null, compartilhando = false) {
   const estadoDoCartao = cartao.querySelector(".chamada-cartao-estado");
   if (estadoDoCartao) {
     const S = FRASES_DA_SITUACAO_DA_CHAMADA;
-    const frase = compartilhando ? S.compartilhando
+    const frase = transmite === "camera" ? S.camera
+      : transmite === "monitor" || transmite === "window" ? S.compartilhando
+      : transmite ? S.aoVivo
       : pessoa.muted ? S.mudo
       : pessoa.speaking ? S.fala
       : pessoa.total_isolation ? S.semSom : "";
@@ -1279,9 +1456,9 @@ window.addEventListener("keydown", (evento) => {
   // **Com a tela ampliada, o Escape volta à grade** (protótipo: «Ver todos na
   // sala»), e não fecha a chamada: quem amplia e aperta Esc quer a grade de
   // volta, e não os canais de texto. Vale também na vista pessoal.
-  if (evento.key === "Escape" && focoNaTela && !$("vista-chamada").hidden && !porCima) {
+  if (evento.key === "Escape" && destaque && !$("vista-chamada").hidden && !porCima) {
     evento.preventDefault();
-    trocarFocoDaTela(false);
+    destacarQuadro(null);
     return;
   }
   if (evento.key === "Escape" && !$("vista-chamada").hidden && !porCima && !naVistaPessoal()) {
@@ -1319,7 +1496,8 @@ setInterval(() => {
 
 // --------------------------------------------- ampliar a tela dentro da grade
 
-$("palco-foco").addEventListener("click", () => trocarFocoDaTela(!focoNaTela));
+$("palco-foco").addEventListener("click", () => destacarQuadro(destaque === "palco" ? null : "palco"));
+$("quadro-minha-camera-foco")?.addEventListener("click", () => destacarQuadro(destaque === "camera" ? null : "camera"));
 
 // **Clicar na imagem amplia, e clicar de novo volta** (o gesto do protótipo).
 // Espera o tempo de um duplo clique antes de agir: o duplo clique na imagem é
@@ -1336,17 +1514,40 @@ $("palco-quadro").addEventListener("click", (evento) => {
   // protótipo (`celular-tela`). Agora, e não depois da espera: o navegador só
   // abre a tela cheia dentro do gesto. Sem TELA CHEIA (a própria câmera, que
   // não passa pelo decodificador), não há o que abrir.
-  if ($("palco-foco").getClientRects().length === 0) {
+  // (Pelo sinal da folha, e não pela caixa do «Ver tela»: na faixa do palco a
+  // cabeça do quadro some, e o clique ali troca o que está no palco.)
+  if (naCascaDoCelular()) {
     if (!$("palco-cheia").hidden) trocarCinema(true).catch((falha) => console.warn("cinema:", falha));
     return;
   }
   clearTimeout(cliqueNaImagem);
   cliqueNaImagem = setTimeout(() => {
     cliqueNaImagem = null;
-    trocarFocoDaTela(!focoNaTela);
+    destacarQuadro(destaque === "palco" ? null : "palco");
   }, 260);
 });
 $("palco-quadro").addEventListener("dblclick", () => {
+  clearTimeout(cliqueNaImagem);
+  cliqueNaImagem = null;
+});
+
+// **A própria câmera, pelos mesmos gestos**: um clique a põe no palco (ou a
+// devolve à grade; na faixa, troca o que está no palco por ela), o duplo
+// clique e o TELA CHEIA a abrem na tela inteira (`palco-imagem.js`).
+$("quadro-minha-camera")?.addEventListener("click", (evento) => {
+  if (evento.target.closest("button, input, label, a, select")) return;
+  if (document.body.dataset.cinema === "sim") return;
+  if (naCascaDoCelular()) {
+    trocarCinema(true, "camera-previa").catch((falha) => console.warn("cinema:", falha));
+    return;
+  }
+  clearTimeout(cliqueNaImagem);
+  cliqueNaImagem = setTimeout(() => {
+    cliqueNaImagem = null;
+    destacarQuadro(destaque === "camera" ? null : "camera");
+  }, 260);
+});
+$("quadro-minha-camera")?.addEventListener("dblclick", () => {
   clearTimeout(cliqueNaImagem);
   cliqueNaImagem = null;
 });

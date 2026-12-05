@@ -1,0 +1,231 @@
+/*
+ * SEELE — o palco da chamada e a grade que usa o espaço (pedido do dono em
+ * 05/12/2026: «eu clico e ele fica em evidência, como no Discord»; e os
+ * cartões que ficavam pequenos no canto, com a área inteira vazia).
+ *
+ * Quem decide o tamanho é `arrumarAGrade` (`tela-chamada.js`), pelo espaço que
+ * a coluna do meio tem agora e pela quantidade de quadros: ele escreve o
+ * arranjo na grade (`data-arranjo`) e as medidas em variáveis. Esta folha só
+ * desenha o que ele decidiu — nenhum tamanho de quadro fixo mora aqui.
+ *
+ *   - `grade`: todos os quadros do mesmo tamanho, em 16:9, centrados, com o
+ *     número de colunas que deixa cada um maior;
+ *   - `palco`: o quadro em destaque (`data-destacado`) com a altura toda da
+ *     coluna, e os outros numa faixa ao lado, em trilhas do tamanho exato deles
+ *     — clicar num deles troca o que está no palco;
+ *   - `palco-sozinho`: o destacado e mais nada.
+ *
+ * Só no computador, fora da ligação pessoal (o JS não escreve o arranjo lá) e
+ * sem o palco dos MODs à frente (`data-palco-de-mods`: aí a grade some, pela
+ * regra de `tela-chamada.css`).
+ * Os seletores levam quatro ids (o da grade, repetido) para vencer a grade da
+ * fidelidade (`fidelidade-2.css`), a do redesenho (`redesenho-019-mods.css`)
+ * e a faixa do protótipo (`tela-chamada.css`, que já tem quatro: `… >
+ * #palco-quadro`).
+ */
+
+/* O sinal de que esta casca tem o palco (`naCascaDoCelular`, em
+   `tela-chamada.js`): o script não lê a marca da casca. */
+:root:not([data-casca="celular"]) #chamada-grade { --palco-da-chamada: 1; }
+
+/* A grade fica com o resto da altura da coluna e rola só quando precisa. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) > #chamada-grade[data-arranjo] {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* ---------------------------------------------------------- a grade */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo="grade"] {
+  display: grid;
+  grid-template-columns: repeat(var(--colunas, 1), var(--largura-do-quadro, minmax(0, 1fr)));
+  grid-template-rows: none;
+  grid-auto-rows: max-content;
+  justify-content: center;
+  align-content: center;
+  align-items: start;
+}
+/* Numa janela baixa demais os quadros não cabem: começam do alto e a grade
+   rola (centrados, a primeira linha subiria para fora do alcance da rolagem). */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo="grade"][data-transborda] {
+  align-content: start;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo="grade"] > :is(.chamada-cartao, .chamada-quadro-tela) {
+  grid-column: auto;
+  grid-row: auto;
+  position: relative;
+  top: auto;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  aspect-ratio: 16 / 9;
+}
+
+/* ---------------------------------------------------------- o palco */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade:is([data-arranjo="palco"], [data-arranjo="palco-sozinho"]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--largura-da-fileira, 200px);
+  grid-template-rows: repeat(var(--na-fileira, 1), var(--altura-na-fileira, auto));
+  grid-auto-rows: var(--altura-na-fileira, auto);
+  align-content: start;
+  align-items: start;
+  min-height: 0;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo="palco-sozinho"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* O destacado: a altura toda da coluna, preso no alto enquanto a faixa rola. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > [data-destacado="sim"] {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  align-self: start;
+  position: sticky;
+  top: 0;
+  width: 100%;
+  max-width: none;
+  height: var(--altura-do-palco, 60vh);
+  max-height: none;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > :not([data-destacado="sim"]) {
+  grid-column: 2;
+  grid-row: auto;
+  position: relative;
+  top: auto;
+  width: 100%;
+  max-width: none;
+  height: var(--altura-na-fileira, auto);
+  min-height: 0;
+  max-height: none;
+  aspect-ratio: auto;
+  cursor: pointer;
+}
+/* Na faixa o cartão de uma pessoa é pequeno: o retrato e o nome, sem o estado. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-cartao .chamada-avatar {
+  width: 40px;
+  height: 40px;
+  font-size: 15px;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-cartao .chamada-cartao-estado { display: none; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-cartao .chamada-cartao-abrir { padding: 0 0 18px; }
+/* Os botões de cima de um quadro com imagem não cabem na faixa: lá, o clique
+   no quadro inteiro é que o leva ao palco. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > :not([data-destacado="sim"]) :is(.chamada-palco-cabeca, .chamada-quadro-camera-cabeca, .chamada-palco-controles) { display: none; }
+
+/* ------------------------------------------------ a própria câmera */
+:root:not([data-casca="celular"]) #quadro-minha-camera {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--seele-negro-absoluto);
+  box-shadow: inset 0 0 0 1px var(--seele-vidro-borda);
+}
+:root:not([data-casca="celular"]) #quadro-minha-camera[hidden] { display: none; }
+:root:not([data-casca="celular"]) #quadro-minha-camera #camera-previa {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+  border: 0;
+  border-radius: 0;
+  background: var(--seele-negro-absoluto);
+  cursor: zoom-in;
+}
+:root:not([data-casca="celular"]) #chamada-grade[data-foco="camera"] #quadro-minha-camera #camera-previa { cursor: zoom-out; }
+/* «Sua câmera», no alto à esquerda, como o rótulo do palco. */
+:root:not([data-casca="celular"]) #quadro-minha-camera .chamada-quadro-rotulo {
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 12px;
+  font-family: var(--seele-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 28px;
+  color: var(--nucleo-texto);
+  background: var(--nucleo-painel);
+  border: 1px solid var(--nucleo-borda);
+  border-radius: 999px;
+}
+/* Os botões embaixo, à direita: em cima o rótulo fica inteiro. */
+:root:not([data-casca="celular"]) #quadro-minha-camera .chamada-quadro-camera-cabeca {
+  position: absolute;
+  z-index: 3;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  gap: 6px;
+}
+:root:not([data-casca="celular"]) #quadro-minha-camera :is(.chamada-palco-foco, .chamada-palco-cheia) {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 12px;
+  font-family: var(--seele-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  color: var(--nucleo-texto);
+  background: var(--nucleo-painel);
+  border: 1px solid var(--nucleo-borda);
+  border-radius: 999px;
+  cursor: pointer;
+}
+:root:not([data-casca="celular"]) #quadro-minha-camera :is(.chamada-palco-foco, .chamada-palco-cheia):is(:hover, :focus-visible) {
+  background: var(--nucleo-vidro-aceso);
+  border-color: var(--nucleo-acento);
+}
+/* A câmera na tela inteira (o caminho é marcado por `marcarCaminhoDoCinema`). */
+body[data-cinema="sim"][data-cinema-alvo="camera-previa"] #camera-previa {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+  background: black;
+  border: none;
+  z-index: 30;
+}
+
+/* Os rótulos são só texto: o clique atravessa para a imagem (num quadro
+   pequeno da faixa, o rótulo cobre o meio dele). */
+:root:not([data-casca="celular"]) :is(#quadro-minha-camera .chamada-quadro-rotulo, #palco-quadro #palco-quem) { pointer-events: none; }
+
+/* Na faixa, a tela que não está na imagem mostra só o rótulo: o quadro inteiro
+   é o botão, e a pílula «Ver tela» não cabe junto. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-quadro-outra .chamada-quadro-acao { display: none; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-quadro-outra .chamada-quadro-outra-ver { padding: 0; }
+
+/* A cabeça do palco num quadro estreito (o palco em 1024, a grade com muita
+   gente): o rótulo «Câmera de Ravi» não pode ficar embaixo das pílulas. Some
+   primeiro a contagem de quem assiste (ela continua no nome do palco para o
+   leitor de tela), depois o volume. */
+:root:not([data-casca="celular"]) #palco-quadro { container: quadro-do-palco / inline-size; }
+@container quadro-do-palco (max-width: 760px) {
+  #palco .chamada-palco-razao { display: none !important; }
+}
+@container quadro-do-palco (max-width: 560px) {
+  #palco .chamada-palco-volume { display: none !important; }
+}
