@@ -184,6 +184,13 @@ function lerATela() {
   await aba.waitForTimeout(600);
   foco = await lerOFoco();
   confere("aberta já numa seção, o foco fica nela", foco.atual === "secao-audio" && foco.foco === "secao-audio", foco);
+  // A faixa de contexto não repete a palavra: a sala é «Sala principal».
+  const contexto = await aba.evaluate(() => document.getElementById("server-contexto").textContent);
+  confere("a faixa diz «Na Sala principal», e não «Na sala Sala principal»",
+    contexto.startsWith("Na Sala principal ·") && !/Na sala Sala/i.test(contexto), contexto);
+  const outras = await aba.evaluate(() => [naSala("Jogos"), naSala("SALA 1"), naSala("Salão")]);
+  confere("uma sala que não começa pela palavra continua «Na sala …»",
+    JSON.stringify(outras) === JSON.stringify(["Na sala Jogos", "Na SALA 1", "Na sala Salão"]), outras);
   await aba.click("#server-fechar");
   await aba.waitForTimeout(250);
 
