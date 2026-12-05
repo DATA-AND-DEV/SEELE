@@ -153,6 +153,9 @@ struct Par {
     listas: usize,
     /// O resumo de cada envelope que chegou para mim, por época.
     meus_resumos: BTreeMap<u32, [u8; 32]>,
+    /// Este par criou a primeira época (respondeu ao `CegoGire` da época 1),
+    /// como o `criei_a_primeira` da `seele-sessao`.
+    criei_a_primeira: bool,
 }
 
 /// Um aperto de mão inteiro. `Err(motivo)` quando o servidor recusou.
@@ -217,6 +220,7 @@ async fn tentar(
                     lista: BTreeMap::new(),
                     listas: 0,
                     meus_resumos: BTreeMap::new(),
+                    criei_a_primeira: false,
                 }))
             }
             ServerMessage::Disconnecting { reason } => return Ok(Err(reason)),
@@ -1402,6 +1406,9 @@ impl Par {
                 eu: Some((self.pessoa, &identidade)),
                 meus_envelopes: &self.meus_resumos,
                 minhas_entregas: &[],
+                criei_a_primeira: self.criei_a_primeira,
+                // Nenhum par desta bateria abre um convite com a chave.
+                primeira_do_convite: false,
             },
             &entradas,
         )
@@ -1415,6 +1422,7 @@ impl Par {
                 _ => None,
             })
             .await;
+        self.criei_a_primeira = true;
         let chave = ChaveDoGrupo::sortear(1).unwrap();
         let mut todos = membros;
         if !todos.iter().any(|m| m.pessoa == self.pessoa) {
