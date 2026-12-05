@@ -676,6 +676,14 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
     if (!["pronto", "ja-conhecido", "numa-aba"].includes(tentativa.estado)) {
       return { erro: "recusado", razao: tentativa.estado };
     }
+    // **Uma conta nova não nasce sem nome** (relato do dono em 05/12/2026: a
+    // pessoa que entrou pelo link no navegador do celular, com o campo do
+    // apelido vazio, apareceu para todo mundo sem nome nenhum). O servidor
+    // grava o apelido da primeira entrada como o nome da conta; vazio, ela
+    // ficava sem nome para sempre. Quem volta (`conhecido`) pode vir sem: o
+    // servidor mantém o nome que a conta já tem (`registrar_ou_achar`). Sem
+    // nenhum, a tela pede o nome, como a «ENTRAR EM» de quem volta.
+    if (String(apelido ?? "").trim() === "" && !tentativa.conhecido) return { erro: "pede-apelido" };
     operacaoAtual?.abort("Cancelada");
     const controle = new AbortController();
     operacaoAtual = controle;
