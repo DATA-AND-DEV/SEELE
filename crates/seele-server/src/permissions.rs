@@ -159,10 +159,28 @@ impl<'a> Permissions<'a> {
             // em vez de apagá-lo para todo mundo.
             if !nickname.trim().is_empty() {
                 self.rename(PersonId(id as u64), nickname)?;
+            } else if self.base_vazia(PersonId(id as u64))? {
+                // **A conta que nasceu sem nome sara na volta** (05/12/2026):
+                // antes da guarda abaixo, uma primeira entrada com o apelido
+                // vazio gravava a base `""`, e a pessoa aparecia sem nome para
+                // todo mundo. Voltando sem nome de novo, ela ganha o recurso.
+                self.rename(PersonId(id as u64), NOME_DE_QUEM_CHEGA_SEM_APELIDO)?;
             }
             return Ok((self.person(PersonId(id as u64))?, false));
         }
 
+        // **Uma conta nova nunca nasce com o nome vazio** (relato do dono em
+        // 05/12/2026: quem entrou pelo link no navegador do celular com o campo
+        // do apelido em branco apareceu sem nome no cartão, na lista da sala e
+        // nas frases da chamada). A volta já protegia o vazio; a criação, não, e
+        // gravava `nickname_base = ""` com o alias `#TAG`. O recurso é o mesmo
+        // do app (`pessoa`, em `connect` no `main.rs`), e a tag continua a
+        // separar duas pessoas sem nome.
+        let nickname = if nickname.trim().is_empty() {
+            NOME_DE_QUEM_CHEGA_SEM_APELIDO
+        } else {
+            nickname
+        };
         let tag = nova_tag(self.connection)?;
         let alias = alias_do_nome(nickname, &tag);
         self.connection.execute(
@@ -174,6 +192,17 @@ impl<'a> Permissions<'a> {
         self.seat_the_arrival(id)?;
 
         Ok((self.person(PersonId(id as u64))?, true))
+    }
+
+    /// Se a conta tem a base do nome vazia (nascida antes da guarda de
+    /// [`Self::registrar_ou_achar`]).
+    fn base_vazia(&self, person: PersonId) -> Result<bool> {
+        let base: String = self.connection.query_row(
+            "SELECT nickname_base FROM people WHERE id = ?1",
+            [person.get() as i64],
+            |row| row.get(0),
+        )?;
+        Ok(base.trim().is_empty())
     }
 
     /// Compatibilidade com a pré-checagem antiga da portaria: bases iguais
@@ -538,6 +567,50 @@ mod tests {
             "iphone",
             "um apelido de verdade na volta continua valendo"
         );
+    }
+
+    /// **Uma conta nova não nasce sem nome** (relato do dono em 05/12/2026:
+    /// a pessoa que entrou pelo navegador do celular com o apelido em branco
+    /// apareceu sem nome no servidor cego). A base apresentada nunca é vazia, e
+    /// a conta que já nasceu vazia sara na volta sem nome.
+    #[test]
+    fn uma_conta_nova_sem_apelido_nao_nasce_sem_nome() {
+        let persistence = store();
+        let permissions = Permissions::new(&persistence);
+        for (chave, vazio) in [([21_u8; 32], ""), ([22_u8; 32], "   ")] {
+            let (pessoa, nova) = permissions.registrar_ou_achar(&chave, vazio).unwrap();
+            assert!(nova);
+            let seele_proto::control::ServerMessage::IdentidadeApresentada { base, tag, .. } =
+                permissions.identidade_apresentada(pessoa.id).unwrap()
+            else {
+                panic!("a apresentação não é a de uma identidade");
+            };
+            assert_eq!(base, "pessoa", "a conta nova com {vazio:?} nasceu sem nome");
+            assert_eq!(pessoa.nickname, format!("pessoa#{tag}"));
+        }
+
+        // A conta que nasceu vazia antes da guarda (o banco da VPS do dono).
+        let chave = [23_u8; 32];
+        let (pessoa, _) = permissions
+            .registrar_ou_achar(&chave, "temporario")
+            .unwrap();
+        persistence
+            .connection()
+            .execute(
+                "UPDATE people SET nickname = '#' || nickname_tag, nickname_base = '' WHERE id = ?1",
+                [pessoa.id.get() as i64],
+            )
+            .unwrap();
+        let (voltou, nova) = permissions.registrar_ou_achar(&chave, "").unwrap();
+        assert!(!nova);
+        assert!(
+            voltou.nickname.starts_with("pessoa#"),
+            "a conta vazia não sarou: {}",
+            voltou.nickname
+        );
+        // E quem volta com nome manda, como sempre.
+        let (nomeada, _) = permissions.registrar_ou_achar(&chave, "Lia").unwrap();
+        assert!(nomeada.nickname.starts_with("Lia#"));
     }
 
     #[test]
@@ -1117,6 +1190,10 @@ mod tests {
 }
 
 /// Alias legado, único por tag; a base integral permanece no banco.
+/// O nome de quem chega sem apelido: o mesmo recurso do app (`connect`, no
+/// `main.rs`), sem a impressão da chave, que a tag já faz o papel de separar.
+const NOME_DE_QUEM_CHEGA_SEM_APELIDO: &str = "pessoa";
+
 fn alias_do_nome(base: &str, tag: &str) -> String {
     let mut prefixo = String::new();
     for c in base.chars() {

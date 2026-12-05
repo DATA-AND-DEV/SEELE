@@ -234,6 +234,9 @@ const COM_O_DESKTOP_FORA_DO_CELULAR: &[&str] = &[
     // computador) se escreve inteira na forma negativa; a positiva continua
     // reprovada nela (a Chama da página mora em `larga-base.css`).
     "fidelidade-2.css",
+    // O palco da chamada e a grade que usa o espaço (05/12/2026) são só do
+    // computador: o celular tem o arranjo dele (`celular-sessao.css`).
+    "palco-da-chamada.css",
 ];
 
 const LEITURAS_DA_MARCA: &[&str] = &[

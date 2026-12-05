@@ -126,6 +126,7 @@
 <link rel="stylesheet" href="celular-folhas.css">
 <link rel="stylesheet" href="celular-entrada.css">
 <link rel="stylesheet" href="larga-base.css">
+<link rel="stylesheet" href="palco-da-chamada.css">
 <link rel="stylesheet" href="acessibilidade.css">
 </head>
 <body>
@@ -2204,14 +2205,11 @@
                 -->
                 <canvas id="palco-imagem" class="chamada-palco-imagem" hidden></canvas>
                 <!--
-                  A câmera de quem a ligou, como ela sai daqui. `<video>` e não o
-                  canvas de cima: a imagem vem da própria mídia desta janela, antes
-                  de ser comprimida, e não dos quadros que atravessam a ponte —
-                  mandá-la ao núcleo para trazê-la de volta seria decodificar o que
-                  esta janela acabou de codificar. Sem som: a câmera não leva som.
+                  A câmera de quem a ligou saiu daqui (05/12/2026): ela é um quadro
+                  próprio da grade, `#quadro-minha-camera`, logo abaixo. Dentro do
+                  palco ela tomava o lugar da tela que a pessoa assistia, e o palco
+                  escrevia «Ninguém está compartilhando a tela» por cima dela.
                 -->
-                <video id="camera-previa" class="chamada-palco-imagem chamada-palco-previa" muted playsinline hidden
-                       aria-label="A sua câmera, como ela sai daqui"></video>
                 <p id="palco-quem" class="chamada-palco-quem">Ninguém está mostrando nada</p>
                 <!--
                   As transmissões da sala, quando há mais de uma.
@@ -2324,6 +2322,33 @@
               <p id="palco-aperto" class="chamada-palco-aperto" hidden></p>
             </section>
           </li>
+          <!--
+            **A própria câmera, num quadro dela** (relato do dono em 05/12/2026:
+            a prévia morava dentro do palco, escondia a tela que se assistia e
+            levava por cima a frase «Ninguém está compartilhando a tela»). Como
+            os outros quadros com imagem, um clique a põe no palco da chamada
+            (`tela-chamada.js`, `destacarQuadro`), o duplo clique ou TELA CHEIA
+            a abrem na tela inteira, e o Escape volta.
+
+            `<video>` e não o canvas do palco: a imagem vem da própria mídia desta
+            janela, antes de ser comprimida, e não dos quadros que atravessam a
+            ponte — mandá-la ao núcleo para trazê-la de volta seria decodificar o
+            que esta janela acabou de codificar. Sem som: a câmera não leva som.
+          -->
+          <!--
+            Um `div`, e não um `li`: no computador ele mora dentro do cartão de
+            quem usa (a câmera é o vídeo do cartão, um cartão por pessoa); solto
+            na grade (o celular), `cameraSolta` lhe dá o papel de item.
+          -->
+          <div id="quadro-minha-camera" class="chamada-quadro-tela chamada-quadro-camera" role="listitem" hidden>
+            <video id="camera-previa" class="chamada-palco-imagem chamada-palco-previa" muted playsinline hidden
+                   aria-label="A sua câmera, como ela sai daqui"></video>
+            <span id="quadro-minha-camera-quem" class="chamada-quadro-rotulo">Sua câmera</span>
+            <div class="chamada-quadro-camera-cabeca">
+              <button id="quadro-minha-camera-foco" class="chamada-palco-foco" type="button" aria-pressed="false">Destacar</button>
+              <button id="quadro-minha-camera-cheia" class="chamada-palco-cheia" type="button">Tela cheia</button>
+            </div>
+          </div>
         </ol>
 
         <!--

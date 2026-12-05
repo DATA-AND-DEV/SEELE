@@ -197,7 +197,9 @@ function pagina({
     if (!trecho) throw Error(`sumiu ${nome}`);
     return trecho[0];
   }).join('\n');
-  vm.runInContext('let videoDaTelaCheia = null; const $ = () => null;\n' + apresentacao, contexto);
+  // Os globais de `palco-imagem.js` que as três leem: o vídeo da tela cheia e
+  // o alvo do cinema (o canvas do palco; a própria câmera não passa por elas).
+  vm.runInContext('let videoDaTelaCheia = null; let alvoDoCinema = "palco-imagem"; const $ = () => null;\n' + apresentacao, contexto);
   const ler = (expressao) => vm.runInContext(expressao, contexto);
   return {
     janela,

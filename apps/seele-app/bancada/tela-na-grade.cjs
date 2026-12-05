@@ -84,6 +84,9 @@ async function abrir(navegador, servidor, { casca = null, n, telas, celular = fa
       // A abertura do fluxo, como o Rust a mandaria: o tipo e a imagem.
       telaEmCurso = 5;
       tiposDasTransmissoes.set(5, 'monitor');
+      // A tela que começa entra no palco sozinha (05/12/2026), e isso é medido
+      // em `palco-em-destaque.cjs`; aqui se mede a grade, com ela já vista.
+      telasQueJaEntraramNoPalco.add(5);
       const c = $('palco-imagem');
       c.hidden = false; c.width = 1280; c.height = 720;
       c.getContext('2d').fillRect(0, 0, 1280, 720);
@@ -148,8 +151,14 @@ async function ampliarEVoltar(navegador, servidor) {
   assert.deepEqual(await estado(), { foco: 'tela', botao: 'Ver todos na sala', pressionado: 'true', chamadaAberta: true });
   const ampliada = await caixa(pagina, '#palco-quadro');
   const naFaixa = await caixa(pagina, '#chamada-grade > .chamada-cartao');
-  assert.ok(ampliada.w > antes.w * 1.5 && ampliada.h > antes.h * 1.5, `a tela não cresceu: ${JSON.stringify({ antes, ampliada })}`);
-  assert.ok(naFaixa.x > ampliada.x + ampliada.w - 1, `os cartões não foram para a faixa ao lado: ${JSON.stringify({ ampliada, naFaixa })}`);
+  // A ampliada tem a proporção do vídeo ao lado da faixa (desde 05/12/2026:
+  // nada de faixas vazias dentro do quadro), e por isso cresce menos que a
+  // área inteira: na janela desta bancada, perto de uma vez e meia.
+  assert.ok(ampliada.w > antes.w * 1.4 && ampliada.h > antes.h * 1.4, `a tela não cresceu: ${JSON.stringify({ antes, ampliada })}`);
+  // A faixa ao lado ou embaixo, a que deixar o palco maior (`arrumarOPalco`).
+  const arranjo = await pagina.evaluate(() => $('chamada-grade').dataset.arranjo);
+  const foraDaAmpliada = arranjo === 'palco-embaixo' ? naFaixa.y > ampliada.y + ampliada.h - 1 : naFaixa.x > ampliada.x + ampliada.w - 1;
+  assert.ok(foraDaAmpliada, `os cartões não foram para a faixa (${arranjo}): ${JSON.stringify({ ampliada, naFaixa })}`);
   assert.ok(naFaixa.w < antes.w, 'os cartões da faixa não ficaram menores que o quadro da grade');
 
   // «Ver todos na sala» volta.
@@ -194,10 +203,21 @@ async function ampliarEVoltar(navegador, servidor) {
 /** 3: duas telas, cada uma um quadro, e o VER TELA troca a imagem. */
 async function duasTelas(navegador, servidor, celular) {
   const { pagina, contexto, erros } = await abrir(navegador, servidor, { n: 9, telas: 2, celular, casca: celular ? 'celular' : null });
+  // No computador, a transmissão de tipo ainda desconhecido mora num selo do
+  // cartão de quem transmite (um cartão por pessoa, 05/12/2026; medido em
+  // `palco-em-destaque.cjs`): só a tela é um quadro a mais. Aqui a de Lia já
+  // se sabe tela, como depois de vista uma vez. No celular, que não tem palco,
+  // a de tipo desconhecido continua um quadro.
+  if (!celular) {
+    await pagina.evaluate(async () => {
+      tiposDasTransmissoes.set(6, 'monitor');
+      await atualizarChamada();
+    });
+  }
   const outras = await pagina.evaluate(() => [...document.querySelectorAll('#chamada-grade > .chamada-quadro-outra')]
     .map((q) => ({ tela: q.dataset.tela, rotulo: q.querySelector('.chamada-quadro-rotulo').textContent, acao: q.querySelector('.chamada-quadro-acao').textContent })));
-  assert.deepEqual(outras, [{ tela: '6', rotulo: 'Lia · Ao vivo', acao: 'Ver tela' }], `a segunda tela não virou um quadro: ${JSON.stringify(outras)}`);
-  const ordem = await pagina.evaluate(() => [...$('chamada-grade').children].slice(0, 3).map((q) => q.id || q.className));
+  assert.deepEqual(outras, [{ tela: '6', rotulo: celular ? 'Lia · Ao vivo' : 'Tela de Lia', acao: 'Ver tela' }], `a segunda tela não virou um quadro: ${JSON.stringify(outras)}`);
+  const ordem = await pagina.evaluate(() => [...$('chamada-grade').children].filter((q) => !q.hidden).slice(0, 3).map((q) => q.id || q.className));
   assert.deepEqual(ordem.slice(0, 2), ['palco-quadro', 'chamada-quadro-tela chamada-quadro-outra'], `as telas não vêm antes das pessoas: ${ordem}`);
   const a = await caixa(pagina, '#palco-quadro');
   const b = await caixa(pagina, '.chamada-quadro-outra');

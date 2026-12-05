@@ -694,7 +694,21 @@ function desenharAPreviaDaCamera() {
     previa.srcObject = null;
   }
   porOEscondido(previa, !mostrar);
-  if ($("palco")) porOAtributo($("palco"), "data-camera", mostrar ? "sim" : "nao");
+  // **A prévia é um quadro dela na grade** (`#quadro-minha-camera`, desde
+  // 05/12/2026): dentro do palco ela escondia a tela que se assistia, e o
+  // palco escrevia «Ninguém está compartilhando a tela» por cima dela.
+  const quadro = $("quadro-minha-camera");
+  if (quadro) {
+    const mudou = quadro.hidden === mostrar;
+    porOEscondido(quadro, !mostrar);
+    // A câmera apagou com ela na tela inteira: sai, ou sobra uma janela preta.
+    if (!mostrar && typeof noCinema !== "undefined" && noCinema && alvoDoCinema === "camera-previa") {
+      trocarCinema(false).catch(() => {});
+    }
+    if (mudou && typeof atualizarChamada === "function" && !$("vista-chamada")?.hidden) {
+      atualizarChamada().catch(() => {});
+    }
+  }
 }
 
 $("operador-camera")?.addEventListener("click", () => {
