@@ -442,7 +442,10 @@ function vestirMolduraDoPerfil(no, id, perfil = perfilOficial(id), selo = seloDe
 function apelidoETagDe(id) {
   const par = typeof identidadesApresentadas !== "undefined" ? identidadesApresentadas?.[String(id)] : null;
   if (Array.isArray(par)) return { apelido: par[0] ?? "", tag: par[1] ?? "" };
-  const nome = typeof apelidoApresentado === "function" ? apelidoApresentado(Number(id), "") : "";
+  // Um membro FORA DO AR sem identidade apresentada: o apelido da lista de
+  // membros (2.0.5), e não «pessoa 7».
+  const membro = typeof foraDoAr !== "undefined" ? foraDoAr.find((m) => String(m.id) === String(id)) : null;
+  const nome = typeof apelidoApresentado === "function" ? apelidoApresentado(Number(id), membro?.nickname ?? "") : "";
   return { apelido: nome || `pessoa ${id}`, tag: "" };
 }
 
@@ -580,11 +583,17 @@ function desenharEntradaDosPerfis() {
  */
 const folhaDoCelular = () => globalThis.CELULAR?.ajudante("folhaDeConteudo") ?? null;
 
-/** Quem aparece no diretório: quem tem perfil e quem está no servidor agora. */
+/**
+ * Quem aparece no diretório: quem tem perfil, quem está no servidor agora e
+ * quem é membro e está FORA DO AR (2.0.5: «os perfis das pessoas devem ser
+ * possíveis de ver quando estão offline»). O cartão de um membro sem perfil é
+ * a foto (a imagem nativa, `aplicarAvatar`) e o apelido.
+ */
 function pessoasDoDiretorio() {
   const ids = new Set(perfisOficiais.porPessoa.keys());
   const retrato = typeof desenhado !== "undefined" ? desenhado : null;
   for (const pessoa of retrato?.presentes ?? []) if (pessoa?.id !== undefined && pessoa?.id !== null) ids.add(String(pessoa.id));
+  for (const membro of typeof foraDoAr !== "undefined" ? foraDoAr : []) if (membro?.id !== undefined && membro?.id !== null) ids.add(String(membro.id));
   const eu = perfisOficiais.me === null ? null : String(perfisOficiais.me);
   if (eu !== null) ids.add(eu);
   const nome = (id) => (perfilOficial(id)?.nome_exibido || apelidoETagDe(id).apelido).toLocaleLowerCase();

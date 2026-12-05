@@ -5042,6 +5042,32 @@ const FRASES_DA_SITUACAO_DA_CHAMADA = Object.freeze({
   detalhes: "ver os detalhes técnicos da conexão",
 });
 
+/**
+ * O visualizador de imagens (`visualizador.js`): a camada que abre ao clicar
+ * numa imagem da conversa.
+ */
+const FRASES_DO_VISUALIZADOR = Object.freeze({
+  titulo: "Imagem em tela cheia",
+  // O nome acessível da figura no cartão, que abre a camada.
+  ampliar: (nome) => `Ver ${nome} em tela cheia`,
+  ocultar: "Ocultar",
+  ocultarRotulo: "Ocultar a imagem (mostrar de novo não baixa outra vez)",
+  verImagem: "Ver imagem",
+  fechar: "Fechar (Esc)",
+  anterior: "Imagem anterior (←)",
+  proxima: "Próxima imagem (→)",
+  aumentar: "Ampliar (+)",
+  diminuir: "Reduzir (−)",
+  ajustar: "Ajustar à tela (0)",
+  copiar: "Copiar",
+  copiarRotulo: "Copiar a imagem",
+  salvar: "Salvar",
+  salvarRotulo: "Salvar no computador",
+  posicao: (qual, de) => `${qual} de ${de}`,
+  copiada: "Imagem copiada.",
+  naoCopiou: "Não deu para copiar a imagem nesta janela. Use Salvar.",
+});
+
 const FRASES_DA_CONVERSA = Object.freeze({
   // O canal sem mensagens, com a frase do protótipo aprovado da 2.0.
   canalVazio: "Ainda não há mensagens. O que você escrever aqui aparece para todo mundo do servidor.",

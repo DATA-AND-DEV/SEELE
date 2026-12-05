@@ -238,7 +238,7 @@ function initScript(estado) {
     await page.waitForSelector('#perfil:not([hidden])');
     const verde = foto('#00c800');
     await page.evaluate((nova) => { estadoDaBancada.foto = nova; return lerOPerfilPadrao(); }, verde);
-    await page.waitForFunction((nova) => document.getElementById('boot-perfil').style.getPropertyValue('--entrada-miolo').includes(nova.slice(-40)), verde);
+    await page.waitForFunction((nova) => (document.querySelector('#boot-perfil-inicial > img.boot-perfil-foto')?.getAttribute('src') ?? '').includes(nova.slice(-40)), verde);
 
     // 4. REMOVER a capa no diálogo de verdade: volta o anel na cor do perfil.
     await page.click('#perfil-capa-remover');

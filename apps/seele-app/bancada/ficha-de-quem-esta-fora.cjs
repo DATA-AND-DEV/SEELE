@@ -95,7 +95,12 @@ const linhaDoMembro = (id) => {
   };
   return {
     tem: true,
-    texto: linha.textContent,
+    // O nome (2.0.5: a linha ganhou a foto, que é decoração e não texto).
+    texto: linha.querySelector(".membro-fora-do-ar-nome")?.textContent ?? linha.textContent,
+    avatar: (() => {
+      const a = linha.querySelector(".membro-fora-do-ar-avatar");
+      return a ? { escondido: a.getAttribute("aria-hidden"), pessoa: a.dataset.pessoaDoAvatar, comRetrato: a.dataset.comRetrato ?? null } : null;
+    })(),
     botoes: linha.querySelectorAll("button").length,
     tipo: botao.type,
     nomeAcessivel: botao.getAttribute("aria-label") ?? botao.textContent,

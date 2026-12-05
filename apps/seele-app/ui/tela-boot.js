@@ -1600,9 +1600,45 @@ $("botao-conectar").addEventListener("click", () => {
  */
 let vezDoPerfilDaEntrada = 0;
 
-/** Um valor de `url()` seguro para o estilo, ou `null`. */
-function urlDoFundoDaEntrada(url) {
-  return typeof url === "string" && url !== "" ? `url("${url.replace(/["\\\n\r]/g, "")}")` : null;
+/**
+ * **A imagem da entrada num `<img>`, e não numa variável CSS** (2.0.5, achado
+ * da frente servidores-da-conta): o Chromium — e o WebView2 do Windows —
+ * descarta **em silêncio** uma propriedade personalizada acima de 2 MiB, e a
+ * foto e a capa iam em `data:` por `--entrada-miolo` e `--entrada-contorno`.
+ * Uma foto ou um GIF de ~1,5 MB sumia do botão no Windows e aparecia no Mac.
+ * Um elemento de verdade — o `<img>` da foto, a camada com fundo da capa — não
+ * tem esse teto, anima o GIF e para com o movimento reduzido
+ * (`porImagemQueSeMexe`).
+ *
+ * `pai` ganha (ou perde) o filho `.<classe>`; `primeiro` (a capa) o põe antes
+ * dos outros filhos, atrás do conteúdo do botão.
+ */
+function pintarImagemDaEntrada(pai, classe, url, primeiro = false) {
+  // A capa é uma camada com fundo (`span`, `background-image` no estilo do
+  // próprio elemento — propriedade comum, sem o teto das variáveis): ela
+  // repete a geometria do `::before` de antes, recortada pelo arredondado com
+  // o mesmo desenho de borda no WebKit e no Chromium. A foto é um `<img>`.
+  const comoFundo = primeiro;
+  const tag = comoFundo ? "span" : "img";
+  let imagem = pai.querySelector(`:scope > ${tag}.${classe}`);
+  if (!url) {
+    imagem?.remove();
+    return;
+  }
+  if (!imagem) {
+    imagem = document.createElement(tag);
+    imagem.className = classe;
+    imagem.setAttribute("aria-hidden", "true");
+    if (!comoFundo) {
+      imagem.alt = "";
+      imagem.draggable = false;
+    }
+    if (primeiro) pai.prepend(imagem);
+    else pai.append(imagem);
+  }
+  if (typeof porImagemQueSeMexe === "function") porImagemQueSeMexe(imagem, url, { fundo: comoFundo });
+  else if (comoFundo) imagem.style.backgroundImage = `url("${url}")`;
+  else if (imagem.getAttribute("src") !== url) imagem.setAttribute("src", url);
 }
 
 /** O que `porNoEstiloDaEntrada` escreveu por último, por propriedade. */
@@ -1665,24 +1701,28 @@ async function desenharPerfilDaEntrada() {
   // As variáveis vão no botão: o contorno é o dele, e a bolinha herda o miolo.
   const botao = $("boot-perfil");
   const quadrado = $("boot-perfil-inicial");
-  const miolo = urlDoFundoDaEntrada(retrato);
+  const miolo = typeof retrato === "string" && retrato !== "" ? retrato : null;
   // A capa do padrão (que enche o botão); sem ela, a cor dele no contorno; sem
   // padrão legível, a cor de sempre (o `tela-boot.css` cai no laranja da marca).
-  const contorno = urlDoFundoDaEntrada(padrao?.capa?.url);
+  const contorno = typeof padrao?.capa?.url === "string" && padrao.capa.url !== "" ? padrao.capa.url : null;
   const cor = /^#[0-9a-fA-F]{6}$/.test(padrao?.cor ?? "") ? padrao.cor.toLowerCase() : null;
-  // O que ficou de antes desta versão: a imagem escrita direto no fundo.
+  // O que ficou de antes: a imagem escrita direto no fundo, e as variáveis da
+  // 2.0.4 (`pintarImagemDaEntrada` diz por que saíram).
   quadrado.style.removeProperty("background-image");
-  porNoEstiloDaEntrada(botao, "--entrada-miolo", miolo);
-  porNoEstiloDaEntrada(botao, "--entrada-contorno", contorno);
+  botao.style.removeProperty("--entrada-miolo");
+  botao.style.removeProperty("--entrada-contorno");
+  pintarImagemDaEntrada(botao, "boot-perfil-capa", contorno, true);
   porNoEstiloDaEntrada(botao, "--entrada-contorno-cor", cor);
   botao.dataset.contorno = contorno ? "capa" : "cor";
   if (miolo) {
     quadrado.dataset.comRetrato = "sim";
-    quadrado.textContent = "";
+    // A inicial sai; a foto fica (ela é um filho, e não o texto).
+    for (const no of [...quadrado.childNodes]) if (no.nodeType === Node.TEXT_NODE) no.remove();
   } else {
     delete quadrado.dataset.comRetrato;
     quadrado.textContent = (apelido || "?").trim().charAt(0).toUpperCase();
   }
+  pintarImagemDaEntrada(quadrado, "boot-perfil-foto", miolo);
 }
 
 $("boot-perfil").addEventListener("click", () => {

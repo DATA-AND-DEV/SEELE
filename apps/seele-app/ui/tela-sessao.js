@@ -2737,6 +2737,9 @@ function desenharMensagens() {
 
   reconciliarALista(lista, itens, ":scope > li");
   if (noFim) lista.scrollTop = lista.scrollHeight;
+  // A imagem aberta em tela cheia saiu da conversa (outro canal, a sessão
+  // acabou, a prévia saiu do bolso): a camada fecha junto.
+  if (typeof conferirOVisualizador === "function") conferirOVisualizador();
 }
 
 /**
@@ -3756,12 +3759,26 @@ function pintarVolumesDoRoster() {
  */
 function grupoForaDoAr(membros) {
   const linhas = membros.map((membro) => {
-    const nome = String(apelidoApresentado(membro.id, membro.nickname) ?? "");
+    // O nome exibido do perfil, quando há um, como a linha de quem está aqui
+    // (`nomeNaLinha`); sem perfil, o apelido de membro.
+    const nome = nomeNaLinha({ id: membro.id, nome: String(apelidoApresentado(membro.id, membro.nickname) ?? "") });
     const li = elemento("li", "membro-fora-do-ar");
     // O apelido é o texto do botão, e o nome acessível o repete («Abrir a
     // ficha de …»): quem ouve a tela sabe de quem é a ficha e o que o Enter faz.
     const abrir = botaoDaFicha({ id: membro.id, nome }, nome);
     abrir.classList.add("membro-fora-do-ar-abrir");
+    // **A foto de quem está fora** (2.0.5, relato do dono: «os perfis das
+    // pessoas devem ser possíveis de ver quando estão offline: os ícones delas,
+    // porque só aparece o nome»). O servidor manda a imagem e o perfil de todo
+    // membro no aperto de mão, e o core os guarda; era esta linha que só
+    // desenhava o nome. O mesmo quadrado das linhas de quem está aqui, pela
+    // mesma precedência (`vestirAvatar`), e decoração para o leitor de tela: o
+    // nome está ao lado. A imagem nativa é pedida por
+    // `idsQueTambemQueremRetrato`.
+    const avatar = elemento("span", "pessoa-avatar membro-fora-do-ar-avatar", iniciaisDoApelido(nome));
+    avatar.setAttribute("aria-hidden", "true");
+    vestirAvatar(avatar, membro.id);
+    abrir.replaceChildren(avatar, elemento("span", "membro-fora-do-ar-nome", nome));
     li.append(abrir);
     chaveNaLista.set(li, `membro:${membro.id}`);
     return li;
@@ -5877,9 +5894,16 @@ function blocoDeAnexo(anexo) {
 
     const buscada = previas.get(anexo.id);
     if (buscada && !previasFechadas.has(anexo.id)) {
+      // **A figura em cima, o nome e as ações embaixo** (2.0.5, relato do dono
+      // no Windows: «ficou muito feio»). O OCULTAR saiu de cima da imagem —
+      // ele flutuava no canto do quadro da figura, que é mais largo que uma
+      // imagem em pé, e caía no vazio ao lado dela — e foi para a fileira do
+      // SALVAR, como um par dele. A figura é um botão: abre o visualizador.
+      bloco.classList.add(buscada.image ? "anexo-com-figura" : "anexo-com-recusa");
+      if (buscada.image) bloco.append(fecharDaPrevia(anexo.id));
       bloco.append(desenhoDaPrevia(buscada, anexo.file_name, anexo.id));
     } else if (buscada || podeOferecerPrevia(anexo)) {
-      const ver = elemento("button", "anexo-previa", "Ver prévia");
+      const ver = elemento("button", "anexo-previa", FRASES_DO_VISUALIZADOR.verImagem);
       ver.type = "button";
       ver.dataset.anexoPrevia = String(anexo.id);
       // Já baixada, o botão volta e **não custa nada**: o que ele reabre está
@@ -5929,14 +5953,20 @@ function podeOferecerPrevia(anexo) {
  */
 function desenhoDaPrevia(previa, nomeDoArquivo, anexo) {
   if (previa.image) {
-    const figura = elemento("span", "anexo-desenho");
-    if (anexo !== undefined) figura.append(fecharDaPrevia(anexo));
+    // Um botão, e não um `span` com clique: o Enter e o leitor de tela abrem a
+    // imagem inteira como o mouse abre (`visualizador.js`).
+    const figura = elemento("button", "anexo-desenho");
+    figura.type = "button";
+    figura.dataset.anexoAmpliar = String(anexo);
+    figura.setAttribute("aria-label", FRASES_DO_VISUALIZADOR.ampliar(nomeDoArquivo));
+    figura.title = FRASES_DO_VISUALIZADOR.ampliar(nomeDoArquivo);
     const imagem = document.createElement("img");
     imagem.src = previa.image;
     // O nome do arquivo é a única descrição honesta que existe aqui: ninguém
     // deste lado sabe o que a figura mostra, e inventar uma legenda seria pior
-    // do que repetir o nome que já está doze pixels acima.
+    // do que repetir o nome que já está doze pixels abaixo.
     imagem.alt = nomeDoArquivo;
+    imagem.draggable = false;
     figura.append(imagem);
     return figura;
   }
@@ -5947,12 +5977,17 @@ function desenhoDaPrevia(previa, nomeDoArquivo, anexo) {
   return recusa;
 }
 
-/** O botão que recolhe uma prévia aberta. */
+/**
+ * O botão que recolhe uma prévia aberta: OCULTAR, e não FECHAR — ele não fecha
+ * nada que tenha sido aberto em outro lugar, só tira a figura da conversa (e
+ * mostrar de novo é de graça, pelo `previas`). Existe porque uma imagem aberta
+ * ocupa a conversa, e antes dele não havia como tirá-la.
+ */
 function fecharDaPrevia(anexo) {
-  const fechar = elemento("button", "anexo-previa-fechar", "Fechar");
+  const fechar = elemento("button", "anexo-previa-fechar", FRASES_DO_VISUALIZADOR.ocultar);
   fechar.type = "button";
   fechar.dataset.anexoFechar = String(anexo);
-  fechar.title = "Ocultar a prévia (abrir de novo não baixa outra vez)";
+  fechar.title = FRASES_DO_VISUALIZADOR.ocultarRotulo;
   return fechar;
 }
 
@@ -5992,17 +6027,20 @@ async function verPrevia(anexo) {
   previasRecolhidas.delete(anexo);
   const antes = previasRecolhidas.size;
   previas.set(anexo, previa);
-  const nomeDoArquivo = botao?.closest(".anexo")?.querySelector(".anexo-arquivo")
-    ?.textContent ?? "";
-  const desenho = desenhoDaPrevia(previa, nomeDoArquivo, anexo);
-  if (botao) botao.replaceWith(desenho);
+  // O cartão inteiro é redesenhado, e não só o botão trocado pela figura: com
+  // a figura aberta o cartão muda de forma (a imagem em cima, o OCULTAR ao
+  // lado do SALVAR), e isso é do `blocoDeAnexo`.
+  const tinhaOFoco = botao !== null && document.activeElement === botao;
+  desenharMensagens();
+  // Quem apertou VER IMAGEM com o teclado segue no mesmo cartão: o foco vai
+  // para a figura que tomou o lugar do botão.
+  if (tinhaOFoco) document.querySelector(`[data-anexo-ampliar="${anexo}"]`)?.focus();
   if (!previa.image) anunciar(fraseDePrevia(previa));
   // **Guardar esta despejou outra**: a conversa é redesenhada agora, para a
   // figura recolhida virar o botão que diz isso (e soltar a memória dela), e o
   // leitor de tela ouve que uma saiu. Sem o redesenho ela ficaria na tela até
   // a próxima mensagem, e sumiria então sem motivo à vista.
   if (previasRecolhidas.size > antes) {
-    desenharMensagens();
     if (previa.image) anunciar("Uma prévia antiga ficou oculta para economizar espaço e dar lugar a esta.");
   }
 }
@@ -7276,6 +7314,9 @@ $("lista-mensagens").addEventListener("click", (evento) => {
   }
   const ver = evento.target.closest("button[data-anexo-previa]");
   if (ver) verPrevia(Number(ver.dataset.anexoPrevia));
+  // A figura já baixada abre inteira (`visualizador.js`); não busca nada.
+  const ampliar = evento.target.closest("button[data-anexo-ampliar]");
+  if (ampliar) abrirVisualizador(Number(ampliar.dataset.anexoAmpliar));
 });
 invoke("pasta_de_downloads")
   .then((pasta) => {
@@ -7856,6 +7897,29 @@ function esquecerRetratos() {
 }
 
 /**
+ * **Quem também aparece na tela sem estar conectado** (2.0.5): os membros FORA
+ * DO AR, quem escreveu as mensagens do canal aberto e quem tem perfil neste
+ * servidor (o diretório «Perfis»). Antes só quem estava numa sala ou presente
+ * tinha a imagem pedida, e todo o resto ficava nas iniciais — a foto de quem
+ * saiu «se perdia» aqui, e não no servidor nem no core, que guardam a de todo
+ * membro (`quem_entra_recebe_a_imagem_de_quem_esta_fora_do_ar`, em
+ * `seele-server/tests/fora_do_ar.rs`).
+ *
+ * Os ids no formato do retrato (número): o mapa `retratos` é lido pelos dois.
+ */
+function idsQueTambemQueremRetrato() {
+  const ids = new Set();
+  const numero = (id) => {
+    const n = Number(id);
+    if (Number.isFinite(n) && id !== null && id !== "") ids.add(n);
+  };
+  for (const membro of foraDoAr) numero(membro.id);
+  for (const mensagem of mensagens) numero(mensagem.author);
+  if (typeof perfisOficiais !== "undefined") for (const id of perfisOficiais.porPessoa.keys()) numero(id);
+  return ids;
+}
+
+/**
  * Põe em dia os retratos de quem está na tela, e diz se algum mudou.
  *
  * Busca só quem ainda não foi buscado — e, quando a revisão anda, busca todo
@@ -7874,6 +7938,7 @@ async function sincronizarRetratos(snapshot) {
     for (const pessoa of sala.people ?? []) querem.add(pessoa.id);
   }
   for (const pessoa of snapshot.presentes ?? []) querem.add(pessoa.id);
+  for (const id of idsQueTambemQueremRetrato()) querem.add(id);
 
   const faltando = [...querem].filter((id) => !retratos.has(id));
   if (faltando.length === 0) return false;

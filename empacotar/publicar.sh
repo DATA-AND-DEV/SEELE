@@ -1535,6 +1535,10 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/conversa-longa.cjs
     uma_bancada node apps/seele-app/bancada/ficha-de-quem-esta-fora.cjs
     uma_bancada node apps/seele-app/bancada/anexo-com-previa-aberta.cjs
+    uma_bancada node apps/seele-app/bancada/visualizador-de-imagens.cjs
+    uma_bancada node apps/seele-app/bancada/perfis-de-quem-esta-fora.cjs
+    uma_bancada node apps/seele-app/bancada/perfil-com-gif-grande.cjs
+    uma_bancada node apps/seele-app/bancada/barra-da-mensagem.cjs
     uma_bancada node apps/seele-app/bancada/navegacao-estreita.cjs
     uma_bancada node apps/seele-app/bancada/notificacao-do-sistema.cjs
     uma_bancada node apps/seele-app/bancada/hotfix-0195.cjs
