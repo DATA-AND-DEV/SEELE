@@ -751,6 +751,17 @@ impl Bancada {
         // O script de verdade, no lugar de sempre — `RAIZ` sai do caminho dele.
         let corpo = std::fs::read_to_string(publicar()).expect("legível");
         escrever(&repo.join("empacotar/publicar.sh"), &corpo, true);
+        // O ajudante da assinatura do macOS, de verdade também: o `publicar.sh` o
+        // carrega para dizer, antes de compilar, com que identidade o `.app`
+        // vai sair. Ele só lê o chaveiro (`security find-identity`) e, sem o
+        // certificado, avisa e segue.
+        let ajudante = std::fs::read_to_string(publicar().with_file_name("assinatura-do-mac.sh"))
+            .expect("legível");
+        escrever(
+            &repo.join("empacotar/assinatura-do-mac.sh"),
+            &ajudante,
+            false,
+        );
 
         // Os empacotadores, que aqui anotam a chamada e deixam em `entrega/` um
         // arquivo com o nome que os de verdade deixariam.
