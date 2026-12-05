@@ -151,7 +151,10 @@ async function ampliarEVoltar(navegador, servidor) {
   assert.deepEqual(await estado(), { foco: 'tela', botao: 'Ver todos na sala', pressionado: 'true', chamadaAberta: true });
   const ampliada = await caixa(pagina, '#palco-quadro');
   const naFaixa = await caixa(pagina, '#chamada-grade > .chamada-cartao');
-  assert.ok(ampliada.w > antes.w * 1.5 && ampliada.h > antes.h * 1.5, `a tela não cresceu: ${JSON.stringify({ antes, ampliada })}`);
+  // A ampliada tem a proporção do vídeo ao lado da faixa (desde 05/12/2026:
+  // nada de faixas vazias dentro do quadro), e por isso cresce menos que a
+  // área inteira: na janela desta bancada, perto de uma vez e meia.
+  assert.ok(ampliada.w > antes.w * 1.4 && ampliada.h > antes.h * 1.4, `a tela não cresceu: ${JSON.stringify({ antes, ampliada })}`);
   assert.ok(naFaixa.x > ampliada.x + ampliada.w - 1, `os cartões não foram para a faixa ao lado: ${JSON.stringify({ ampliada, naFaixa })}`);
   assert.ok(naFaixa.w < antes.w, 'os cartões da faixa não ficaram menores que o quadro da grade');
 

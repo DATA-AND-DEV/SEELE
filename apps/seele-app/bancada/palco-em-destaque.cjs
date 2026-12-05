@@ -22,7 +22,8 @@
 //     e uma tela no ar), todos os quadros têm o mesmo tamanho, em 16:9, dentro
 //     da grade, centrados, e ocupam boa parte dela — e não um canto.
 //  2. **Defeito (a)**: com a própria câmera ligada, nenhum «Ninguém está
-//     compartilhando a tela» aparece, e a câmera é um quadro «Sua câmera».
+//     compartilhando a tela» aparece, e a câmera é o vídeo do cartão de quem
+//     usa — **um cartão por pessoa**: quem usa aparece uma vez só.
 //  3. **Defeito (b)**: o cartão de quem ligou a câmera diz «câmera ligada» (e
 //     não «compartilhando a tela»), com o COMPARTILHAR TELA apagado — coerente.
 //  4. **Defeito (c)**: quem chega com a base do nome vazia (o `#TAG` sozinho,
@@ -37,6 +38,11 @@
 //     abrem a imagem na janela inteira (no app, `tela_cheia` pede a janela em
 //     tela cheia; no navegador, a Fullscreen API de verdade), e o Escape sai.
 //     Vale para a tela de outra pessoa e para a própria câmera.
+//  7. **O palco toma a proporção do vídeo** (contain, centrado: nada de
+//     faixas vazias dentro do quadro); na faixa, todos da mesma altura, o nome
+//     inteiro e o rótulo na metade de baixo (sem cobrir o rosto); a câmera de
+//     outra pessoa no palco é o cartão dela (o da grade sai, o rótulo é o
+//     nome); e os botões por cima do vídeo só aparecem com o ponteiro em cima.
 //
 // Em Chromium (o navegador e o WebView2 do Windows) e em WebKit (o WKWebView do
 // macOS). Com `SEELE_PREVIEW_DIR`, grava as capturas em 1440 e 1024.
@@ -245,7 +251,12 @@ async function aGradeUsaOEspaco(navegador, servidor, motor) {
       const quadros = await quadrosVisiveis(pagina);
       const arranjo = await pagina.evaluate(() => $("chamada-grade").dataset.arranjo ?? null);
       assert.equal(arranjo, "grade", `${motor} ${largura} ${n}p: a grade não está no arranjo calculado`);
-      const esperados = n + (opcoes.camera ? 1 : 0);
+      // Um quadro por pessoa: a própria câmera é o vídeo do cartão de quem usa.
+      const esperados = n;
+      if (opcoes.camera) {
+        const dentro = await pagina.evaluate(() => Boolean($("quadro-minha-camera").closest('.chamada-cartao[data-video="camera"]')));
+        assert.ok(dentro, `${motor} ${largura} ${n}p: a própria câmera não está no cartão de quem usa`);
+      }
       assert.equal(quadros.length, esperados, `${motor} ${largura} ${n}p: ${quadros.length} quadros, esperava ${esperados}`);
       const [a] = quadros;
       let area = 0;
@@ -290,7 +301,9 @@ async function osDefeitosDaCaptura(navegador, servidor, motor) {
         textoVisivel,
         palcoVisivel: visivel($("palco")),
         quadroDaCamera: visivel($("quadro-minha-camera")),
-        rotuloDaCamera: $("quadro-minha-camera-quem").textContent,
+        cartaoDaCamera: $("quadro-minha-camera").closest(".chamada-cartao")?.querySelector(".chamada-cartao-nome").textContent ?? null,
+        quadrosAVista: [...$("chamada-grade").children].filter(visivel).length,
+        vocesAVista: textoVisivel.filter((t) => /\(você\)$/.test(t)).length,
         cartoes,
         situacao: $("chamada-situacao").textContent,
         aviso: $("chamada-aviso").textContent,
@@ -302,8 +315,12 @@ async function osDefeitosDaCaptura(navegador, servidor, motor) {
     assert.equal(visto.textoVisivel.some((t) => /Ninguém está compartilhando/.test(t)), false,
       `${motor} ${largura} (a): «Ninguém está compartilhando a tela» à vista: ${visto.textoVisivel.join(" | ")}`);
     assert.equal(visto.palcoVisivel, false, `${motor} (a): o palco vazio apareceu com só a própria câmera no ar`);
-    assert.equal(visto.quadroDaCamera, true, `${motor} (a): a própria câmera não tem o quadro dela`);
-    assert.equal(visto.rotuloDaCamera, "Sua câmera");
+    assert.equal(visto.quadroDaCamera, true, `${motor} (a): a própria câmera não aparece`);
+    // Um cartão por pessoa: a câmera é o vídeo do cartão de quem usa, e
+    // «Cria de GRU (você)» aparece uma vez na grade.
+    assert.equal(visto.cartaoDaCamera, "Cria de GRU (você)", `${motor} (a): a câmera não está no cartão de quem usa: ${visto.cartaoDaCamera}`);
+    assert.equal(visto.quadrosAVista, 2, `${motor} ${largura}: duas pessoas, ${visto.quadrosAVista} quadros`);
+    assert.equal(visto.vocesAVista, 1, `${motor} ${largura}: «(você)» aparece ${visto.vocesAVista} vezes na chamada`);
     // (b)
     assert.equal(visto.cartoes[0].estado, "câmera ligada", `${motor} (b): o cartão do dono diz «${visto.cartoes[0].estado}»`);
     assert.equal(visto.compartilhar, "compartilhar", `${motor} (b): o COMPARTILHAR TELA mudou de estado pela câmera`);
@@ -329,7 +346,8 @@ async function oPalco(navegador, servidor, motor) {
     const estado = () => pagina.evaluate(() => ({
       foco: $("chamada-grade").dataset.foco ?? null,
       arranjo: $("chamada-grade").dataset.arranjo ?? null,
-      destacado: [...$("chamada-grade").children].filter((no) => no.dataset.destacado === "sim").map((no) => no.id),
+      destacado: [...$("chamada-grade").children].filter((no) => no.dataset.destacado === "sim")
+        .map((no) => no.id || (no.querySelector("#quadro-minha-camera") ? "cartao-com-camera" : no.className)),
       botao: $("palco-foco").textContent.trim(),
       chamadaAberta: !$("vista-chamada").hidden,
     }));
@@ -345,8 +363,9 @@ async function oPalco(navegador, servidor, motor) {
     const grade = await caixa(pagina, "#chamada-grade");
     const palco = await caixa(pagina, "#palco-quadro");
     const naFaixa = await caixa(pagina, "#chamada-grade > .chamada-cartao");
-    assert.ok(palco.w > grade.w * 0.6 && palco.h > grade.h * 0.85, `${motor} ${largura}: o palco não ocupa a chamada: ${JSON.stringify({ palco, grade })}`);
-    assert.ok(naFaixa.x >= palco.x + palco.w - 1 && naFaixa.w < palco.w / 3, `${motor} ${largura}: os outros não foram para a faixa: ${JSON.stringify({ palco, naFaixa })}`);
+    await oPalcoTomaAProporcao(pagina, motor, largura, 1280 / 720, "a tela de Bia");
+    await aFaixa(pagina, motor, largura);
+    assert.ok(naFaixa.x >= palco.x + palco.w - 1 && naFaixa.w < palco.w / 2, `${motor} ${largura}: os outros não foram para a faixa: ${JSON.stringify({ palco, naFaixa })}`);
     assert.ok(Math.abs(naFaixa.w / naFaixa.h - 16 / 9) < 0.05, `${motor} ${largura}: o quadro da faixa esticou: ${JSON.stringify(naFaixa)}`);
     await capturar(pagina, `palco-tela-entrou-sozinha-${largura}-${motor}`);
 
@@ -362,9 +381,12 @@ async function oPalco(navegador, servidor, motor) {
     await pagina.locator("#camera-previa").click();
     await esperarFoco("camera");
     e = await estado();
-    assert.deepEqual([e.foco, e.destacado], ["camera", ["quadro-minha-camera"]], `${motor} ${largura}: o clique na câmera não a destacou`);
+    assert.deepEqual([e.foco, e.destacado], ["camera", ["cartao-com-camera"]], `${motor} ${largura}: o clique na câmera não a destacou: ${JSON.stringify(e)}`);
     const camera = await caixa(pagina, "#quadro-minha-camera");
     assert.ok(camera.w > grade.w * 0.6, `${motor} ${largura}: a câmera em destaque não cresceu: ${JSON.stringify(camera)}`);
+    const daCamera = await pagina.evaluate(() => $("camera-previa").videoWidth / $("camera-previa").videoHeight);
+    await oPalcoTomaAProporcao(pagina, motor, largura, daCamera, "a própria câmera");
+    await aFaixa(pagina, motor, largura);
     await capturar(pagina, `palco-camera-${largura}-${motor}`);
 
     // Clicar na tela de Bia, na faixa, troca o que está no palco.
@@ -399,7 +421,22 @@ async function oPalco(navegador, servidor, motor) {
     await pagina.waitForTimeout(500);
     e = await estado();
     assert.deepEqual([e.foco, e.destacado, e.botao], ["tela", ["palco-quadro"], "Ver todos na sala"], `${motor} ${largura}: a câmera de Ravi não ficou no palco: ${JSON.stringify(e)}`);
-    assert.equal(await pagina.evaluate(() => $("palco-quem").textContent), "Câmera de Ravi");
+    // A câmera de Ravi no palco é o cartão dele: o rótulo é o nome, e o cartão
+    // da grade sai de cena (Ravi aparece uma vez).
+    assert.equal(await pagina.evaluate(() => $("palco-quem").textContent), "Ravi");
+    const raviNaGrade = await pagina.evaluate(() => [...document.querySelectorAll("#chamada-grade > .chamada-cartao")]
+      .filter((c) => c.checkVisibility() && c.querySelector(".chamada-cartao-nome").textContent === "Ravi").length);
+    assert.equal(raviNaGrade, 0, `${motor} ${largura}: Ravi aparece no palco e na faixa`);
+    await oPalcoTomaAProporcao(pagina, motor, largura, 1280 / 720, "a câmera de Ravi");
+    await aFaixa(pagina, motor, largura);
+    // Os botões por cima do vídeo: só com o ponteiro em cima (ou o foco).
+    await pagina.mouse.move(2, 2);
+    await pagina.waitForTimeout(250);
+    const semPonteiro = await pagina.evaluate(() => getComputedStyle(document.querySelector("#palco .chamada-palco-cabeca")).opacity);
+    await pagina.locator("#palco-imagem").hover();
+    await pagina.waitForTimeout(250);
+    const comPonteiro = await pagina.evaluate(() => getComputedStyle(document.querySelector("#palco .chamada-palco-cabeca")).opacity);
+    assert.deepEqual([semPonteiro, comPonteiro], ["0", "1"], `${motor} ${largura}: os botões do palco sem e com o ponteiro: ${semPonteiro} / ${comPonteiro}`);
     // O rótulo não fica embaixo das pílulas da cabeça (em 1024 ficava).
     const cobertos = await pagina.evaluate(() => {
       const r = $("palco-quem").getBoundingClientRect();
@@ -413,6 +450,53 @@ async function oPalco(navegador, servidor, motor) {
     assert.deepEqual(erros, []);
     await contexto.close();
   }
+}
+
+/**
+ * O palco em destaque tem a proporção do vídeo (sem faixas vazias dentro), e
+ * fica centrado no espaço ao lado da faixa: ou ocupa a largura toda que sobra,
+ * ou a altura toda, com sobras iguais em cima e embaixo.
+ */
+async function oPalcoTomaAProporcao(pagina, motor, largura, proporcao, oque) {
+  const m = await pagina.evaluate(() => {
+    const grade = $("chamada-grade");
+    const destacado = [...grade.children].find((no) => no.dataset.destacado === "sim");
+    const g = grade.getBoundingClientRect();
+    const d = destacado.getBoundingClientRect();
+    const estilo = getComputedStyle(grade);
+    const faixa = [...grade.children].filter((no) => no !== destacado && no.checkVisibility()).map((no) => no.getBoundingClientRect());
+    return {
+      w: d.width, h: d.height, cima: d.top - g.top - parseFloat(estilo.paddingTop), baixo: g.bottom - parseFloat(estilo.paddingBottom) - d.bottom,
+      direitaLivre: (faixa.length ? Math.min(...faixa.map((f) => f.left)) : g.right - parseFloat(estilo.paddingRight)) - d.right,
+      esquerdaLivre: d.left - g.left - parseFloat(estilo.paddingLeft),
+      gap: parseFloat(estilo.columnGap),
+    };
+  });
+  assert.ok(Math.abs(m.w / m.h - proporcao) < 0.02, `${motor} ${largura}: ${oque} no palco não tem a proporção do vídeo (${(m.w / m.h).toFixed(3)} × ${proporcao.toFixed(3)}): ${JSON.stringify(m)}`);
+  const encheALargura = m.esquerdaLivre <= 2 && m.direitaLivre - m.gap <= 2;
+  const encheAAltura = m.cima <= 2 && m.baixo <= 2;
+  assert.ok(encheALargura || encheAAltura, `${motor} ${largura}: ${oque} no palco não usa o espaço: ${JSON.stringify(m)}`);
+  assert.ok(Math.abs(m.cima - m.baixo) <= 3 && Math.abs(m.esquerdaLivre - (m.direitaLivre - m.gap)) <= 3, `${motor} ${largura}: ${oque} no palco não está centrado: ${JSON.stringify(m)}`);
+}
+
+/** Na faixa: todos da mesma altura, o nome inteiro, e o rótulo na metade de baixo. */
+async function aFaixa(pagina, motor, largura) {
+  const f = await pagina.evaluate(() => [...$("chamada-grade").children]
+    .filter((no) => no.dataset.destacado !== "sim" && no.checkVisibility())
+    .map((no) => {
+      const b = no.getBoundingClientRect();
+      const nome = no.querySelector(".chamada-cartao-nome") ?? no.querySelector(".chamada-quadro-rotulo");
+      const n = nome?.getBoundingClientRect();
+      return {
+        quem: nome?.textContent ?? no.id, h: Math.round(b.height),
+        cabe: nome ? nome.scrollWidth <= nome.clientWidth + 1 : true,
+        rotuloEmBaixo: no.matches(".chamada-cartao[data-video]") ? n.top >= b.top + b.height / 2 : true,
+      };
+    }));
+  assert.ok(f.length > 0, `${motor} ${largura}: a faixa está vazia`);
+  assert.ok(f.every((q) => Math.abs(q.h - f[0].h) <= 1), `${motor} ${largura}: na faixa, alturas diferentes: ${JSON.stringify(f)}`);
+  assert.ok(f.every((q) => q.cabe), `${motor} ${largura}: na faixa, nome cortado: ${JSON.stringify(f.filter((q) => !q.cabe))}`);
+  assert.ok(f.every((q) => q.rotuloEmBaixo), `${motor} ${largura}: na faixa, o nome cobre o meio do vídeo: ${JSON.stringify(f)}`);
 }
 
 // ------------------------------------------------------------------ 6
