@@ -281,12 +281,20 @@ async function rodar(motor, tipo, pagina0, servico, conta, { celular = false, po
     const locais = [pagina0.origem, new URL(servico.url).origin];
     let pontoAberto = false;
     await ctx.route("**/*", async (rota) => {
-      const url = new URL(rota.request().url());
-      if (locais.includes(url.origin)) return rota.continue();
-      if (pontoAberto && ponto && url.origin === ORIGEM_DO_PONTO && url.pathname === "/chamada/1") {
-        return rota.fulfill({ response: await rota.fetch({ url: ponto.url }) });
+      try {
+        const url = new URL(rota.request().url());
+        if (locais.includes(url.origin)) return await rota.continue();
+        if (pontoAberto && ponto && url.origin === ORIGEM_DO_PONTO && url.pathname === "/chamada/1") {
+          return await rota.fulfill({ response: await rota.fetch({ url: ponto.url }) });
+        }
+        return await rota.abort();
+      } catch (falha) {
+        // A página repete o pedido ao ponto sozinha, e o contexto pode fechar
+        // com um no meio: não há mais a quem responder. Sem isto, a rejeição
+        // derrubava o Node fora do `finally`, e o seele-contas e o
+        // seele-encontro ficavam órfãos (ciclo 3b1c04ce da bateria).
+        if (!/disposed|has been closed/i.test(String(falha))) throw falha;
       }
-      return rota.abort();
     });
     const pagina = await ctx.newPage();
     const erros = [];
@@ -451,8 +459,12 @@ async function rodar(motor, tipo, pagina0, servico, conta, { celular = false, po
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), "conta-traz-tudo-"));
   const pagina = await servirAPagina();
   const servico = await subirOServico(pagina.origem, pasta);
+  // Os filhos saem com a bancada mesmo quando ela morre fora do `finally`.
+  const filhos = [servico.filho];
+  process.on("exit", () => { for (const f of filhos) f.kill(); });
   pagina.servico(servico.url);
   const ponto = await subirOPonto(pagina.origem);
+  filhos.push(ponto.filho);
   try {
     const conta = await criarAConta(servico);
     console.log(`conta-traz-tudo: a conta tem foto de ${conta.foto.length} e capa de ${conta.capa.length} bytes (GIF), 3 servidores (1 hospedado), 1 amigo e 1 servidor na VPS`);
