@@ -332,6 +332,8 @@ async function osDefeitosDaCaptura(navegador, servidor, motor) {
     for (const buraco of [/ de {2}/, / e {2}/, / de está/, / e estão/]) {
       assert.equal(buraco.test(visto.lista), false, `${motor} (c): uma frase com buraco na tela (${buraco})`);
     }
+    // A bandeja numa linha, com a frase da câmera no ar pequena embaixo.
+    await aBandejaNumaLinha(pagina, motor, largura);
     await capturar(pagina, `defeitos-consertados-${largura}-${motor}`);
     assert.deepEqual(erros, []);
     await contexto.close();
@@ -358,14 +360,26 @@ async function oPalco(navegador, servidor, motor) {
 
     // A tela de Bia entrou no palco sozinha.
     let e = await estado();
-    assert.deepEqual([e.foco, e.arranjo, e.destacado, e.botao], ["tela", "palco", ["palco-quadro"], "Ver todos na sala"],
+    // A faixa ao lado ou embaixo: a que deixar o palco maior (`arrumarOPalco`).
+    assert.ok(["palco", "palco-embaixo"].includes(e.arranjo), `${motor} ${largura}: o arranjo do palco: ${e.arranjo}`);
+    assert.deepEqual([e.foco, e.destacado, e.botao], ["tela", ["palco-quadro"], "Ver todos na sala"],
       `${motor} ${largura}: a tela que começou não entrou no palco: ${JSON.stringify(e)}`);
     const grade = await caixa(pagina, "#chamada-grade");
     const palco = await caixa(pagina, "#palco-quadro");
     const naFaixa = await caixa(pagina, "#chamada-grade > .chamada-cartao");
     await oPalcoTomaAProporcao(pagina, motor, largura, 1280 / 720, "a tela de Bia");
     await aFaixa(pagina, motor, largura);
-    assert.ok(naFaixa.x >= palco.x + palco.w - 1 && naFaixa.w < palco.w / 2, `${motor} ${largura}: os outros não foram para a faixa: ${JSON.stringify({ palco, naFaixa })}`);
+    await aBandejaNumaLinha(pagina, motor, largura);
+    // A câmera de Ravi, que ninguém assiste e cujo tipo não chegou, mora num
+    // selo no cartão dele: nenhum quadro vazio ao lado (Ravi aparece uma vez).
+    const ravi = await pagina.evaluate(() => ({
+      quadrosVazios: [...document.querySelectorAll("#chamada-grade > .chamada-quadro-outra")].filter((no) => no.checkVisibility()).length,
+      selo: [...document.querySelectorAll("#chamada-grade > .chamada-cartao")]
+        .find((c) => c.querySelector(".chamada-cartao-nome").textContent === "Ravi")?.querySelector(".chamada-cartao-selo")?.textContent ?? null,
+    }));
+    assert.deepEqual(ravi, { quadrosVazios: 0, selo: "Ao vivo · assistir" }, `${motor} ${largura}: a transmissão de Ravi fora do cartão dele: ${JSON.stringify(ravi)}`);
+    const foraDoPalco = e.arranjo === "palco" ? naFaixa.x >= palco.x + palco.w - 1 : naFaixa.y >= palco.y + palco.h - 1;
+    assert.ok(foraDoPalco && naFaixa.w < palco.w / 2, `${motor} ${largura}: os outros não foram para a faixa (${e.arranjo}): ${JSON.stringify({ palco, naFaixa })}`);
     assert.ok(Math.abs(naFaixa.w / naFaixa.h - 16 / 9) < 0.05, `${motor} ${largura}: o quadro da faixa esticou: ${JSON.stringify(naFaixa)}`);
     await capturar(pagina, `palco-tela-entrou-sozinha-${largura}-${motor}`);
 
@@ -402,7 +416,7 @@ async function oPalco(navegador, servidor, motor) {
 
     // A câmera de Ravi (não assistida): clicar troca a imagem e a põe no palco.
     await pagina.evaluate(() => { chamadas.length = 0; });
-    await pagina.locator(".chamada-quadro-outra-ver").click();
+    await pagina.locator(".chamada-cartao-selo").click();
     await pagina.waitForFunction(() => chamadas.filter(([cmd]) => cmd === "assistir").length >= 2, null, { timeout: 5000 }).catch(() => {});
     const pedidos = await pagina.evaluate(() => chamadas.filter(([cmd]) => cmd === "assistir").map(([, a]) => a));
     assert.deepEqual(pedidos, [{ tela: 5, quero: false }, { tela: 6, quero: true }], `${motor} ${largura}: a troca: ${JSON.stringify(pedidos)}`);
@@ -453,9 +467,10 @@ async function oPalco(navegador, servidor, motor) {
 }
 
 /**
- * O palco em destaque tem a proporção do vídeo (sem faixas vazias dentro), e
- * fica centrado no espaço ao lado da faixa: ou ocupa a largura toda que sobra,
- * ou a altura toda, com sobras iguais em cima e embaixo.
+ * O palco em destaque tem a proporção do vídeo (sem faixas vazias dentro) e o
+ * máximo do espaço livre: encosta na largura que sobra ao lado da faixa, ou na
+ * altura toda entre o alto da chamada e a bandeja. Fica centrado na coluna, e
+ * a faixa ao lado não é mais alta que ele.
  */
 async function oPalcoTomaAProporcao(pagina, motor, largura, proporcao, oque) {
   const m = await pagina.evaluate(() => {
@@ -464,19 +479,43 @@ async function oPalcoTomaAProporcao(pagina, motor, largura, proporcao, oque) {
     const g = grade.getBoundingClientRect();
     const d = destacado.getBoundingClientRect();
     const estilo = getComputedStyle(grade);
+    const px = (v) => parseFloat(v) || 0;
+    const caixa = { esquerda: g.left + px(estilo.paddingLeft), direita: g.right - px(estilo.paddingRight), alto: g.top + px(estilo.paddingTop), baixo: g.bottom - px(estilo.paddingBottom) };
     const faixa = [...grade.children].filter((no) => no !== destacado && no.checkVisibility()).map((no) => no.getBoundingClientRect());
+    let antes = grade.previousElementSibling;
+    while (antes && !antes.checkVisibility()) antes = antes.previousElementSibling;
+    const controles = $("chamada-controles").getBoundingClientRect();
+    const arranjo = grade.dataset.arranjo;
+    const aoLado = arranjo === "palco";
+    const larguraDaFaixa = aoLado && faixa.length ? Math.max(...faixa.map((f) => f.width)) + px(estilo.columnGap) : 0;
+    const alturaDaFaixa = arranjo === "palco-embaixo" && faixa.length ? Math.max(...faixa.map((f) => f.height)) + px(estilo.rowGap) : 0;
+    const blocoDireita = Math.max(d.right, ...faixa.map((f) => f.right));
     return {
-      w: d.width, h: d.height, cima: d.top - g.top - parseFloat(estilo.paddingTop), baixo: g.bottom - parseFloat(estilo.paddingBottom) - d.bottom,
-      direitaLivre: (faixa.length ? Math.min(...faixa.map((f) => f.left)) : g.right - parseFloat(estilo.paddingRight)) - d.right,
-      esquerdaLivre: d.left - g.left - parseFloat(estilo.paddingLeft),
-      gap: parseFloat(estilo.columnGap),
+      arranjo, w: d.width, h: d.height,
+      larguraLivre: caixa.direita - caixa.esquerda - larguraDaFaixa,
+      alturaLivre: controles.top - antes.getBoundingClientRect().bottom - px(estilo.paddingTop) - px(estilo.paddingBottom) - alturaDaFaixa,
+      folgaEsquerda: Math.min(d.left, ...faixa.map((f) => f.left)) - caixa.esquerda,
+      folgaDireita: caixa.direita - blocoDireita,
+      folgaCima: g.top - antes.getBoundingClientRect().bottom,
+      folgaBaixo: controles.top - g.bottom,
+      alturaDaGrade: caixa.baixo - caixa.alto,
     };
   });
   assert.ok(Math.abs(m.w / m.h - proporcao) < 0.02, `${motor} ${largura}: ${oque} no palco não tem a proporção do vídeo (${(m.w / m.h).toFixed(3)} × ${proporcao.toFixed(3)}): ${JSON.stringify(m)}`);
-  const encheALargura = m.esquerdaLivre <= 2 && m.direitaLivre - m.gap <= 2;
-  const encheAAltura = m.cima <= 2 && m.baixo <= 2;
-  assert.ok(encheALargura || encheAAltura, `${motor} ${largura}: ${oque} no palco não usa o espaço: ${JSON.stringify(m)}`);
-  assert.ok(Math.abs(m.cima - m.baixo) <= 3 && Math.abs(m.esquerdaLivre - (m.direitaLivre - m.gap)) <= 3, `${motor} ${largura}: ${oque} no palco não está centrado: ${JSON.stringify(m)}`);
+  assert.ok(m.w >= m.larguraLivre - 3 || m.h >= m.alturaLivre - 3, `${motor} ${largura}: ${oque} no palco não cresceu até o espaço livre: ${JSON.stringify(m)}`);
+  assert.ok(Math.abs(m.folgaEsquerda - m.folgaDireita) <= 3, `${motor} ${largura}: ${oque} no palco não está centrado na largura: ${JSON.stringify(m)}`);
+  assert.ok(Math.abs(m.folgaCima - m.folgaBaixo) <= 3, `${motor} ${largura}: ${oque} no palco não está centrado na altura: ${JSON.stringify(m)}`);
+  if (m.arranjo === "palco") assert.ok(m.alturaDaGrade <= m.h + 2, `${motor} ${largura}: a faixa ao lado ficou mais alta que o palco: ${JSON.stringify(m)}`);
+}
+
+/** A bandeja numa linha só, com o SAIR vermelho no fim. */
+async function aBandejaNumaLinha(pagina, motor, largura) {
+  const b = await pagina.evaluate(() => {
+    const botoes = [...document.querySelectorAll("#chamada-controles > .chamada-controle")].filter((no) => no.checkVisibility());
+    return { topos: botoes.map((no) => Math.round(no.getBoundingClientRect().top)), ultimo: botoes.at(-1)?.className ?? "" };
+  });
+  assert.ok(b.topos.length >= 4 && b.topos.every((t) => Math.abs(t - b.topos[0]) <= 2), `${motor} ${largura}: a bandeja quebrou em mais de uma linha: ${JSON.stringify(b)}`);
+  assert.ok(/chamada-controle-sair/.test(b.ultimo), `${motor} ${largura}: o SAIR não é o último da bandeja: ${JSON.stringify(b)}`);
 }
 
 /** Na faixa: todos da mesma altura, o nome inteiro, e o rótulo na metade de baixo. */
