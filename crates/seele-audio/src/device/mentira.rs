@@ -306,6 +306,36 @@ pub fn contagem(nome: &str) -> Contagem {
         .unwrap_or_default()
 }
 
+/// Quanto da saída fica guardado por nome, para [`ultima_saida`]: 200 ms.
+const ESCUTA: usize = 9_600;
+
+/// O fim da saída de cada nome. À parte das contagens, que são `Copy`.
+static ESCUTAS: Mutex<BTreeMap<String, std::collections::VecDeque<f32>>> =
+    Mutex::new(BTreeMap::new());
+
+/// Guarda o bloco que a saída acabou de tocar.
+fn escutar(nome: &str, bloco: &[f32]) {
+    let mut escutas = ESCUTAS.lock().unwrap_or_else(PoisonError::into_inner);
+    let fila = escutas.entry(nome.to_owned()).or_default();
+    fila.extend(bloco.iter().copied());
+    while fila.len() > ESCUTA {
+        fila.pop_front();
+    }
+}
+
+/// **Os últimos 200 ms que a saída de mentira tocou** (48 kHz), para quem quer
+/// saber **o que** chegou e não só se chegou alguma coisa: a prova do casco do
+/// celular mede ali o tom que o celular manda (`apps/seele-app/celular`).
+#[must_use]
+pub fn ultima_saida(nome: &str) -> Vec<f32> {
+    ESCUTAS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(nome)
+        .map(|fila| fila.iter().copied().collect())
+        .unwrap_or_default()
+}
+
 /// O id completo de um aparelho de mentira com este nome.
 #[must_use]
 pub fn id(nome: &str) -> String {
@@ -414,6 +444,7 @@ pub(super) fn abrir(nome: &str, ring_ms: u32) -> AudioIo {
                 bloco += 1;
                 source.on_playback::<f32>(&mut saida);
                 let com_som = tem_som(&saida);
+                escutar(&nome_na_linha, &saida);
                 contar(&nome_na_linha, |contagem| {
                     contagem.blocos += 1;
                     contagem.blocos_com_som += u64::from(com_som);
