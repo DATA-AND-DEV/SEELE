@@ -529,15 +529,22 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
     const vista = new DataView(bytes.buffer);
     const alca = vista.getUint32(0, true);
     let opus = bytes.subarray(10);
-    // Num servidor cego, o Opus decifrado; o que não abre não toca, e a carga
-    // de até 2 bytes é a voz calada.
+    // Num servidor cego, o Opus decifrado; o que não abre não toca.
+    //
+    // **A carga de até 2 bytes segue como num servidor comum**: é o quadro de
+    // silêncio do DTX do Opus, que o app numera e manda nas pausas de quem
+    // fala com o portão aberto. O número dele foi gasto; largá-lo aqui abria
+    // no buffer de jitter uma lacuna de sequência, que é perda (M1.9), e o
+    // relato de recepção levava ao servidor uma perda que não houve — o sinal
+    // de quem só ouvia caía para 70 num caminho limpo (relato de 05/12/2026;
+    // `bancada/voz-calada-no-cego.cjs`). Decodificado, ele é silêncio, como
+    // num servidor comum.
     if (vivo.cego) {
       opus = vivo.cego.decifrar(opus);
       if (!opus) {
         contas.cegosQueNaoAbriram = (contas.cegosQueNaoAbriram ?? 0) + 1;
         return;
       }
-      if (opus.length <= 2) return;
     }
     try {
       decodificar(alca, { seq: vista.getUint16(4, true), carimbo: vista.getUint32(6, true), chegada: agora }, opus);
