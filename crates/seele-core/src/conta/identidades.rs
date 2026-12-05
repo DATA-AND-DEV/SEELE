@@ -85,20 +85,17 @@ impl PastaDaIdentidade {
     pub fn aparelho(&self) -> Result<[u8; BYTES_DO_APARELHO]> {
         let caminho = self.pasta.join(ARQUIVO_DO_APARELHO);
         let valido = |bytes: &[u8]| bytes.len() == BYTES_DO_APARELHO;
-        if let Some(bytes) = crate::arquivo_local::ler(&caminho, valido)
-            .with_context(|| format!("não consegui ler {}", caminho.display()))?
-        {
-            let mut id = [0_u8; BYTES_DO_APARELHO];
-            if let Some(lidos) = bytes.get(..BYTES_DO_APARELHO) {
-                id.copy_from_slice(lidos);
-            }
-            return Ok(id);
+        // Ler ou criar debaixo de uma trava só (que cria a pasta se faltar):
+        // a sala pessoal e a conta
+        // pedem o id ao mesmo tempo na primeira abertura.
+        let bytes = crate::arquivo_local::ler_ou_criar(&caminho, valido, || {
+            rand::random::<[u8; BYTES_DO_APARELHO]>().to_vec()
+        })
+        .with_context(|| format!("não consegui ler nem gravar {}", caminho.display()))?;
+        let mut id = [0_u8; BYTES_DO_APARELHO];
+        if let Some(lidos) = bytes.get(..BYTES_DO_APARELHO) {
+            id.copy_from_slice(lidos);
         }
-        std::fs::create_dir_all(&self.pasta)
-            .with_context(|| format!("não consegui criar {}", self.pasta.display()))?;
-        let id: [u8; BYTES_DO_APARELHO] = rand::random();
-        crate::arquivo_local::gravar(&caminho, &id, valido)
-            .with_context(|| format!("não consegui gravar {}", caminho.display()))?;
         Ok(id)
     }
 

@@ -6,7 +6,7 @@
 //! o destino para renomear (inclusive no Windows), nem substituímos a única
 //! cópia corrompida por valores padrão.
 use std::{
-    fs::{self, OpenOptions},
+    fs::{self, File, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
     sync::Mutex,
@@ -114,18 +114,8 @@ fn trocar(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
     resultado
 }
-/// Valida, preserva uma cópia recuperável e troca o arquivo inteiro.
-/// Um arquivo inválido só é substituído se existe cópia válida, e seus bytes
-/// são preservados em `.corrompido-*` antes da substituição.
-/// # Errors
-/// Validação, disco, trava ou sincronização falhou; a única cópia não é truncada.
-pub fn gravar(path: &Path, bytes: &[u8], validar: impl Fn(&[u8]) -> bool) -> io::Result<()> {
-    if !validar(bytes) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "dados novos inválidos",
-        ));
-    }
+/// Abre e trava o arquivo de trava de `path`, criando a pasta se faltar.
+fn travar(path: &Path) -> io::Result<File> {
     if let Some(pai) = path.parent() {
         fs::create_dir_all(pai)?;
     }
@@ -135,17 +125,99 @@ pub fn gravar(path: &Path, bytes: &[u8], validar: impl Fn(&[u8]) -> bool) -> io:
     std::os::unix::fs::OpenOptionsExt::mode(&mut opcoes, 0o600);
     let trava = opcoes.open(ao_lado(path, "persistencia-trava"))?;
     trava.lock()?;
+    Ok(trava)
+}
+/// Valida, preserva uma cópia recuperável e troca o arquivo inteiro.
+/// Um arquivo inválido só é substituído se existe cópia válida, e seus bytes
+/// são preservados em `.corrompido-*` antes da substituição.
+/// # Errors
+/// Validação, disco, trava ou sincronização falhou; a única cópia não é truncada.
+pub fn gravar(path: &Path, bytes: &[u8], validar: impl Fn(&[u8]) -> bool) -> io::Result<()> {
+    gravar_com(path, bytes, validar, &|| {})
+}
+/// **Lê o arquivo, ou cria com `criar()` se ele ainda não existe**, e a
+/// criação é uma só entre todas as aberturas.
+///
+/// Ler e depois [`gravar`] deixa uma janela: duas partes do app que abrem ao
+/// mesmo tempo numa instalação nova (no Android, a sala pessoal e a tela que
+/// mostra o código) leem «não existe», sorteiam cada uma o seu conteúdo e a
+/// última gravação vence. A outra fica com uma chave que não está no disco.
+/// Aqui a criação acontece debaixo da trava de persistência, e quem chega
+/// depois relê o que o primeiro gravou.
+///
+/// # Errors
+///
+/// Os mesmos de [`ler`] e de [`gravar`]; `criar()` inválido é `InvalidInput`.
+pub fn ler_ou_criar(
+    path: &Path,
+    validar: impl Fn(&[u8]) -> bool,
+    criar: impl FnOnce() -> Vec<u8>,
+) -> io::Result<Vec<u8>> {
+    if let Some(bytes) = ler(path, &validar)? {
+        return Ok(bytes);
+    }
+    let _trava = travar(path)?;
+    if let Some(bytes) = ler(path, &validar)? {
+        return Ok(bytes);
+    }
+    let novo = criar();
+    gravar_travado(path, &novo, &validar, &|| {})?;
+    Ok(novo)
+}
+fn gravar_com(
+    path: &Path,
+    bytes: &[u8],
+    validar: impl Fn(&[u8]) -> bool,
+    entre: &dyn Fn(),
+) -> io::Result<()> {
+    if !validar(bytes) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "dados novos inválidos",
+        ));
+    }
+    let _trava = travar(path)?;
+    gravar_travado(path, bytes, validar, entre)
+}
+/// A gravação, com a trava de persistência já na mão. `entre` roda entre as
+/// duas trocas (o gancho dos testes).
+fn gravar_travado(
+    path: &Path,
+    bytes: &[u8],
+    validar: impl Fn(&[u8]) -> bool,
+    entre: &dyn Fn(),
+) -> io::Result<()> {
+    if !validar(bytes) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "dados novos inválidos",
+        ));
+    }
     let recuperada = ler(path, &validar)?;
-    if let Some(antiga) = ler_opcional(path)? {
-        if !validar(&antiga)
+    let antiga = ler_opcional(path)?;
+    if let Some(antiga) = &antiga {
+        if !validar(antiga)
             || (antiga.is_empty() && recuperada.as_ref().is_some_and(|b| !b.is_empty()))
         {
             let guardada = ao_lado(path, &format!("corrompido-{:016x}", rand::random::<u64>()));
-            escrever_novo(&guardada, &antiga)?;
+            escrever_novo(&guardada, antiga)?;
             sincronizar_pasta(&guardada)?;
         }
     }
-    trocar(&ao_lado(path, "recuperacao"), bytes)?;
+    let copia = ao_lado(path, "recuperacao");
+    if antiga.is_none() {
+        // **Arquivo novo: o principal primeiro.** Não há versão antiga a
+        // proteger, e a ordem de sempre (cópia, depois principal) deixaria
+        // por um instante só a `.recuperacao`, que quem lê sem a trava não
+        // distingue de um principal perdido («Recuperei os dados…» numa
+        // instalação nova). Uma interrupção aqui deixa o principal novo e
+        // nenhuma cópia, ou nada, e os dois [`ler`] aceitam.
+        trocar(path, bytes)?;
+        entre();
+        return trocar(&copia, bytes);
+    }
+    trocar(&copia, bytes)?;
+    entre();
     trocar(path, bytes)
 }
 
@@ -201,6 +273,73 @@ mod tests {
         fs::remove_file(&p).unwrap();
         assert_eq!(ler(&p, valido).unwrap().unwrap(), b"[]");
         fs::remove_dir_all(dir).unwrap();
+    }
+    fn avisou_de(p: &Path) -> bool {
+        let nome = p.display().to_string();
+        avisos().iter().any(|a| a.contains(&nome))
+    }
+    /// **Quem lê enquanto o primeiro arquivo nasce não vê uma «recuperação».**
+    ///
+    /// O app do Android abria pela primeira vez com «Recuperei os dados locais
+    /// de …/identity.key pela cópia de recuperação.»: a sala pessoal criava a
+    /// identidade e, ao mesmo tempo, a tela lia o código. A leitura caía entre
+    /// as duas trocas da gravação: a `.recuperacao` nova já estava lá, o
+    /// principal ainda não, e isso é igual a um principal perdido.
+    #[test]
+    fn leitura_no_meio_da_primeira_gravacao_nao_avisa_recuperacao() {
+        let dir = pasta();
+        let p = dir.join("lista");
+        let visto = std::cell::RefCell::new(None);
+        gravar_com(&p, br#"["Casa"]"#, valido, &|| {
+            *visto.borrow_mut() = Some(ler(&p, valido).unwrap());
+        })
+        .unwrap();
+        let visto = visto.into_inner().expect("o gancho rodou");
+        assert!(
+            visto.is_none() || visto.as_deref() == Some(br#"["Casa"]"#.as_slice()),
+            "leu {visto:?}"
+        );
+        assert!(
+            !avisou_de(&p),
+            "avisou recuperação num arquivo novo: {:?}",
+            avisos()
+        );
+        assert_eq!(ler(&p, valido).unwrap().unwrap(), br#"["Casa"]"#);
+        assert_eq!(
+            fs::read(ao_lado(&p, "recuperacao")).unwrap(),
+            br#"["Casa"]"#
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+    /// **Duas aberturas ao mesmo tempo criam um arquivo só**, e as duas leem o
+    /// mesmo conteúdo: a criação relê o arquivo debaixo da trava.
+    #[test]
+    fn criacoes_simultaneas_ficam_com_o_mesmo_conteudo_e_sem_aviso() {
+        for _ in 0..40 {
+            let dir = pasta();
+            let p = dir.join("chave");
+            let largada = std::sync::Barrier::new(8);
+            let lidos: Vec<Vec<u8>> = std::thread::scope(|s| {
+                let fios: Vec<_> = (0..8)
+                    .map(|_| {
+                        s.spawn(|| {
+                            largada.wait();
+                            ler_ou_criar(
+                                &p,
+                                |b| b.len() == 32,
+                                || rand::random::<[u8; 32]>().to_vec(),
+                            )
+                            .unwrap()
+                        })
+                    })
+                    .collect();
+                fios.into_iter().map(|f| f.join().unwrap()).collect()
+            });
+            assert!(lidos.windows(2).all(|w| w[0] == w[1]), "chaves diferentes");
+            assert_eq!(fs::read(&p).unwrap(), lidos[0]);
+            assert!(!avisou_de(&p), "{:?}", avisos());
+            fs::remove_dir_all(dir).unwrap();
+        }
     }
     #[test]
     fn falha_ao_preparar_copia_nao_modifica_principal() {
