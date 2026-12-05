@@ -344,7 +344,7 @@ mod testes {
             }
             conta.confirmar(&link.unwrap()).await.unwrap();
             conta.entrar(&email, senha).await.unwrap();
-            maquina_a.sincronizar(&a).await.unwrap();
+            maquina_a.sincronizar(&a, None).await.unwrap();
 
             let maquina_b = ContaDoApp::default();
             let conta_b = maquina_b.conta(&b).unwrap();
@@ -353,7 +353,7 @@ mod testes {
             {
                 assert!(conta_b.confirmar_troca(troca).unwrap().entrou);
             }
-            maquina_b.sincronizar(&b).await.unwrap();
+            maquina_b.sincronizar(&b, None).await.unwrap();
             let mut tem = None;
             let alinhou = uma_volta(&maquina_b, &b, &mut tem).await.unwrap().unwrap();
             assert!(alinhou.sincroniza(), "a primeira resposta alinha");
@@ -366,7 +366,7 @@ mod testes {
                     loop {
                         let andou = uma_volta(&maquina_b, &b, &mut tem).await.unwrap().unwrap();
                         if andou.sincroniza() {
-                            maquina_b.sincronizar(&b).await.unwrap();
+                            maquina_b.sincronizar(&b, None).await.unwrap();
                             let padrao = armazem(&b).ler();
                             if padrao.nome_exibido == nome {
                                 return (Instant::now(), padrao.foto.clone());
@@ -382,7 +382,7 @@ mod testes {
                             .guardar_imagem(LadoDoPerfil::Foto, &foto)
                             .unwrap();
                     }
-                    maquina_a.sincronizar(&a).await.unwrap();
+                    maquina_a.sincronizar(&a, None).await.unwrap();
                     Instant::now()
                 };
                 let ((chegou, foto_na_b), salvou) =
