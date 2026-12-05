@@ -504,10 +504,11 @@ async fn a_aparencia_real_pede_as_imagens_que_faltam_e_so_o_titular_as_le() {
         assert_eq!(status, 404, "{h}");
     }
 
-    // Uma imagem grande demais vai sem bytes, e não se lê.
+    // Uma imagem grande demais vai sem bytes, e não se lê — nem quando os
+    // bytes estão aqui (o banner de antes, com o mesmo hash).
     let mut grande = resumo.clone();
-    grande["banner"] = json!({ "sha256": "cd".repeat(32), "tipo": "image/gif", "bytes": 5 << 20 });
-    let r = pedir_como_frota(&ambiente, "PUT", &atual, Some(grande)).await;
+    grande["banner"] = json!({ "sha256": sha(GIF), "tipo": "image/gif", "bytes": 5 << 20 });
+    let r = pedir_como_frota(&ambiente, "PUT", &atual, Some(grande.clone())).await;
     assert_eq!(r.status, 204, "{r:?}");
     let meus = ambiente
         .com_sessao("GET", "/v1/servidores-na-vps", None, &sessao_da_ana)
@@ -517,17 +518,21 @@ async fn a_aparencia_real_pede_as_imagens_que_faltam_e_so_o_titular_as_le() {
         json!(true)
     );
     let (status, _, _) = ambiente
-        .pedir_binario("GET", &rota(ID, &"cd".repeat(32)), &[], &sessao_da_ana)
+        .pedir_binario("GET", &rota(ID, &sha(GIF)), &[], &sessao_da_ana)
         .await;
-    assert_eq!(status, 404);
-    // O banner de antes não é mais citado: sai depois de uma hora (antes
-    // dela, não).
+    assert_eq!(status, 404, "guardada, mas não citada com bytes");
+    // O GIF ficou órfão: não sai antes de uma hora…
     ambiente.relogio.avancar(3599);
     ambiente.servico.limpar();
+    let r = pedir_como_frota(&ambiente, "PUT", &atual, Some(resumo.clone())).await;
+    assert_eq!(r.status, 204, "ainda estava aqui: {r:?}");
+    let r = pedir_como_frota(&ambiente, "PUT", &atual, Some(grande)).await;
+    assert_eq!(r.status, 204);
     let (status, _, _) = ambiente
         .pedir_binario("GET", &rota(ID, &sha(PNG)), &[], &sessao_da_ana)
         .await;
     assert_eq!(status, 200, "o ícone continua citado");
+    // …e sai depois.
     ambiente.relogio.avancar(2);
     ambiente.servico.limpar();
     let r = pedir_como_frota(&ambiente, "PUT", &atual, Some(resumo.clone())).await;
@@ -563,6 +568,16 @@ async fn a_aparencia_real_pede_as_imagens_que_faltam_e_so_o_titular_as_le() {
             .status,
         404,
         "servidor apagado não ganha aparência"
+    );
+    // Se o mesmo id voltasse, voltaria sem a aparência de antes.
+    servidor_da(&ambiente, &ana, ID).await;
+    let meus = ambiente
+        .com_sessao("GET", "/v1/servidores-na-vps", None, &sessao_da_ana)
+        .await;
+    assert_eq!(
+        meus.corpo["servidores"][0].get("aparencia_atual"),
+        None,
+        "{meus:?}"
     );
 }
 

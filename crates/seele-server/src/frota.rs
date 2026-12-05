@@ -791,6 +791,14 @@ mod testes {
         assert_eq!(caixa_do_banco(Path::new("seele.db")), None);
         let maiusculo = format!("/x/{}/seele.db", id.to_uppercase());
         assert_eq!(caixa_do_banco(Path::new(&maiusculo)), None);
+        // Hex, mas do tamanho errado.
+        for torto in [&id[..31], "abc", &format!("{id}0")] {
+            assert_eq!(
+                caixa_do_banco(Path::new(&format!("/x/{torto}/seele.db"))),
+                None,
+                "{torto}"
+            );
+        }
     }
 
     #[test]

@@ -378,6 +378,15 @@ mod testes {
                 "{n}"
             );
         }
+        // Sem o `=` do fim (o base64 sem preenchimento).
+        for n in [1usize, 2, 4, 5, 4097] {
+            let b64 = base64::engine::general_purpose::STANDARD_NO_PAD.encode(vec![7u8; n]);
+            assert_eq!(
+                bytes_da_data_url(&format!("data:image/gif;base64,{b64}")),
+                Some(n),
+                "{n}"
+            );
+        }
         assert_eq!(bytes_da_data_url("data:image/gif,cru"), None);
         assert_eq!(bytes_da_data_url("https://x/y.gif"), None);
     }

@@ -412,6 +412,28 @@ async fn a_ordem_do_painel_chega_a_quem_esta_conectado_na_hora() -> Result<()> {
         !vistas.iter().any(e_de_aparencia),
         "uma ordem repetida difundiu: {vistas:?}"
     );
+
+    // Uma ordem nova com o mesmo ícone e o mesmo banner, só o nome muda: só
+    // o nome é difundido.
+    entregar(
+        &caixa,
+        3,
+        &ordem(
+            DONA,
+            ID,
+            "Casa da Ana e do Bia",
+            Some(&icone),
+            Some(&banner),
+            "d2",
+        ),
+    );
+    let desfechos = frota::processar_a_caixa(&server, &caixa, ID, &impressao(DONA)).await;
+    let vistas = par.tudo_ate_o_pong().await?;
+    let de_aparencia: Vec<_> = vistas.iter().filter(|m| e_de_aparencia(m)).collect();
+    assert!(
+        matches!(de_aparencia.as_slice(), [ServerMessage::ServerRenamed { name }] if name == "Casa da Ana e do Bia"),
+        "{de_aparencia:?} {desfechos:?}"
+    );
     Ok(())
 }
 

@@ -345,6 +345,14 @@ async fn so_o_controlador_entra_e_so_o_agente_responde() {
     assert_eq!(cliente.carga().await.unwrap_err(), ErroDoAgente::SemConexao);
 }
 
+fn imagem_torta() -> seele_frota::ordens::BytesDaImagem {
+    seele_frota::ordens::BytesDaImagem {
+        sha256: "../seele.db".into(),
+        tipo: "image/png".into(),
+        base64: String::new(),
+    }
+}
+
 fn resumo(
     nome: &str,
     icone: &[u8],
@@ -415,6 +423,17 @@ async fn a_aparencia_vai_na_lista_e_as_imagens_so_pelo_hash_atual() {
         ErroDoAgente::RespostaTorta,
         "o cliente nem pede um hash torto"
     );
+    // E o agente não pergunta ao executor por um hash torto, nem se o
+    // executor teria algo com esse nome.
+    m.executor
+        .aparencias
+        .lock()
+        .unwrap()
+        .get_mut(&id)
+        .unwrap()
+        .1
+        .insert("../seele.db".into(), imagem_torta());
+    assert_eq!(m.agente.imagem(&id, "../seele.db").unwrap_err().status, 404);
     let outro = IdDoServidor::sortear().unwrap();
     let recusa = cliente.imagem(&outro, &sha_do_banner).await.unwrap_err();
     assert!(
