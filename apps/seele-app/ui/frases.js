@@ -2741,6 +2741,10 @@ const FRASES_DA_TELA_NA_GRADE = Object.freeze({
   // O quadro de uma tela que a sala oferece e que não está na imagem agora:
   // uma pessoa assiste a uma por vez (`palco-imagem.js`).
   verOutra: "Ver tela",
+  // O selo no cartão de quem transmite e ninguém assiste aqui (o tipo ainda
+  // não chegou, ou é a câmera da pessoa): clicar abre no palco.
+  seloAoVivo: "Ao vivo · assistir",
+  seloCamera: "Câmera · assistir",
   nomeDaOutra: (rotulo) => `${rotulo}: não está na imagem agora`,
 });
 

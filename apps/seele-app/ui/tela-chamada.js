@@ -581,31 +581,13 @@ function arrumarAGrade() {
 
   const destacado = quadros.find((no) => no.dataset.destacado === "sim");
   if (destacado) {
-    const naFileira = quadros.length - 1;
-    porODado(grade, "arranjo", naFileira > 0 ? "palco" : "palco-sozinho");
-    // Larga o bastante para «Cria de GRU (você)» caber inteiro num cartão
-    // da faixa (o nome só corta, com reticências, quando não cabe mesmo).
-    const larguraDaFileira = Math.round(Math.min(Math.max(largura * 0.22, 180), 280));
-    por("--largura-da-fileira", `${larguraDaFileira}px`);
-    por("--altura-na-fileira", `${Math.round(larguraDaFileira / PROPORCAO_DO_QUADRO)}px`);
-    por("--na-fileira", String(Math.max(1, naFileira)));
-    // **O palco toma a proporção do vídeo** (pedido do coordenador em
-    // 05/12/2026: nada de faixas vazias em cima e embaixo): o maior retângulo
-    // com a proporção dele que cabe ao lado da faixa, centrado no espaço.
-    const proporcao = proporcaoDoDestacado(destacado);
-    const livre = naFileira > 0 ? largura - larguraDaFileira - vaoColuna : largura;
-    let larguraDoPalco = livre;
-    let alturaDoPalco = larguraDoPalco / proporcao;
-    if (alturaDoPalco > altura) {
-      alturaDoPalco = altura;
-      larguraDoPalco = alturaDoPalco * proporcao;
-    }
-    por("--largura-do-palco", `${Math.floor(larguraDoPalco)}px`);
-    por("--altura-do-palco", `${Math.floor(alturaDoPalco)}px`);
-    por("--margem-do-palco", `${Math.max(0, Math.floor((altura - alturaDoPalco) / 2))}px`);
+    arrumarOPalco(grade, destacado, quadros.length - 1, largura, alturaLivreDaGrade(grade, altura), vaoColuna, vaoLinha, por);
     return;
   }
 
+  // A grade fica com a altura toda da coluna: a margem que os controles têm
+  // agora é a deles, sem sobra (a conta do palco desconta só a sobra).
+  margemDosControlesNaGrade = margemDeCimaDosControles();
   porODado(grade, "arranjo", "grade");
   const n = Math.max(1, quadros.length);
   let melhor = { colunas: 1, largura: 0 };
@@ -623,13 +605,108 @@ function arrumarAGrade() {
   const final = Math.floor(Math.max(melhor.largura, piso));
   const colunas = melhor.largura >= piso ? melhor.colunas
     : Math.max(1, Math.floor((largura + vaoColuna) / (final + vaoColuna)));
-  por("--colunas", String(colunas));
-  por("--largura-do-quadro", `${final}px`);
+  // As contagens, e não o tamanho: o quadro mede o espaço que a grade tem
+  // agora (`palco-da-chamada.css`, em unidades do contêiner), e uma janela que
+  // mudou antes de este cálculo rodar de novo não deixa quadros com as medidas
+  // da janela anterior — no máximo, um número de colunas que não é o melhor.
   const linhas = Math.ceil(n / colunas);
+  por("--colunas", String(colunas));
+  por("--linhas", String(linhas));
+  por("--vao-coluna", `${vaoColuna}px`);
+  por("--vao-linha", `${vaoLinha}px`);
+  por("--largura-do-quadro", `${final}px`);
   const alturaDosQuadros = linhas * (final / PROPORCAO_DO_QUADRO) + vaoLinha * (linhas - 1);
   if (alturaDosQuadros > altura + 1) porODado(grade, "transborda", "sim");
   else if ("transborda" in grade.dataset) delete grade.dataset.transborda;
 }
+
+/**
+ * A margem de cima da bandeja de controles (`margin: auto … 16px`): ela come a
+ * sobra da coluna quando a grade não a ocupa inteira.
+ */
+function margemDeCimaDosControles() {
+  const controles = $("chamada-controles");
+  return controles ? parseFloat(getComputedStyle(controles).marginTop) || 0 : 0;
+}
+
+/** A margem que a bandeja tinha com a grade ocupando a coluna inteira. */
+let margemDosControlesNaGrade = 0;
+
+/**
+ * **A altura que a grade pode ter**, e não a que ela tem: com um quadro no
+ * palco a grade fica do tamanho dele (`--altura-da-grade`), e a sobra da
+ * coluna vai para as margens automáticas (a dela, em cima e embaixo, e a de
+ * cima da bandeja). Somá-las devolve o espaço livre; sem isso, a grade que
+ * encolheu nunca voltaria a crescer quando a janela cresce.
+ */
+function alturaLivreDaGrade(grade, altura) {
+  if (!(grade.dataset.arranjo ?? "").startsWith("palco")) {
+    margemDosControlesNaGrade = margemDeCimaDosControles();
+    return altura;
+  }
+  const estilo = getComputedStyle(grade);
+  const sobra = (parseFloat(estilo.marginTop) || 0) + (parseFloat(estilo.marginBottom) || 0)
+    + Math.max(0, margemDeCimaDosControles() - margemDosControlesNaGrade);
+  return altura + sobra;
+}
+
+/** O maior retângulo com a proporção `p` que cabe em `largura` × `altura`. */
+function caberNaProporcao(largura, altura, p) {
+  if (largura <= 0 || altura <= 0) return { largura: 0, altura: 0 };
+  return largura / altura > p
+    ? { largura: altura * p, altura }
+    : { largura, altura: largura / p };
+}
+
+/**
+ * **O palco com o máximo do espaço livre** (pedidos do coordenador em
+ * 05/12/2026: nada de faixas vazias em cima e embaixo; a faixa não fica mais
+ * alta que o palco). O destacado toma a proporção do vídeo e cresce até
+ * encostar na largura ou na altura livre; os outros vão para uma faixa — ao
+ * lado ou embaixo, a que deixar o palco maior. Ao lado, a faixa tem a altura
+ * do palco e rola quando não cabe; embaixo, uma fileira só, com o nome
+ * inteiro em cada cartão (senão, fica ao lado). A grade fica do tamanho do
+ * que mostra, centrada na coluna.
+ */
+function arrumarOPalco(grade, destacado, naFileira, largura, altura, vaoColuna, vaoLinha, por) {
+  const proporcao = proporcaoDoDestacado(destacado);
+  // Larga o bastante para «Cria de GRU (você)» caber inteiro num cartão
+  // da faixa (o nome só corta, com reticências, quando não cabe mesmo).
+  const ladoDaFileira = Math.round(Math.min(Math.max(largura * 0.22, 180), 280));
+  const aoLado = naFileira > 0
+    ? caberNaProporcao(largura - ladoDaFileira - vaoColuna, altura, proporcao)
+    : caberNaProporcao(largura, altura, proporcao);
+  let arranjo = naFileira > 0 ? "palco" : "palco-sozinho";
+  let palco = aoLado;
+  let fileira = { largura: ladoDaFileira, altura: ladoDaFileira / PROPORCAO_DO_QUADRO };
+  if (naFileira > 0) {
+    const embaixoLargura = Math.min(280, (largura - vaoColuna * (naFileira - 1)) / naFileira);
+    if (embaixoLargura >= MENOR_CARTAO_DA_FILEIRA) {
+      const embaixoAltura = embaixoLargura / PROPORCAO_DO_QUADRO;
+      const embaixo = caberNaProporcao(largura, altura - embaixoAltura - vaoLinha, proporcao);
+      if (embaixo.largura * embaixo.altura > aoLado.largura * aoLado.altura * 1.02) {
+        arranjo = "palco-embaixo";
+        palco = embaixo;
+        fileira = { largura: embaixoLargura, altura: embaixoAltura };
+      }
+    }
+  }
+  porODado(grade, "arranjo", arranjo);
+  const alturaDoPalco = Math.floor(palco.altura);
+  const alturaDaFileira = Math.round(fileira.altura);
+  por("--largura-da-fileira", `${Math.floor(fileira.largura)}px`);
+  por("--altura-na-fileira", `${alturaDaFileira}px`);
+  por("--na-fileira", String(Math.max(1, naFileira)));
+  por("--largura-do-palco", `${Math.floor(palco.largura)}px`);
+  por("--altura-do-palco", `${alturaDoPalco}px`);
+  const estilo = getComputedStyle(grade);
+  const enchimento = (parseFloat(estilo.paddingTop) || 0) + (parseFloat(estilo.paddingBottom) || 0);
+  const conteudo = arranjo === "palco-embaixo" ? alturaDoPalco + vaoLinha + alturaDaFileira : alturaDoPalco;
+  por("--altura-da-grade", `${Math.ceil(conteudo + enchimento)}px`);
+}
+
+/** O cartão mais estreito da fileira de baixo: menos que isso, o nome corta. */
+const MENOR_CARTAO_DA_FILEIRA = 150;
 
 /**
  * A proporção do que está no palco: a do quadro decodificado (o canvas tem o
@@ -646,12 +723,55 @@ function proporcaoDoDestacado(destacado) {
 // A coluna do meio muda de tamanho com a janela, com o painel de pessoas e com
 // a bandeja de baixo: a grade se refaz com ela. Mudar as variáveis não muda o
 // tamanho da própria grade (quem o decide é a coluna), e o observador não volta.
-if (typeof ResizeObserver === "function" && $("chamada-grade")) {
-  new ResizeObserver(() => arrumarAGrade()).observe($("chamada-grade"));
+if (typeof ResizeObserver === "function" && $("vista-chamada")) {
+  // Observa a coluna, e não a grade: com um quadro no palco a grade muda a
+  // própria altura, e refazer na notificação da própria grade dá o laço que o
+  // WebKit acusa («ResizeObserver loop completed with undelivered
+  // notifications»). A coluna só muda com a janela e com os painéis; o resto
+  // (a bandeja que cresce, a faixa de aviso) o desenho da chamada refaz, duas
+  // vezes por segundo.
+  new ResizeObserver(() => arrumarAGrade()).observe($("vista-chamada"));
 }
+// E a janela que muda de tamanho refaz já no evento dela, que vem antes das
+// notificações do observador: no WebKit, quem lia a grade logo depois de a
+// janela mudar ainda a via com as medidas da janela anterior.
+window.addEventListener("resize", () => arrumarAGrade());
 // E a câmera que muda de tamanho (gira, troca de aparelho) muda o palco.
 for (const evento of ["loadedmetadata", "resize"]) {
   $("camera-previa")?.addEventListener(evento, () => arrumarAGrade());
+}
+
+/** As transmissões que moram num selo do cartão de quem transmite, pelo id da pessoa. */
+const transmissoesNosCartoes = new Map();
+
+/**
+ * O selo «Ao vivo · assistir» no cartão de quem transmite e ninguém assiste
+ * aqui: clicar troca a imagem do palco para essa transmissão e a destaca, como
+ * o clique no quadro de uma tela. Sem transmissão, o selo sai.
+ */
+function pintarSeloDaTransmissao(cartao, pessoa, transmissao) {
+  let selo = cartao.querySelector(":scope > .chamada-cartao-selo");
+  if (!transmissao) {
+    if (selo) selo.remove();
+    return;
+  }
+  if (!selo) {
+    selo = elemento("button", "chamada-cartao-selo");
+    selo.type = "button";
+    selo.addEventListener("click", () => {
+      const tela = Number(selo.dataset.tela);
+      if (!naCascaDoCelular()) destacarQuadro("palco");
+      trocarDeTransmissao(tela).catch((falha) => console.warn("trocar de transmissão:", falha));
+    });
+    cartao.append(selo);
+  }
+  porODado(selo, "tela", String(transmissao.tela));
+  const F = FRASES_DA_TELA_NA_GRADE;
+  const quem = apelidoApresentado(pessoa.id, pessoa.nickname);
+  const palavras = palavrasDaTransmissao(transmissao.tela);
+  porOTexto(selo, tipoDaTransmissao(transmissao.tela) === "camera" ? F.seloCamera : F.seloAoVivo);
+  porOTitulo(selo, palavras.ver(quem));
+  porOAtributo(selo, "aria-label", palavras.ver(quem));
 }
 
 /** Os quadros das outras telas, por número da transmissão: repintados, e não refeitos. */
@@ -674,7 +794,20 @@ function quadrosDasTelas(snapshot, voice_room) {
   const fora = typeof telasForaDaImagem === "function" ? telasForaDaImagem(snapshot) : [];
   const F = FRASES_DA_TELA_NA_GRADE;
   const vistos = new Set();
-  const outras = fora.map((transmissao) => {
+  // **Só a tela é um quadro a mais** (um cartão por pessoa): a transmissão de
+  // alguém da sala cujo tipo ainda não chegou — ele vem com a abertura, que só
+  // quem assiste recebe — ou que é a câmera dele vira um selo no cartão da
+  // pessoa (`pintarSeloDaTransmissao`), e não um quadro vazio ao lado dele.
+  // No celular, onde não há palco, todas seguem quadros.
+  transmissoesNosCartoes.clear();
+  const separadas = fora.filter((transmissao) => {
+    const tipo = tipoDaTransmissao(transmissao.tela);
+    const daSala = voice_room?.people.some((pessoa) => pessoa.id === transmissao.de);
+    if (naCascaDoCelular() || !daSala || tipo === "monitor" || tipo === "window") return true;
+    transmissoesNosCartoes.set(transmissao.de, transmissao);
+    return false;
+  });
+  const outras = separadas.map((transmissao) => {
     const chave = String(transmissao.tela);
     vistos.add(chave);
     let quadro = quadrosDasOutrasTelas.get(chave);
@@ -1014,6 +1147,7 @@ function desenharCartoes(snapshot, voice_room) {
     pintarCartao(cartao, pessoa, barras.get(pessoa.id) ?? null, transmitindo.get(String(pessoa.id)) ?? null);
     // A câmera de outra pessoa no palco: o palco é o cartão dela.
     porOEscondido(cartao, rosto !== null && pessoa.id === rosto);
+    pintarSeloDaTransmissao(cartao, pessoa, transmissoesNosCartoes.get(pessoa.id) ?? null);
     if (pessoa.is_self && !celular) meu = cartao;
     return cartao;
   });

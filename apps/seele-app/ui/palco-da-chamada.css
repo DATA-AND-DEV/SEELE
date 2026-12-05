@@ -39,7 +39,10 @@
 /* ---------------------------------------------------------- a grade */
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo="grade"] {
   display: grid;
-  grid-template-columns: repeat(var(--colunas, 1), var(--largura-do-quadro, minmax(0, 1fr)));
+  /* Um contêiner do tamanho dela (que vem da coluna, e não do conteúdo): o
+     quadro se mede por ele. */
+  container-type: size;
+  grid-template-columns: repeat(var(--colunas, 1), auto);
   grid-template-rows: none;
   grid-auto-rows: max-content;
   justify-content: center;
@@ -56,7 +59,16 @@
   grid-row: auto;
   position: relative;
   top: auto;
-  width: 100%;
+  /* O maior 16:9 que cabe com estas colunas e linhas no espaço de agora; e,
+     numa janela baixa demais, um quinto da largura (160 px no mínimo), com a
+     grade rolando (`data-transborda`). */
+  width: max(
+    min(100cqw, max(160px, 20cqw)),
+    min(
+      (100cqw - var(--vao-coluna, 10px) * (var(--colunas, 1) - 1)) / var(--colunas, 1),
+      (100cqh - var(--vao-linha, 10px) * (var(--linhas, 1) - 1)) / var(--linhas, 1) * 16 / 9
+    )
+  );
   max-width: none;
   height: auto;
   min-height: 0;
@@ -65,17 +77,26 @@
 }
 
 /* ---------------------------------------------------------- o palco */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] {
+  /* A grade do tamanho do que mostra (`arrumarOPalco`), centrada na coluna:
+     a sobra vai para as margens, e não para dentro do quadro. A faixa que não
+     cabe rola dentro dela. */
+  flex: 0 1 auto;
+  height: var(--altura-da-grade, auto);
+  min-height: 0;
+  margin-block: auto;
+}
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade:is([data-arranjo="palco"], [data-arranjo="palco-sozinho"]) {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--largura-da-fileira, 200px);
+  grid-template-columns: var(--largura-do-palco, minmax(0, 1fr)) var(--largura-da-fileira, 200px);
   grid-template-rows: repeat(var(--na-fileira, 1), var(--altura-na-fileira, auto));
   grid-auto-rows: var(--altura-na-fileira, auto);
+  justify-content: center;
   align-content: start;
   align-items: start;
-  min-height: 0;
 }
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo="palco-sozinho"] {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: var(--largura-do-palco, minmax(0, 1fr));
 }
 /* O destacado: a altura toda da coluna, preso no alto enquanto a faixa rola. */
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > [data-destacado="sim"] {
@@ -87,7 +108,6 @@
   /* A proporção do vídeo, centrada no espaço (`arrumarAGrade`): sem moldura
      sobrando dentro do quadro. */
   justify-self: center;
-  margin-top: var(--margem-do-palco, 0);
   width: var(--largura-do-palco, 100%);
   max-width: none;
   height: var(--altura-do-palco, 60vh);
@@ -342,4 +362,111 @@ body[data-cinema="sim"] #chamada-grade [data-no-cinema="sim"] {
   transform: none !important;
   filter: none !important;
   contain: none !important;
+}
+
+/* ------------------------------------------------- o selo «Ao vivo» */
+/* A transmissão de alguém que ninguém assiste, e cujo tipo ainda não chegou
+   (ou que é a câmera dele), mora no cartão da pessoa: um selo «Ao vivo ·
+   assistir» no alto à esquerda, e não um quadro vazio ao lado do cartão
+   (pedido do coordenador em 05/12/2026). Clicar abre no palco. */
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao:has(> .chamada-cartao-selo) { position: relative; }
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao-selo {
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 52px);
+  min-height: 26px;
+  margin: 0;
+  padding: 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--seele-ui);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nucleo-texto);
+  background: var(--nucleo-painel);
+  border: 1px solid var(--nucleo-acento);
+  border-radius: 999px;
+  cursor: pointer;
+}
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao-selo::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--nucleo-perigo);
+}
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao-selo:is(:hover, :focus-visible) {
+  background: var(--nucleo-vidro-aceso);
+  outline: none;
+}
+
+/* ------------------------------------------ a bandeja numa linha só */
+/* Os cinco comandos numa linha, o SAIR vermelho no fim (pedido do
+   coordenador em 05/12/2026: «Sair da chamada» sozinho numa segunda linha
+   desperdiçava altura). A bandeja tinha a largura presa em 600 px sempre que a
+   frase da câmera aparecia (`redesenho-019-mods.css`), e o SAIR caía; agora ela
+   tem a largura dos comandos, e a frase quebra dentro dela. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada #chamada-controles#chamada-controles {
+  width: fit-content;
+  row-gap: 2px;
+}
+@media (min-height: 601px) {
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada #chamada-controles .chamada-controle[data-rotulo] {
+    min-width: 84px;
+    padding: 7px 10px;
+  }
+}
+/* Com a câmera no ar a frase só confirma o que o botão aceso e o próprio
+   vídeo já dizem: pequena, sem a placa. Os avisos (negada, parada) ficam com
+   a placa e a cor deles. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada #chamada-controles .chamada-camera-estado:is([data-estado="no-ar"], [data-estado="ligando"]) {
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 1.35;
+  background: none;
+}
+/* Com um quadro no palco, a sobra da coluna é da grade (centrada): a margem
+   automática da bandeja, que a empurra para baixo quando a grade é curta,
+   ficaria com um terço da sobra e tiraria o palco do centro. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:has(> #chamada-grade[data-arranjo^="palco"]) > #chamada-controles#chamada-controles { margin-top: 0; }
+
+/* Na faixa o cartão é pequeno: o nome numa pílula mais justa (cabe inteiro
+   num cartão de 150 px), e o cartão que leva o selo mostra o selo e o nome,
+   sem o retrato, que ficaria embaixo dele. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-cartao[data-video] .chamada-cartao-nome {
+  left: 6px;
+  bottom: 6px;
+  max-width: calc(100% - 12px);
+  padding: 0 8px;
+  font-size: 12px;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-cartao:has(> .chamada-cartao-selo) .chamada-avatar-caixa { visibility: hidden; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-cartao .chamada-cartao-selo { top: 6px; left: 6px; max-width: calc(100% - 12px); }
+
+/* (No fim da folha: estas vencem as da faixa ao lado, de mesmo peso.)
+   A faixa embaixo, numa fileira só (numa coluna larga e baixa ela deixa o
+   palco maior): o destacado ocupa a primeira linha inteira, os outros a de
+   baixo, centrados. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo="palco-embaixo"] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: flex-start;
+  align-items: flex-start;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo="palco-embaixo"] > [data-destacado="sim"] {
+  order: -1;
+  flex: 0 0 auto;
+  margin-inline: calc((100% - var(--largura-do-palco)) / 2);
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo="palco-embaixo"] > :not([data-destacado="sim"]) {
+  flex: 0 0 auto;
+  width: var(--largura-da-fileira);
 }
