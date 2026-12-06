@@ -423,8 +423,16 @@ arquivo. Os bytes de `entrega/` são conferidos de novo antes de cada casa; uma
 troca ali depois disso não chega ao release, porque o que sobe é a cópia.
 
 O sucesso de cada casa exige o conjunto inteiro: ao fim do envio, o que subiu
-tem de ser o inventário aprovado mais o `latest.json` e o `SHA256SUMS`; senão a
-publicação sai com erro, nomeando o que faltou.
+tem de ser o inventário aprovado mais o `SHA256SUMS` e, quando a rodada prevê
+manifesto, o `latest.json`; senão a publicação sai com erro, nomeando o que
+faltou. **Esse conjunto é decidido uma vez, pelo inventário** (quarta
+validação): a rodada prevê o `latest.json` quando o inventário tem um `.sig`
+com o seu pacote ao lado, que é quando o `manifesto.py` o escreve. Previsto e
+não gerado, ausente, ilegível ou com outros bytes no envio, interrompe com
+erro que o nomeia; gerado sem estar previsto, também. A soma do `latest.json`
+e a do `SHA256SUMS` são fixadas quando eles são gerados, e o envio confere os
+dois como os pacotes. Uma rodada sem nenhum `.sig` (`--sem-assinatura`) sobe
+sem `latest.json`, como antes.
 
 O tar universal que o workflow do CI produz
 (`SEELE_<versão>_universal.app.tar.gz` e o `.sig`) **não** está na lista: o

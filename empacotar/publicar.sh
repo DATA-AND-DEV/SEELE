@@ -3967,14 +3967,31 @@ if [ "$(inventario_de_entrega)" != "$INVENTARIO_APROVADO" ] || [ -n "$(entradas_
 fi
 
 
-# O conjunto do envio de uma casa: o inventário aprovado e o que o próprio
-# envio gerou (o `latest.json` do manifesto, quando saiu, e o `SHA256SUMS`
-# quando o segundo argumento é `com-somas`). Um nome por linha.
+# **Se a rodada gera manifesto, decidido uma vez, pelo inventário** (quarta
+# validação do Snake do candidato mínimo). O `manifesto.py` escreve o
+# `latest.json` quando há ao menos um `.sig` com o seu pacote ao lado; todo
+# `.sig` de `anexos_conhecidos` é de um pacote que ele sabe anunciar. Antes, a
+# presença do `latest.json` na hora decidia o laço e a lista esperada: um
+# `latest.json` que sumisse encolhia a própria lista de comparação.
+manifesto_previsto() {
+    for mpv_nome in $INVENTARIO_APROVADO; do
+        case "$mpv_nome" in
+            *.sig) printf '%s\n' "$INVENTARIO_APROVADO" | grep -Fxq -- "${mpv_nome%.sig}" && return 0 ;;
+        esac
+    done
+    return 1
+}
+if manifesto_previsto; then MANIFESTO_PREVISTO=sim; else MANIFESTO_PREVISTO=nao; fi
+
+# O conjunto do envio de cada casa: o inventário aprovado, o `latest.json`
+# quando a rodada o prevê, e o `SHA256SUMS` quando o argumento é `com-somas`.
+# Um nome por linha, fixo para a rodada inteira: nada aqui olha a pasta.
 envio_do_release() {
     printf '%s\n' "$INVENTARIO_APROVADO"
-    [ ! -f "$APROVADOS/latest.json" ] || printf '%s\n' latest.json
+    [ "$MANIFESTO_PREVISTO" != sim ] || printf '%s\n' latest.json
     [ "${1:-}" != com-somas ] || printf '%s\n' SHA256SUMS
 }
+ENVIO_ESPERADO=$(envio_do_release com-somas)
 
 # **O envio de um arquivo, com os bytes conferidos no mesmo instante** (quarta
 # validação do Snake). Antes, a soma era calculada numa abertura da cópia e o
@@ -4016,7 +4033,7 @@ sys.exit(filho.wait())'
 # manifesto, que lê a pasta inteira) ou um aprovado que sumiu interrompe antes
 # de esta casa falar com o GitHub.
 conferir_entrega_igual_ao_envio() {
-    ceie_envio=$(envio_do_release com-somas)
+    ceie_envio="$ENVIO_ESPERADO"
     ceie_irregulares=$(entradas_irregulares_em_entrega)
     ceie_sobras=$(for ceie_um in "$RAIZ"/entrega/*; do
         [ -f "$ceie_um" ] || continue
@@ -4091,10 +4108,27 @@ for pub_repo in $REPOS; do
 
     # shellcheck disable=SC2086 # as opções do anterior são palavras separadas de propósito
     # O manifesto lê a cópia aprovada (os `.sig` e os bytes dos pacotes do
-    # launcher), e não entrega/, e escreve o `latest.json` nela.
+    # launcher), e não entrega/, e escreve o `latest.json` nela. O da casa
+    # anterior e o `SHA256SUMS` dela saem antes (estão fixados em 444).
+    rm -f "$APROVADOS/latest.json" "$APROVADOS/SHA256SUMS"
     if ! python3 "$RAIZ/empacotar/manifesto.py" "$APROVADOS" "v$VERSAO" --repo "$pub_repo" $ma_anteriores; then
         morrer "o manifesto de $pub_repo não saiu." \
             "Sem ele o botão de atualizar do app não acha este release."
+    fi
+    # O previsto, e só ele: a decisão é do inventário (`MANIFESTO_PREVISTO`),
+    # e não da presença do arquivo agora.
+    if [ "$MANIFESTO_PREVISTO" = sim ]; then
+        if [ ! -f "$APROVADOS/latest.json" ] || [ -L "$APROVADOS/latest.json" ] || [ ! -s "$APROVADOS/latest.json" ]; then
+            morrer "a rodada prevê o latest.json (há .sig com o seu pacote no inventário aprovado)," \
+                "e ele não está na cópia do publicador depois do manifesto de $pub_repo." \
+                "Sem ele o botão de atualizar do app não acha este release. Nada foi a $pub_repo." \
+                "$(rascunhos_ate_agora "$RASCUNHOS")"
+        fi
+        chmod 444 "$APROVADOS/latest.json" || morrer "não consegui fixar o latest.json."
+    elif [ -e "$APROVADOS/latest.json" ] || [ -L "$APROVADOS/latest.json" ]; then
+        morrer "apareceu um latest.json na cópia do publicador, e a rodada não o prevê" \
+            "(nenhum .sig com o seu pacote no inventário aprovado). Nada foi a $pub_repo." \
+            "$(rascunhos_ate_agora "$RASCUNHOS")"
     fi
 
     passo "somando os arquivos"
@@ -4102,8 +4136,10 @@ for pub_repo in $REPOS; do
     # `latest.json` que o manifesto acabou de escrever na cópia, e não de uma
     # releitura de entrega/. Ele e o `latest.json` são copiados para entrega/,
     # como sempre estiveram ali.
+    # A soma do `latest.json` e a do `SHA256SUMS` ficam fixadas aqui, como as
+    # dos pacotes, e o envio confere cada um contra ela.
     cp "$SOMAS_APROVADAS" "$SOMAS_DO_ENVIO"
-    if [ -f "$APROVADOS/latest.json" ]; then
+    if [ "$MANIFESTO_PREVISTO" = sim ]; then
         if ! (cd "$APROVADOS" && $(somador) latest.json) >> "$SOMAS_DO_ENVIO"; then
             morrer "não consegui somar o latest.json."
         fi
@@ -4113,12 +4149,14 @@ for pub_repo in $REPOS; do
         awk -v nome="$ss_nome" '$2 == nome { print; exit }' "$SOMAS_DO_ENVIO"
     done > "$APROVADOS/SHA256SUMS"
     if [ "$(grep -c . "$APROVADOS/SHA256SUMS")" != "$(envio_do_release | grep -c .)" ] ||
+        ! chmod 444 "$APROVADOS/SHA256SUMS" ||
         ! (cd "$APROVADOS" && $(somador) SHA256SUMS) >> "$SOMAS_DO_ENVIO"; then
         morrer "não consegui montar o SHA256SUMS das somas aprovadas."
     fi
     rm -f "$RAIZ/entrega/SHA256SUMS" "$RAIZ/entrega/latest.json"
     for ss_nome in SHA256SUMS latest.json; do
-        [ ! -f "$APROVADOS/$ss_nome" ] || cp "$APROVADOS/$ss_nome" "$RAIZ/entrega/$ss_nome" ||
+        printf '%s\n' "$ENVIO_ESPERADO" | grep -Fxq -- "$ss_nome" || continue
+        cp "$APROVADOS/$ss_nome" "$RAIZ/entrega/$ss_nome" ||
             morrer "não consegui copiar o $ss_nome para entrega/."
     done
     conferir_entrega_igual_ao_envio "$pub_repo"
@@ -4194,7 +4232,7 @@ print(json.load(open(sys.argv[1], encoding="utf-8")).get("html_url", ""))' "$COR
     # validação do Snake: antes o laço pulava o que deixara de ser arquivo e a
     # publicação saía com 0).
     ENVIADOS=""
-    for nome_do_envio in $(envio_do_release com-somas); do
+    for nome_do_envio in $ENVIO_ESPERADO; do
         arquivo="$APROVADOS/$nome_do_envio"
         if ! conferir_soma_do_envio "$nome_do_envio"; then
             morrer "o aprovado «${nome_do_envio}» não está na cópia do publicador com os bytes aprovados" \
@@ -4252,10 +4290,10 @@ print(json.load(open(sys.argv[1], encoding="utf-8")).get("html_url", ""))' "$COR
     done
     # O sucesso desta casa exige o conjunto inteiro: o aprovado, o latest.json
     # e o SHA256SUMS.
-    if [ "$ENVIADOS" != "$(envio_do_release com-somas)
+    if [ "$ENVIADOS" != "$ENVIO_ESPERADO
 " ]; then
         morrer "o que subiu a $pub_repo não é o conjunto aprovado." \
-            "Faltou: $(printf '%s\n' "$(envio_do_release com-somas)" | while IFS= read -r ec_nome; do
+            "Faltou: $(printf '%s\n' "$ENVIO_ESPERADO" | while IFS= read -r ec_nome; do
                 printf '%s\n' "$ENVIADOS" | grep -Fxq -- "$ec_nome" || printf '%s ' "$ec_nome"
             done)" \
             "O rascunho ficou pela metade em:" \

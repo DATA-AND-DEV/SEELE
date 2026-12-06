@@ -831,10 +831,25 @@ repo = sys.argv[sys.argv.index("--repo") + 1]
 with open(os.environ["SEELE_TESTE_DIARIO"], "a", encoding="utf-8") as diario:
     diario.write("manifesto " + repo + "\n")
     diario.write("manifesto-argumentos " + " ".join(sys.argv[3:]) + "\n")
-pathlib.Path(entrega, "latest.json").write_text(
-    '{"url": "https://github.com/' + repo + '/releases/download/' + tag + '/SEELE.dmg"}',
-    encoding="utf-8",
-)
+# Como o de verdade, só escreve o latest.json com ao menos um `.sig` que tenha
+# o seu pacote ao lado; sem nenhum, a rodada não traz manifesto.
+if any(pathlib.Path(str(sig)[: -len(".sig")]).exists() for sig in pathlib.Path(entrega).glob("*.sig")):
+    pathlib.Path(entrega, "latest.json").write_text(
+        '{"url": "https://github.com/' + repo + '/releases/download/' + tag + '/SEELE.dmg"}',
+        encoding="utf-8",
+    )
+else:
+    print("sem nenhum .sig em " + entrega + ": este release não traz manifesto.")
+# `FALSO_MANIFESTO_SEM_LATEST`: na casa dada, o manifesto sai sem deixar o
+# latest.json (quarta validação do Snake: previsto e ausente).
+if os.environ.get("FALSO_MANIFESTO_SEM_LATEST") == repo:
+    pathlib.Path(entrega, "latest.json").unlink(missing_ok=True)
+# `FALSO_MANIFESTO_SINAL`: o publicador recebe um sinal (`INT` ou `TERM`) no
+# meio do manifesto, com a cópia aprovada de pé.
+sinal = os.environ.get("FALSO_MANIFESTO_SINAL")
+if sinal:
+    import signal
+    os.kill(os.getppid(), getattr(signal, "SIG" + sinal))
 # `FALSO_MANIFESTO_EXTRA`: um arquivo a mais que o manifesto deixa em entrega/,
 # depois das conferências (a reprodução da segunda validação do Snake).
 extra = os.environ.get("FALSO_MANIFESTO_EXTRA")
@@ -1270,8 +1285,9 @@ printf 'curl %s\n' "$url" >> "$SEELE_TESTE_DIARIO"
 # privada do publicador, que exige `TMPDIR` dentro da bancada) do jeito
 # `FALSO_TROCA_COMO` (`bytes`, `remove`, `ilegivel` ou `link`). Os intervalos:
 # `antes-das-somas` (a busca do latest.json da primeira casa),
-# `depois-das-somas` (a criação do primeiro rascunho) e `entre-casas` (a busca
-# do latest.json da segunda casa).
+# `depois-das-somas` (a criação do primeiro rascunho), `entre-casas` (a busca
+# do latest.json da segunda casa) e `depois-das-somas-2` (a criação do segundo
+# rascunho). `vazio` esvazia o arquivo (quarta validação).
 base_troca=$(dirname "$0")/..
 case "$url" in
     */releases/latest/download/latest.json) momento_troca=latest ;;
@@ -1282,7 +1298,7 @@ if [ -n "${FALSO_TROCA_EM:-}" ] && [ -n "$momento_troca" ]; then
     echo x >> "$base_troca/troca.$momento_troca"
     vez=$(wc -l < "$base_troca/troca.$momento_troca" | tr -d ' ')
     case "$FALSO_TROCA_EM $momento_troca $vez" in
-        "antes-das-somas latest 1" | "depois-das-somas criacao 1" | "entre-casas latest 2")
+        "antes-das-somas latest 1" | "depois-das-somas criacao 1" | "entre-casas latest 2" | "depois-das-somas-2 criacao 2")
             if [ "${FALSO_TROCA_ONDE:-entrega}" = copia ]; then
                 alvo_troca=$(ls -d "$base_troca"/tmp/seele-publicar.*/aprovados 2>/dev/null | head -n 1)/$FALSO_TROCA_ALVO
             else
@@ -1292,6 +1308,7 @@ if [ -n "${FALSO_TROCA_EM:-}" ] && [ -n "$momento_troca" ]; then
             case "${FALSO_TROCA_COMO:-bytes}" in
                 bytes) printf 'bytes trocados depois da conferência\n' > "$alvo_troca" ;;
                 remove) rm -f "$alvo_troca" ;;
+                vazio) : > "$alvo_troca" ;;
                 ilegivel) chmod 000 "$alvo_troca" ;;
                 link) mkdir -p "$base_troca/de-fora"; echo de-fora > "$base_troca/de-fora/alvo"
                     rm -f "$alvo_troca"; ln -s "$base_troca/de-fora/alvo" "$alvo_troca" ;;
@@ -8361,7 +8378,10 @@ fn as_somas_e_o_envio_usam_o_inventario_aprovado_e_nao_a_pasta() {
     let envio = publicar.split("passo \"somando os arquivos\"").nth(1).expect("as somas");
     let somas = envio.split("conferir_entrega_igual_ao_envio").next().expect("o trecho das somas");
     assert!(somas.contains("$(envio_do_release)") && !somas.contains("$(somador) *"), "{somas}");
-    assert!(envio.contains("for nome_do_envio in $(envio_do_release com-somas)"), "o laço de envio relê a pasta");
+    // O conjunto esperado é fixado uma vez (quarta validação do Snake), e o
+    // laço e a comparação final usam ele.
+    assert!(publicar.contains("ENVIO_ESPERADO=$(envio_do_release com-somas)"), "o conjunto esperado não é fixado");
+    assert!(envio.contains("for nome_do_envio in $ENVIO_ESPERADO"), "o laço de envio relê a pasta");
     assert!(!envio.contains("for arquivo in \"$RAIZ\"/entrega/*"), "o laço de envio relê a pasta");
 }
 
@@ -8974,4 +8994,141 @@ fn um_pacote_trocado_e_devolvido_durante_a_conferencia_nao_muda_o_conferido_nem_
     assert!(saida.texto.contains("a cópia aprovada do publicador (fora de entrega/) mudou durante as conferências"), "{}", saida.texto);
     assert!(recebidos(&bancada, "casa/nova").is_empty() && saida.corpos.is_empty(), "foi ao GitHub");
     assert!(!sobrou_a_copia(&bancada), "a cópia sobrou");
+}
+
+#[test]
+fn o_latest_json_previsto_e_parte_do_conjunto_fixo_de_cada_casa() {
+    // A alta residual do Snake: a presença do latest.json na hora decidia o
+    // laço e a lista esperada, e um latest.json que sumisse encolhia a lista.
+    // Na cópia, depois das somas, antes do laço: removido, esvaziado ou
+    // alterado interrompe, e ele não sobe.
+    for como in ["remove", "vazio", "bytes"] {
+        let Some(bancada) = Bancada::nova() else {
+            return;
+        };
+        let Some(saida) = publicacao_completa(
+            &bancada,
+            "local",
+            "casa/nova",
+            &[
+                ("FALSO_TROCA_EM", "depois-das-somas"),
+                ("FALSO_TROCA_ALVO", "latest.json"),
+                ("FALSO_TROCA_COMO", como),
+                ("FALSO_TROCA_ONDE", "copia"),
+            ],
+        ) else {
+            return;
+        };
+        let caso = format!("latest.json {como}, antes do laço");
+        assert!(bancada.base.join("troca.feita").exists(), "{caso}: a troca não aconteceu");
+        assert_ne!(saida.estado, 0, "{caso}: seguiu:\n{}", saida.texto);
+        assert!(saida.texto.contains("«latest.json»") && saida.texto.contains("não subiu a casa/nova"), "{caso}:\n{}", saida.texto);
+        let recebido = recebidos(&bancada, "casa/nova");
+        assert!(!recebido.contains_key("latest.json") && !recebido.contains_key("SHA256SUMS"), "{caso}: subiu");
+        assert!(!sobrou_a_copia(&bancada), "{caso}: a cópia sobrou");
+    }
+    // Entre as casas (depois das somas da segunda): a primeira fica inteira,
+    // a segunda para sem o latest.json.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    let Some(saida) = publicacao_completa(
+        &bancada,
+        "local",
+        "casa/nova casa/velha",
+        &[
+            ("FALSO_TROCA_EM", "depois-das-somas-2"),
+            ("FALSO_TROCA_ALVO", "latest.json"),
+            ("FALSO_TROCA_COMO", "remove"),
+            ("FALSO_TROCA_ONDE", "copia"),
+        ],
+    ) else {
+        return;
+    };
+    assert!(bancada.base.join("troca.feita").exists(), "entre as casas: a troca não aconteceu");
+    assert_ne!(saida.estado, 0, "entre as casas: seguiu:\n{}", saida.texto);
+    assert!(saida.texto.contains("«latest.json»") && saida.texto.contains("não subiu a casa/velha"), "{}", saida.texto);
+    let nomes: std::collections::BTreeSet<String> = recebidos(&bancada, "casa/nova").keys().cloned().collect();
+    assert_eq!(nomes, os_14_anexos(), "entre as casas: a primeira não ficou inteira");
+    assert!(!recebidos(&bancada, "casa/velha").contains_key("latest.json"), "entre as casas: a segunda recebeu o latest.json");
+    assert!(!sobrou_a_copia(&bancada), "entre as casas: a cópia sobrou");
+    // Previsto e não gerado pelo manifesto, na primeira e na segunda casa:
+    // interrompe antes do GitHub daquela casa.
+    for (casas, sem, inteira) in [("casa/nova", "casa/nova", None), ("casa/nova casa/velha", "casa/velha", Some("casa/nova"))] {
+        let Some(bancada) = Bancada::nova() else {
+            return;
+        };
+        let Some(saida) = publicacao_completa(&bancada, "local", casas, &[("FALSO_MANIFESTO_SEM_LATEST", sem)]) else {
+            return;
+        };
+        let caso = format!("manifesto sem latest.json em {sem}");
+        assert_ne!(saida.estado, 0, "{caso}: seguiu:\n{}", saida.texto);
+        assert!(saida.texto.contains("a rodada prevê o latest.json"), "{caso}:\n{}", saida.texto);
+        assert!(recebidos(&bancada, sem).is_empty(), "{caso}: {sem} recebeu anexos");
+        if let Some(casa) = inteira {
+            let nomes: std::collections::BTreeSet<String> = recebidos(&bancada, casa).keys().cloned().collect();
+            assert_eq!(nomes, os_14_anexos(), "{caso}: {casa} não ficou inteira");
+        }
+        assert!(!sobrou_a_copia(&bancada), "{caso}: a cópia sobrou");
+    }
+}
+
+#[test]
+fn uma_rodada_sem_manifesto_sobe_como_na_base() {
+    // Sem nenhum `.sig` (--sem-assinatura), a rodada não prevê o latest.json:
+    // sobe o inventário e o SHA256SUMS, e sai com 0, como na base.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    if !com_chaveiro_do_mac(&bancada, None, TIME_DE_MENTIRA) {
+        return;
+    }
+    let saida = rodar_com_tmp(
+        &bancada,
+        &["1.2.3", "--sem-bateria", "--sem-assinatura"],
+        &[
+            ("SEELE_REPO", "casa/nova"),
+            ("TAURI_SIGNING_PRIVATE_KEY", ""),
+            ("SEELE_MAC_ASSINATURA", "local"),
+            ("FALSO_MACOS_ARQUIVOS", "SEELE_%s_aarch64.dmg seele-cli-%s-macos.tar.gz"),
+            ("FALSO_LINUX_ARQUIVOS", "seele-cli-%s-linux.tar.gz"),
+            ("FALSO_WINDOWS_ARQUIVOS", "seele-cli-%s-windows-x86_64.zip"),
+        ],
+    );
+    assert_eq!(saida.estado, 0, "{}", saida.texto);
+    let recebido = recebidos(&bancada, "casa/nova");
+    let nomes: std::collections::BTreeSet<String> = recebido.keys().cloned().collect();
+    let esperados: std::collections::BTreeSet<String> = [
+        "SEELE_1.2.3_aarch64.dmg",
+        "seele-cli-1.2.3-macos.tar.gz",
+        "seele-cli-1.2.3-linux.tar.gz",
+        "seele-cli-1.2.3-windows-x86_64.zip",
+        "SEELE_1.2.3_x64-instalador.exe",
+        "SEELE_1.2.3_x64-portatil.tar.gz",
+        "seele_1.2.3_amd64.deb",
+        "SHA256SUMS",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    assert_eq!(nomes, esperados, "{}", saida.diario);
+    somas_batem_com_o_recebido(&recebido).expect("o SHA256SUMS");
+    assert!(!sobrou_a_copia(&bancada), "a cópia sobrou");
+}
+
+#[test]
+fn a_copia_aprovada_some_tambem_com_sinal() {
+    // A limpeza da cópia num Ctrl-C e num TERM, com ela de pé (no meio do
+    // manifesto). Sucesso e erro estão nos outros testes desta seção.
+    for (sinal, estado) in [("INT", 130), ("TERM", 143)] {
+        let Some(bancada) = Bancada::nova() else {
+            return;
+        };
+        let Some(saida) = publicacao_completa(&bancada, "local", "casa/nova", &[("FALSO_MANIFESTO_SINAL", sinal)]) else {
+            return;
+        };
+        assert_eq!(saida.estado, estado, "{sinal}:\n{}", saida.texto);
+        assert!(!sobrou_a_copia(&bancada), "{sinal}: a cópia sobrou");
+        assert!(recebidos(&bancada, "casa/nova").is_empty(), "{sinal}: foi ao GitHub");
+    }
 }
