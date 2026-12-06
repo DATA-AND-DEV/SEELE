@@ -2331,7 +2331,9 @@ anexos_desconhecidos() {
 # ou com o nome de um anexo gerado. Pastas de teste sem a versão continuam
 # ignoradas, como sempre: nada as envia.
 entradas_irregulares_em_entrega() {
-    for eie_um in "$RAIZ"/entrega/*; do
+    # As ocultas também (terceira validação do Snake): um link de nome
+    # iniciado por ponto escapava do `*`.
+    for eie_um in "$RAIZ"/entrega/* "$RAIZ"/entrega/.[!.]*; do
         if [ -L "$eie_um" ]; then
             printf '  %s   (link simbólico)\n' "${eie_um#"$RAIZ/"}"
             continue

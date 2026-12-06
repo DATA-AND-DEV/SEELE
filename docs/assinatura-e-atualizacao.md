@@ -398,7 +398,8 @@ conferências, por outro processo ou pelo manifesto), ou se um aprovado tiver
 sumido, a publicação para antes de aquela casa falar com o GitHub. Publique a
 partir de uma `entrega/` plana, exclusiva da rodada e sem links.
 
-Em `entrega/` só vale arquivo regular. Um link simbólico (com qualquer nome),
+Em `entrega/` só vale arquivo regular. Um link simbólico (com qualquer nome,
+inclusive oculto),
 ou uma pasta ou outro tipo com a versão no nome ou com o nome de um anexo
 gerado, para a publicação antes de qualquer efeito, e de novo antes do GitHub
 se aparecer depois. O inventário aprovado só tem arquivos regulares.

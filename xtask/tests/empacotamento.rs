@@ -8784,3 +8784,30 @@ fn um_aprovado_ausente_ilegivel_ou_link_nao_termina_com_sucesso() {
         somas_batem_com_o_recebido(&recebido).expect("o SHA256SUMS");
     }
 }
+
+#[test]
+fn um_link_oculto_em_entrega_tambem_para_antes_de_qualquer_efeito() {
+    // A baixa da terceira validação do Snake: um link de nome iniciado por
+    // ponto não interrompia a publicação.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    com_resto(&bancada);
+    let alvo = bancada.base.join("de-fora/alvo");
+    escrever(&alvo, "de fora\n", false);
+    std::fs::create_dir_all(bancada.repo.join("entrega")).expect("entrega/");
+    std::os::unix::fs::symlink(&alvo, bancada.repo.join("entrega/.SEELE_1.2.3_aarch64.dmg")).expect("o link");
+    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "")]);
+    assert_ne!(saida.estado, 0, "o link oculto passou:\n{}", saida.texto);
+    assert!(saida.texto.contains(".SEELE_1.2.3_aarch64.dmg") && saida.texto.contains("(link simbólico)"), "{}", saida.texto);
+    if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
+        panic!("{efeito}\n{}\n{}", saida.texto, saida.diario);
+    }
+    // O `.DS_Store` do Finder continua não contando.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    escrever(&bancada.repo.join("entrega/.DS_Store"), "finder\n", false);
+    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "")]);
+    assert_eq!(saida.estado, 0, "o .DS_Store parou a publicação:\n{}", saida.texto);
+}
