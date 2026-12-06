@@ -232,6 +232,39 @@ fn a_conferencia_oficial_recusa_o_ad_hoc() {
         texto.contains("não está assinado com Developer ID Application do time ABCDE12345"),
         "{texto}"
     );
+    // Recusado por não satisfazer o requisito, e não por erro de sintaxe dele:
+    // com o requisito quebrado, esta recusa passava e a Developer ID certa
+    // também era recusada.
+    assert!(
+        !texto.contains("não conseguiu testar o requisito"),
+        "o codesign não entendeu o requisito:\n{texto}"
+    );
+}
+
+/// O requisito Developer ID chega ao `codesign` como texto válido: no ad-hoc
+/// a resposta é «não satisfaz» (saída 3), e não erro de sintaxe (saída 1).
+/// A forma `-R="=…"` dava `==…` ao `codesign` e reprovou a primeira
+/// assinatura real com a Developer ID.
+#[test]
+fn o_requisito_developer_id_e_texto_que_o_codesign_entende() {
+    let Some(brinquedo) = Brinquedo::novo() else {
+        return;
+    };
+    brinquedo.assinar();
+    let (estado, texto) = brinquedo.rodar(
+        "oficial",
+        "satisfaz_developer_id_do_mac SEELE.app ABCDE12345",
+    );
+    assert_ne!(estado, 0, "o ad-hoc satisfez o requisito Developer ID:\n{texto}");
+    assert!(
+        !texto.contains("não conseguiu testar o requisito"),
+        "o codesign não entendeu o requisito:\n{texto}"
+    );
+    let ajudante = ler("empacotar/assinatura-do-mac.sh");
+    assert!(
+        !ajudante.contains("-R=\"="),
+        "a forma -R=\"=…\" voltou: o codesign a lê como «==…»"
+    );
 }
 
 #[test]

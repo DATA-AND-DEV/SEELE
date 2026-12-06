@@ -657,6 +657,30 @@ tem_runtime_do_mac() {
 # Developer ID Application (6.1.13). O time entra junto, na hora de conferir.
 REQUISITO_DEVELOPER_ID_DO_MAC='anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
 
+# Se um código (Mach-O, `.app` ou `.dmg`) satisfaz o requisito Developer ID do
+# time dado:
+#
+#   satisfaz_developer_id_do_mac <caminho> <time>
+#
+# `-R` e o texto vão em **dois argumentos**, com o `=` só no começo do texto
+# (`=` diz ao `codesign` que é requisito em texto, e não arquivo). Com o `=`
+# colado ao `-R` e outro no texto, o `codesign` recebe `==…`, recusa por erro
+# de sintaxe (saída 1) e
+# a conferência reprovava toda assinatura, inclusive a Developer ID certa —
+# visto na primeira assinatura real. A saída 3 é «não satisfaz»; qualquer outra
+# falha (sintaxe, arquivo) é mostrada, para não se passar por «não satisfaz».
+satisfaz_developer_id_do_mac() {
+    sd_erro=$(codesign --verify --strict \
+        -R "=$REQUISITO_DEVELOPER_ID_DO_MAC and certificate leaf[subject.OU] = \"$2\"" \
+        "$1" 2>&1) && return 0
+    sd_saida=$?
+    if [ "$sd_saida" -ne 3 ]; then
+        printf 'o codesign não conseguiu testar o requisito em %s (saída %s): %s\n' \
+            "$1" "$sd_saida" "$sd_erro" >&2
+    fi
+    return 1
+}
+
 # A conferência do `oficial`, em **cada** Mach-O e no app:
 #
 #   conferir_assinatura_oficial_do_mac <.app> <time>
@@ -697,9 +721,7 @@ conferir_assinatura_oficial_do_mac() {
         IFS=$co_velho_ifs
         co_rotulo=${co_um#"$co_app"/}
         [ "$co_um" = "$co_app" ] && co_rotulo=$(basename "$co_app")
-        if ! codesign --verify --strict \
-            -R="=$REQUISITO_DEVELOPER_ID_DO_MAC and certificate leaf[subject.OU] = \"$co_time\"" \
-            "$co_um" 2>/dev/null; then
+        if ! satisfaz_developer_id_do_mac "$co_um" "$co_time"; then
             printf '%s não está assinado com Developer ID Application do time %s.\n' "$co_rotulo" "$co_time" >&2
             co_ruins=1
             continue
@@ -1041,9 +1063,7 @@ conferir_entrega_final_do_mac() {
 
     printf '→ conferindo o DMG\n'
     if [ "$cf_modo" = oficial ]; then
-        if ! codesign --verify --strict \
-            -R="=$REQUISITO_DEVELOPER_ID_DO_MAC and certificate leaf[subject.OU] = \"${SEELE_MAC_TIME:-}\"" \
-            "$cf_dmg" 2>/dev/null; then
+        if ! satisfaz_developer_id_do_mac "$cf_dmg" "${SEELE_MAC_TIME:-}"; then
             printf 'o DMG não está assinado com Developer ID do time %s.\n' "${SEELE_MAC_TIME:-}" >&2
             cf_ruins=1
         fi
