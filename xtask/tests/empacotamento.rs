@@ -7029,6 +7029,15 @@ exit 1
     escrever(
         &bancada.base.join("ferramentas/minisign"),
         "#!/bin/sh\nprintf 'minisign %s\\n' \"$*\" >> \"$SEELE_TESTE_DIARIO\"\n\
+         # `FALSO_MINISIGN_ESCREVE`: na chamada número `FALSO_MINISIGN_ESCREVE_NA`, um\n\
+         # arquivo aparece em entrega/ (outro processo escrevendo durante a conferência).\n\
+         if [ -n \"${FALSO_MINISIGN_ESCREVE:-}\" ]; then\n\
+             contador=\"$(dirname \"$0\")/../minisign.chamadas\"\n\
+             echo x >> \"$contador\"\n\
+             if [ \"$(wc -l < \"$contador\" | tr -d ' ')\" = \"${FALSO_MINISIGN_ESCREVE_NA:-1}\" ]; then\n\
+                 echo tardio > \"$(dirname \"$0\")/../repo/entrega/$FALSO_MINISIGN_ESCREVE\"\n\
+             fi\n\
+         fi\n\
          [ \"${FALSO_MINISIGN:-ok}\" = ok ] || { echo 'Signature verification failed' >&2; exit 1; }\nexit 0\n",
         true,
     );
@@ -8365,4 +8374,29 @@ fn um_link_ou_uma_pasta_com_nome_de_anexo_para_antes_de_qualquer_efeito() {
     escrever(&bancada.repo.join("entrega/portatil/dentro.txt"), "teste manual\n", false);
     let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "")]);
     assert_eq!(saida.estado, 0, "uma pasta sem a versão parou a publicação:\n{}", saida.texto);
+}
+
+#[test]
+fn um_arquivo_criado_durante_a_conferencia_do_mac_nao_entra_no_envio() {
+    // O mesmo defeito na conferência do Mac: a marca de aprovação é uma só para
+    // a pasta. Um ZIP do app que aparecesse durante a conferência oficial,
+    // depois de a lista dos arquivos do Mac ter sido lida, subia ao lado do
+    // conjunto oficial. O dublê do `minisign` o escreve na segunda chamada (a
+    // primeira é a conferência do reaproveitado, no começo).
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    if !com_chaveiro_do_mac(&bancada, Some(DEVELOPER_ID_DE_MENTIRA), TIME_DE_MENTIRA) {
+        return;
+    }
+    com_conferencia_oficial_que_aprova(&bancada);
+    com_mac_oficial_reaproveitado(&bancada);
+    let mut ambiente = ambiente_oficial(DEVELOPER_ID_DE_MENTIRA);
+    ambiente.push(("FALSO_MINISIGN_ESCREVE", "SEELE_1.2.3_aarch64.app.zip"));
+    ambiente.push(("FALSO_MINISIGN_ESCREVE_NA", "2"));
+    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &ambiente);
+    assert!(bancada.repo.join(ZIP_DO_APP).exists(), "o dublê não escreveu o ZIP:\n{}", saida.diario);
+    assert_ne!(saida.estado, 0, "o ZIP subiu ao lado do oficial sem conferência:\n{}", saida.texto);
+    assert!(saida.texto.contains("mudou durante as conferências"), "{}", saida.texto);
+    assert!(saida.corpos.is_empty() && anexos_que_subiram(&saida).is_empty(), "foi ao GitHub:\n{}", saida.diario);
 }

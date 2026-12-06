@@ -3809,6 +3809,25 @@ conferir_par_do_atualizador_do_mac() {
 # do Snake do candidato mínimo): todo arquivo de entrega/ tem de ser um anexo
 # conhecido (`anexos_conhecidos`), também o que chegou depois da barreira do
 # começo, como a transferência do Windows ou um build.
+# **O inventário aprovado** (segunda validação do Snake do candidato mínimo).
+# Daqui em diante as conferências, as somas e o envio usam esta lista, e não o
+# que estiver na pasta: antes eles reliam entrega/, e um arquivo criado depois
+# da última conferência (por outro processo, ou por quem escreve ali no
+# intervalo) entrava no SHA256SUMS e subia. A lista é fixada aqui, antes da
+# barreira dos nomes e da conferência do Mac, e depois delas a pasta tem de
+# continuar igual a ela: o que aparecer durante a conferência do Mac não
+# entra sem ter passado por ela. O `latest.json` e o `SHA256SUMS`, que o envio
+# gera de propósito, entram em cada casa (`envio_do_release`).
+inventario_de_entrega() {
+    for ia_um in "$RAIZ"/entrega/*; do
+        [ -f "$ia_um" ] && [ ! -L "$ia_um" ] || continue
+        case "$(basename "$ia_um")" in
+            latest.json | SHA256SUMS) continue ;;
+        esac
+        basename "$ia_um"
+    done
+}
+INVENTARIO_APROVADO=$(inventario_de_entrega)
 adm_irregulares=$(entradas_irregulares_em_entrega)
 if [ -n "$adm_irregulares" ]; then
     morrer "entrega/ só aceita arquivo regular, e tem:" \
@@ -3816,8 +3835,8 @@ if [ -n "$adm_irregulares" ]; then
         "Ele chegou depois da conferência do começo (um build, ou a transferência do Windows)." \
         "Publique a partir de uma entrega/ plana, exclusiva desta rodada e sem links. Nada foi ao GitHub."
 fi
-adm_alheios=$(for adm_um in "$RAIZ"/entrega/*; do
-    [ -f "$adm_um" ] && [ ! -L "$adm_um" ] && printf '%s\n' "$adm_um"
+adm_alheios=$(printf '%s\n' "$INVENTARIO_APROVADO" | while IFS= read -r adm_nome; do
+    [ -z "$adm_nome" ] || printf '%s\n' "$RAIZ/entrega/$adm_nome"
 done | anexos_desconhecidos)
 if [ -n "$adm_alheios" ]; then
     morrer "entrega/ tem arquivo que não é anexo conhecido deste release:" \
@@ -3833,30 +3852,20 @@ conferir_par_do_atualizador_do_mac
 # arquivo que `e_artefato_do_mac` reconhece tem de ter passado pela escolha e
 # pela conferência de `conferir_par_do_atualizador_do_mac`. (Os nomes
 # desconhecidos já pararam logo antes dela.)
-for adm_mac in "$RAIZ"/entrega/*; do
-    [ -f "$adm_mac" ] || continue
-    if e_artefato_do_mac "$(basename "$adm_mac")" && [ "${MAC_CONFERIDO:-nao}" != sim ]; then
-        morrer "«$(basename "$adm_mac")» é do Mac e não passou pela escolha nem pela conferência do Mac." \
+for adm_mac in $INVENTARIO_APROVADO; do
+    if e_artefato_do_mac "$adm_mac" && [ "${MAC_CONFERIDO:-nao}" != sim ]; then
+        morrer "«$adm_mac» é do Mac e não passou pela escolha nem pela conferência do Mac." \
             "Nada foi ao GitHub."
     fi
 done
 
-# **O inventário aprovado** (segunda validação do Snake do candidato mínimo).
-# Daqui em diante as somas e o envio usam esta lista, e não o que estiver na
-# pasta: antes eles reliam entrega/, e um arquivo criado depois da última
-# conferência (por outro processo, ou por quem escreve ali no intervalo)
-# entrava no SHA256SUMS e subia. A lista é o que passou pelas conferências
-# acima, um nome por linha; o `latest.json` e o `SHA256SUMS`, que o envio
-# gera de propósito, entram em cada casa (`envio_do_release`).
-INVENTARIO_APROVADO=$(for ia_um in "$RAIZ"/entrega/*; do
-    [ -f "$ia_um" ] && [ ! -L "$ia_um" ] || continue
-    case "$(basename "$ia_um")" in
-        # O `(` de abertura: sem ele o bash 3.2 do macOS lê o `)` do padrão
-        # como o fim do `$(…)`.
-        (latest.json | SHA256SUMS) continue ;;
-    esac
-    basename "$ia_um"
-done)
+# A pasta continua sendo o inventário aprovado depois da conferência do Mac.
+if [ "$(inventario_de_entrega)" != "$INVENTARIO_APROVADO" ] || [ -n "$(entradas_irregulares_em_entrega)" ]; then
+    morrer "entrega/ mudou durante as conferências do que sobe (algo foi criado, trocado de tipo ou apagado ali)." \
+        "O que aparecesse agora subiria sem ter passado por elas." \
+        "Publique a partir de uma entrega/ exclusiva desta rodada, sem outra escrita. Nada foi ao GitHub."
+fi
+
 
 # O conjunto do envio de uma casa: o inventário aprovado e o que o próprio
 # envio gerou (o `latest.json` do manifesto, quando saiu, e o `SHA256SUMS`
