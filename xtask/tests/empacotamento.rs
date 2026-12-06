@@ -1250,7 +1250,11 @@ for argumento in "$@"; do
     esac
     case "$argumento" in
         https://*|http://127.0.0.1*) url="$argumento" ;;
-        @*) cat "${argumento#@}" >> "$SEELE_TESTE_CORPOS" ;;
+        # O corpo é lido uma vez só: no envio ele chega por um tubo
+        # (`@/dev/fd/N`, quarta validação do Snake), que não se relê.
+        @*) corpo_lido="$(dirname "$0")/../corpo-lido.$$"
+            cat "${argumento#@}" > "$corpo_lido"
+            cat "$corpo_lido" >> "$SEELE_TESTE_CORPOS" ;;
     esac
     anterior="$argumento"
 done
@@ -1302,9 +1306,7 @@ case "$url" in
         casa_recebida=$(printf '%s' "$url" | sed -n 's|.*/repos/\([^/]*\)/\([^/]*\)/releases/.*|\1_\2|p')
         nome_recebido=${url##*name=}
         mkdir -p "$base_troca/recebidos/$casa_recebida"
-        for argumento in "$@"; do
-            case "$argumento" in @*) cat "${argumento#@}" > "$base_troca/recebidos/$casa_recebida/$nome_recebido" ;; esac
-        done
+        [ -z "${corpo_lido:-}" ] || cp "$corpo_lido" "$base_troca/recebidos/$casa_recebida/$nome_recebido"
         ;;
 esac
 case "$url" in
@@ -8180,7 +8182,9 @@ fn com_conferencia_oficial_que_aprova(bancada: &Bancada) {
     ajudante.push_str(
         "\n# Dublês que aprovam (só na bancada).\n\
          conferir_entrega_final_do_mac() { printf 'conferência final %s %s\\n' \"$1\" \"$2\" >> \"$SEELE_TESTE_DIARIO\"; return 0; }\n\
-         conferir_codigo_oficial_do_mac() { printf 'conferência do código %s\\n' \"$1\" >> \"$SEELE_TESTE_DIARIO\"; return 0; }\n",
+         conferir_codigo_oficial_do_mac() { printf 'conferência do código %s\\n' \"$1\" >> \"$SEELE_TESTE_DIARIO\"; return 0; }\n\
+         # O verificador instrumentado (quarta validação do Snake), quando o teste o pede.\n\
+         [ ! -f \"$RAIZ/../instrumento.sh\" ] || . \"$RAIZ/../instrumento.sh\"\n",
     );
     escrever(&caminho, &ajudante, false);
     // A conferência da árvore pede o que o empacotamento escreve limpo: o
@@ -8810,4 +8814,164 @@ fn um_link_oculto_em_entrega_tambem_para_antes_de_qualquer_efeito() {
     escrever(&bancada.repo.join("entrega/.DS_Store"), "finder\n", false);
     let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "")]);
     assert_eq!(saida.estado, 0, "o .DS_Store parou a publicação:\n{}", saida.texto);
+}
+
+// ---------------------------------------------------------------------------
+// Quarta validação do Snake do candidato mínimo: a conferência do Mac lê a
+// cópia aprovada que sobe, os bytes são conferidos na mesma leitura que os
+// entrega ao `curl`, e o conjunto esperado (com o `latest.json` previsto) é
+// fixo para a rodada.
+// ---------------------------------------------------------------------------
+
+/// O verificador instrumentado: as provas criptográficas do Mac oficial anotam
+/// os caminhos que recebem, se a cópia aprovada já existe, e a soma do que
+/// leram. Com `FALSO_TROCA_NA_CONFERENCIA`, o tar, o DMG e a CLI de entrega/
+/// são trocados no começo da conferência que roda com a cópia de pé e
+/// devolvidos no fim dela (`cp -p`, os mesmos bytes e a mesma data). Com
+/// `FALSO_TROCA_NA_COPIA=<nome>`, é a cópia aprovada que é reescrita ali.
+fn com_verificador_instrumentado(bancada: &Bancada) {
+    let trocada = bancada.base.join("cli-trocada");
+    escrever(&trocada.join("seeled"), "#!/bin/sh\necho trocado\n", true);
+    let feito = Command::new("tar")
+        .arg("-czf")
+        .arg(bancada.base.join("cli-trocada.tar.gz"))
+        .arg("-C")
+        .arg(&trocada)
+        .arg("seeled")
+        .status()
+        .expect("tar");
+    assert!(feito.success(), "o tar da CLI trocada");
+    escrever(
+        &bancada.base.join("instrumento.sh"),
+        r#"
+conferir_entrega_final_do_mac() {
+    ins_copia=nao
+    for ins_d in "${TMPDIR:-/tmp}"/seele-publicar.*/aprovados; do [ -d "$ins_d" ] && ins_copia=sim; done
+    printf 'instrumento final %s %s copia=%s\n' "$1" "$2" "$ins_copia" >> "$SEELE_TESTE_DIARIO"
+    if [ "$ins_copia" = sim ] && [ -n "${FALSO_TROCA_NA_CONFERENCIA:-}" ]; then
+        mkdir -p "$RAIZ/../guardados"
+        for ins_n in SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz SEELE_1.2.3_aarch64.dmg seele-cli-1.2.3-macos.tar.gz; do
+            cp -p "$RAIZ/entrega/$ins_n" "$RAIZ/../guardados/$ins_n"
+        done
+        echo 'tar trocado durante a conferência' > "$RAIZ/entrega/SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz"
+        echo 'dmg trocado durante a conferência' > "$RAIZ/entrega/SEELE_1.2.3_aarch64.dmg"
+        cp "$RAIZ/../cli-trocada.tar.gz" "$RAIZ/entrega/seele-cli-1.2.3-macos.tar.gz"
+        echo feita >> "$RAIZ/../troca-na-conferencia"
+    fi
+    if [ "$ins_copia" = sim ] && [ -n "${FALSO_TROCA_NA_COPIA:-}" ]; then
+        for ins_d in "${TMPDIR:-/tmp}"/seele-publicar.*/aprovados; do
+            chmod u+w "$ins_d/$FALSO_TROCA_NA_COPIA"
+            echo 'cópia reescrita durante a conferência' > "$ins_d/$FALSO_TROCA_NA_COPIA"
+        done
+    fi
+    printf 'leu tar %s\nleu dmg %s\n' "$(shasum -a 256 < "$1" | cut -d' ' -f1)" "$(shasum -a 256 < "$2" | cut -d' ' -f1)" >> "$SEELE_TESTE_DIARIO"
+    return 0
+}
+conferir_codigo_oficial_do_mac() {
+    printf 'leu seeled %s\n' "$(shasum -a 256 < "$1" | cut -d' ' -f1)" >> "$SEELE_TESTE_DIARIO"
+    if [ -d "$RAIZ/../guardados" ]; then
+        cp -p "$RAIZ/../guardados"/* "$RAIZ/entrega/"
+        rm -rf "$RAIZ/../guardados"
+    fi
+    return 0
+}
+"#,
+        false,
+    );
+}
+
+/// As somas que o verificador instrumentado anotou para `o_que` (`tar`, `dmg`
+/// ou `seeled`).
+fn lido_pelo_verificador(saida: &Saida, o_que: &str) -> Vec<String> {
+    let prefixo = format!("leu {o_que} ");
+    saida.diario.lines().filter_map(|l| l.strip_prefix(prefixo.as_str()).map(str::to_owned)).collect()
+}
+
+#[test]
+fn a_conferencia_do_mac_le_a_copia_aprovada_que_sobe() {
+    // No `oficial`, a conferência que roda com a cópia aprovada de pé recebe
+    // os caminhos da cópia, e nunca os de entrega/. A de antes de qualquer
+    // efeito (o Mac reaproveitado) roda antes de a cópia existir.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    com_verificador_instrumentado(&bancada);
+    let Some(saida) = publicacao_completa(&bancada, "oficial", "casa/nova", &[]) else {
+        return;
+    };
+    assert_eq!(saida.estado, 0, "{}", saida.texto);
+    let chamadas: Vec<&str> = saida.diario.lines().filter(|l| l.starts_with("instrumento final ")).collect();
+    assert!(
+        !chamadas.iter().any(|l| l.contains("/entrega/") && l.ends_with("copia=sim")),
+        "com a cópia de pé, a conferência leu entrega/:\n{}",
+        chamadas.join("\n")
+    );
+    assert!(
+        chamadas.iter().any(|l| l.contains("/aprovados/SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz")
+            && l.contains("/aprovados/SEELE_1.2.3_aarch64.dmg")
+            && l.ends_with("copia=sim")),
+        "nenhuma conferência leu a cópia aprovada:\n{}",
+        chamadas.join("\n")
+    );
+    // No `local`, a mesma regra para o `.sig` do atualizador (o `minisign`).
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    let Some(saida) = publicacao_completa(&bancada, "local", "casa/nova", &[]) else {
+        return;
+    };
+    assert_eq!(saida.estado, 0, "{}", saida.texto);
+    let conferencias: Vec<&str> = saida.diario.lines().filter(|l| l.starts_with("minisign ") && l.contains(" -m ")).collect();
+    assert!(!conferencias.is_empty(), "o local não conferiu o .sig:\n{}", saida.diario);
+    for linha in &conferencias {
+        assert!(linha.contains("/aprovados/") && !linha.contains("/entrega/"), "o local conferiu outro arquivo: {linha}");
+    }
+}
+
+#[test]
+fn um_pacote_trocado_e_devolvido_durante_a_conferencia_nao_muda_o_conferido_nem_o_enviado() {
+    // A janela que o Snake apontou: trocar e devolver um arquivo de entrega/
+    // no meio da conferência fazia ela conferir bytes que não sobem.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    com_verificador_instrumentado(&bancada);
+    let Some(saida) = publicacao_completa(&bancada, "oficial", "casa/nova", &[("FALSO_TROCA_NA_CONFERENCIA", "1")]) else {
+        return;
+    };
+    assert!(bancada.base.join("troca-na-conferencia").exists(), "a troca não aconteceu:\n{}", saida.diario);
+    assert_eq!(saida.estado, 0, "{}", saida.texto);
+    for (o_que, original) in [("tar", "tar de mentira\n"), ("dmg", "dmg de uma rodada anterior\n"), ("seeled", "#!/bin/sh\n")] {
+        let lidos = lido_pelo_verificador(&saida, o_que);
+        assert!(!lidos.is_empty(), "o verificador não leu o {o_que}");
+        assert!(lidos.iter().all(|l| *l == sha256(original.as_bytes())), "o verificador leu outro {o_que}: {lidos:?}");
+    }
+    let recebido = recebidos(&bancada, "casa/nova");
+    assert_eq!(recebido.get("SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz"), Some(&b"tar de mentira\n".to_vec()));
+    assert_eq!(recebido.get("SEELE_1.2.3_aarch64.dmg"), Some(&b"dmg de uma rodada anterior\n".to_vec()));
+    assert_eq!(
+        recebido.get("seele-cli-1.2.3-macos.tar.gz"),
+        std::fs::read(bancada.repo.join("entrega/seele-cli-1.2.3-macos.tar.gz")).ok().as_ref(),
+        "a CLI que subiu não é a aprovada"
+    );
+    somas_batem_com_o_recebido(&recebido).expect("o SHA256SUMS");
+    assert!(!sobrou_a_copia(&bancada), "a cópia sobrou");
+    // A cópia reescrita durante a conferência (um processo do mesmo usuário
+    // na pasta 700): para depois dela, antes do GitHub.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    com_verificador_instrumentado(&bancada);
+    let Some(saida) = publicacao_completa(
+        &bancada,
+        "oficial",
+        "casa/nova",
+        &[("FALSO_TROCA_NA_COPIA", "SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz")],
+    ) else {
+        return;
+    };
+    assert_ne!(saida.estado, 0, "a cópia reescrita seguiu:\n{}", saida.texto);
+    assert!(saida.texto.contains("a cópia aprovada do publicador (fora de entrega/) mudou durante as conferências"), "{}", saida.texto);
+    assert!(recebidos(&bancada, "casa/nova").is_empty() && saida.corpos.is_empty(), "foi ao GitHub");
+    assert!(!sobrou_a_copia(&bancada), "a cópia sobrou");
 }

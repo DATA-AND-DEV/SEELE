@@ -2387,13 +2387,15 @@ sigs_orfaos_do_mac() {
     while IFS= read -r som_um; do
         [ -n "$som_um" ] || continue
         case "$som_um" in
-            *.app.tar.gz.sig) [ -f "${som_um%.sig}" ] || printf '  %s\n' "${som_um#"$RAIZ/"}" ;;
+            *.app.tar.gz.sig) [ -f "${som_um%.sig}" ] || printf '  entrega/%s\n' "${som_um##*/}" ;;
         esac
     done
 }
+# Sem argumento, em entrega/; com um, na pasta dada (a cópia aprovada).
 pacotes_do_mac_em_entrega() {
-    [ -d "$RAIZ/entrega" ] || return 0
-    pme_todos=$(find "$RAIZ/entrega" -maxdepth 1 -type f -name "*$VERSAO*") || return 1
+    pme_pasta="${1:-$RAIZ/entrega}"
+    [ -d "$pme_pasta" ] || return 0
+    pme_todos=$(find "$pme_pasta" -maxdepth 1 -type f -name "*$VERSAO*") || return 1
     printf '%s\n' "$pme_todos" | while IFS= read -r pme_um; do
         [ -n "$pme_um" ] || continue
         if e_artefato_do_mac "$(basename "$pme_um")"; then printf '%s\n' "$pme_um"; fi
@@ -2526,12 +2528,20 @@ conferir_mac_ja_em_entrega() {
 # O tíquete do `seeled` avulso não é conferível aqui: binário solto não leva
 # grampo, e o Gatekeeper (`spctl`) não avalia ferramenta de linha de comando.
 # O registro da notarização dele é conferido pelo `macos.sh` na hora do envio.
+#
+# **A pasta lida** (quarta validação do Snake do candidato mínimo): sem
+# argumento, entrega/ — a conferência de antes de qualquer efeito, quando a
+# cópia aprovada ainda não existe. Com um argumento, a pasta dada: a conferência
+# que aprova o envio lê a cópia aprovada (`$APROVADOS`), a mesma que o
+# manifesto lê e que sobe, e não entrega/. As mensagens nomeiam entrega/, que é
+# onde quem publica corrige.
 conferir_mac_oficial_em_entrega() {
+    cmo_pasta="${1:-$RAIZ/entrega}"
     . "$RAIZ/empacotar/assinatura-do-mac.sh"
     # Todo arquivo do Mac que subiria tem de ser um dos quatro que esta
     # conferência prova (revisão 4 do Snake): outro — um ZIP do app, por
     # exemplo — subiria ao lado do DMG oficial sem conferência nenhuma.
-    if ! cmo_todos=$(pacotes_do_mac_em_entrega); then
+    if ! cmo_todos=$(pacotes_do_mac_em_entrega "$cmo_pasta"); then
         morrer "não consegui listar entrega/ atrás de pacotes do Mac." "Nada foi ao GitHub."
     fi
     cmo_alheios=$(printf '%s\n' "$cmo_todos" | while IFS= read -r cmo_um; do
@@ -2540,8 +2550,8 @@ conferir_mac_oficial_em_entrega() {
             # O `(` de abertura: sem ele o bash 3.2 do macOS lê o `)` do
             # padrão como o fim do `$(…)`.
             # Só os nomes conhecidos (`anexos_conhecidos`), e o ZIP do app não.
-            (*.app.zip) printf '  %s\n' "${cmo_um#"$RAIZ/"}" ;;
-            (*) e_anexo_conhecido "$(basename "$cmo_um")" || printf '  %s\n' "${cmo_um#"$RAIZ/"}" ;;
+            (*.app.zip) printf '  entrega/%s\n' "${cmo_um##*/}" ;;
+            (*) e_anexo_conhecido "$(basename "$cmo_um")" || printf '  entrega/%s\n' "${cmo_um##*/}" ;;
         esac
     done)
     if [ -n "$cmo_alheios" ]; then
@@ -2559,7 +2569,7 @@ conferir_mac_oficial_em_entrega() {
         morrer "não consegui ler a chave pública dos clientes em $CONFIG_TAURI (plugins.updater.pubkey)." \
             "Nada foi ao GitHub."
     fi
-    if ! cmo_tars=$(find "$RAIZ/entrega" -maxdepth 1 -type f -name "SEELE_${VERSAO}_*.app.tar.gz"); then
+    if ! cmo_tars=$(find "$cmo_pasta" -maxdepth 1 -type f -name "SEELE_${VERSAO}_*.app.tar.gz"); then
         morrer "não consegui listar entrega/ atrás do tar do atualizador do macOS." "Nada foi ao GitHub."
     fi
     cmo_quantos=$(printf '%s' "$cmo_tars" | grep -c . || true)
@@ -2575,18 +2585,22 @@ conferir_mac_oficial_em_entrega() {
         morrer "o .sig do macOS não confere com a chave pública dos clientes (plugins.updater.pubkey)." \
             "Todo Mac que atualizasse recusaria o pacote. Nada foi ao GitHub."
     fi
-    if ! cmo_dmgs=$(find "$RAIZ/entrega" -maxdepth 1 -type f -name "SEELE_${VERSAO}_*.dmg"); then
+    if ! cmo_dmgs=$(find "$cmo_pasta" -maxdepth 1 -type f -name "SEELE_${VERSAO}_*.dmg"); then
         morrer "não consegui listar entrega/ atrás do DMG do macOS." "Nada foi ao GitHub."
     fi
     if [ "$(printf '%s' "$cmo_dmgs" | grep -c . || true)" -ne 1 ]; then
         morrer "o macOS oficial pede exatamente um DMG de $VERSAO em entrega/." "Nada foi ao GitHub."
     fi
-    passo "macOS oficial: conferindo o app do tar e o DMG (assinatura, tíquete, Gatekeeper)"
+    if [ "$cmo_pasta" = "$RAIZ/entrega" ]; then
+        passo "macOS oficial: conferindo o app do tar e o DMG (assinatura, tíquete, Gatekeeper)"
+    else
+        passo "macOS oficial: conferindo, na cópia aprovada que sobe, o app do tar e o DMG (assinatura, tíquete, Gatekeeper)"
+    fi
     if ! conferir_entrega_final_do_mac "$cmo_tars" "$cmo_dmgs" "${IDENTIDADE_OFICIAL_SHA1:--}"; then
         morrer "o tar ou o DMG do macOS em entrega/ não passou na conferência oficial." \
             "Nada foi ao GitHub."
     fi
-    cmo_cli="$RAIZ/entrega/seele-cli-$VERSAO-macos.tar.gz"
+    cmo_cli="$cmo_pasta/seele-cli-$VERSAO-macos.tar.gz"
     if [ ! -f "$cmo_cli" ]; then
         morrer "o macOS oficial pede a CLI avulsa em entrega/, e não há $(basename "$cmo_cli")." \
             "Nada foi ao GitHub."
@@ -3776,9 +3790,13 @@ fi
 # conferências; isto é a mesma regra aqui, onde o pacote vai subir), e o
 # `oficial` passa pela conferência oficial inteira, compilado agora ou
 # reaproveitado.
+#
+# **Na cópia aprovada** (quarta validação do Snake do candidato mínimo): tudo o
+# que esta conferência lê — o tar, o `.sig`, o DMG, a CLI — vem de
+# `$APROVADOS`, a mesma cópia que o manifesto lê e que sobe, nos dois modos.
 conferir_par_do_atualizador_do_mac() {
     . "$RAIZ/empacotar/assinatura-do-mac.sh"
-    if ! cpa_mac=$(pacotes_do_mac_em_entrega); then
+    if ! cpa_mac=$(pacotes_do_mac_em_entrega "$APROVADOS"); then
         morrer "não consegui listar entrega/ atrás de pacotes do Mac." "Nada foi ao GitHub."
     fi
     [ -n "$cpa_mac" ] || return 0
@@ -3793,11 +3811,11 @@ conferir_par_do_atualizador_do_mac() {
     # Snake); quem morre abaixo não chega lá.
     MAC_CONFERIDO=sim
     if [ "$cpa_modo" = oficial ]; then
-        conferir_mac_oficial_em_entrega
+        conferir_mac_oficial_em_entrega "$APROVADOS"
         return 0
     fi
     cpa_publica=$(chave_publica_do_atualizador "$RAIZ/$CONFIG_TAURI")
-    if ! cpa_tars=$(find "$RAIZ/entrega" -maxdepth 1 -type f -name "SEELE_${VERSAO}_*.app.tar.gz"); then
+    if ! cpa_tars=$(find "$APROVADOS" -maxdepth 1 -type f -name "SEELE_${VERSAO}_*.app.tar.gz"); then
         morrer "não consegui listar entrega/ atrás do tar do atualizador do macOS." "Nada foi ao GitHub."
     fi
     cpa_quantos=$(printf '%s' "$cpa_tars" | grep -c . || true)
@@ -3846,10 +3864,12 @@ INVENTARIO_APROVADO=$(inventario_de_entrega)
 # é fixado, cada arquivo é copiado para uma pasta privada do publicador
 # (`$TEMPORARIO/aprovados`, fora de entrega/, apagada pela faxina no sucesso e
 # na falha), e a soma de cada cópia é fixada em `$TEMPORARIO/somas-aprovadas`.
-# Depois da conferência do Mac, os bytes de entrega/ têm de ser os da cópia
-# (é a prova de que a conferência leu o que foi copiado). Daí em diante o
-# manifesto lê a cópia, o `SHA256SUMS` sai das somas fixadas, e o envio sobe a
-# cópia, conferida contra a soma fixada antes de cada arquivo.
+# A conferência do Mac (quarta validação do Snake) lê esta cópia, e não
+# entrega/; o manifesto também; o `SHA256SUMS` sai das somas fixadas, e o envio
+# sobe a cópia, com os bytes conferidos contra a soma fixada no mesmo instante
+# em que são entregues ao `curl` (`ENVIO_CONFERIDO`). Depois da conferência, os
+# bytes de entrega/ continuam tendo de ser os aprovados: não é mais a prova do
+# que foi conferido, é o que mantém entrega/ igual ao que sobe.
 APROVADOS="$TEMPORARIO/aprovados"
 SOMAS_APROVADAS="$TEMPORARIO/somas-aprovadas"
 SOMAS_DO_ENVIO="$TEMPORARIO/somas-do-envio"
@@ -3872,16 +3892,17 @@ aprovar_conteudo() {
 }
 aprovar_conteudo
 
-# Os aprovados cujos bytes em entrega/ não são os fixados, ou que não se
-# deixam ler, um por linha.
-bytes_divergentes_em_entrega() {
+# Os aprovados cujos bytes na pasta `$1` não são os fixados, ou que não se
+# deixam ler, um por linha, com o rótulo `$2` na frente.
+bytes_divergentes_em() {
     # shellcheck disable=SC2086 # um nome por palavra, de propósito
-    bde_agora=$(cd "$RAIZ/entrega" 2>/dev/null && $(somador) $INVENTARIO_APROVADO 2>/dev/null)
-    printf '%s\n' "$bde_agora" | awk -v fixas="$SOMAS_APROVADAS" '
+    bde_agora=$(cd "$1" 2>/dev/null && $(somador) $INVENTARIO_APROVADO 2>/dev/null)
+    printf '%s\n' "$bde_agora" | awk -v fixas="$SOMAS_APROVADAS" -v rotulo="$2" '
         BEGIN { while ((getline linha < fixas) > 0) { split(linha, c, " "); fixa[c[2]] = c[1] } }
         NF >= 2 { agora[$2] = $1 }
-        END { for (nome in fixa) if (agora[nome] != fixa[nome]) print "  entrega/" nome }' | LC_ALL=C sort
+        END { for (nome in fixa) if (agora[nome] != fixa[nome]) print "  " rotulo nome }' | LC_ALL=C sort
 }
+bytes_divergentes_em_entrega() { bytes_divergentes_em "$RAIZ/entrega" entrega/; }
 
 # A soma esperada de um arquivo do envio (`$SOMAS_DO_ENVIO`, montado em cada
 # casa), e se a cópia privada dele é arquivo regular, legível, com essa soma.
@@ -3924,6 +3945,15 @@ for adm_mac in $INVENTARIO_APROVADO; do
     fi
 done
 
+# A cópia que a conferência do Mac leu continua com os bytes fixados (quarta
+# validação do Snake): é ela que o manifesto lê e que sobe.
+adm_copia=$(bytes_divergentes_em "$APROVADOS" "")
+if [ -n "$adm_copia" ]; then
+    morrer "a cópia aprovada do publicador (fora de entrega/) mudou durante as conferências:" \
+        "$adm_copia" \
+        "Ela é o que foi conferido e o que subiria. Nada foi ao GitHub."
+fi
+
 # A pasta continua sendo o inventário aprovado depois da conferência do Mac,
 # nos nomes e nos bytes.
 adm_bytes=$(bytes_divergentes_em_entrega)
@@ -3945,6 +3975,41 @@ envio_do_release() {
     [ ! -f "$APROVADOS/latest.json" ] || printf '%s\n' latest.json
     [ "${1:-}" != com-somas ] || printf '%s\n' SHA256SUMS
 }
+
+# **O envio de um arquivo, com os bytes conferidos no mesmo instante** (quarta
+# validação do Snake). Antes, a soma era calculada numa abertura da cópia e o
+# `curl` a reabria depois. Agora este ajudante abre o arquivo uma vez (sem
+# seguir link, e só arquivo regular), lê os bytes para a memória, confere a
+# soma deles com a fixada e, só se bater, chama o `curl` com os mesmos
+# argumentos e entrega a ele **esses bytes** por um tubo
+# (`--data-binary @/dev/fd/N`). O `curl` não abre o arquivo. Se não bater, o
+# `curl` não roda, e a última linha é `nao-conferido` no lugar do código HTTP.
+#   python3 -c "$ENVIO_CONFERIDO" <arquivo> <soma esperada> curl <argumentos…>
+# A entrada (a configuração com o token) passa direto ao `curl`.
+ENVIO_CONFERIDO='import hashlib, os, stat, subprocess, sys
+caminho, esperada, comando = sys.argv[1], sys.argv[2], sys.argv[3:]
+try:
+    descritor = os.open(caminho, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(descritor, "rb") as arquivo:
+        if not stat.S_ISREG(os.fstat(arquivo.fileno()).st_mode):
+            raise OSError("não é arquivo regular")
+        corpo = arquivo.read()
+except OSError as erro:
+    sys.stdout.buffer.write(("não consegui ler %s: %s\nnao-conferido\n" % (os.path.basename(caminho), erro)).encode("utf-8"))
+    sys.exit(1)
+if not esperada or hashlib.sha256(corpo).hexdigest() != esperada:
+    sys.stdout.buffer.write(("os bytes lidos de %s não têm a soma aprovada\nnao-conferido\n" % os.path.basename(caminho)).encode("utf-8"))
+    sys.exit(1)
+leitura, escrita = os.pipe()
+filho = subprocess.Popen([comando[0], "--data-binary", "@/dev/fd/%d" % leitura] + comando[1:], pass_fds=(leitura,))
+os.close(leitura)
+try:
+    with os.fdopen(escrita, "wb") as tubo:
+        tubo.write(corpo)
+except BrokenPipeError:
+    pass
+sys.exit(filho.wait())'
+
 
 # **Na hora do envio, a pasta é o conjunto do envio, nem mais nem menos.** Um
 # arquivo a mais (criado depois da última conferência, inclusive pelo
@@ -4150,15 +4215,27 @@ print(json.load(open(sys.argv[1], encoding="utf-8")).get("html_url", ""))' "$COR
                 ;;
         esac
 
+        envio_soma=$(awk -v nome="$nome_do_envio" '$2 == nome { print $1 }' "$SOMAS_DO_ENVIO")
         passo "subindo $nome"
-        envio_bruto=$(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" | curl --config - \
+        # Os bytes vão ao `curl` pelo `ENVIO_CONFERIDO`, conferidos contra a
+        # soma fixada na mesma leitura que os entrega (o `--data-binary`).
+        envio_bruto=$(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" |
+            python3 -c "$ENVIO_CONFERIDO" "$arquivo" "$envio_soma" curl --config - \
             -sS -X POST \
             -H 'Accept: application/vnd.github+json' \
             -H 'Content-Type: application/octet-stream' \
-            --data-binary "@$arquivo" \
             -w '\n%{http_code}' \
             "$ENVIO/repos/$pub_repo/releases/$NOVO_ID/assets?name=$nome" 2>&1)
         envio_codigo=$(printf '%s\n' "$envio_bruto" | tail -n 1)
+        if [ "$envio_codigo" = nao-conferido ]; then
+            morrer "o aprovado «${nome_do_envio}» não tinha, na leitura para o envio, os bytes aprovados," \
+                "e não subiu a $pub_repo: $(printf '%s\n' "$envio_bruto" | sed '$d' | head -c 300)" \
+                "O rascunho ficou pela metade em:" \
+                "  $NOVA_URL" \
+                "$(rascunhos_ate_agora "$RASCUNHOS")" \
+                "" \
+                "Apague o que ficou pela metade e rode de novo, de uma entrega/ exclusiva desta rodada."
+        fi
         if [ "$envio_codigo" != "201" ]; then
             morrer "o envio de «${nome}» para $pub_repo falhou (HTTP $envio_codigo)." \
                 "$(printf '%s\n' "$envio_bruto" | sed '$d' | head -c 500)" \

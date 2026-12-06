@@ -407,10 +407,18 @@ se aparecer depois. O inventário aprovado só tem arquivos regulares.
 **Os bytes enviados são os aprovados** (terceira validação do Snake). No
 momento em que o inventário é fixado, o publicador copia cada arquivo para uma
 pasta privada dele (`$TEMPORARIO/aprovados`, fora de `entrega/`, apagada no
-sucesso e na falha) e fixa a soma de cada cópia. Depois da conferência do Mac,
-os bytes de `entrega/` têm de ser os da cópia. Daí em diante o manifesto lê a
-cópia e escreve nela o `latest.json`, o `SHA256SUMS` sai das somas fixadas, e
-o envio sobe a cópia, conferida contra a soma fixada logo antes de cada
+sucesso, na falha e no Ctrl-C) e fixa a soma de cada cópia. **A conferência do
+Mac que aprova o envio lê essa cópia, e não `entrega/`** (quarta validação):
+no `oficial`, o tar, o `.sig`, o DMG e a CLI que passam pela assinatura, pelo
+tíquete, pelo Gatekeeper e pelo par do atualizador são os da cópia; no `local`,
+o `.sig` é conferido com o tar da cópia. A conferência de antes de qualquer
+efeito, num Mac oficial reaproveitado, ainda lê `entrega/`, porque a cópia não
+existe nessa hora; ela não aprova o envio, que depende da segunda. Depois da
+conferência, os bytes da cópia têm de continuar os fixados, e os de `entrega/`
+também. Daí em diante o manifesto lê a cópia e escreve nela o `latest.json`, e
+o `SHA256SUMS` sai das somas fixadas. No envio, cada arquivo da cópia é lido
+uma vez para a memória, a soma desses bytes é conferida com a fixada e, só se
+bater, **esses bytes** vão ao `curl` por um tubo: o `curl` não reabre o
 arquivo. Os bytes de `entrega/` são conferidos de novo antes de cada casa; uma
 troca ali depois disso não chega ao release, porque o que sobe é a cópia.
 
