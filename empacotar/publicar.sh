@@ -3854,7 +3854,7 @@ conferir_par_do_atualizador_do_mac
 # desconhecidos já pararam logo antes dela.)
 for adm_mac in $INVENTARIO_APROVADO; do
     if e_artefato_do_mac "$adm_mac" && [ "${MAC_CONFERIDO:-nao}" != sim ]; then
-        morrer "«$adm_mac» é do Mac e não passou pela escolha nem pela conferência do Mac." \
+        morrer "«${adm_mac}» é do Mac e não passou pela escolha nem pela conferência do Mac." \
             "Nada foi ao GitHub."
     fi
 done
