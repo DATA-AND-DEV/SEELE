@@ -3804,6 +3804,56 @@ for adm_mac in "$RAIZ"/entrega/*; do
     fi
 done
 
+# **O inventário aprovado** (segunda validação do Snake do candidato mínimo).
+# Daqui em diante as somas e o envio usam esta lista, e não o que estiver na
+# pasta: antes eles reliam entrega/, e um arquivo criado depois da última
+# conferência (por outro processo, ou por quem escreve ali no intervalo)
+# entrava no SHA256SUMS e subia. A lista é o que passou pelas conferências
+# acima, um nome por linha; o `latest.json` e o `SHA256SUMS`, que o envio
+# gera de propósito, entram em cada casa (`envio_do_release`).
+INVENTARIO_APROVADO=$(for ia_um in "$RAIZ"/entrega/*; do
+    [ -f "$ia_um" ] || continue
+    case "$(basename "$ia_um")" in
+        # O `(` de abertura: sem ele o bash 3.2 do macOS lê o `)` do padrão
+        # como o fim do `$(…)`.
+        (latest.json | SHA256SUMS) continue ;;
+    esac
+    basename "$ia_um"
+done)
+
+# O conjunto do envio de uma casa: o inventário aprovado e o que o próprio
+# envio gerou (o `latest.json` do manifesto, quando saiu, e o `SHA256SUMS`
+# quando o segundo argumento é `com-somas`). Um nome por linha.
+envio_do_release() {
+    printf '%s\n' "$INVENTARIO_APROVADO"
+    [ ! -f "$RAIZ/entrega/latest.json" ] || printf '%s\n' latest.json
+    [ "${1:-}" != com-somas ] || printf '%s\n' SHA256SUMS
+}
+
+# **Na hora do envio, a pasta é o conjunto do envio, nem mais nem menos.** Um
+# arquivo a mais (criado depois da última conferência, inclusive pelo
+# manifesto, que lê a pasta inteira) ou um aprovado que sumiu interrompe antes
+# de esta casa falar com o GitHub.
+conferir_entrega_igual_ao_envio() {
+    ceie_envio=$(envio_do_release com-somas)
+    ceie_sobras=$(for ceie_um in "$RAIZ"/entrega/*; do
+        [ -f "$ceie_um" ] || continue
+        printf '%s\n' "$ceie_envio" | grep -Fxq -- "$(basename "$ceie_um")" || printf '  %s\n' "${ceie_um#"$RAIZ/"}"
+    done)
+    ceie_faltas=$(printf '%s\n' "$ceie_envio" | while IFS= read -r ceie_nome; do
+        [ -n "$ceie_nome" ] || continue
+        [ -f "$RAIZ/entrega/$ceie_nome" ] || printf '  entrega/%s\n' "$ceie_nome"
+    done)
+    [ -n "$ceie_sobras$ceie_faltas" ] || return 0
+    morrer "entrega/ mudou depois da última conferência, e o envio usa só o inventário aprovado." \
+        "${ceie_sobras:+Apareceu (não passou pelas conferências):}" \
+        "$ceie_sobras" \
+        "${ceie_faltas:+Sumiu (estava aprovado):}" \
+        "$ceie_faltas" \
+        "Publique a partir de uma entrega/ exclusiva desta rodada, sem outra escrita. Nada foi a $1." \
+        "$(rascunhos_ate_agora "$RASCUNHOS")"
+}
+
 RASCUNHOS=""
 for pub_repo in $REPOS; do
     printf '\n'
@@ -3845,9 +3895,13 @@ for pub_repo in $REPOS; do
 
     passo "somando os arquivos"
     rm -f "$RAIZ/entrega/SHA256SUMS"
-    if ! (cd "$RAIZ/entrega" && $(somador) * > SHA256SUMS); then
+    # Os nomes do inventário aprovado (`envio_do_release`), e não o `*` da
+    # pasta. Eles são todos de `anexos_conhecidos`: sem espaço nem glob.
+    # shellcheck disable=SC2046 # um nome por palavra, de propósito
+    if ! (cd "$RAIZ/entrega" && $(somador) $(envio_do_release) > SHA256SUMS); then
         morrer "não consegui somar os arquivos de entrega/."
     fi
+    conferir_entrega_igual_ao_envio "$pub_repo"
 
     # O rascunho anterior desta tag sai antes, para não acumular duplicata. Só o
     # rascunho: o publicado já foi barrado lá atrás, nas conferências.
@@ -3912,7 +3966,10 @@ print(json.load(open(sys.argv[1], encoding="utf-8"))["id"])' "$CORPO_API")
     NOVA_URL=$(python3 -c 'import json, sys
 print(json.load(open(sys.argv[1], encoding="utf-8")).get("html_url", ""))' "$CORPO_API")
 
-    for arquivo in "$RAIZ"/entrega/*; do
+    # A fonte dos nomes é o conjunto do envio, conferido logo depois das
+    # somas, e não a pasta.
+    for nome_do_envio in $(envio_do_release com-somas); do
+        arquivo="$RAIZ/entrega/$nome_do_envio"
         [ -f "$arquivo" ] || continue
         nome=$(basename "$arquivo")
         # Nome que precise de escape na URL é nome que eu não sei subir sem

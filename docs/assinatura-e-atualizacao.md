@@ -389,6 +389,15 @@ Windows, um build) para antes do GitHub. O nome é comparado exatamente: um
 (`e_artefato_do_mac`) não distingue maiúsculas, e serve para dizer, na recusa,
 que o arquivo parece do Mac.
 
+**O envio usa o inventário aprovado, e não a pasta** (segunda validação do
+Snake). Depois da última conferência, a lista do que está em `entrega/` fica
+fixa (`INVENTARIO_APROVADO`). O `SHA256SUMS` e o laço de envio usam essa
+lista, mais o `latest.json` e o próprio `SHA256SUMS`, que o envio gera. Se
+`entrega/` tiver um arquivo a mais na hora do envio (criado depois das
+conferências, por outro processo ou pelo manifesto), ou se um aprovado tiver
+sumido, a publicação para antes de aquela casa falar com o GitHub. Publique a
+partir de uma `entrega/` plana, exclusiva da rodada e sem links.
+
 No `oficial`, todo `.sig` do atualizador do Mac em `entrega/` tem de casar com
 um tar presente: um `.sig` de outra arquitetura, sem o tar dele, para a
 conferência oficial. (O tar é um só, e o `.sig` dele confere com a pública

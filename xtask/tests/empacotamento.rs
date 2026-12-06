@@ -835,6 +835,11 @@ pathlib.Path(entrega, "latest.json").write_text(
     '{"url": "https://github.com/' + repo + '/releases/download/' + tag + '/SEELE.dmg"}',
     encoding="utf-8",
 )
+# `FALSO_MANIFESTO_EXTRA`: um arquivo a mais que o manifesto deixa em entrega/,
+# depois das conferências (a reprodução da segunda validação do Snake).
+extra = os.environ.get("FALSO_MANIFESTO_EXTRA")
+if extra:
+    pathlib.Path(entrega, extra).write_text("escrito pelo manifesto\n", encoding="utf-8")
 "#,
             true,
         );
@@ -1172,6 +1177,22 @@ case "$comando" in
         exit "${FALSO_WINDOWS:-0}"
         ;;
     *Compress-Archive*)
+        # `FALSO_WINDOWS_TARDIO`: uma transferência que ainda escreve em
+        # entrega/ depois das conferências. O processo de fundo espera o sinal
+        # do dublê do `curl` (a busca do latest.json, já no envio) e só então
+        # escreve o arquivo.
+        if [ -n "${FALSO_WINDOWS_TARDIO:-}" ]; then
+            base_tardia=$(dirname "$0")/..
+            (
+                espera=0
+                while [ ! -f "$base_tardia/windows-tardio.sinal" ] && [ "$espera" -lt 600 ]; do
+                    sleep 0.1
+                    espera=$((espera + 1))
+                done
+                echo tardio > "$base_tardia/repo/entrega/$FALSO_WINDOWS_TARDIO"
+                : > "$base_tardia/windows-tardio.feito"
+            ) < /dev/null > /dev/null 2>&1 &
+        fi
         python3 -c 'import base64, io, sys, zipfile
 memoria = io.BytesIO()
 with zipfile.ZipFile(memoria, "w") as pacote:
@@ -1234,6 +1255,26 @@ for argumento in "$@"; do
     anterior="$argumento"
 done
 printf 'curl %s\n' "$url" >> "$SEELE_TESTE_DIARIO"
+
+# Uma escrita em entrega/ no intervalo entre a última conferência e o envio
+# (a busca do latest.json publicado é o primeiro passo desse intervalo).
+# `FALSO_ESCRITA_TARDIA` é outro processo escrevendo ali agora;
+# `FALSO_WINDOWS_TARDIO` libera a transferência atrasada do Windows (ver o
+# dublê do `ssh`) e espera que ela termine.
+case "$url" in
+    */releases/latest/download/latest.json)
+        base_tardia=$(dirname "$0")/..
+        [ -z "${FALSO_ESCRITA_TARDIA:-}" ] || echo tardio > "$base_tardia/repo/entrega/$FALSO_ESCRITA_TARDIA"
+        if [ -n "${FALSO_WINDOWS_TARDIO:-}" ]; then
+            : > "$base_tardia/windows-tardio.sinal"
+            espera=0
+            while [ ! -f "$base_tardia/windows-tardio.feito" ] && [ "$espera" -lt 100 ]; do
+                sleep 0.1
+                espera=$((espera + 1))
+            done
+        fi
+        ;;
+esac
 
 # O domínio novo (o preflight de ativação e o sinal do ponto). Cada nome
 # responde o que ele é, e o `FALSO_ATIVACAO`/`FALSO_SINAL` trocam por outra
@@ -8207,4 +8248,53 @@ fn com_o_mac_oficial_pedido_o_que_ja_esta_em_entrega_e_decidido_antes_de_qualque
     let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
     assert!(!saida.texto.contains("o build não substitui"), "{}", saida.texto);
     assert!(!saida.nada_foi_empacotado(), "o build desta arquitetura não rodou:\n{}", saida.texto);
+}
+
+// ---------------------------------------------------------------------------
+// Segunda validação do Snake do candidato mínimo: o que é conferido e o que é
+// enviado são o mesmo conjunto. As somas e o envio consomem o inventário
+// aprovado; em entrega/ só vale arquivo regular.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn um_arquivo_criado_depois_da_conferencia_nao_vai_ao_github() {
+    // A simulação do Snake: o dublê do manifesto deixou, além do latest.json,
+    // um arquivo com a versão. Ele entrava nas somas, subia, e a publicação
+    // saía com 0. Aqui também pela transferência do Windows que ainda escreve
+    // e por outro processo escrevendo no intervalo, com um nome desconhecido
+    // e com o nome canônico de um DMG que não estava na entrega aprovada.
+    for produtor in ["FALSO_MANIFESTO_EXTRA", "FALSO_WINDOWS_TARDIO", "FALSO_ESCRITA_TARDIA"] {
+        for nome in ["notas-1.2.3.txt", "SEELE_1.2.3_aarch64.dmg"] {
+            let Some(bancada) = Bancada::nova() else {
+                return;
+            };
+            let saida = bancada.rodar(
+                &["1.2.3", "--sem-bateria", "--pular", "macos"],
+                &[("SEELE_MAC_ASSINATURA", ""), (produtor, nome)],
+            );
+            let caso = format!("{nome} por {produtor}");
+            assert_ne!(saida.estado, 0, "{caso}: seguiu:\n{}", saida.texto);
+            assert!(
+                saida.texto.contains("mudou depois da última conferência") && saida.texto.contains(nome),
+                "{caso}: a recusa não nomeia o arquivo:\n{}",
+                saida.texto
+            );
+            assert!(bancada.repo.join("entrega").join(nome).exists(), "{caso}: o arquivo não foi escrito");
+            assert!(saida.corpos.is_empty() && anexos_que_subiram(&saida).is_empty(), "{caso}: foi ao GitHub:\n{}", saida.diario);
+            let somas = std::fs::read_to_string(bancada.repo.join("entrega/SHA256SUMS")).unwrap_or_default();
+            assert!(!somas.contains(nome), "{caso}: entrou nas somas:\n{somas}");
+        }
+    }
+}
+
+#[test]
+fn as_somas_e_o_envio_usam_o_inventario_aprovado_e_nao_a_pasta() {
+    // Guarda de texto: a fonte dos nomes das somas e do laço de envio é o
+    // conjunto do envio, e não o `*` da pasta.
+    let publicar = std::fs::read_to_string(publicar()).expect("legível");
+    let envio = publicar.split("passo \"somando os arquivos\"").nth(1).expect("as somas");
+    let somas = envio.split("conferir_entrega_igual_ao_envio").next().expect("o trecho das somas");
+    assert!(somas.contains("$(envio_do_release)") && !somas.contains("$(somador) *"), "{somas}");
+    assert!(envio.contains("for nome_do_envio in $(envio_do_release com-somas)"), "o laço de envio relê a pasta");
+    assert!(!envio.contains("for arquivo in \"$RAIZ\"/entrega/*"), "o laço de envio relê a pasta");
 }
