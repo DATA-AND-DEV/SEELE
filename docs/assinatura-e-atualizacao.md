@@ -413,6 +413,10 @@ o envio sobe a cópia, conferida contra a soma fixada logo antes de cada
 arquivo. Os bytes de `entrega/` são conferidos de novo antes de cada casa; uma
 troca ali depois disso não chega ao release, porque o que sobe é a cópia.
 
+O sucesso de cada casa exige o conjunto inteiro: ao fim do envio, o que subiu
+tem de ser o inventário aprovado mais o `latest.json` e o `SHA256SUMS`; senão a
+publicação sai com erro, nomeando o que faltou.
+
 O tar universal que o workflow do CI produz
 (`SEELE_<versão>_universal.app.tar.gz` e o `.sig`) **não** está na lista: o
 `publicar.sh` é o caminho sem o GitHub Actions, e levar a saída do CI a uma

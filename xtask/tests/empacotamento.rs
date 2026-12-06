@@ -8713,3 +8713,74 @@ fn um_pacote_trocado_com_o_mesmo_nome_nao_sobe_com_os_bytes_novos() {
     assert!(recebidos(&bancada, "casa/velha").is_empty(), "entre as casas: a segunda recebeu anexos");
     assert!(!sobrou_a_copia(&bancada), "entre as casas: a cópia sobrou");
 }
+
+#[test]
+fn um_aprovado_ausente_ilegivel_ou_link_nao_termina_com_sucesso() {
+    // A simulação do Snake: um aprovado indisponível depois das somas ficava
+    // listado no SHA256SUMS, faltava no upload, e o processo saía com 0.
+    for como in ["remove", "ilegivel", "link"] {
+        // Em entrega/, antes das somas e entre as casas: interrompe antes do
+        // GitHub daquela casa, nomeando o arquivo.
+        for (momento, casas) in [("antes-das-somas", "casa/nova"), ("entre-casas", "casa/nova casa/velha")] {
+            let Some(bancada) = Bancada::nova() else {
+                return;
+            };
+            let Some(saida) = publicacao_completa(
+                &bancada,
+                "local",
+                casas,
+                &[("FALSO_TROCA_EM", momento), ("FALSO_TROCA_ALVO", ALVO_DA_TROCA), ("FALSO_TROCA_COMO", como)],
+            ) else {
+                return;
+            };
+            let caso = format!("{como} em entrega/, {momento}");
+            assert_ne!(saida.estado, 0, "{caso}: seguiu:\n{}", saida.texto);
+            assert!(saida.texto.contains(ALVO_DA_TROCA) && saida.texto.contains("mudou depois da última conferência"), "{caso}:\n{}", saida.texto);
+            let ultima = casas.split(' ').last().expect("uma casa");
+            assert!(recebidos(&bancada, ultima).is_empty(), "{caso}: {ultima} recebeu anexos");
+            assert!(!sobrou_a_copia(&bancada), "{caso}: a cópia sobrou");
+        }
+        // Na cópia privada, depois das somas: interrompe no envio, nomeando o
+        // arquivo, e a casa não fica com sucesso.
+        let Some(bancada) = Bancada::nova() else {
+            return;
+        };
+        let Some(saida) = publicacao_completa(
+            &bancada,
+            "local",
+            "casa/nova",
+            &[
+                ("FALSO_TROCA_EM", "depois-das-somas"),
+                ("FALSO_TROCA_ALVO", ALVO_DA_TROCA),
+                ("FALSO_TROCA_COMO", como),
+                ("FALSO_TROCA_ONDE", "copia"),
+            ],
+        ) else {
+            return;
+        };
+        let caso = format!("{como} na cópia, depois das somas");
+        assert_ne!(saida.estado, 0, "{caso}: seguiu:\n{}", saida.texto);
+        assert!(saida.texto.contains(ALVO_DA_TROCA) && saida.texto.contains("não subiu a casa/nova"), "{caso}:\n{}", saida.texto);
+        assert!(!recebidos(&bancada, "casa/nova").contains_key(ALVO_DA_TROCA), "{caso}: subiu");
+        assert!(!sobrou_a_copia(&bancada), "{caso}: a cópia sobrou");
+        // O controle: em entrega/, depois das somas, a cópia aprovada sobe
+        // inteira, com os bytes aprovados.
+        let Some(bancada) = Bancada::nova() else {
+            return;
+        };
+        let Some(saida) = publicacao_completa(
+            &bancada,
+            "local",
+            "casa/nova",
+            &[("FALSO_TROCA_EM", "depois-das-somas"), ("FALSO_TROCA_ALVO", ALVO_DA_TROCA), ("FALSO_TROCA_COMO", como)],
+        ) else {
+            return;
+        };
+        let caso = format!("{como} em entrega/, depois das somas");
+        assert_eq!(saida.estado, 0, "{caso}:\n{}", saida.texto);
+        let recebido = recebidos(&bancada, "casa/nova");
+        let nomes: std::collections::BTreeSet<String> = recebido.keys().cloned().collect();
+        assert_eq!(nomes, os_14_anexos(), "{caso}: o conjunto não veio inteiro");
+        somas_batem_com_o_recebido(&recebido).expect("o SHA256SUMS");
+    }
+}

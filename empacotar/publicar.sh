@@ -4126,6 +4126,7 @@ print(json.load(open(sys.argv[1], encoding="utf-8")).get("html_url", ""))' "$COR
     # antes do envio; ausente, ilegível ou com outra soma, interrompe (terceira
     # validação do Snake: antes o laço pulava o que deixara de ser arquivo e a
     # publicação saía com 0).
+    ENVIADOS=""
     for nome_do_envio in $(envio_do_release com-somas); do
         arquivo="$APROVADOS/$nome_do_envio"
         if ! conferir_soma_do_envio "$nome_do_envio"; then
@@ -4167,7 +4168,21 @@ print(json.load(open(sys.argv[1], encoding="utf-8")).get("html_url", ""))' "$COR
                 "Apague o que ficou pela metade e rode de novo — os arquivos" \
                 "continuam em entrega/."
         fi
+        ENVIADOS="$ENVIADOS$nome_do_envio
+"
     done
+    # O sucesso desta casa exige o conjunto inteiro: o aprovado, o latest.json
+    # e o SHA256SUMS.
+    if [ "$ENVIADOS" != "$(envio_do_release com-somas)
+" ]; then
+        morrer "o que subiu a $pub_repo não é o conjunto aprovado." \
+            "Faltou: $(printf '%s\n' "$(envio_do_release com-somas)" | while IFS= read -r ec_nome; do
+                printf '%s\n' "$ENVIADOS" | grep -Fxq -- "$ec_nome" || printf '%s ' "$ec_nome"
+            done)" \
+            "O rascunho ficou pela metade em:" \
+            "  $NOVA_URL" \
+            "$(rascunhos_ate_agora "$RASCUNHOS")"
+    fi
 
     RASCUNHOS="$RASCUNHOS$pub_repo	$NOVA_URL
 "
