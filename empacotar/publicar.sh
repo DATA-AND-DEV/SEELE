@@ -2423,6 +2423,57 @@ exigir_escolha_do_mac() {
         "Nada foi apagado, perguntado à rede, enviado ou compilado."
 }
 
+# O alvo do Mac que o `macos.sh` compilaria nesta máquina: o mesmo `host` do
+# `rustc` que ele usa; sem o `rustc`, a arquitetura do `uname`.
+alvo_do_mac() {
+    adm_alvo=$(rustc -vV 2>/dev/null | sed -n 's/^host: //p')
+    case "$adm_alvo" in
+        *-apple-darwin) printf '%s\n' "$adm_alvo"; return 0 ;;
+    esac
+    case "$(uname -m)" in
+        arm64 | aarch64) printf '%s\n' aarch64-apple-darwin ;;
+        *) printf '%s\n' "$(uname -m)-apple-darwin" ;;
+    esac
+}
+
+# **A decisão sobre o Mac que já está em entrega/, antes de qualquer efeito,
+# também quando o Mac vai ser compilado agora** (validação do Snake do
+# candidato mínimo). No `oficial` com o Mac pedido, o build substitui
+# exatamente o DMG, o tar, o `.sig` e a CLI da arquitetura desta máquina;
+# qualquer outro arquivo do Mac já em entrega/ (o ZIP do app, os de outra
+# arquitetura, um `.sig` sem tar) a conferência oficial recusaria só depois da
+# limpeza, do SSH e do build. Ele para aqui. Com o Mac pulado, o reaproveitado
+# do `oficial` passa pela conferência inteira em `conferir_identidade_do_mac`,
+# também antes de qualquer efeito. Os arquivos que o build produzir passam
+# pela conferência de depois.
+conferir_mac_ja_em_entrega() {
+    [ "${MAC_A_PUBLICAR:-nao}" = sim ] || return 0
+    if ! cmj_todos=$(pacotes_do_mac_em_entrega); then
+        morrer "não consegui listar entrega/ atrás de pacotes do Mac desta versão." \
+            "Nada foi apagado, perguntado à rede, enviado ou compilado."
+    fi
+    [ -n "$cmj_todos" ] || return 0
+    pedido macos || return 0
+    [ "${SEELE_MAC_ASSINATURA-}" = oficial ] || return 0
+    cmj_alvo=$(alvo_do_mac)
+    cmj_arq=${cmj_alvo%%-*}
+    cmj_alheios=$(printf '%s\n' "$cmj_todos" | while IFS= read -r cmj_um; do
+        [ -n "$cmj_um" ] || continue
+        case "$(basename "$cmj_um")" in
+            # O `(` de abertura: sem ele o bash 3.2 do macOS lê o `)` do
+            # padrão como o fim do `$(…)`.
+            ("SEELE_${VERSAO}_${cmj_arq}.dmg" | "SEELE_${VERSAO}_${cmj_alvo}.app.tar.gz" | "SEELE_${VERSAO}_${cmj_alvo}.app.tar.gz.sig" | "seele-cli-$VERSAO-macos.tar.gz") ;;
+            (*) printf '  %s\n' "${cmj_um#"$RAIZ/"}" ;;
+        esac
+    done)
+    if [ -n "$cmj_alheios" ]; then
+        morrer "o macOS oficial vai ser compilado agora e substitui o DMG, o tar, o .sig e a CLI de $cmj_alvo;" \
+            "entrega/ já tem outro arquivo do Mac, que o build não substitui e a conferência oficial recusaria:" \
+            "$cmj_alheios" \
+            "Tire-o de entrega/. Nada foi apagado, perguntado à rede, enviado ou compilado."
+    fi
+}
+
 # **A conferência oficial do que está em `entrega/`**, a mesma no build e na
 # retomada: exatamente um tar do atualizador com `.sig` que confere com a
 # pública dos clientes; exatamente um DMG; o app do tar e o do DMG com
@@ -3207,6 +3258,7 @@ conferir_versao
 # sem eles, nada a seguir vale a pena.
 conferir_nomes_em_entrega
 exigir_escolha_do_mac
+conferir_mac_ja_em_entrega
 conferir_ferramentas
 conferir_condicoes_das_notas
 conferir_marcadores

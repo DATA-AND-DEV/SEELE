@@ -8156,3 +8156,55 @@ fn um_sig_do_mac_sem_o_tar_dele_para_o_oficial() {
     assert!(sem_rede_das_conferencias(&saida) && !saida.diario.contains("ssh"), "{}", saida.diario);
     assert!(saida.corpos.is_empty() && !subiu(&saida, orfao), "foi ao GitHub:\n{}", saida.diario);
 }
+
+/// A outra arquitetura do Mac, que o build desta máquina não substitui.
+fn outra_arquitetura() -> &'static str {
+    if std::env::consts::ARCH == "aarch64" { "x86_64" } else { "aarch64" }
+}
+
+#[test]
+fn com_o_mac_oficial_pedido_o_que_ja_esta_em_entrega_e_decidido_antes_de_qualquer_efeito() {
+    // A simulação do Snake: o Mac pedido, o `oficial`, e um ZIP do app já em
+    // entrega/. Ele só era recusado depois da limpeza, do SSH e do build.
+    let outra = outra_arquitetura();
+    let nomes = [
+        "SEELE_1.2.3_aarch64.app.zip".to_owned(),
+        format!("SEELE_1.2.3_{outra}.dmg"),
+        format!("SEELE_1.2.3_{outra}-apple-darwin.app.tar.gz.sig"),
+    ];
+    for nome in &nomes {
+        let Some(bancada) = Bancada::nova() else {
+            return;
+        };
+        if !com_chaveiro_do_mac(&bancada, Some(DEVELOPER_ID_DE_MENTIRA), TIME_DE_MENTIRA) {
+            return;
+        }
+        com_resto(&bancada);
+        escrever(&bancada.repo.join("entrega").join(nome), "de uma rodada anterior\n", false);
+        let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
+        assert_ne!(saida.estado, 0, "{nome}: seguiu:\n{}", saida.texto);
+        assert!(
+            saida.texto.contains("o build não substitui") && saida.texto.contains(nome.as_str()),
+            "{nome}: a recusa não veio da decisão do começo:\n{}",
+            saida.texto
+        );
+        assert!(bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists(), "{nome}: a limpeza rodou:\n{}", saida.texto);
+        assert!(sem_rede_das_conferencias(&saida), "{nome}: falou com a rede:\n{}", saida.diario);
+        assert!(!saida.diario.contains("ssh") && !saida.diario.contains("notarytool"), "{nome}:\n{}", saida.diario);
+        assert!(saida.nada_foi_empacotado(), "{nome}: compilou");
+        assert!(saida.corpos.is_empty(), "{nome}: foi ao GitHub");
+    }
+    // O controle: o DMG desta arquitetura, que o build substitui, não para
+    // aqui (a recusa, se houver, é a da conferência depois do build).
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    if !com_chaveiro_do_mac(&bancada, Some(DEVELOPER_ID_DE_MENTIRA), TIME_DE_MENTIRA) {
+        return;
+    }
+    let desta = if outra == "x86_64" { "aarch64" } else { "x86_64" };
+    escrever(&bancada.repo.join(format!("entrega/SEELE_1.2.3_{desta}.dmg")), "de uma rodada anterior\n", false);
+    let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
+    assert!(!saida.texto.contains("o build não substitui"), "{}", saida.texto);
+    assert!(!saida.nada_foi_empacotado(), "o build desta arquitetura não rodou:\n{}", saida.texto);
+}

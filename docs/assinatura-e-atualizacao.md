@@ -394,6 +394,12 @@ um tar presente: um `.sig` de outra arquitetura, sem o tar dele, para a
 conferência oficial. (O tar é um só, e o `.sig` dele confere com a pública
 dos clientes.)
 
+No `oficial` com o Mac pedido, o que já está em `entrega/` é decidido antes de
+qualquer efeito: o build substitui o DMG, o tar, o `.sig` e a CLI da
+arquitetura desta máquina, e qualquer outro arquivo do Mac que já estava ali
+(o ZIP do app, os de outra arquitetura) para a publicação antes da rede, da
+limpeza, do SSH e do build.
+
 O `macos.sh` sozinho (o build local) não mudou: sem a variável, ele continua no
 `local` de sempre, **não oficial**, com o aviso em negrito.
 
