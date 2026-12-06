@@ -2230,20 +2230,25 @@ conferir_identidade_do_mac() {
                 "Para publicar: SEELE_MAC_ASSINATURA=oficial (ou tire a variável para o local, não oficial)."
             ;;
         oficial)
-            # Falha fechado, e antes de compilar: a identidade, o time e a
-            # credencial de notarização, e as ferramentas da conferência do
-            # par tar/.sig.
+            # Falha fechado, e antes de qualquer efeito: a identidade, o time,
+            # as ferramentas da conferência do par tar/.sig — tudo local —, e
+            # só então a credencial de notarização, que é a primeira (e só
+            # leitura) conversa com a Apple.
             if [ "$SEM_ASSINATURA" = sim ]; then
                 morrer "o macOS oficial não sai com --sem-assinatura: o tar do atualizador tem de" \
                     "ser assinado com a chave que os clientes já têm, depois do grampo."
             fi
-            if ! exigir_assinatura_oficial_do_mac; then
-                morrer "o fluxo oficial do macOS parou antes de compilar (o que falta está logo acima)." \
-                    "Nada foi compilado, assinado ou enviado."
+            if ! exigir_assinatura_oficial_local_do_mac; then
+                morrer "o fluxo oficial do macOS parou antes de qualquer efeito (o que falta está logo acima)." \
+                    "Nada foi apagado, perguntado à rede, compilado, assinado ou enviado."
             fi
             if ! command -v minisign >/dev/null 2>&1; then
                 morrer "o fluxo oficial confere o .sig do atualizador com o minisign, e ele não está no PATH." \
                     "  brew install minisign"
+            fi
+            if ! provar_credencial_de_notarizacao_do_mac; then
+                morrer "o fluxo oficial do macOS parou antes de qualquer efeito (o que falta está logo acima)." \
+                    "Nada foi apagado, compilado, assinado ou enviado."
             fi
             MAC_OFICIAL=sim
             passo "macOS OFICIAL: Developer ID «${IDENTIDADE_OFICIAL_NOME}», time ${SEELE_MAC_TIME}, notarização pelo perfil «${SEELE_MAC_PERFIL_NOTARIZACAO}»"
@@ -2877,11 +2882,17 @@ conferir_marcadores
 conferir_arvore
 conferir_validacao
 conferir_config_tauri
+# **A identidade do Mac antes de qualquer efeito.** O ponto de encontro e o
+# preflight falam com a rede, e o limpar_entrega apaga arquivos: um Mac
+# oficial sem identidade, time ou credencial tem de parar antes deles, e não
+# só antes do build. A única conversa que vem antes é a pergunta (só leitura)
+# do oficial à Apple, que é a própria conferência da credencial, depois das
+# checagens locais dele. (A ordem do resto, a chave inclusive, é a de sempre.)
+conferir_identidade_do_mac
 conferir_ponto_de_encontro
 preflight_de_ativacao
 limpar_entrega
 conferir_chave
-conferir_identidade_do_mac
 conferir_docker
 conferir_windows
 conferir_github

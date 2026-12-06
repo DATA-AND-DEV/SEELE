@@ -7206,3 +7206,76 @@ fn o_par_do_mac_e_conferido_antes_do_manifesto_e_das_somas() {
         saida.diario
     );
 }
+
+// ---------------------------------------------------------------------------
+// Falhar fechado antes de qualquer efeito (verificação do Snake, 06/12/2026):
+// a chave e a identidade do Mac vêm antes do ponto de encontro, do preflight
+// (rede) e da limpeza de entrega/ (apaga arquivos), e não só antes do build.
+// ---------------------------------------------------------------------------
+
+/// Um resto de outra versão em `entrega/`: se ele some, a limpeza rodou.
+const RESTO_DE_OUTRA_VERSAO: &str = "entrega/SEELE_0.9.9_aarch64.dmg";
+
+fn com_resto(bancada: &Bancada) {
+    escrever(&bancada.repo.join(RESTO_DE_OUTRA_VERSAO), "de outra vez\n", false);
+}
+
+/// O diário não tem nenhuma conversa com a rede das conferências: nem o
+/// sondar do ponto de encontro, nem o `curl` do preflight.
+fn sem_rede_das_conferencias(saida: &Saida) -> bool {
+    !saida.diario.contains("--example sondar") && !saida.diario.lines().any(|l| l.starts_with("curl"))
+}
+
+#[test]
+fn o_mac_oficial_sem_identidade_para_antes_da_rede_e_da_limpeza() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    if !com_chaveiro_do_mac(&bancada, None, TIME_DE_MENTIRA) {
+        return;
+    }
+    com_resto(&bancada);
+    let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
+    assert_ne!(saida.estado, 0, "o oficial sem Developer ID tem de parar:\n{}", saida.texto);
+    assert!(
+        bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists(),
+        "a limpeza de entrega/ rodou antes da identidade:\n{}",
+        saida.texto
+    );
+    assert!(
+        sem_rede_das_conferencias(&saida),
+        "o ponto de encontro ou o preflight falaram com a rede antes da identidade:\n{}",
+        saida.diario
+    );
+    assert!(!saida.diario.contains("notarytool"), "foi à Apple sem identidade:\n{}", saida.diario);
+    assert!(!saida.diario.contains("ssh"), "tocou o Windows sem identidade:\n{}", saida.diario);
+}
+
+#[test]
+fn o_mac_oficial_pergunta_a_apple_so_depois_das_checagens_locais() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    if !com_chaveiro_do_mac(&bancada, Some(DEVELOPER_ID_DE_MENTIRA), TIME_DE_MENTIRA) {
+        return;
+    }
+    com_resto(&bancada);
+    let mut ambiente = ambiente_oficial(DEVELOPER_ID_DE_MENTIRA);
+    ambiente.push(("FALSO_NOTARIZACAO", "recusa"));
+    let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente);
+    assert_ne!(saida.estado, 0, "sem credencial tem de parar:\n{}", saida.texto);
+    let identidade = saida.diario.find("security find-identity").expect("a identidade foi conferida");
+    let certificado = saida.diario.find("security find-certificate").expect("o OU foi conferido");
+    let ferramentas = saida.diario.find("xcrun --find").expect("as ferramentas foram conferidas");
+    let apple = saida.diario.find("notarytool history").expect("a credencial foi provada");
+    assert!(
+        identidade < apple && certificado < apple && ferramentas < apple,
+        "a Apple foi consultada antes das checagens locais:\n{}",
+        saida.diario
+    );
+    assert!(
+        bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists() && sem_rede_das_conferencias(&saida),
+        "depois da credencial recusada, nada mais pode ter rodado:\n{}",
+        saida.diario
+    );
+}
