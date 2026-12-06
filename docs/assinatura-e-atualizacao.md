@@ -311,6 +311,34 @@ notarizado e grampeado; tudo é conferido de novo no tar extraído e no DMG
 montado; e o `publicar.sh` confere o par tar/`.sig` com a chave pública dos
 clientes antes do `latest.json` e do `SHA256SUMS`.
 
+**Primeiro o que é local, depois a Apple, depois os efeitos.** A identidade, o
+time (no nome e no OU do certificado), o perfil nomeado, a chave do atualizador
+e o `minisign` são conferidos sem rede. Só então vem a primeira conversa com a
+Apple: `notarytool history`, que só lê o histórico e prova a credencial. No
+`publicar.sh`, as duas conferências (chave e identidade) vêm antes do ponto de
+encontro e do preflight, que falam com a rede, e antes da limpeza de `entrega/`,
+que apaga arquivos.
+
+**O Mac vai à Apple em três envios** (`notarytool submit --wait`), nesta ordem:
+
+| Envio | O que vai | Depois do aceite |
+|---|---|---|
+| 1 | o `SEELE.app`, num ZIP do `ditto` | grampo no app; o tar do atualizador sai dele |
+| 2 | o DMG, como está | grampo no DMG |
+| 3 | o `seeled` avulso da CLI (`seele-cli-<versão>-macos.tar.gz`), num ZIP | nenhum: binário solto não leva grampo, e o Gatekeeper confere o tíquete pela rede |
+
+Em cada envio, o registro do serviço (`notarytool log <id>`) **tem de baixar e
+conferir**: o `jobId` daquele envio, `status` Accepted, o SHA-256 do arquivo
+enviado (quando o registro o traz) e nenhum problema de gravidade `error`. Sem o
+registro, ou com ele discordando, o fluxo para antes do grampo. Os avisos são
+contados e mostrados. Os registros ficam em
+`target/release/bundle/assinatura-oficial/registros/`.
+
+O carimbo de tempo seguro é exigido no `oficial` em cada Mach-O, no app, no DMG
+e no `seeled` avulso, sem variável de ambiente que o dispense. Só o `ensaio` com
+identidade real deixa de pedir o carimbo, e isso vai por argumento da função de
+conferência, não por ambiente.
+
 `SEELE_MAC_ASSINATURA=ensaio` faz a mesma ordem sem falar com a Apple (ad-hoc,
 ou a Developer ID sem carimbo, se posta) e deixa tudo em `entrega-ensaio/`, que
 nenhum publicador lê. Sem a variável vale o `local` de sempre, **não oficial**.

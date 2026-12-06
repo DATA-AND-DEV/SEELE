@@ -88,8 +88,11 @@ CONFIG_DE_ORIGEM="$RAIZ/apps/seele-app/tauri.conf.json"
 case "$MODO_DO_MAC" in
     oficial)
         # Falha fechado: sem a Developer ID do time, sem a credencial de
-        # notarização ou sem a chave do atualizador, nada compila.
-        if ! exigir_assinatura_oficial_do_mac; then
+        # notarização ou sem a chave do atualizador, nada compila. Tudo o que
+        # é local primeiro (identidade, time, chave, minisign); a única
+        # pergunta à Apple antes do build (`notarytool history`, só leitura)
+        # vem por último.
+        if ! exigir_assinatura_oficial_local_do_mac; then
             echo "" >&2
             echo "O fluxo oficial do macOS parou antes de compilar. Nada foi assinado nem enviado." >&2
             exit 1
@@ -98,10 +101,17 @@ case "$MODO_DO_MAC" in
         if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || [ -z "$(chave_publica_do_atualizador "$CONFIG_DE_ORIGEM")" ]; then
             echo "o fluxo oficial exige o pacote de atualização assinado, e falta uma metade da chave:" >&2
             echo "a privada em TAURI_SIGNING_PRIVATE_KEY, ou a pública em plugins.updater.pubkey." >&2
+            echo "Nada foi perguntado à Apple, compilado, assinado ou enviado." >&2
             exit 1
         fi
         if ! command -v minisign >/dev/null 2>&1; then
             echo "o fluxo oficial confere o .sig do atualizador com o minisign, e ele não está no PATH." >&2
+            echo "Nada foi perguntado à Apple, compilado, assinado ou enviado." >&2
+            exit 1
+        fi
+        if ! provar_credencial_de_notarizacao_do_mac; then
+            echo "" >&2
+            echo "O fluxo oficial do macOS parou antes de compilar. Nada foi assinado nem enviado." >&2
             exit 1
         fi
         ;;
@@ -283,16 +293,16 @@ if [ "$MODO_DO_MAC" != local ]; then
     APP="$TRABALHO/SEELE.app"
     rm -f "$RAIZ/target/release/bundle/dmg/SEELE_${VERSAO}_${ARQUITETURA}.dmg"
 
-    echo "→ 1/6 assinando de dentro para fora"
+    echo "→ 1/7 assinando de dentro para fora"
     assinar_app_do_mac "$APP" "$IDENTIDADE_DO_MAC" "$RAIZ/apps/seele-app/Entitlements.plist" || exit 1
     conferir_assinatura_do_mac "$APP" "$IDENTIDADE_DO_MAC" || exit 1
 
-    echo "→ 2/6 notarizando e grampeando o .app"
+    echo "→ 2/7 notarizando e grampeando o .app (envio 1 de 3 à Apple)"
     notarizar_do_mac "$APP" "$TRABALHO/registros" || exit 1
     # O grampo não muda a assinatura; conferir de novo é o que prova isso.
     conferir_assinatura_do_mac "$APP" "$IDENTIDADE_DO_MAC" >/dev/null || exit 1
 
-    echo "→ 3/6 o tar do atualizador, do app grampeado"
+    echo "→ 3/7 o tar do atualizador, do app grampeado"
     TAR="$TRABALHO/SEELE_${VERSAO}_${ALVO}.app.tar.gz"
     empacotar_tar_do_atualizador_do_mac "$APP" "$TAR" || exit 1
     if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
@@ -309,26 +319,31 @@ if [ "$MODO_DO_MAC" != local ]; then
         negrito_do_mac "ENSAIO: sem TAURI_SIGNING_PRIVATE_KEY, o tar sai sem .sig."
     fi
 
-    echo "→ 4/6 o DMG do mesmo app"
+    echo "→ 4/7 o DMG do mesmo app"
     DMG="$TRABALHO/SEELE_${VERSAO}_${ARQUITETURA}.dmg"
     criar_dmg_do_mac "$APP" "$DMG" "$RAIZ/target/release/bundle/dmg/bundle_dmg.sh" \
         "$RAIZ/apps/seele-app/icons/icon.icns" || exit 1
     assinar_dmg_do_mac "$DMG" "$IDENTIDADE_DO_MAC" || exit 1
 
-    echo "→ 5/6 notarizando e grampeando o DMG"
+    echo "→ 5/7 notarizando e grampeando o DMG (envio 2 de 3 à Apple)"
     notarizar_do_mac "$DMG" "$TRABALHO/registros" || exit 1
 
-    echo "→ 6/6 conferindo de novo no tar extraído e no DMG montado"
+    echo "→ 6/7 conferindo de novo no tar extraído e no DMG montado"
     conferir_entrega_final_do_mac "$TAR" "$DMG" "$IDENTIDADE_DO_MAC" || exit 1
 
-    # O `seeled` avulso, da CLI: a mesma identidade e o mesmo runtime. Binário
+    # O `seeled` avulso, da CLI (seele-cli-<versão>-macos.tar.gz): a mesma
+    # identidade e o mesmo runtime. É o **terceiro envio** à Apple. Binário
     # solto não aceita grampo; no oficial ele vai à Apple num ZIP, e o
     # Gatekeeper confere o tíquete pela rede.
+    echo "→ 7/7 o seeled avulso da CLI: assinar e notarizar (envio 3 de 3 à Apple)"
     SEELED_AVULSO="$TRABALHO/cli/seeled"
     mkdir -p "$TRABALHO/cli"
     cp "target/$ALVO/release/seeled" "$SEELED_AVULSO"
     codesign --force --sign "$IDENTIDADE_DO_MAC" --options runtime "$(carimbo_do_mac "$IDENTIDADE_DO_MAC")" \
         --identifier "$IDENTIFICADOR_DO_APP_MAC.seeled" "$SEELED_AVULSO" || exit 1
+    if [ "$MODO_DO_MAC" = oficial ]; then
+        conferir_codigo_oficial_do_mac "$SEELED_AVULSO" "$SEELE_MAC_TIME" sim || exit 1
+    fi
     notarizar_do_mac "$SEELED_AVULSO" "$TRABALHO/registros" || exit 1
 
     if [ "$MODO_DO_MAC" = oficial ]; then DESTINO=entrega; else DESTINO=entrega-ensaio; fi

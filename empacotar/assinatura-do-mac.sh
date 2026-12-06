@@ -169,8 +169,10 @@ conferir_assinatura_do_mac() {
                 conferir_assinatura_de_ensaio_do_mac "$1"
             else
                 # O ensaio com a identidade real: a conferência do oficial,
-                # menos o carimbo (o ensaio não pede carimbo à Apple).
-                SEM_CARIMBO_DO_MAC=sim conferir_assinatura_oficial_do_mac "$1" "${SEELE_MAC_TIME:-}"
+                # menos o carimbo (o ensaio não pede carimbo à Apple). A
+                # dispensa vai por argumento, e não por variável de ambiente:
+                # uma variável herdada não pode tirar o carimbo do oficial.
+                conferir_assinatura_oficial_do_mac "$1" "${SEELE_MAC_TIME:-}" sem-carimbo
             fi
             ;;
         *) conferir_assinatura_caseira_do_mac "$1" "$2" ;;
@@ -308,10 +310,27 @@ certificado_do_mac() {
 # (por isso não se chama dentro de `$(…)`). Devolve 1, com as mensagens na
 # saída de erro, quando falta qualquer coisa.
 #
-# A credencial de notarização é provada com `notarytool history`, que só lê o
-# histórico do time: conversa com a Apple e não envia arquivo nenhum. Sem ela,
-# o fluxo pararia depois de vinte minutos de build, no primeiro envio.
+# **Primeiro o que é local, depois a Apple.** `exigir_assinatura_oficial_do_mac`
+# é as duas metades, nesta ordem:
+#
+#   exigir_assinatura_oficial_local_do_mac    as variáveis, a identidade, o time
+#                                             no nome e no OU, a validade e as
+#                                             ferramentas do Xcode — sem rede;
+#   provar_credencial_de_notarizacao_do_mac   o perfil, com `notarytool history`.
+#
+# Quem tem outras checagens locais (a chave do atualizador, a PONTA, o
+# `minisign`) chama a primeira, faz as suas e só então a segunda: a regra é
+# que nada fale com fora antes de tudo o que se confere aqui ter passado.
 exigir_assinatura_oficial_do_mac() {
+    exigir_assinatura_oficial_local_do_mac || return 1
+    provar_credencial_de_notarizacao_do_mac || return 1
+    printf '→ macOS oficial: «%s» (%s), time %s, notarização pelo perfil «%s»\n' \
+        "$IDENTIDADE_OFICIAL_NOME" "$IDENTIDADE_OFICIAL_SHA1" "$SEELE_MAC_TIME" "$SEELE_MAC_PERFIL_NOTARIZACAO"
+}
+
+# A metade local: não fala com a Apple nem com rede nenhuma. Preenche
+# `IDENTIDADE_OFICIAL_SHA1` e `IDENTIDADE_OFICIAL_NOME`.
+exigir_assinatura_oficial_local_do_mac() {
     if [ -z "${SEELE_MAC_PERFIL_NOTARIZACAO:-}" ]; then
         EO_FALTA_PERFIL=" SEELE_MAC_PERFIL_NOTARIZACAO"
     else
@@ -325,18 +344,29 @@ exigir_assinatura_oficial_do_mac() {
             return 1
         fi
     done
+}
+
+# A metade que fala com a Apple: a credencial de notarização, provada com
+# `notarytool history`, que só lê o histórico do time e não envia arquivo
+# nenhum. Sem ela, o fluxo pararia depois de vinte minutos de build, no
+# primeiro envio. É **leitura** na Apple, mas é rede: vem depois de toda
+# checagem local.
+provar_credencial_de_notarizacao_do_mac() {
+    if [ -z "${SEELE_MAC_PERFIL_NOTARIZACAO:-}" ]; then
+        printf 'falta SEELE_MAC_PERFIL_NOTARIZACAO (o perfil do notarytool store-credentials).\n' >&2
+        return 1
+    fi
     if ! eo_saida=$(xcrun notarytool history --keychain-profile "$SEELE_MAC_PERFIL_NOTARIZACAO" \
         --output-format json 2>&1 >/dev/null); then
         printf 'a credencial de notarização «%s» não funcionou (notarytool history):\n%s\n' \
             "$SEELE_MAC_PERFIL_NOTARIZACAO" "$(printf '%s' "$eo_saida" | head -c 600)" >&2
         printf '%s\n' \
             "Guarde-a uma vez neste Mac, fora do chat e fora do repositório:" \
-            "  xcrun notarytool store-credentials \"$SEELE_MAC_PERFIL_NOTARIZACAO\" --apple-id <e-mail> --team-id $SEELE_MAC_TIME" \
+            "  xcrun notarytool store-credentials \"$SEELE_MAC_PERFIL_NOTARIZACAO\" --apple-id <e-mail> --team-id ${SEELE_MAC_TIME:-<time>}" \
             "(pede a senha específica de app), ou com --key/--key-id/--issuer de uma chave do App Store Connect." >&2
         return 1
     fi
-    printf '→ macOS oficial: «%s» (%s), time %s, notarização pelo perfil «%s»\n' \
-        "$IDENTIDADE_OFICIAL_NOME" "$IDENTIDADE_OFICIAL_SHA1" "$SEELE_MAC_TIME" "$SEELE_MAC_PERFIL_NOTARIZACAO"
+    printf '→ credencial de notarização «%s»: responde (notarytool history, sem envio)\n' "$SEELE_MAC_PERFIL_NOTARIZACAO"
 }
 
 # A metade de `exigir_assinatura_oficial_do_mac` que não fala com a Apple: as
@@ -683,13 +713,15 @@ satisfaz_developer_id_do_mac() {
 
 # A conferência do `oficial`, em **cada** Mach-O e no app:
 #
-#   conferir_assinatura_oficial_do_mac <.app> <time>
+#   conferir_assinatura_oficial_do_mac <.app> <time> [sem-carimbo]
 #
 # - `codesign --verify --deep --strict` do app inteiro;
 # - o requisito Developer ID com `subject.OU` igual ao time esperado;
 # - `TeamIdentifier` igual ao time;
 # - carimbo de tempo seguro (`Timestamp=`; `Signed Time=` é o relógio local e
-#   não conta);
+#   não conta). Só o `ensaio` com identidade real o dispensa, e só pelo
+#   terceiro argumento `sem-carimbo`; no `oficial` o argumento é ignorado e o
+#   carimbo é exigido sempre. Nenhuma variável de ambiente mexe nisso;
 # - flag de hardened runtime;
 # - o identificador do app, e o requisito designado com o time;
 # - os direitos (`conferir_direitos_do_mac`).
@@ -699,6 +731,10 @@ satisfaz_developer_id_do_mac() {
 conferir_assinatura_oficial_do_mac() {
     co_app="$1"
     co_time="$2"
+    co_carimbo=exigido
+    if [ "${3:-}" = sem-carimbo ] && [ "$(modo_da_assinatura_do_mac 2>/dev/null)" != oficial ]; then
+        co_carimbo=dispensado
+    fi
     if [ -z "$co_time" ]; then
         printf 'conferir a assinatura oficial pede o time esperado (SEELE_MAC_TIME).\n' >&2
         return 1
@@ -731,7 +767,7 @@ conferir_assinatura_oficial_do_mac() {
             printf '%s: TeamIdentifier não é %s.\n' "$co_rotulo" "$co_time" >&2
             co_ruins=1
         fi
-        if [ "${SEM_CARIMBO_DO_MAC:-nao}" != sim ] &&
+        if [ "$co_carimbo" = exigido ] &&
             ! printf '%s\n' "$co_detalhes" | grep -q '^Timestamp='; then
             printf '%s: sem carimbo de tempo seguro (assine com --timestamp).\n' "$co_rotulo" >&2
             co_ruins=1
@@ -740,7 +776,7 @@ conferir_assinatura_oficial_do_mac() {
             printf '%s: sem hardened runtime (--options runtime).\n' "$co_rotulo" >&2
             co_ruins=1
         fi
-        if [ "${SEM_CARIMBO_DO_MAC:-nao}" = sim ]; then
+        if [ "$co_carimbo" = dispensado ]; then
             printf '→ %s: Developer ID do time %s, hardened runtime (carimbo não pedido no ensaio)\n' "$co_rotulo" "$co_time"
         else
             printf '→ %s: Developer ID do time %s, carimbo seguro, hardened runtime\n' "$co_rotulo" "$co_time"
@@ -764,6 +800,56 @@ conferir_assinatura_oficial_do_mac() {
     esac
     conferir_direitos_do_mac "$co_app" || co_ruins=1
     return "$co_ruins"
+}
+
+# A conferência Developer ID de **um** código solto — o DMG, o `seeled` avulso
+# da CLI —, sempre com carimbo, porque só é chamada no `oficial`:
+#
+#   conferir_codigo_oficial_do_mac <caminho> <time> <runtime: sim|nao>
+#
+# - `codesign --verify --strict`;
+# - o requisito Developer ID com `subject.OU` igual ao time;
+# - `TeamIdentifier` igual ao time;
+# - `Timestamp=` (o carimbo seguro da Apple);
+# - com `sim`, a flag de hardened runtime (o DMG não tem: runtime é de
+#   executável).
+conferir_codigo_oficial_do_mac() {
+    cc_alvo="$1"
+    cc_time="$2"
+    cc_runtime="${3:-nao}"
+    cc_nome=$(basename "$cc_alvo")
+    if [ -z "$cc_time" ]; then
+        printf 'conferir %s pede o time esperado (SEELE_MAC_TIME).\n' "$cc_nome" >&2
+        return 1
+    fi
+    if ! codesign --verify --strict "$cc_alvo" 2>/dev/null; then
+        printf 'a assinatura de %s não confere (codesign --verify --strict).\n' "$cc_nome" >&2
+        return 1
+    fi
+    if ! satisfaz_developer_id_do_mac "$cc_alvo" "$cc_time"; then
+        printf '%s não está assinado com Developer ID Application do time %s.\n' "$cc_nome" "$cc_time" >&2
+        return 1
+    fi
+    cc_ruins=0
+    cc_detalhes=$(detalhes_do_mac "$cc_alvo")
+    if ! printf '%s\n' "$cc_detalhes" | grep -qx "TeamIdentifier=$cc_time"; then
+        printf '%s: TeamIdentifier não é %s.\n' "$cc_nome" "$cc_time" >&2
+        cc_ruins=1
+    fi
+    if ! printf '%s\n' "$cc_detalhes" | grep -q '^Timestamp='; then
+        printf '%s: sem carimbo de tempo seguro (assine com --timestamp).\n' "$cc_nome" >&2
+        cc_ruins=1
+    fi
+    if [ "$cc_runtime" = sim ] && ! tem_runtime_do_mac "$cc_detalhes"; then
+        printf '%s: sem hardened runtime (--options runtime).\n' "$cc_nome" >&2
+        cc_ruins=1
+    fi
+    if [ "$cc_ruins" -eq 0 ]; then
+        printf '→ %s: Developer ID do time %s, carimbo seguro (%s)%s\n' "$cc_nome" "$cc_time" \
+            "$(printf '%s\n' "$cc_detalhes" | sed -n 's/^Timestamp=//p' | head -n 1)" \
+            "$([ "$cc_runtime" = sim ] && printf ', hardened runtime')"
+    fi
+    return "$cc_ruins"
 }
 
 # A conferência do `ensaio`: a mesma, com ad-hoc no lugar do Developer ID.
@@ -824,6 +910,13 @@ conferir_assinatura_de_ensaio_do_mac() {
 # `stapler validate` (um arquivo solto não aceita grampo: o Gatekeeper o
 # confere pela rede).
 #
+# **O registro é obrigatório em cada envio.** Aceito pela resposta do `submit`,
+# o registro (`notarytool log`) tem de baixar e de dizer o mesmo: o `jobId`
+# deste envio, `status` Accepted, o SHA-256 do arquivo enviado (quando o
+# registro o traz) e nenhum problema de gravidade `error`. Sem o registro, ou
+# com ele discordando, para aqui — antes do grampo. Os avisos (`warning`) são
+# contados e mostrados, e não param.
+#
 # No `ensaio` (e no `local`): **não envia nada**. Diz em negrito que a Apple
 # entraria ali e devolve 0, para que o resto da ordem seja ensaiado.
 notarizar_do_mac() {
@@ -866,24 +959,60 @@ try:
     print(json.load(open(sys.argv[1])).get("status", ""))
 except Exception:
     pass' "$nz_resposta")
-    if [ -n "$nz_id" ]; then
-        xcrun notarytool log "$nz_id" --keychain-profile "$SEELE_MAC_PERFIL_NOTARIZACAO" \
-            "$nz_registros/notarizacao-$nz_nome.registro.json" >/dev/null 2>&1 || true
+    nz_registro="$nz_registros/notarizacao-$nz_nome.registro.json"
+    rm -f "$nz_registro"
+    nz_tem_registro=nao
+    if [ -n "$nz_id" ] && xcrun notarytool log "$nz_id" --keychain-profile "$SEELE_MAC_PERFIL_NOTARIZACAO" \
+        "$nz_registro" >/dev/null 2>"$nz_registros/notarizacao-$nz_nome.registro.erro.txt" &&
+        [ -s "$nz_registro" ]; then
+        nz_tem_registro=sim
     fi
     if [ "$nz_saida" -ne 0 ] || [ "$nz_estado" != Accepted ]; then
         printf 'a Apple não aceitou %s (estado «%s», id «%s», saída %s).\n' \
             "$nz_nome" "${nz_estado:-sem resposta}" "${nz_id:-—}" "$nz_saida" >&2
         printf 'O registro está em %s. Nada depois deste passo foi feito.\n' "$nz_registros" >&2
-        head -c 1500 "$nz_registros/notarizacao-$nz_nome.registro.json" >&2 2>/dev/null || true
+        head -c 1500 "$nz_registro" >&2 2>/dev/null || true
         head -c 600 "$nz_registros/notarizacao-$nz_nome.erro.txt" >&2 2>/dev/null || true
         return 1
     fi
-    nz_avisos=$(python3 -c 'import json, sys
+    if [ "$nz_tem_registro" != sim ]; then
+        printf 'a Apple aceitou %s (id %s), mas o registro do envio não baixou (notarytool log):\n' \
+            "$nz_nome" "$nz_id" >&2
+        head -c 600 "$nz_registros/notarizacao-$nz_nome.registro.erro.txt" >&2 2>/dev/null || true
+        printf '\nSem o registro conferido, nada é grampeado. Baixe-o de novo com:\n' >&2
+        printf '  xcrun notarytool log %s --keychain-profile "%s" registro.json\n' \
+            "$nz_id" "$SEELE_MAC_PERFIL_NOTARIZACAO" >&2
+        return 1
+    fi
+    nz_sha=$(shasum -a 256 "$nz_envio" | cut -d' ' -f1)
+    if ! nz_conferido=$(python3 -I -c 'import json, sys
+registro, envio, sha = sys.argv[1], sys.argv[2], sys.argv[3]
 try:
-    print(len(json.load(open(sys.argv[1])).get("issues") or []))
-except Exception:
-    print("?")' "$nz_registros/notarizacao-$nz_nome.registro.json")
-    printf '→ %s: Accepted (id %s; avisos no registro: %s)\n' "$nz_nome" "$nz_id" "$nz_avisos"
+    dados = json.load(open(registro))
+except Exception as erro:
+    print("o registro não é JSON legível: %s" % erro)
+    sys.exit(1)
+erros = []
+if dados.get("jobId") != envio:
+    erros.append("é de outro envio (jobId %r, esperado %r)" % (dados.get("jobId"), envio))
+if dados.get("status") != "Accepted":
+    erros.append("diz status %r, e não Accepted" % dados.get("status"))
+if dados.get("sha256") and dados.get("sha256").lower() != sha.lower():
+    erros.append("é de outro arquivo (sha256 %s, enviado %s)" % (dados.get("sha256"), sha))
+problemas = dados.get("issues") or []
+graves = [p for p in problemas if str(p.get("severity", "")).lower() == "error"]
+for p in graves:
+    erros.append("problema: %s (%s)" % (p.get("message"), p.get("path")))
+if erros:
+    print("; ".join(erros))
+    sys.exit(1)
+print("%d aviso(s)%s" % (len(problemas), "" if dados.get("sha256") else ", registro sem sha256"))
+' "$nz_registro" "$nz_id" "$nz_sha"); then
+        printf 'o registro da notarização de %s não confere: %s\n' "$nz_nome" "$nz_conferido" >&2
+        printf 'O registro está em %s. Nada foi grampeado.\n' "$nz_registro" >&2
+        return 1
+    fi
+    printf '→ %s: Accepted (id %s; registro conferido: %s)\n' "$nz_nome" "$nz_id" "$nz_conferido"
     case "$nz_alvo" in
         *.app | *.dmg)
             if ! xcrun stapler staple "$nz_alvo"; then
@@ -1063,10 +1192,9 @@ conferir_entrega_final_do_mac() {
 
     printf '→ conferindo o DMG\n'
     if [ "$cf_modo" = oficial ]; then
-        if ! satisfaz_developer_id_do_mac "$cf_dmg" "${SEELE_MAC_TIME:-}"; then
-            printf 'o DMG não está assinado com Developer ID do time %s.\n' "${SEELE_MAC_TIME:-}" >&2
-            cf_ruins=1
-        fi
+        # Requisito, time **e carimbo**, conferidos aqui por si, e não
+        # deixados por conta do Gatekeeper e do tíquete logo abaixo.
+        conferir_codigo_oficial_do_mac "$cf_dmg" "${SEELE_MAC_TIME:-}" nao || cf_ruins=1
         xcrun stapler validate "$cf_dmg" || cf_ruins=1
         if ! cf_gk=$(spctl -a -vv -t open --context context:primary-signature "$cf_dmg" 2>&1); then
             printf 'o Gatekeeper recusou o DMG:\n%s\n' "$cf_gk" >&2
