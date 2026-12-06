@@ -8073,3 +8073,86 @@ fn com_local_e_pares_validos_o_release_leva_os_mesmos_14_anexos() {
     .collect();
     assert_eq!(anexos_que_subiram(&saida), esperados, "{}", saida.diario);
 }
+
+/// As provas criptográficas do Mac oficial como dublês que aprovam, na cópia
+/// do ajudante da bancada: a conferência do tar e do DMG e a do código da CLI.
+/// O resto (o inventário, o `.sig` pelo dublê do `minisign`, a identidade, o
+/// tar da CLI) é o de verdade. É o que o Snake fez para chegar ao retorno 0.
+fn com_conferencia_oficial_que_aprova(bancada: &Bancada) {
+    let caminho = bancada.repo.join("empacotar/assinatura-do-mac.sh");
+    let mut ajudante = std::fs::read_to_string(&caminho).expect("legível");
+    ajudante.push_str(
+        "\n# Dublês que aprovam (só na bancada).\n\
+         conferir_entrega_final_do_mac() { printf 'conferência final %s %s\\n' \"$1\" \"$2\" >> \"$SEELE_TESTE_DIARIO\"; return 0; }\n\
+         conferir_codigo_oficial_do_mac() { printf 'conferência do código %s\\n' \"$1\" >> \"$SEELE_TESTE_DIARIO\"; return 0; }\n",
+    );
+    escrever(&caminho, &ajudante, false);
+    // A conferência da árvore pede o que o empacotamento escreve limpo: o
+    // dublê fica fora dela, e o commit da bancada continua o mesmo.
+    let feito = Command::new("git")
+        .arg("-C")
+        .arg(&bancada.repo)
+        .args(["update-index", "--assume-unchanged", "empacotar/assinatura-do-mac.sh"])
+        .status()
+        .expect("git");
+    assert!(feito.success(), "o git da bancada");
+}
+
+/// O conjunto oficial reaproveitado inteiro: DMG, tar com `.sig` e a CLI (um
+/// tar de verdade com um `seeled` só).
+fn com_mac_oficial_reaproveitado(bancada: &Bancada) {
+    escrever(&bancada.repo.join(DMG_REAPROVEITADO), "dmg de uma rodada anterior\n", false);
+    let tar = "entrega/SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz";
+    escrever(&bancada.repo.join(tar), "tar de mentira\n", false);
+    escrever(&bancada.repo.join(format!("{tar}.sig")), "YXNzaW5hdHVyYSBkZSBtZW50aXJhCg==\n", false);
+    let cli = bancada.base.join("cli");
+    escrever(&cli.join("seeled"), "#!/bin/sh\n", true);
+    let feito = Command::new("tar")
+        .arg("-czf")
+        .arg(bancada.repo.join("entrega/seele-cli-1.2.3-macos.tar.gz"))
+        .arg("-C")
+        .arg(&cli)
+        .arg("seeled")
+        .status()
+        .expect("tar");
+    assert!(feito.success(), "o tar da CLI de mentira");
+}
+
+#[test]
+fn um_sig_do_mac_sem_o_tar_dele_para_o_oficial() {
+    // A simulação do Snake: ao conjunto oficial que passa, um segundo `.sig`,
+    // de outra arquitetura e sem tar. O inventário só olhava a assinatura
+    // irmã do tar presente, e a publicação seguia com o `.sig` sobrando.
+    //
+    // O controle primeiro: o mesmo conjunto, sem a sobra, passa e sobe — é o
+    // que faz a recusa de baixo valer.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    if !com_chaveiro_do_mac(&bancada, Some(DEVELOPER_ID_DE_MENTIRA), TIME_DE_MENTIRA) {
+        return;
+    }
+    com_conferencia_oficial_que_aprova(&bancada);
+    com_mac_oficial_reaproveitado(&bancada);
+    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
+    assert_eq!(saida.estado, 0, "o controle oficial não passou:\n{}", saida.texto);
+    assert!(subiu(&saida, "SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz.sig"), "{}", saida.diario);
+
+    let orfao = "SEELE_1.2.3_x86_64-apple-darwin.app.tar.gz.sig";
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    if !com_chaveiro_do_mac(&bancada, Some(DEVELOPER_ID_DE_MENTIRA), TIME_DE_MENTIRA) {
+        return;
+    }
+    com_conferencia_oficial_que_aprova(&bancada);
+    com_mac_oficial_reaproveitado(&bancada);
+    com_resto(&bancada);
+    escrever(&bancada.repo.join("entrega").join(orfao), "YXNzaW5hdHVyYSBkZSBtZW50aXJhCg==\n", false);
+    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
+    assert_ne!(saida.estado, 0, "o .sig órfão passou no oficial:\n{}", saida.texto);
+    assert!(saida.texto.contains(".sig sem tar") && saida.texto.contains(orfao), "{}", saida.texto);
+    assert!(bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists(), "a limpeza rodou:\n{}", saida.texto);
+    assert!(sem_rede_das_conferencias(&saida) && !saida.diario.contains("ssh"), "{}", saida.diario);
+    assert!(saida.corpos.is_empty() && !subiu(&saida, orfao), "foi ao GitHub:\n{}", saida.diario);
+}

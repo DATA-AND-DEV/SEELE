@@ -389,6 +389,11 @@ Windows, um build) para antes do GitHub. O nome é comparado exatamente: um
 (`e_artefato_do_mac`) não distingue maiúsculas, e serve para dizer, na recusa,
 que o arquivo parece do Mac.
 
+No `oficial`, todo `.sig` do atualizador do Mac em `entrega/` tem de casar com
+um tar presente: um `.sig` de outra arquitetura, sem o tar dele, para a
+conferência oficial. (O tar é um só, e o `.sig` dele confere com a pública
+dos clientes.)
+
 O `macos.sh` sozinho (o build local) não mudou: sem a variável, ele continua no
 `local` de sempre, **não oficial**, com o aviso em negrito.
 

@@ -2335,6 +2335,21 @@ conferir_nomes_em_entrega() {
         "Nada foi apagado, perguntado à rede, enviado ou compilado."
 }
 
+# **No `oficial`, todo `.sig` do Mac casa com um tar presente** (validação do
+# Snake do candidato mínimo): um `.sig` de outra arquitetura, sem o tar dele,
+# passava no inventário oficial, que só olhava a assinatura irmã do tar
+# presente. E o tar é um só, e o `.sig` dele confere com a pública dos
+# clientes. Recebe os caminhos dos arquivos do Mac na entrada; escreve os
+# órfãos. (No `local` um `.sig` sozinho continua subindo, com o aviso de não
+# oficial: é um dos formatos da matriz da escolha do Mac.)
+sigs_orfaos_do_mac() {
+    while IFS= read -r som_um; do
+        [ -n "$som_um" ] || continue
+        case "$som_um" in
+            *.app.tar.gz.sig) [ -f "${som_um%.sig}" ] || printf '  %s\n' "${som_um#"$RAIZ/"}" ;;
+        esac
+    done
+}
 pacotes_do_mac_em_entrega() {
     [ -d "$RAIZ/entrega" ] || return 0
     pme_todos=$(find "$RAIZ/entrega" -maxdepth 1 -type f -name "*$VERSAO*") || return 1
@@ -2441,6 +2456,12 @@ conferir_mac_oficial_em_entrega() {
         morrer "o macOS oficial confere o tar do atualizador, o .sig, o DMG e a CLI, e entrega/ tem outro arquivo do Mac:" \
             "$cmo_alheios" \
             "Ele subiria com este release sem conferência oficial. Tire-o de entrega/. Nada foi ao GitHub."
+    fi
+    cmo_orfaos=$(printf '%s\n' "$cmo_todos" | sigs_orfaos_do_mac)
+    if [ -n "$cmo_orfaos" ]; then
+        morrer "o macOS oficial confere cada .sig do atualizador com o tar dele, e entrega/ tem .sig sem tar:" \
+            "$cmo_orfaos" \
+            "Tire-o de entrega/. Nada foi ao GitHub."
     fi
     if ! cmo_publica=$(chave_publica_do_atualizador "$RAIZ/$CONFIG_TAURI") || [ -z "$cmo_publica" ]; then
         morrer "não consegui ler a chave pública dos clientes em $CONFIG_TAURI (plugins.updater.pubkey)." \
