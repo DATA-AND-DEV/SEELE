@@ -2332,8 +2332,9 @@ anexos_desconhecidos() {
 # ignoradas, como sempre: nada as envia.
 entradas_irregulares_em_entrega() {
     # As ocultas também (terceira validação do Snake): um link de nome
-    # iniciado por ponto escapava do `*`.
-    for eie_um in "$RAIZ"/entrega/* "$RAIZ"/entrega/.[!.]*; do
+    # iniciado por ponto escapava do `*`, e um de nome iniciado por dois pontos
+    # escapava do `.[!.]*` (quarta).
+    for eie_um in "$RAIZ"/entrega/* "$RAIZ"/entrega/.[!.]* "$RAIZ"/entrega/..?*; do
         if [ -L "$eie_um" ]; then
             printf '  %s   (link simbólico)\n' "${eie_um#"$RAIZ/"}"
             continue
@@ -4048,7 +4049,7 @@ conferir_entrega_igual_ao_envio() {
     # conjunto do envio (o manifesto escreve nela).
     ceie_bytes=$(bytes_divergentes_em_entrega)
     ceie_copia=$(
-        for ceie_um in "$APROVADOS"/* "$APROVADOS"/.[!.]*; do
+        for ceie_um in "$APROVADOS"/* "$APROVADOS"/.[!.]* "$APROVADOS"/..?*; do
             [ -e "$ceie_um" ] || [ -L "$ceie_um" ] || continue
             printf '%s\n' "$ceie_envio" | grep -Fxq -- "$(basename "$ceie_um")" || printf '  apareceu: %s\n' "$(basename "$ceie_um")"
         done

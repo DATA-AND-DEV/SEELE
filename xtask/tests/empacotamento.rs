@@ -9132,3 +9132,22 @@ fn a_copia_aprovada_some_tambem_com_sinal() {
         assert!(recebidos(&bancada, "casa/nova").is_empty(), "{sinal}: foi ao GitHub");
     }
 }
+
+#[test]
+fn um_link_de_nome_com_dois_pontos_tambem_para_antes_de_qualquer_efeito() {
+    // A baixa da quarta validação do Snake: `..nome` escapava do `.[!.]*`.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    com_resto(&bancada);
+    let alvo = bancada.base.join("de-fora/alvo");
+    escrever(&alvo, "de fora\n", false);
+    std::fs::create_dir_all(bancada.repo.join("entrega")).expect("entrega/");
+    std::os::unix::fs::symlink(&alvo, bancada.repo.join("entrega/..SEELE_1.2.3_aarch64.dmg")).expect("o link");
+    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "")]);
+    assert_ne!(saida.estado, 0, "o link de dois pontos passou:\n{}", saida.texto);
+    assert!(saida.texto.contains("..SEELE_1.2.3_aarch64.dmg") && saida.texto.contains("(link simbólico)"), "{}", saida.texto);
+    if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
+        panic!("{efeito}\n{}\n{}", saida.texto, saida.diario);
+    }
+}
