@@ -7037,12 +7037,11 @@ const SHA1_DE_MENTIRA: &str = "0123456789ABCDEF0123456789ABCDEF01234567";
 fn com_chaveiro_do_mac(bancada: &Bancada, identidade: Option<&str>, ou: &str) -> bool {
     let pasta = bancada.base.join("certificado");
     std::fs::create_dir_all(&pasta).expect("a pasta do certificado");
-    let assunto = format!(
-        "/CN={}/OU={ou}/O=Teste",
-        identidade.unwrap_or("ninguem")
-    );
+    let assunto = format!("/CN={}/OU={ou}/O=Teste", identidade.unwrap_or("ninguem"));
     let feito = Command::new("openssl")
-        .args(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-subj"])
+        .args([
+            "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-subj",
+        ])
         .arg(&assunto)
         .arg("-keyout")
         .arg(pasta.join("chave.pem"))
@@ -7126,17 +7125,36 @@ fn o_mac_oficial_sem_as_variaveis_diz_todas_as_que_faltam_antes_de_compilar() {
     let Some(bancada) = Bancada::nova() else {
         return;
     };
-    let saida = bancada.rodar(&["1.2.3", "--conferir"], &[("SEELE_MAC_ASSINATURA", "oficial")]);
-    assert_ne!(saida.estado, 0, "o oficial sem nada tem de parar:\n{}", saida.texto);
-    for variavel in ["APPLE_SIGNING_IDENTITY", "SEELE_MAC_TIME", "SEELE_MAC_PERFIL_NOTARIZACAO"] {
+    let saida = bancada.rodar(
+        &["1.2.3", "--conferir"],
+        &[("SEELE_MAC_ASSINATURA", "oficial")],
+    );
+    assert_ne!(
+        saida.estado, 0,
+        "o oficial sem nada tem de parar:\n{}",
+        saida.texto
+    );
+    for variavel in [
+        "APPLE_SIGNING_IDENTITY",
+        "SEELE_MAC_TIME",
+        "SEELE_MAC_PERFIL_NOTARIZACAO",
+    ] {
         assert!(
             saida.texto.contains(variavel),
             "a recusa não disse que falta {variavel}:\n{}",
             saida.texto
         );
     }
-    assert!(saida.nada_foi_empacotado(), "compilou sem identidade:\n{}", saida.diario);
-    assert!(saida.corpos.is_empty(), "foi ao GitHub sem identidade:\n{}", saida.corpos);
+    assert!(
+        saida.nada_foi_empacotado(),
+        "compilou sem identidade:\n{}",
+        saida.diario
+    );
+    assert!(
+        saida.corpos.is_empty(),
+        "foi ao GitHub sem identidade:\n{}",
+        saida.corpos
+    );
 }
 
 #[test]
@@ -7147,10 +7165,19 @@ fn o_mac_oficial_sem_developer_id_para_antes_de_compilar() {
     if !com_chaveiro_do_mac(&bancada, None, TIME_DE_MENTIRA) {
         return;
     }
-    let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
-    assert_ne!(saida.estado, 0, "o oficial sem Developer ID tem de parar:\n{}", saida.texto);
+    let saida = bancada.rodar(
+        &["1.2.3", "--conferir"],
+        &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA),
+    );
+    assert_ne!(
+        saida.estado, 0,
+        "o oficial sem Developer ID tem de parar:\n{}",
+        saida.texto
+    );
     assert!(
-        saida.texto.contains("Nenhuma Developer ID Application válida"),
+        saida
+            .texto
+            .contains("Nenhuma Developer ID Application válida"),
         "a recusa não disse o que falta nem como obter:\n{}",
         saida.texto
     );
@@ -7159,7 +7186,11 @@ fn o_mac_oficial_sem_developer_id_para_antes_de_compilar() {
         "sem identidade, nem se pergunta pela notarização:\n{}",
         saida.diario
     );
-    assert!(saida.nada_foi_empacotado(), "compilou sem identidade:\n{}", saida.diario);
+    assert!(
+        saida.nada_foi_empacotado(),
+        "compilou sem identidade:\n{}",
+        saida.diario
+    );
 }
 
 #[test]
@@ -7172,9 +7203,21 @@ fn o_mac_oficial_com_developer_id_de_outro_time_para() {
         return;
     }
     let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente_oficial(outro));
-    assert_ne!(saida.estado, 0, "Developer ID de outro time tem de parar:\n{}", saida.texto);
-    assert!(saida.texto.contains("outro time"), "a recusa não disse o time:\n{}", saida.texto);
-    assert!(saida.nada_foi_empacotado(), "compilou com o time errado:\n{}", saida.diario);
+    assert_ne!(
+        saida.estado, 0,
+        "Developer ID de outro time tem de parar:\n{}",
+        saida.texto
+    );
+    assert!(
+        saida.texto.contains("outro time"),
+        "a recusa não disse o time:\n{}",
+        saida.texto
+    );
+    assert!(
+        saida.nada_foi_empacotado(),
+        "compilou com o time errado:\n{}",
+        saida.diario
+    );
 }
 
 #[test]
@@ -7186,8 +7229,15 @@ fn o_mac_oficial_confere_o_ou_do_certificado_e_nao_so_o_nome() {
     if !com_chaveiro_do_mac(&bancada, Some(DEVELOPER_ID_DE_MENTIRA), "ZZZZZ99999") {
         return;
     }
-    let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
-    assert_ne!(saida.estado, 0, "um OU que não é o time tem de parar:\n{}", saida.texto);
+    let saida = bancada.rodar(
+        &["1.2.3", "--conferir"],
+        &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA),
+    );
+    assert_ne!(
+        saida.estado, 0,
+        "um OU que não é o time tem de parar:\n{}",
+        saida.texto
+    );
     assert!(
         saida.texto.contains("OU=ABCDE12345"),
         "a recusa não disse o OU esperado:\n{}",
@@ -7206,7 +7256,11 @@ fn o_mac_oficial_sem_credencial_de_notarizacao_para_antes_de_compilar() {
     let mut ambiente = ambiente_oficial(DEVELOPER_ID_DE_MENTIRA);
     ambiente.push(("FALSO_NOTARIZACAO", "recusa"));
     let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente);
-    assert_ne!(saida.estado, 0, "sem credencial de notarização tem de parar:\n{}", saida.texto);
+    assert_ne!(
+        saida.estado, 0,
+        "sem credencial de notarização tem de parar:\n{}",
+        saida.texto
+    );
     assert!(
         saida.texto.contains("credencial de notarização")
             && saida.texto.contains("store-credentials"),
@@ -7218,7 +7272,11 @@ fn o_mac_oficial_sem_credencial_de_notarizacao_para_antes_de_compilar() {
         "a credencial se prova com o histórico, sem enviar nada:\n{}",
         saida.diario
     );
-    assert!(saida.nada_foi_empacotado(), "compilou sem credencial:\n{}", saida.diario);
+    assert!(
+        saida.nada_foi_empacotado(),
+        "compilou sem credencial:\n{}",
+        saida.diario
+    );
 }
 
 #[test]
@@ -7229,15 +7287,30 @@ fn o_mac_oficial_com_tudo_no_lugar_passa_as_conferencias_sem_enviar_nada() {
     if !com_chaveiro_do_mac(&bancada, Some(DEVELOPER_ID_DE_MENTIRA), TIME_DE_MENTIRA) {
         return;
     }
-    let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
-    assert_eq!(saida.estado, 0, "com tudo no lugar o oficial passa:\n{}", saida.texto);
+    let saida = bancada.rodar(
+        &["1.2.3", "--conferir"],
+        &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA),
+    );
+    assert_eq!(
+        saida.estado, 0,
+        "com tudo no lugar o oficial passa:\n{}",
+        saida.texto
+    );
     assert!(
         saida.texto.contains("macOS OFICIAL") && saida.texto.contains(TIME_DE_MENTIRA),
         "faltou dizer com que identidade e time o Mac sai:\n{}",
         saida.texto
     );
-    assert!(!saida.diario.contains("submit"), "--conferir enviou à Apple:\n{}", saida.diario);
-    assert!(saida.nada_foi_empacotado(), "--conferir compilou:\n{}", saida.diario);
+    assert!(
+        !saida.diario.contains("submit"),
+        "--conferir enviou à Apple:\n{}",
+        saida.diario
+    );
+    assert!(
+        saida.nada_foi_empacotado(),
+        "--conferir compilou:\n{}",
+        saida.diario
+    );
 }
 
 #[test]
@@ -7249,7 +7322,11 @@ fn o_mac_oficial_pelo_sha1_tambem_serve() {
         return;
     }
     let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente_oficial(SHA1_DE_MENTIRA));
-    assert_eq!(saida.estado, 0, "o SHA-1 da identidade tem de servir:\n{}", saida.texto);
+    assert_eq!(
+        saida.estado, 0,
+        "o SHA-1 da identidade tem de servir:\n{}",
+        saida.texto
+    );
 }
 
 #[test]
@@ -7264,7 +7341,11 @@ fn o_mac_oficial_nao_anda_com_sem_assinatura() {
         &["1.2.3", "--conferir", "--sem-assinatura"],
         &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA),
     );
-    assert_ne!(saida.estado, 0, "oficial sem a chave do atualizador:\n{}", saida.texto);
+    assert_ne!(
+        saida.estado, 0,
+        "oficial sem a chave do atualizador:\n{}",
+        saida.texto
+    );
     assert!(saida.texto.contains("--sem-assinatura"), "{}", saida.texto);
 }
 
@@ -7273,9 +7354,20 @@ fn o_ensaio_do_mac_nao_publica() {
     let Some(bancada) = Bancada::nova() else {
         return;
     };
-    let saida = bancada.rodar(&["1.2.3", "--conferir"], &[("SEELE_MAC_ASSINATURA", "ensaio")]);
-    assert_ne!(saida.estado, 0, "o ensaio não pode virar release:\n{}", saida.texto);
-    assert!(saida.texto.contains("ensaio não publica"), "{}", saida.texto);
+    let saida = bancada.rodar(
+        &["1.2.3", "--conferir"],
+        &[("SEELE_MAC_ASSINATURA", "ensaio")],
+    );
+    assert_ne!(
+        saida.estado, 0,
+        "o ensaio não pode virar release:\n{}",
+        saida.texto
+    );
+    assert!(
+        saida.texto.contains("ensaio não publica"),
+        "{}",
+        saida.texto
+    );
     assert!(saida.nada_foi_empacotado(), "{}", saida.diario);
 }
 
@@ -7284,9 +7376,20 @@ fn um_modo_de_assinatura_que_nao_existe_e_recusado() {
     let Some(bancada) = Bancada::nova() else {
         return;
     };
-    let saida = bancada.rodar(&["1.2.3", "--conferir"], &[("SEELE_MAC_ASSINATURA", "ofical")]);
-    assert_ne!(saida.estado, 0, "um erro de digitação não pode cair no local:\n{}", saida.texto);
-    assert!(saida.texto.contains("não é modo de assinatura"), "{}", saida.texto);
+    let saida = bancada.rodar(
+        &["1.2.3", "--conferir"],
+        &[("SEELE_MAC_ASSINATURA", "ofical")],
+    );
+    assert_ne!(
+        saida.estado, 0,
+        "um erro de digitação não pode cair no local:\n{}",
+        saida.texto
+    );
+    assert!(
+        saida.texto.contains("não é modo de assinatura"),
+        "{}",
+        saida.texto
+    );
 }
 
 #[test]
@@ -7315,7 +7418,11 @@ fn um_sig_do_mac_que_nao_confere_nao_vira_rascunho() {
         &["1.2.3", "--sem-bateria"],
         &[("FALSO_MACOS_TAR", "1"), ("FALSO_MINISIGN", "recusa")],
     );
-    assert_ne!(saida.estado, 0, "um .sig que não confere não pode virar release:\n{}", saida.texto);
+    assert_ne!(
+        saida.estado, 0,
+        "um .sig que não confere não pode virar release:\n{}",
+        saida.texto
+    );
     assert!(
         saida.texto.contains("não confere com a chave pública"),
         "a recusa tem de dizer que a chave dos clientes recusaria:\n{}",
@@ -7326,7 +7433,11 @@ fn um_sig_do_mac_que_nao_confere_nao_vira_rascunho() {
         "o manifesto saiu antes de o par ser conferido:\n{}",
         saida.diario
     );
-    assert!(saida.corpos.is_empty(), "foi ao GitHub com o .sig errado:\n{}", saida.corpos);
+    assert!(
+        saida.corpos.is_empty(),
+        "foi ao GitHub com o .sig errado:\n{}",
+        saida.corpos
+    );
 }
 
 #[test]
@@ -7338,12 +7449,19 @@ fn o_par_do_mac_e_conferido_antes_do_manifesto_e_das_somas() {
         return;
     }
     let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &[("FALSO_MACOS_TAR", "1")]);
-    assert_eq!(saida.estado, 0, "com o par certo a publicação segue:\n{}", saida.texto);
+    assert_eq!(
+        saida.estado, 0,
+        "com o par certo a publicação segue:\n{}",
+        saida.texto
+    );
     let conferido = saida
         .diario
         .find("minisign -V")
         .expect("o .sig do Mac não foi conferido com o minisign");
-    let manifesto = saida.diario.find("manifesto ").expect("o manifesto não saiu");
+    let manifesto = saida
+        .diario
+        .find("manifesto ")
+        .expect("o manifesto não saiu");
     assert!(
         conferido < manifesto,
         "o manifesto saiu antes da conferência do par:\n{}",
@@ -7361,13 +7479,18 @@ fn o_par_do_mac_e_conferido_antes_do_manifesto_e_das_somas() {
 const RESTO_DE_OUTRA_VERSAO: &str = "entrega/SEELE_0.9.9_aarch64.dmg";
 
 fn com_resto(bancada: &Bancada) {
-    escrever(&bancada.repo.join(RESTO_DE_OUTRA_VERSAO), "de outra vez\n", false);
+    escrever(
+        &bancada.repo.join(RESTO_DE_OUTRA_VERSAO),
+        "de outra vez\n",
+        false,
+    );
 }
 
 /// O diário não tem nenhuma conversa com a rede das conferências: nem o
 /// sondar do ponto de encontro, nem o `curl` do preflight.
 fn sem_rede_das_conferencias(saida: &Saida) -> bool {
-    !saida.diario.contains("--example sondar") && !saida.diario.lines().any(|l| l.starts_with("curl"))
+    !saida.diario.contains("--example sondar")
+        && !saida.diario.lines().any(|l| l.starts_with("curl"))
 }
 
 #[test]
@@ -7379,8 +7502,15 @@ fn o_mac_oficial_sem_identidade_para_antes_da_rede_e_da_limpeza() {
         return;
     }
     com_resto(&bancada);
-    let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
-    assert_ne!(saida.estado, 0, "o oficial sem Developer ID tem de parar:\n{}", saida.texto);
+    let saida = bancada.rodar(
+        &["1.2.3", "--conferir"],
+        &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA),
+    );
+    assert_ne!(
+        saida.estado, 0,
+        "o oficial sem Developer ID tem de parar:\n{}",
+        saida.texto
+    );
     assert!(
         bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists(),
         "a limpeza de entrega/ rodou antes da identidade:\n{}",
@@ -7391,8 +7521,16 @@ fn o_mac_oficial_sem_identidade_para_antes_da_rede_e_da_limpeza() {
         "o ponto de encontro ou o preflight falaram com a rede antes da identidade:\n{}",
         saida.diario
     );
-    assert!(!saida.diario.contains("notarytool"), "foi à Apple sem identidade:\n{}", saida.diario);
-    assert!(!saida.diario.contains("ssh"), "tocou o Windows sem identidade:\n{}", saida.diario);
+    assert!(
+        !saida.diario.contains("notarytool"),
+        "foi à Apple sem identidade:\n{}",
+        saida.diario
+    );
+    assert!(
+        !saida.diario.contains("ssh"),
+        "tocou o Windows sem identidade:\n{}",
+        saida.diario
+    );
 }
 
 #[test]
@@ -7407,11 +7545,27 @@ fn o_mac_oficial_pergunta_a_apple_so_depois_das_checagens_locais() {
     let mut ambiente = ambiente_oficial(DEVELOPER_ID_DE_MENTIRA);
     ambiente.push(("FALSO_NOTARIZACAO", "recusa"));
     let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente);
-    assert_ne!(saida.estado, 0, "sem credencial tem de parar:\n{}", saida.texto);
-    let identidade = saida.diario.find("security find-identity").expect("a identidade foi conferida");
-    let certificado = saida.diario.find("security find-certificate").expect("o OU foi conferido");
-    let ferramentas = saida.diario.find("xcrun --find").expect("as ferramentas foram conferidas");
-    let apple = saida.diario.find("notarytool history").expect("a credencial foi provada");
+    assert_ne!(
+        saida.estado, 0,
+        "sem credencial tem de parar:\n{}",
+        saida.texto
+    );
+    let identidade = saida
+        .diario
+        .find("security find-identity")
+        .expect("a identidade foi conferida");
+    let certificado = saida
+        .diario
+        .find("security find-certificate")
+        .expect("o OU foi conferido");
+    let ferramentas = saida
+        .diario
+        .find("xcrun --find")
+        .expect("as ferramentas foram conferidas");
+    let apple = saida
+        .diario
+        .find("notarytool history")
+        .expect("a credencial foi provada");
     assert!(
         identidade < apple && certificado < apple && ferramentas < apple,
         "a Apple foi consultada antes das checagens locais:\n{}",
@@ -7470,16 +7624,29 @@ fn sem_a_escolha_do_mac_a_publicacao_para_antes_de_qualquer_efeito() {
     };
     com_resto(&bancada);
     // A publicação de verdade (sem --conferir) e o --conferir.
-    for argumentos in [&["1.2.3", "--sem-bateria"][..], &["1.2.3", "--conferir"][..]] {
+    for argumentos in [
+        &["1.2.3", "--sem-bateria"][..],
+        &["1.2.3", "--conferir"][..],
+    ] {
         let saida = bancada.rodar(argumentos, &[("SEELE_MAC_ASSINATURA", "")]);
-        assert_ne!(saida.estado, 0, "{argumentos:?} sem a escolha do Mac seguiu:\n{}", saida.texto);
+        assert_ne!(
+            saida.estado, 0,
+            "{argumentos:?} sem a escolha do Mac seguiu:\n{}",
+            saida.texto
+        );
         assert!(
-            saida.texto.contains("SEELE_MAC_ASSINATURA não está definida") && diz_as_duas_escolhas(&saida.texto),
+            saida
+                .texto
+                .contains("SEELE_MAC_ASSINATURA não está definida")
+                && diz_as_duas_escolhas(&saida.texto),
             "a recusa tem de dizer as duas escolhas e o que cada uma é:\n{}",
             saida.texto
         );
         if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
-            panic!("{argumentos:?} sem a escolha: {efeito}\n{}\n{}", saida.texto, saida.diario);
+            panic!(
+                "{argumentos:?} sem a escolha: {efeito}\n{}\n{}",
+                saida.texto, saida.diario
+            );
         }
     }
 }
@@ -7491,11 +7658,30 @@ fn uma_escolha_do_mac_invalida_para_como_a_ausente() {
     };
     com_resto(&bancada);
     // Sem normalizar: maiúsculas e espaços não são escolha.
-    for valor in [VARIAVEL_VAZIA, "Oficial", "LOCAL", " oficial", "oficial ", "of", "sim", "local,oficial"] {
-        let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &[("SEELE_MAC_ASSINATURA", valor)]);
-        assert_ne!(saida.estado, 0, "SEELE_MAC_ASSINATURA=«{valor}» seguiu:\n{}", saida.texto);
+    for valor in [
+        VARIAVEL_VAZIA,
+        "Oficial",
+        "LOCAL",
+        " oficial",
+        "oficial ",
+        "of",
+        "sim",
+        "local,oficial",
+    ] {
+        let saida = bancada.rodar(
+            &["1.2.3", "--sem-bateria"],
+            &[("SEELE_MAC_ASSINATURA", valor)],
+        );
+        assert_ne!(
+            saida.estado, 0,
+            "SEELE_MAC_ASSINATURA=«{valor}» seguiu:\n{}",
+            saida.texto
+        );
         assert!(
-            saida.texto.contains("que não é modo de assinatura para publicar") && diz_as_duas_escolhas(&saida.texto),
+            saida
+                .texto
+                .contains("que não é modo de assinatura para publicar")
+                && diz_as_duas_escolhas(&saida.texto),
             "«{valor}»: a recusa tem de dizer as duas escolhas:\n{}",
             saida.texto
         );
@@ -7511,9 +7697,16 @@ fn o_ensaio_continua_sem_publicar_e_para_antes_de_qualquer_efeito() {
         return;
     };
     com_resto(&bancada);
-    let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &[("SEELE_MAC_ASSINATURA", "ensaio")]);
+    let saida = bancada.rodar(
+        &["1.2.3", "--sem-bateria"],
+        &[("SEELE_MAC_ASSINATURA", "ensaio")],
+    );
     assert_ne!(saida.estado, 0, "o ensaio publicou:\n{}", saida.texto);
-    assert!(saida.texto.contains("ensaio não publica"), "{}", saida.texto);
+    assert!(
+        saida.texto.contains("ensaio não publica"),
+        "{}",
+        saida.texto
+    );
     if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
         panic!("ensaio: {efeito}\n{}\n{}", saida.texto, saida.diario);
     }
@@ -7531,10 +7724,19 @@ fn com_local_explicito_segue_como_publicacao_nao_oficial() {
         "sem a escolha a bancada tinha de parar:\n{}",
         sem.texto
     );
-    let saida = bancada.rodar(&["1.2.3", "--conferir"], &[("SEELE_MAC_ASSINATURA", "local")]);
-    assert_eq!(saida.estado, 0, "local explícito tem de seguir:\n{}", saida.texto);
+    let saida = bancada.rodar(
+        &["1.2.3", "--conferir"],
+        &[("SEELE_MAC_ASSINATURA", "local")],
+    );
+    assert_eq!(
+        saida.estado, 0,
+        "local explícito tem de seguir:\n{}",
+        saida.texto
+    );
     assert!(
-        saida.texto.contains("macOS NÃO OFICIAL (SEELE_MAC_ASSINATURA=local)"),
+        saida
+            .texto
+            .contains("macOS NÃO OFICIAL (SEELE_MAC_ASSINATURA=local)"),
         "o local segue com o aviso de não oficial:\n{}",
         saida.texto
     );
@@ -7555,10 +7757,14 @@ fn com_oficial_explicito_segue_para_identidade_e_notarizacao() {
     );
     // Sem nenhuma das variáveis do oficial: passa da escolha e para nas
     // conferências de identidade, dizendo o que falta.
-    let saida = bancada.rodar(&["1.2.3", "--conferir"], &[("SEELE_MAC_ASSINATURA", "oficial")]);
+    let saida = bancada.rodar(
+        &["1.2.3", "--conferir"],
+        &[("SEELE_MAC_ASSINATURA", "oficial")],
+    );
     assert_ne!(saida.estado, 0, "{}", saida.texto);
     assert!(
-        !saida.texto.contains("escolha explícita") && saida.texto.contains("APPLE_SIGNING_IDENTITY"),
+        !saida.texto.contains("escolha explícita")
+            && saida.texto.contains("APPLE_SIGNING_IDENTITY"),
         "o oficial tem de chegar às conferências de identidade:\n{}",
         saida.texto
     );
@@ -7569,13 +7775,21 @@ fn com_oficial_explicito_segue_para_identidade_e_notarizacao() {
     let mut ambiente = ambiente_oficial(DEVELOPER_ID_DE_MENTIRA);
     ambiente.push(("FALSO_NOTARIZACAO", "recusa"));
     let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente);
-    assert_ne!(saida.estado, 0, "sem credencial o oficial tem de parar:\n{}", saida.texto);
+    assert_ne!(
+        saida.estado, 0,
+        "sem credencial o oficial tem de parar:\n{}",
+        saida.texto
+    );
     assert!(
         saida.diario.contains("notarytool history") && !saida.diario.contains("submit"),
         "o oficial tem de chegar à prova da credencial, sem enviar nada:\n{}",
         saida.diario
     );
-    assert!(saida.texto.contains("credencial de notarização"), "{}", saida.texto);
+    assert!(
+        saida.texto.contains("credencial de notarização"),
+        "{}",
+        saida.texto
+    );
 }
 
 #[test]
@@ -7587,8 +7801,16 @@ fn sem_o_macos_na_publicacao_a_escolha_nao_e_exigida() {
         &["1.2.3", "--conferir", "--pular", "macos"],
         &[("SEELE_MAC_ASSINATURA", "")],
     );
-    assert_eq!(saida.estado, 0, "sem o macOS, a escolha do Mac não pode ser exigida:\n{}", saida.texto);
-    assert!(!saida.texto.contains("escolha explícita"), "{}", saida.texto);
+    assert_eq!(
+        saida.estado, 0,
+        "sem o macOS, a escolha do Mac não pode ser exigida:\n{}",
+        saida.texto
+    );
+    assert!(
+        !saida.texto.contains("escolha explícita"),
+        "{}",
+        saida.texto
+    );
     // O contraste: com o macOS, a mesma falta para.
     let com_mac = bancada.rodar(&["1.2.3", "--conferir"], &[("SEELE_MAC_ASSINATURA", "")]);
     assert!(
@@ -7600,7 +7822,8 @@ fn sem_o_macos_na_publicacao_a_escolha_nao_e_exigida() {
 
 #[test]
 fn a_escolha_do_mac_vem_logo_depois_da_versao() {
-    let publicar = std::fs::read_to_string(raiz().join("empacotar/publicar.sh")).expect("o publicar.sh");
+    let publicar =
+        std::fs::read_to_string(raiz().join("empacotar/publicar.sh")).expect("o publicar.sh");
     let inicio = publicar
         .find("printf -- '--- conferindo antes de compilar ---")
         .expect("o começo das conferências");
@@ -7623,7 +7846,10 @@ fn a_escolha_do_mac_vem_logo_depois_da_versao() {
         "conferir_windows",
         "conferir_github",
     ] {
-        assert!(escolha < posicao(depois), "a escolha do Mac tem de vir antes de {depois}");
+        assert!(
+            escolha < posicao(depois),
+            "a escolha do Mac tem de vir antes de {depois}"
+        );
     }
 }
 
@@ -7644,7 +7870,10 @@ const ZIP_DO_APP: &str = "entrega/SEELE_1.2.3_aarch64.app.zip";
 
 /// Nenhuma conversa com o daemon do Docker.
 fn sem_docker(saida: &Saida) -> bool {
-    !saida.diario.lines().any(|linha| linha.starts_with("docker"))
+    !saida
+        .diario
+        .lines()
+        .any(|linha| linha.starts_with("docker"))
 }
 
 /// Algum anexo subiu (o `curl` do envio leva `assets?name=`).
@@ -7658,16 +7887,26 @@ fn um_mac_reaproveitado_sem_a_escolha_nao_sobe() {
         return;
     };
     com_resto(&bancada);
-    escrever(&bancada.repo.join(DMG_REAPROVEITADO), "dmg de uma rodada anterior\n", false);
+    escrever(
+        &bancada.repo.join(DMG_REAPROVEITADO),
+        "dmg de uma rodada anterior\n",
+        false,
+    );
     // A simulação do Snake: a retomada de verdade e o --conferir, sem a variável.
     for argumentos in [
         &["1.2.3", "--sem-bateria", "--pular", "macos"][..],
         &["1.2.3", "--conferir", "--pular", "macos"][..],
     ] {
         let saida = bancada.rodar(argumentos, &[("SEELE_MAC_ASSINATURA", "")]);
-        assert_ne!(saida.estado, 0, "{argumentos:?}: o DMG reaproveitado seguiu sem a escolha:\n{}", saida.texto);
+        assert_ne!(
+            saida.estado, 0,
+            "{argumentos:?}: o DMG reaproveitado seguiu sem a escolha:\n{}",
+            saida.texto
+        );
         assert!(
-            saida.texto.contains("SEELE_MAC_ASSINATURA não está definida")
+            saida
+                .texto
+                .contains("SEELE_MAC_ASSINATURA não está definida")
                 && saida.texto.contains("pacote reaproveitado")
                 && saida.texto.contains(DMG_REAPROVEITADO)
                 && diz_as_duas_escolhas(&saida.texto),
@@ -7675,19 +7914,44 @@ fn um_mac_reaproveitado_sem_a_escolha_nao_sobe() {
             saida.texto
         );
         if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
-            panic!("{argumentos:?}: {efeito}\n{}\n{}", saida.texto, saida.diario);
+            panic!(
+                "{argumentos:?}: {efeito}\n{}\n{}",
+                saida.texto, saida.diario
+            );
         }
-        assert!(!subiu(&saida, "SEELE_1.2.3_aarch64.dmg"), "o DMG subiu:\n{}", saida.diario);
-        assert!(bancada.repo.join(DMG_REAPROVEITADO).exists(), "o DMG reaproveitado sumiu");
+        assert!(
+            !subiu(&saida, "SEELE_1.2.3_aarch64.dmg"),
+            "o DMG subiu:\n{}",
+            saida.diario
+        );
+        assert!(
+            bancada.repo.join(DMG_REAPROVEITADO).exists(),
+            "o DMG reaproveitado sumiu"
+        );
     }
     // O controle: uma entrega de fato sem Mac continua dispensada, e publica.
     let Some(bancada) = Bancada::nova() else {
         return;
     };
-    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "")]);
-    assert_eq!(saida.estado, 0, "sem Mac nenhum, a escolha não pode ser exigida:\n{}", saida.texto);
-    assert!(!saida.texto.contains("escolha explícita"), "{}", saida.texto);
-    assert!(subiu(&saida, "seele_1.2.3_amd64.deb"), "a publicação sem Mac não subiu:\n{}", saida.diario);
+    let saida = bancada.rodar(
+        &["1.2.3", "--sem-bateria", "--pular", "macos"],
+        &[("SEELE_MAC_ASSINATURA", "")],
+    );
+    assert_eq!(
+        saida.estado, 0,
+        "sem Mac nenhum, a escolha não pode ser exigida:\n{}",
+        saida.texto
+    );
+    assert!(
+        !saida.texto.contains("escolha explícita"),
+        "{}",
+        saida.texto
+    );
+    assert!(
+        subiu(&saida, "seele_1.2.3_amd64.deb"),
+        "a publicação sem Mac não subiu:\n{}",
+        saida.diario
+    );
 }
 
 #[test]
@@ -7695,17 +7959,40 @@ fn um_mac_reaproveitado_com_local_sobe_com_o_aviso_de_nao_oficial() {
     let Some(bancada) = Bancada::nova() else {
         return;
     };
-    escrever(&bancada.repo.join(DMG_REAPROVEITADO), "dmg de uma rodada anterior\n", false);
-    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "local")]);
-    assert_eq!(saida.estado, 0, "local explícito com o DMG reaproveitado segue:\n{}", saida.texto);
+    escrever(
+        &bancada.repo.join(DMG_REAPROVEITADO),
+        "dmg de uma rodada anterior\n",
+        false,
+    );
+    let saida = bancada.rodar(
+        &["1.2.3", "--sem-bateria", "--pular", "macos"],
+        &[("SEELE_MAC_ASSINATURA", "local")],
+    );
+    assert_eq!(
+        saida.estado, 0,
+        "local explícito com o DMG reaproveitado segue:\n{}",
+        saida.texto
+    );
     assert!(
-        saida.texto.contains("macOS NÃO OFICIAL (SEELE_MAC_ASSINATURA=local)")
-            && saida.texto.contains("macOS reaproveitado de entrega/, sem compilar, e NÃO OFICIAL"),
+        saida
+            .texto
+            .contains("macOS NÃO OFICIAL (SEELE_MAC_ASSINATURA=local)")
+            && saida
+                .texto
+                .contains("macOS reaproveitado de entrega/, sem compilar, e NÃO OFICIAL"),
         "o local reaproveitado tem de dizer que não é oficial e que não compilou:\n{}",
         saida.texto
     );
-    assert!(!saida.diario.contains("empacotei macos"), "o Mac foi compilado:\n{}", saida.diario);
-    assert!(subiu(&saida, "SEELE_1.2.3_aarch64.dmg"), "o DMG reaproveitado não subiu:\n{}", saida.diario);
+    assert!(
+        !saida.diario.contains("empacotei macos"),
+        "o Mac foi compilado:\n{}",
+        saida.diario
+    );
+    assert!(
+        subiu(&saida, "SEELE_1.2.3_aarch64.dmg"),
+        "o DMG reaproveitado não subiu:\n{}",
+        saida.diario
+    );
 }
 
 #[test]
@@ -7719,16 +8006,32 @@ fn um_mac_reaproveitado_com_oficial_passa_pela_conferencia_oficial_antes_de_qual
     com_resto(&bancada);
     // O conjunto inteiro, de brinquedo: tar com .sig, DMG e CLI. Nenhum é
     // Developer ID nem grampeado, e a conferência oficial tem de recusar.
-    escrever(&bancada.repo.join(DMG_REAPROVEITADO), "dmg de uma rodada anterior\n", false);
+    escrever(
+        &bancada.repo.join(DMG_REAPROVEITADO),
+        "dmg de uma rodada anterior\n",
+        false,
+    );
     let tar = "entrega/SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz";
     escrever(&bancada.repo.join(tar), "tar de mentira\n", false);
-    escrever(&bancada.repo.join(format!("{tar}.sig")), "YXNzaW5hdHVyYSBkZSBtZW50aXJhCg==\n", false);
-    escrever(&bancada.repo.join("entrega/seele-cli-1.2.3-macos.tar.gz"), "cli de mentira\n", false);
+    escrever(
+        &bancada.repo.join(format!("{tar}.sig")),
+        "YXNzaW5hdHVyYSBkZSBtZW50aXJhCg==\n",
+        false,
+    );
+    escrever(
+        &bancada.repo.join("entrega/seele-cli-1.2.3-macos.tar.gz"),
+        "cli de mentira\n",
+        false,
+    );
     let saida = bancada.rodar(
         &["1.2.3", "--sem-bateria", "--pular", "macos"],
         &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA),
     );
-    assert_ne!(saida.estado, 0, "o pacote reaproveitado passou sem a conferência oficial:\n{}", saida.texto);
+    assert_ne!(
+        saida.estado, 0,
+        "o pacote reaproveitado passou sem a conferência oficial:\n{}",
+        saida.texto
+    );
     assert!(
         saida.texto.contains("macOS OFICIAL reaproveitado")
             && saida.texto.contains("não passou na conferência oficial"),
@@ -7740,15 +8043,31 @@ fn um_mac_reaproveitado_com_oficial_passa_pela_conferencia_oficial_antes_de_qual
         "a identidade e o time não foram conferidos:\n{}",
         saida.diario
     );
-    assert!(bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists(), "a limpeza rodou:\n{}", saida.texto);
-    assert!(sem_rede_das_conferencias(&saida), "falou com a rede antes:\n{}", saida.diario);
-    assert!(!saida.diario.contains("ssh") && sem_docker(&saida), "tocou o Windows ou o Docker:\n{}", saida.diario);
+    assert!(
+        bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists(),
+        "a limpeza rodou:\n{}",
+        saida.texto
+    );
+    assert!(
+        sem_rede_das_conferencias(&saida),
+        "falou com a rede antes:\n{}",
+        saida.diario
+    );
+    assert!(
+        !saida.diario.contains("ssh") && sem_docker(&saida),
+        "tocou o Windows ou o Docker:\n{}",
+        saida.diario
+    );
     assert!(
         !saida.diario.contains("notarytool history") && !saida.diario.contains("notarytool submit"),
         "foi à Apple numa retomada sem envio:\n{}",
         saida.diario
     );
-    assert!(!subiu(&saida, "SEELE_1.2.3_aarch64.dmg") && saida.corpos.is_empty(), "foi ao GitHub:\n{}", saida.diario);
+    assert!(
+        !subiu(&saida, "SEELE_1.2.3_aarch64.dmg") && saida.corpos.is_empty(),
+        "foi ao GitHub:\n{}",
+        saida.diario
+    );
     // Só o DMG, sem o tar: o conjunto oficial incompleto também para.
     let Some(bancada) = Bancada::nova() else {
         return;
@@ -7756,10 +8075,21 @@ fn um_mac_reaproveitado_com_oficial_passa_pela_conferencia_oficial_antes_de_qual
     if !com_chaveiro_do_mac(&bancada, Some(DEVELOPER_ID_DE_MENTIRA), TIME_DE_MENTIRA) {
         return;
     }
-    escrever(&bancada.repo.join(DMG_REAPROVEITADO), "dmg de uma rodada anterior\n", false);
-    let saida = bancada.rodar(&["1.2.3", "--conferir", "--pular", "macos"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
+    escrever(
+        &bancada.repo.join(DMG_REAPROVEITADO),
+        "dmg de uma rodada anterior\n",
+        false,
+    );
+    let saida = bancada.rodar(
+        &["1.2.3", "--conferir", "--pular", "macos"],
+        &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA),
+    );
     assert_ne!(saida.estado, 0, "{}", saida.texto);
-    assert!(saida.texto.contains("exatamente um tar do atualizador"), "{}", saida.texto);
+    assert!(
+        saida.texto.contains("exatamente um tar do atualizador"),
+        "{}",
+        saida.texto
+    );
     assert!(!saida.diario.contains("ssh"), "{}", saida.diario);
 }
 
@@ -7771,9 +8101,20 @@ fn um_zip_do_app_do_mac_sem_a_escolha_nao_sobe() {
         return;
     };
     com_resto(&bancada);
-    escrever(&bancada.repo.join(ZIP_DO_APP), "zip do app de uma conferência\n", false);
-    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "")]);
-    assert_ne!(saida.estado, 0, "o ZIP do app subiu sem a escolha:\n{}", saida.texto);
+    escrever(
+        &bancada.repo.join(ZIP_DO_APP),
+        "zip do app de uma conferência\n",
+        false,
+    );
+    let saida = bancada.rodar(
+        &["1.2.3", "--sem-bateria", "--pular", "macos"],
+        &[("SEELE_MAC_ASSINATURA", "")],
+    );
+    assert_ne!(
+        saida.estado, 0,
+        "o ZIP do app subiu sem a escolha:\n{}",
+        saida.texto
+    );
     assert!(
         saida.texto.contains("pacote reaproveitado") && saida.texto.contains(ZIP_DO_APP),
         "a recusa tem de nomear o ZIP:\n{}",
@@ -7786,10 +8127,18 @@ fn um_zip_do_app_do_mac_sem_a_escolha_nao_sobe() {
     let Some(bancada) = Bancada::nova() else {
         return;
     };
-    escrever(&bancada.repo.join(ZIP_DO_APP), "zip do app de uma conferência\n", false);
+    escrever(
+        &bancada.repo.join(ZIP_DO_APP),
+        "zip do app de uma conferência\n",
+        false,
+    );
     let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[]);
     assert_eq!(saida.estado, 0, "{}", saida.texto);
-    assert!(saida.texto.contains("NÃO OFICIAL") && subiu(&saida, "SEELE_1.2.3_aarch64.app.zip"), "{}", saida.texto);
+    assert!(
+        saida.texto.contains("NÃO OFICIAL") && subiu(&saida, "SEELE_1.2.3_aarch64.app.zip"),
+        "{}",
+        saida.texto
+    );
     // A lista é uma só: a procura não tem padrão próprio, e o laço de envio
     // pergunta à mesma função.
     let publicar = std::fs::read_to_string(publicar()).expect("legível");
@@ -7798,13 +8147,19 @@ fn um_zip_do_app_do_mac_sem_a_escolha_nao_sobe() {
         .nth(1)
         .and_then(|resto| resto.split("\n}\n").next())
         .expect("a procura dos pacotes do Mac");
-    assert!(procura.contains("e_artefato_do_mac") && !procura.contains("*.dmg"), "{procura}");
+    assert!(
+        procura.contains("e_artefato_do_mac") && !procura.contains("*.dmg"),
+        "{procura}"
+    );
     let antes_do_envio = publicar
         .split("\nconferir_par_do_atualizador_do_mac\n")
         .nth(1)
         .and_then(|resto| resto.split("for pub_repo in $REPOS").next())
         .expect("o trecho entre a conferência do Mac e o laço de envio");
-    assert!(antes_do_envio.contains("e_artefato_do_mac") && antes_do_envio.contains("\"$RAIZ\"/entrega/*"));
+    assert!(
+        antes_do_envio.contains("e_artefato_do_mac")
+            && antes_do_envio.contains("\"$RAIZ\"/entrega/*")
+    );
 }
 
 #[test]
@@ -7816,28 +8171,50 @@ fn um_zip_do_app_ao_lado_do_mac_oficial_reaproveitado_para_antes_de_qualquer_efe
         return;
     }
     com_resto(&bancada);
-    escrever(&bancada.repo.join(ZIP_DO_APP), "zip do app de uma conferência\n", false);
+    escrever(
+        &bancada.repo.join(ZIP_DO_APP),
+        "zip do app de uma conferência\n",
+        false,
+    );
     let saida = bancada.rodar(
         &["1.2.3", "--sem-bateria", "--pular", "macos"],
         &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA),
     );
-    assert_ne!(saida.estado, 0, "o ZIP subiria ao lado do oficial sem conferência:\n{}", saida.texto);
+    assert_ne!(
+        saida.estado, 0,
+        "o ZIP subiria ao lado do oficial sem conferência:\n{}",
+        saida.texto
+    );
     assert!(
-        saida.texto.contains("entrega/ tem outro arquivo do Mac") && saida.texto.contains(ZIP_DO_APP),
+        saida.texto.contains("entrega/ tem outro arquivo do Mac")
+            && saida.texto.contains(ZIP_DO_APP),
         "{}",
         saida.texto
     );
-    assert!(bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists(), "a limpeza rodou:\n{}", saida.texto);
-    assert!(sem_rede_das_conferencias(&saida) && !saida.diario.contains("ssh"), "{}", saida.diario);
+    assert!(
+        bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists(),
+        "a limpeza rodou:\n{}",
+        saida.texto
+    );
+    assert!(
+        sem_rede_das_conferencias(&saida) && !saida.diario.contains("ssh"),
+        "{}",
+        saida.diario
+    );
     assert!(saida.corpos.is_empty(), "foi ao GitHub:\n{}", saida.diario);
 }
-
 
 /// Os cinco formatos de Mac que podem ir ao release, com `%s` no lugar da versão.
 const FORMATOS_DO_MAC: [(&str, &str); 5] = [
     ("DMG", "SEELE_%s_aarch64.dmg"),
-    ("tar do atualizador", "SEELE_%s_aarch64-apple-darwin.app.tar.gz"),
-    (".sig do tar", "SEELE_%s_aarch64-apple-darwin.app.tar.gz.sig"),
+    (
+        "tar do atualizador",
+        "SEELE_%s_aarch64-apple-darwin.app.tar.gz",
+    ),
+    (
+        ".sig do tar",
+        "SEELE_%s_aarch64-apple-darwin.app.tar.gz.sig",
+    ),
     ("ZIP do app", "SEELE_%s_aarch64.app.zip"),
     ("seeled da CLI", "seele-cli-%s-macos.tar.gz"),
 ];
@@ -7856,18 +8233,31 @@ enum ComoChega {
     ReaproveitadoComMac,
 }
 
-fn rodar_formato(bancada: &Bancada, molde: &str, como: ComoChega, ambiente: &[(&str, &str)]) -> Saida {
+fn rodar_formato(
+    bancada: &Bancada,
+    molde: &str,
+    como: ComoChega,
+    ambiente: &[(&str, &str)],
+) -> Saida {
     let nome = molde.replace("%s", "1.2.3");
     let mut ambiente = ambiente.to_vec();
     let mut argumentos = vec!["1.2.3", "--sem-bateria"];
     match como {
         ComoChega::Compilado => ambiente.push(("FALSO_MACOS_ARQUIVOS", molde)),
         ComoChega::ReaproveitadoPulandoMac => {
-            escrever(&bancada.repo.join("entrega").join(&nome), "de uma rodada anterior\n", false);
+            escrever(
+                &bancada.repo.join("entrega").join(&nome),
+                "de uma rodada anterior\n",
+                false,
+            );
             argumentos.extend(["--pular", "macos"]);
         }
         ComoChega::ReaproveitadoComMac => {
-            escrever(&bancada.repo.join("entrega").join(&nome), "de uma rodada anterior\n", false);
+            escrever(
+                &bancada.repo.join("entrega").join(&nome),
+                "de uma rodada anterior\n",
+                false,
+            );
         }
     }
     bancada.rodar(&argumentos, &ambiente)
@@ -7886,7 +8276,11 @@ fn matriz_da_escolha(como: ComoChega) {
             let saida = rodar_formato(&bancada, molde, como, &[("SEELE_MAC_ASSINATURA", valor)]);
             let caso = format!("{formato} {como:?} com SEELE_MAC_ASSINATURA={valor:?}");
             assert_ne!(saida.estado, 0, "{caso}: seguiu:\n{}", saida.texto);
-            assert!(saida.texto.contains("SEELE_MAC_ASSINATURA"), "{caso}: a recusa não nomeia a variável:\n{}", saida.texto);
+            assert!(
+                saida.texto.contains("SEELE_MAC_ASSINATURA"),
+                "{caso}: a recusa não nomeia a variável:\n{}",
+                saida.texto
+            );
             if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
                 panic!("{caso}: {efeito}\n{}\n{}", saida.texto, saida.diario);
             }
@@ -7899,7 +8293,11 @@ fn matriz_da_escolha(como: ComoChega) {
         let saida = rodar_formato(&bancada, molde, como, &[("SEELE_MAC_ASSINATURA", "local")]);
         let caso = format!("{formato} {como:?} com local");
         assert_eq!(saida.estado, 0, "{caso}:\n{}", saida.texto);
-        assert!(saida.texto.contains("NÃO OFICIAL"), "{caso}: sem o aviso de não oficial:\n{}", saida.texto);
+        assert!(
+            saida.texto.contains("NÃO OFICIAL"),
+            "{caso}: sem o aviso de não oficial:\n{}",
+            saida.texto
+        );
         assert!(subiu(&saida, &nome), "{caso}: não subiu:\n{}", saida.diario);
         // `oficial`: um formato sozinho, de brinquedo, nunca passa na
         // conferência oficial, e nada vai ao GitHub. Reaproveitado com o Mac
@@ -7911,14 +8309,38 @@ fn matriz_da_escolha(como: ComoChega) {
             return;
         }
         com_resto(&bancada);
-        let saida = rodar_formato(&bancada, molde, como, &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
+        let saida = rodar_formato(
+            &bancada,
+            molde,
+            como,
+            &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA),
+        );
         let caso = format!("{formato} {como:?} com oficial");
-        assert_ne!(saida.estado, 0, "{caso}: um formato de brinquedo passou no oficial:\n{}", saida.texto);
-        assert!(saida.corpos.is_empty() && !subiu(&saida, &nome), "{caso}: foi ao GitHub:\n{}", saida.diario);
+        assert_ne!(
+            saida.estado, 0,
+            "{caso}: um formato de brinquedo passou no oficial:\n{}",
+            saida.texto
+        );
+        assert!(
+            saida.corpos.is_empty() && !subiu(&saida, &nome),
+            "{caso}: foi ao GitHub:\n{}",
+            saida.diario
+        );
         if matches!(como, ComoChega::ReaproveitadoPulandoMac) {
-            assert!(saida.texto.contains("macOS OFICIAL reaproveitado"), "{caso}:\n{}", saida.texto);
-            assert!(bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists(), "{caso}: a limpeza rodou");
-            assert!(sem_rede_das_conferencias(&saida) && !saida.diario.contains("ssh"), "{caso}:\n{}", saida.diario);
+            assert!(
+                saida.texto.contains("macOS OFICIAL reaproveitado"),
+                "{caso}:\n{}",
+                saida.texto
+            );
+            assert!(
+                bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists(),
+                "{caso}: a limpeza rodou"
+            );
+            assert!(
+                sem_rede_das_conferencias(&saida) && !saida.diario.contains("ssh"),
+                "{caso}:\n{}",
+                saida.diario
+            );
             assert!(saida.nada_foi_empacotado(), "{caso}: compilou");
         }
     }
@@ -7947,10 +8369,21 @@ fn uma_entrega_sem_nenhum_artefato_de_mac_dispensa_a_escolha() {
         };
         // Um resto de outra versão não conta: a limpeza o apaga.
         com_resto(&bancada);
-        let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", valor)]);
-        assert_eq!(saida.estado, 0, "SEELE_MAC_ASSINATURA={valor:?}:\n{}", saida.texto);
+        let saida = bancada.rodar(
+            &["1.2.3", "--sem-bateria", "--pular", "macos"],
+            &[("SEELE_MAC_ASSINATURA", valor)],
+        );
+        assert_eq!(
+            saida.estado, 0,
+            "SEELE_MAC_ASSINATURA={valor:?}:\n{}",
+            saida.texto
+        );
         assert!(subiu(&saida, "seele_1.2.3_amd64.deb"), "{}", saida.diario);
-        assert!(!saida.diario.contains("assets?name=SEELE_1.2.3_aarch64"), "{}", saida.diario);
+        assert!(
+            !saida.diario.contains("assets?name=SEELE_1.2.3_aarch64"),
+            "{}",
+            saida.diario
+        );
     }
 }
 
@@ -7968,14 +8401,21 @@ fn anexos_que_subiram(saida: &Saida) -> std::collections::BTreeSet<String> {
         .diario
         .split("assets?name=")
         .skip(1)
-        .filter_map(|resto| resto.split(|c: char| c.is_whitespace() || c == '"' || c == '\'').next())
+        .filter_map(|resto| {
+            resto
+                .split(|c: char| c.is_whitespace() || c == '"' || c == '\'')
+                .next()
+        })
         .map(str::to_owned)
         .collect()
 }
 
 /// Os modos do item 1 do Snake: ausente, `local` e `oficial` (com a
 /// identidade de mentira). Devolve `None` quando falta o `openssl`.
-fn modos_da_classificacao(bancada: &Bancada, modo: &str) -> Option<Vec<(&'static str, &'static str)>> {
+fn modos_da_classificacao(
+    bancada: &Bancada,
+    modo: &str,
+) -> Option<Vec<(&'static str, &'static str)>> {
     match modo {
         "ausente" => Some(vec![("SEELE_MAC_ASSINATURA", "")]),
         "local" => Some(vec![("SEELE_MAC_ASSINATURA", "local")]),
@@ -8014,20 +8454,31 @@ fn um_nome_do_mac_fora_da_lista_nao_sobe_em_modo_nenhum() {
                     return;
                 };
                 com_resto(&bancada);
-                escrever(&bancada.repo.join("entrega").join(nome), "de uma rodada anterior\n", false);
+                escrever(
+                    &bancada.repo.join("entrega").join(nome),
+                    "de uma rodada anterior\n",
+                    false,
+                );
                 let mut argumentos = vec!["1.2.3", "--sem-bateria"];
                 if pular {
                     argumentos.extend(["--pular", "macos"]);
                 }
                 let saida = bancada.rodar(&argumentos, &ambiente);
-                let caso = format!("{nome} em {modo}, Mac {}", if pular { "pulado" } else { "pedido" });
+                let caso = format!(
+                    "{nome} em {modo}, Mac {}",
+                    if pular { "pulado" } else { "pedido" }
+                );
                 assert_ne!(saida.estado, 0, "{caso}: seguiu:\n{}", saida.texto);
                 assert!(
                     saida.texto.contains("não é anexo conhecido") && saida.texto.contains(nome),
                     "{caso}: a recusa não nomeia o arquivo:\n{}",
                     saida.texto
                 );
-                assert!(saida.texto.contains("(parece do Mac)"), "{caso}: não o reconheceu como do Mac:\n{}", saida.texto);
+                assert!(
+                    saida.texto.contains("(parece do Mac)"),
+                    "{caso}: não o reconheceu como do Mac:\n{}",
+                    saida.texto
+                );
                 if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
                     panic!("{caso}: {efeito}\n{}\n{}", saida.texto, saida.diario);
                 }
@@ -8049,16 +8500,31 @@ fn o_mac_e_reconhecido_sem_distinguir_maiusculas() {
         .expect("a função de classificação");
     let mut nomes: Vec<&str> = NOMES_DO_MAC_FORA_DA_LISTA.to_vec();
     nomes.extend(FORMATOS_DO_MAC.iter().map(|(_, molde)| *molde));
-    nomes.extend(["SEELE_1.2.3_x86_64.dmg", "SEELE_1.2.3_X86_64-Apple-Darwin.app.tar.gz.SIG", "SEELE.APP"]);
+    nomes.extend([
+        "SEELE_1.2.3_x86_64.dmg",
+        "SEELE_1.2.3_X86_64-Apple-Darwin.app.tar.gz.SIG",
+        "SEELE.APP",
+    ]);
     for nome in nomes {
         let nome = nome.replace("%s", "1.2.3");
         let script = format!("e_artefato_do_mac() {{{funcao}\n}}\ne_artefato_do_mac \"$1\"");
-        let status = Command::new("sh").args(["-c", &script, "sh", &nome]).status().expect("sh");
+        let status = Command::new("sh")
+            .args(["-c", &script, "sh", &nome])
+            .status()
+            .expect("sh");
         assert!(status.success(), "«{nome}» não foi reconhecido como do Mac");
     }
-    for nome in ["seele_1.2.3_amd64.deb", "SEELE_1.2.3_x64-instalador.exe", "seele-cli-1.2.3-windows-x86_64.zip", "latest.json"] {
+    for nome in [
+        "seele_1.2.3_amd64.deb",
+        "SEELE_1.2.3_x64-instalador.exe",
+        "seele-cli-1.2.3-windows-x86_64.zip",
+        "latest.json",
+    ] {
         let script = format!("e_artefato_do_mac() {{{funcao}\n}}\ne_artefato_do_mac \"$1\"");
-        let status = Command::new("sh").args(["-c", &script, "sh", nome]).status().expect("sh");
+        let status = Command::new("sh")
+            .args(["-c", &script, "sh", nome])
+            .status()
+            .expect("sh");
         assert!(!status.success(), "«{nome}» foi tomado por do Mac");
     }
 }
@@ -8067,7 +8533,10 @@ fn o_mac_e_reconhecido_sem_distinguir_maiusculas() {
 fn um_mac_x86_64_com_o_nome_do_empacotador_segue_a_escolha_do_mac() {
     // O `macos.sh` num Mac Intel escreve `x86_64`: é anexo conhecido, e a regra
     // da escolha vale para ele como para o `aarch64`.
-    for nome in ["SEELE_1.2.3_x86_64.dmg", "SEELE_1.2.3_x86_64-apple-darwin.app.tar.gz"] {
+    for nome in [
+        "SEELE_1.2.3_x86_64.dmg",
+        "SEELE_1.2.3_x86_64-apple-darwin.app.tar.gz",
+    ] {
         for modo in ["ausente", "local", "oficial"] {
             let Some(bancada) = Bancada::nova() else {
                 return;
@@ -8076,26 +8545,53 @@ fn um_mac_x86_64_com_o_nome_do_empacotador_segue_a_escolha_do_mac() {
                 return;
             };
             com_resto(&bancada);
-            escrever(&bancada.repo.join("entrega").join(nome), "de uma rodada anterior\n", false);
+            escrever(
+                &bancada.repo.join("entrega").join(nome),
+                "de uma rodada anterior\n",
+                false,
+            );
             let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &ambiente);
             let caso = format!("{nome} em {modo}");
             match modo {
                 "ausente" => {
                     assert_ne!(saida.estado, 0, "{caso}:\n{}", saida.texto);
-                    assert!(saida.texto.contains("SEELE_MAC_ASSINATURA") && saida.texto.contains(nome), "{caso}:\n{}", saida.texto);
+                    assert!(
+                        saida.texto.contains("SEELE_MAC_ASSINATURA") && saida.texto.contains(nome),
+                        "{caso}:\n{}",
+                        saida.texto
+                    );
                     if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
                         panic!("{caso}: {efeito}\n{}\n{}", saida.texto, saida.diario);
                     }
                 }
                 "local" => {
                     assert_eq!(saida.estado, 0, "{caso}:\n{}", saida.texto);
-                    assert!(saida.texto.contains("NÃO OFICIAL") && subiu(&saida, nome), "{caso}:\n{}", saida.texto);
+                    assert!(
+                        saida.texto.contains("NÃO OFICIAL") && subiu(&saida, nome),
+                        "{caso}:\n{}",
+                        saida.texto
+                    );
                 }
                 _ => {
-                    assert_ne!(saida.estado, 0, "{caso}: um formato de brinquedo passou no oficial:\n{}", saida.texto);
-                    assert!(saida.texto.contains("macOS OFICIAL reaproveitado"), "{caso}:\n{}", saida.texto);
-                    assert!(bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists(), "{caso}: a limpeza rodou");
-                    assert!(sem_rede_das_conferencias(&saida) && !saida.diario.contains("ssh"), "{caso}:\n{}", saida.diario);
+                    assert_ne!(
+                        saida.estado, 0,
+                        "{caso}: um formato de brinquedo passou no oficial:\n{}",
+                        saida.texto
+                    );
+                    assert!(
+                        saida.texto.contains("macOS OFICIAL reaproveitado"),
+                        "{caso}:\n{}",
+                        saida.texto
+                    );
+                    assert!(
+                        bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists(),
+                        "{caso}: a limpeza rodou"
+                    );
+                    assert!(
+                        sem_rede_das_conferencias(&saida) && !saida.diario.contains("ssh"),
+                        "{caso}:\n{}",
+                        saida.diario
+                    );
                     assert!(saida.corpos.is_empty(), "{caso}: foi ao GitHub");
                 }
             }
@@ -8107,16 +8603,35 @@ fn um_mac_x86_64_com_o_nome_do_empacotador_segue_a_escolha_do_mac() {
 fn um_arquivo_desconhecido_em_entrega_nao_sobe() {
     // Sem nada do Mac: um arquivo qualquer com a versão no nome, que a limpeza
     // guarda, subia ao release.
-    for nome in ["notas-1.2.3.txt", "SEELE_1.2.3_x64-instalador.msi", "SEELE_1.2.30_amd64.deb"] {
+    for nome in [
+        "notas-1.2.3.txt",
+        "SEELE_1.2.3_x64-instalador.msi",
+        "SEELE_1.2.30_amd64.deb",
+    ] {
         let Some(bancada) = Bancada::nova() else {
             return;
         };
         com_resto(&bancada);
-        escrever(&bancada.repo.join("entrega").join(nome), "esquecido\n", false);
-        let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "")]);
+        escrever(
+            &bancada.repo.join("entrega").join(nome),
+            "esquecido\n",
+            false,
+        );
+        let saida = bancada.rodar(
+            &["1.2.3", "--sem-bateria", "--pular", "macos"],
+            &[("SEELE_MAC_ASSINATURA", "")],
+        );
         assert_ne!(saida.estado, 0, "{nome}: subiu:\n{}", saida.texto);
-        assert!(saida.texto.contains("não é anexo conhecido") && saida.texto.contains(nome), "{nome}:\n{}", saida.texto);
-        assert!(!saida.texto.contains("(parece do Mac)"), "{nome}: tomado por do Mac:\n{}", saida.texto);
+        assert!(
+            saida.texto.contains("não é anexo conhecido") && saida.texto.contains(nome),
+            "{nome}:\n{}",
+            saida.texto
+        );
+        assert!(
+            !saida.texto.contains("(parece do Mac)"),
+            "{nome}: tomado por do Mac:\n{}",
+            saida.texto
+        );
         if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
             panic!("{nome}: {efeito}\n{}\n{}", saida.texto, saida.diario);
         }
@@ -8135,11 +8650,22 @@ fn um_arquivo_desconhecido_que_chega_do_windows_nao_vai_ao_github() {
         };
         let saida = bancada.rodar(
             &["1.2.3", "--sem-bateria", "--pular", "macos"],
-            &[("SEELE_MAC_ASSINATURA", ""), ("FALSO_WINDOWS_ARQUIVOS", molde)],
+            &[
+                ("SEELE_MAC_ASSINATURA", ""),
+                ("FALSO_WINDOWS_ARQUIVOS", molde),
+            ],
         );
         assert_ne!(saida.estado, 0, "{nome}: subiu:\n{}", saida.texto);
-        assert!(saida.texto.contains("não é anexo conhecido") && saida.texto.contains(&nome), "{nome}:\n{}", saida.texto);
-        assert!(saida.corpos.is_empty() && anexos_que_subiram(&saida).is_empty(), "{nome}: foi ao GitHub:\n{}", saida.diario);
+        assert!(
+            saida.texto.contains("não é anexo conhecido") && saida.texto.contains(&nome),
+            "{nome}:\n{}",
+            saida.texto
+        );
+        assert!(
+            saida.corpos.is_empty() && anexos_que_subiram(&saida).is_empty(),
+            "{nome}: foi ao GitHub:\n{}",
+            saida.diario
+        );
     }
 }
 
@@ -8162,7 +8688,10 @@ fn com_local_e_pares_validos_o_release_leva_os_mesmos_14_anexos() {
                 "SEELE_%s_aarch64.dmg SEELE_%s_aarch64-apple-darwin.app.tar.gz \
                  SEELE_%s_aarch64-apple-darwin.app.tar.gz.sig seele-cli-%s-macos.tar.gz",
             ),
-            ("FALSO_LINUX_ARQUIVOS", "seele_%s_amd64.deb.sig seele-cli-%s-linux.tar.gz"),
+            (
+                "FALSO_LINUX_ARQUIVOS",
+                "seele_%s_amd64.deb.sig seele-cli-%s-linux.tar.gz",
+            ),
             ("FALSO_WINDOWS_ARQUIVOS", "seele-cli-%s-windows-x86_64.zip"),
         ],
     );
@@ -8209,7 +8738,11 @@ fn com_conferencia_oficial_que_aprova(bancada: &Bancada) {
     let feito = Command::new("git")
         .arg("-C")
         .arg(&bancada.repo)
-        .args(["update-index", "--assume-unchanged", "empacotar/assinatura-do-mac.sh"])
+        .args([
+            "update-index",
+            "--assume-unchanged",
+            "empacotar/assinatura-do-mac.sh",
+        ])
         .status()
         .expect("git");
     assert!(feito.success(), "o git da bancada");
@@ -8218,10 +8751,18 @@ fn com_conferencia_oficial_que_aprova(bancada: &Bancada) {
 /// O conjunto oficial reaproveitado inteiro: DMG, tar com `.sig` e a CLI (um
 /// tar de verdade com um `seeled` só).
 fn com_mac_oficial_reaproveitado(bancada: &Bancada) {
-    escrever(&bancada.repo.join(DMG_REAPROVEITADO), "dmg de uma rodada anterior\n", false);
+    escrever(
+        &bancada.repo.join(DMG_REAPROVEITADO),
+        "dmg de uma rodada anterior\n",
+        false,
+    );
     let tar = "entrega/SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz";
     escrever(&bancada.repo.join(tar), "tar de mentira\n", false);
-    escrever(&bancada.repo.join(format!("{tar}.sig")), "YXNzaW5hdHVyYSBkZSBtZW50aXJhCg==\n", false);
+    escrever(
+        &bancada.repo.join(format!("{tar}.sig")),
+        "YXNzaW5hdHVyYSBkZSBtZW50aXJhCg==\n",
+        false,
+    );
     let cli = bancada.base.join("cli");
     escrever(&cli.join("seeled"), "#!/bin/sh\n", true);
     let feito = Command::new("tar")
@@ -8251,9 +8792,20 @@ fn um_sig_do_mac_sem_o_tar_dele_para_o_oficial() {
     }
     com_conferencia_oficial_que_aprova(&bancada);
     com_mac_oficial_reaproveitado(&bancada);
-    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
-    assert_eq!(saida.estado, 0, "o controle oficial não passou:\n{}", saida.texto);
-    assert!(subiu(&saida, "SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz.sig"), "{}", saida.diario);
+    let saida = bancada.rodar(
+        &["1.2.3", "--sem-bateria", "--pular", "macos"],
+        &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA),
+    );
+    assert_eq!(
+        saida.estado, 0,
+        "o controle oficial não passou:\n{}",
+        saida.texto
+    );
+    assert!(
+        subiu(&saida, "SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz.sig"),
+        "{}",
+        saida.diario
+    );
 
     let orfao = "SEELE_1.2.3_x86_64-apple-darwin.app.tar.gz.sig";
     let Some(bancada) = Bancada::nova() else {
@@ -8265,18 +8817,49 @@ fn um_sig_do_mac_sem_o_tar_dele_para_o_oficial() {
     com_conferencia_oficial_que_aprova(&bancada);
     com_mac_oficial_reaproveitado(&bancada);
     com_resto(&bancada);
-    escrever(&bancada.repo.join("entrega").join(orfao), "YXNzaW5hdHVyYSBkZSBtZW50aXJhCg==\n", false);
-    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
-    assert_ne!(saida.estado, 0, "o .sig órfão passou no oficial:\n{}", saida.texto);
-    assert!(saida.texto.contains(".sig sem tar") && saida.texto.contains(orfao), "{}", saida.texto);
-    assert!(bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists(), "a limpeza rodou:\n{}", saida.texto);
-    assert!(sem_rede_das_conferencias(&saida) && !saida.diario.contains("ssh"), "{}", saida.diario);
-    assert!(saida.corpos.is_empty() && !subiu(&saida, orfao), "foi ao GitHub:\n{}", saida.diario);
+    escrever(
+        &bancada.repo.join("entrega").join(orfao),
+        "YXNzaW5hdHVyYSBkZSBtZW50aXJhCg==\n",
+        false,
+    );
+    let saida = bancada.rodar(
+        &["1.2.3", "--sem-bateria", "--pular", "macos"],
+        &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA),
+    );
+    assert_ne!(
+        saida.estado, 0,
+        "o .sig órfão passou no oficial:\n{}",
+        saida.texto
+    );
+    assert!(
+        saida.texto.contains(".sig sem tar") && saida.texto.contains(orfao),
+        "{}",
+        saida.texto
+    );
+    assert!(
+        bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists(),
+        "a limpeza rodou:\n{}",
+        saida.texto
+    );
+    assert!(
+        sem_rede_das_conferencias(&saida) && !saida.diario.contains("ssh"),
+        "{}",
+        saida.diario
+    );
+    assert!(
+        saida.corpos.is_empty() && !subiu(&saida, orfao),
+        "foi ao GitHub:\n{}",
+        saida.diario
+    );
 }
 
 /// A outra arquitetura do Mac, que o build desta máquina não substitui.
 fn outra_arquitetura() -> &'static str {
-    if std::env::consts::ARCH == "aarch64" { "x86_64" } else { "aarch64" }
+    if std::env::consts::ARCH == "aarch64" {
+        "x86_64"
+    } else {
+        "aarch64"
+    }
 }
 
 #[test]
@@ -8297,17 +8880,36 @@ fn com_o_mac_oficial_pedido_o_que_ja_esta_em_entrega_e_decidido_antes_de_qualque
             return;
         }
         com_resto(&bancada);
-        escrever(&bancada.repo.join("entrega").join(nome), "de uma rodada anterior\n", false);
-        let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
+        escrever(
+            &bancada.repo.join("entrega").join(nome),
+            "de uma rodada anterior\n",
+            false,
+        );
+        let saida = bancada.rodar(
+            &["1.2.3", "--sem-bateria"],
+            &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA),
+        );
         assert_ne!(saida.estado, 0, "{nome}: seguiu:\n{}", saida.texto);
         assert!(
             saida.texto.contains("o build não substitui") && saida.texto.contains(nome.as_str()),
             "{nome}: a recusa não veio da decisão do começo:\n{}",
             saida.texto
         );
-        assert!(bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists(), "{nome}: a limpeza rodou:\n{}", saida.texto);
-        assert!(sem_rede_das_conferencias(&saida), "{nome}: falou com a rede:\n{}", saida.diario);
-        assert!(!saida.diario.contains("ssh") && !saida.diario.contains("notarytool"), "{nome}:\n{}", saida.diario);
+        assert!(
+            bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists(),
+            "{nome}: a limpeza rodou:\n{}",
+            saida.texto
+        );
+        assert!(
+            sem_rede_das_conferencias(&saida),
+            "{nome}: falou com a rede:\n{}",
+            saida.diario
+        );
+        assert!(
+            !saida.diario.contains("ssh") && !saida.diario.contains("notarytool"),
+            "{nome}:\n{}",
+            saida.diario
+        );
         assert!(saida.nada_foi_empacotado(), "{nome}: compilou");
         assert!(saida.corpos.is_empty(), "{nome}: foi ao GitHub");
     }
@@ -8319,11 +8921,32 @@ fn com_o_mac_oficial_pedido_o_que_ja_esta_em_entrega_e_decidido_antes_de_qualque
     if !com_chaveiro_do_mac(&bancada, Some(DEVELOPER_ID_DE_MENTIRA), TIME_DE_MENTIRA) {
         return;
     }
-    let desta = if outra == "x86_64" { "aarch64" } else { "x86_64" };
-    escrever(&bancada.repo.join(format!("entrega/SEELE_1.2.3_{desta}.dmg")), "de uma rodada anterior\n", false);
-    let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
-    assert!(!saida.texto.contains("o build não substitui"), "{}", saida.texto);
-    assert!(!saida.nada_foi_empacotado(), "o build desta arquitetura não rodou:\n{}", saida.texto);
+    let desta = if outra == "x86_64" {
+        "aarch64"
+    } else {
+        "x86_64"
+    };
+    escrever(
+        &bancada
+            .repo
+            .join(format!("entrega/SEELE_1.2.3_{desta}.dmg")),
+        "de uma rodada anterior\n",
+        false,
+    );
+    let saida = bancada.rodar(
+        &["1.2.3", "--sem-bateria"],
+        &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA),
+    );
+    assert!(
+        !saida.texto.contains("o build não substitui"),
+        "{}",
+        saida.texto
+    );
+    assert!(
+        !saida.nada_foi_empacotado(),
+        "o build desta arquitetura não rodou:\n{}",
+        saida.texto
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -8339,7 +8962,11 @@ fn um_arquivo_criado_depois_da_conferencia_nao_vai_ao_github() {
     // saía com 0. Aqui também pela transferência do Windows que ainda escreve
     // e por outro processo escrevendo no intervalo, com um nome desconhecido
     // e com o nome canônico de um DMG que não estava na entrega aprovada.
-    for produtor in ["FALSO_MANIFESTO_EXTRA", "FALSO_WINDOWS_TARDIO", "FALSO_ESCRITA_TARDIA"] {
+    for produtor in [
+        "FALSO_MANIFESTO_EXTRA",
+        "FALSO_WINDOWS_TARDIO",
+        "FALSO_ESCRITA_TARDIA",
+    ] {
         for nome in ["notas-1.2.3.txt", "SEELE_1.2.3_aarch64.dmg"] {
             let Some(bancada) = Bancada::nova() else {
                 return;
@@ -8351,7 +8978,8 @@ fn um_arquivo_criado_depois_da_conferencia_nao_vai_ao_github() {
             let caso = format!("{nome} por {produtor}");
             assert_ne!(saida.estado, 0, "{caso}: seguiu:\n{}", saida.texto);
             assert!(
-                saida.texto.contains("mudou depois da última conferência") && saida.texto.contains(nome),
+                saida.texto.contains("mudou depois da última conferência")
+                    && saida.texto.contains(nome),
                 "{caso}: a recusa não nomeia o arquivo:\n{}",
                 saida.texto
             );
@@ -8359,12 +8987,24 @@ fn um_arquivo_criado_depois_da_conferencia_nao_vai_ao_github() {
                 // Desde a terceira validação o manifesto lê e escreve na cópia
                 // aprovada do publicador, fora de entrega/, e é lá que a sobra
                 // aparece (a faxina apaga a cópia).
-                assert!(saida.texto.contains("Na cópia aprovada do publicador"), "{caso}:\n{}", saida.texto);
+                assert!(
+                    saida.texto.contains("Na cópia aprovada do publicador"),
+                    "{caso}:\n{}",
+                    saida.texto
+                );
             } else {
-                assert!(bancada.repo.join("entrega").join(nome).exists(), "{caso}: o arquivo não foi escrito");
+                assert!(
+                    bancada.repo.join("entrega").join(nome).exists(),
+                    "{caso}: o arquivo não foi escrito"
+                );
             }
-            assert!(saida.corpos.is_empty() && anexos_que_subiram(&saida).is_empty(), "{caso}: foi ao GitHub:\n{}", saida.diario);
-            let somas = std::fs::read_to_string(bancada.repo.join("entrega/SHA256SUMS")).unwrap_or_default();
+            assert!(
+                saida.corpos.is_empty() && anexos_que_subiram(&saida).is_empty(),
+                "{caso}: foi ao GitHub:\n{}",
+                saida.diario
+            );
+            let somas = std::fs::read_to_string(bancada.repo.join("entrega/SHA256SUMS"))
+                .unwrap_or_default();
             assert!(!somas.contains(nome), "{caso}: entrou nas somas:\n{somas}");
         }
     }
@@ -8375,14 +9015,32 @@ fn as_somas_e_o_envio_usam_o_inventario_aprovado_e_nao_a_pasta() {
     // Guarda de texto: a fonte dos nomes das somas e do laço de envio é o
     // conjunto do envio, e não o `*` da pasta.
     let publicar = std::fs::read_to_string(publicar()).expect("legível");
-    let envio = publicar.split("passo \"somando os arquivos\"").nth(1).expect("as somas");
-    let somas = envio.split("conferir_entrega_igual_ao_envio").next().expect("o trecho das somas");
-    assert!(somas.contains("$(envio_do_release)") && !somas.contains("$(somador) *"), "{somas}");
+    let envio = publicar
+        .split("passo \"somando os arquivos\"")
+        .nth(1)
+        .expect("as somas");
+    let somas = envio
+        .split("conferir_entrega_igual_ao_envio")
+        .next()
+        .expect("o trecho das somas");
+    assert!(
+        somas.contains("$(envio_do_release)") && !somas.contains("$(somador) *"),
+        "{somas}"
+    );
     // O conjunto esperado é fixado uma vez (quarta validação do Snake), e o
     // laço e a comparação final usam ele.
-    assert!(publicar.contains("ENVIO_ESPERADO=$(envio_do_release com-somas)"), "o conjunto esperado não é fixado");
-    assert!(envio.contains("for nome_do_envio in $ENVIO_ESPERADO"), "o laço de envio relê a pasta");
-    assert!(!envio.contains("for arquivo in \"$RAIZ\"/entrega/*"), "o laço de envio relê a pasta");
+    assert!(
+        publicar.contains("ENVIO_ESPERADO=$(envio_do_release com-somas)"),
+        "o conjunto esperado não é fixado"
+    );
+    assert!(
+        envio.contains("for nome_do_envio in $ENVIO_ESPERADO"),
+        "o laço de envio relê a pasta"
+    );
+    assert!(
+        !envio.contains("for arquivo in \"$RAIZ\"/entrega/*"),
+        "o laço de envio relê a pasta"
+    );
 }
 
 #[test]
@@ -8412,16 +9070,22 @@ fn um_link_ou_uma_pasta_com_nome_de_anexo_para_antes_de_qualquer_efeito() {
                 let alvo = bancada.base.join("de-fora").join(nome);
                 escrever(&alvo, "um arquivo de fora de entrega/\n", false);
                 std::fs::create_dir_all(bancada.repo.join("entrega")).expect("entrega/");
-                std::os::unix::fs::symlink(&alvo, bancada.repo.join("entrega").join(nome)).expect("o link");
+                std::os::unix::fs::symlink(&alvo, bancada.repo.join("entrega").join(nome))
+                    .expect("o link");
                 let mut argumentos = vec!["1.2.3", "--sem-bateria"];
                 if pular {
                     argumentos.extend(["--pular", "macos"]);
                 }
                 let saida = bancada.rodar(&argumentos, &ambiente);
-                let caso = format!("link {nome} em {modo}, Mac {}", if pular { "pulado" } else { "pedido" });
+                let caso = format!(
+                    "link {nome} em {modo}, Mac {}",
+                    if pular { "pulado" } else { "pedido" }
+                );
                 assert_ne!(saida.estado, 0, "{caso}: seguiu:\n{}", saida.texto);
                 assert!(
-                    saida.texto.contains("só aceita arquivo regular") && saida.texto.contains(nome) && saida.texto.contains("(link simbólico)"),
+                    saida.texto.contains("só aceita arquivo regular")
+                        && saida.texto.contains(nome)
+                        && saida.texto.contains("(link simbólico)"),
                     "{caso}: a recusa não veio da leitura do começo:\n{}",
                     saida.texto
                 );
@@ -8437,10 +9101,23 @@ fn um_link_ou_uma_pasta_com_nome_de_anexo_para_antes_de_qualquer_efeito() {
         return;
     };
     com_resto(&bancada);
-    escrever(&bancada.repo.join("entrega/SEELE_1.2.3_aarch64.dmg/dentro.txt"), "numa pasta\n", false);
-    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "")]);
+    escrever(
+        &bancada
+            .repo
+            .join("entrega/SEELE_1.2.3_aarch64.dmg/dentro.txt"),
+        "numa pasta\n",
+        false,
+    );
+    let saida = bancada.rodar(
+        &["1.2.3", "--sem-bateria", "--pular", "macos"],
+        &[("SEELE_MAC_ASSINATURA", "")],
+    );
     assert_ne!(saida.estado, 0, "{}", saida.texto);
-    assert!(saida.texto.contains("(não é arquivo regular)"), "{}", saida.texto);
+    assert!(
+        saida.texto.contains("(não é arquivo regular)"),
+        "{}",
+        saida.texto
+    );
     if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
         panic!("pasta: {efeito}\n{}\n{}", saida.texto, saida.diario);
     }
@@ -8448,9 +9125,20 @@ fn um_link_ou_uma_pasta_com_nome_de_anexo_para_antes_de_qualquer_efeito() {
     let Some(bancada) = Bancada::nova() else {
         return;
     };
-    escrever(&bancada.repo.join("entrega/portatil/dentro.txt"), "teste manual\n", false);
-    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "")]);
-    assert_eq!(saida.estado, 0, "uma pasta sem a versão parou a publicação:\n{}", saida.texto);
+    escrever(
+        &bancada.repo.join("entrega/portatil/dentro.txt"),
+        "teste manual\n",
+        false,
+    );
+    let saida = bancada.rodar(
+        &["1.2.3", "--sem-bateria", "--pular", "macos"],
+        &[("SEELE_MAC_ASSINATURA", "")],
+    );
+    assert_eq!(
+        saida.estado, 0,
+        "uma pasta sem a versão parou a publicação:\n{}",
+        saida.texto
+    );
 }
 
 #[test]
@@ -8472,25 +9160,51 @@ fn um_arquivo_criado_durante_a_conferencia_do_mac_nao_entra_no_envio() {
     ambiente.push(("FALSO_MINISIGN_ESCREVE", "SEELE_1.2.3_aarch64.app.zip"));
     ambiente.push(("FALSO_MINISIGN_ESCREVE_NA", "2"));
     let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &ambiente);
-    assert!(bancada.repo.join(ZIP_DO_APP).exists(), "o dublê não escreveu o ZIP:\n{}", saida.diario);
-    assert_ne!(saida.estado, 0, "o ZIP subiu ao lado do oficial sem conferência:\n{}", saida.texto);
-    assert!(saida.texto.contains("mudou durante as conferências"), "{}", saida.texto);
-    assert!(saida.corpos.is_empty() && anexos_que_subiram(&saida).is_empty(), "foi ao GitHub:\n{}", saida.diario);
+    assert!(
+        bancada.repo.join(ZIP_DO_APP).exists(),
+        "o dublê não escreveu o ZIP:\n{}",
+        saida.diario
+    );
+    assert_ne!(
+        saida.estado, 0,
+        "o ZIP subiu ao lado do oficial sem conferência:\n{}",
+        saida.texto
+    );
+    assert!(
+        saida.texto.contains("mudou durante as conferências"),
+        "{}",
+        saida.texto
+    );
+    assert!(
+        saida.corpos.is_empty() && anexos_que_subiram(&saida).is_empty(),
+        "foi ao GitHub:\n{}",
+        saida.diario
+    );
 }
 
 #[test]
 fn o_tar_universal_do_ci_fica_fora_da_lista_e_para_antes_de_qualquer_efeito() {
     // A ressalva do Snake, registrada como limitação: o conjunto universal do
     // CI numa retomada daqui para antes de qualquer efeito, dizendo o nome.
-    for nome in ["SEELE_1.2.3_universal.app.tar.gz", "SEELE_1.2.3_universal.app.tar.gz.sig"] {
+    for nome in [
+        "SEELE_1.2.3_universal.app.tar.gz",
+        "SEELE_1.2.3_universal.app.tar.gz.sig",
+    ] {
         let Some(bancada) = Bancada::nova() else {
             return;
         };
         com_resto(&bancada);
         escrever(&bancada.repo.join("entrega").join(nome), "do CI\n", false);
-        let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "local")]);
+        let saida = bancada.rodar(
+            &["1.2.3", "--sem-bateria", "--pular", "macos"],
+            &[("SEELE_MAC_ASSINATURA", "local")],
+        );
         assert_ne!(saida.estado, 0, "{nome}: subiu:\n{}", saida.texto);
-        assert!(saida.texto.contains("não é anexo conhecido") && saida.texto.contains(nome), "{nome}:\n{}", saida.texto);
+        assert!(
+            saida.texto.contains("não é anexo conhecido") && saida.texto.contains(nome),
+            "{nome}:\n{}",
+            saida.texto
+        );
         if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
             panic!("{nome}: {efeito}\n{}\n{}", saida.texto, saida.diario);
         }
@@ -8510,7 +9224,11 @@ const ALVO_DA_TROCA: &str = "seele_1.2.3_amd64.deb";
 
 /// Roda com `TMPDIR` dentro da bancada, para achar (e não achar) a cópia
 /// privada do publicador.
-fn rodar_com_tmp(bancada: &Bancada, argumentos: &[&str], ambiente: &[(&'static str, &'static str)]) -> Saida {
+fn rodar_com_tmp(
+    bancada: &Bancada,
+    argumentos: &[&str],
+    ambiente: &[(&'static str, &'static str)],
+) -> Saida {
     let tmp = bancada.base.join("tmp");
     std::fs::create_dir_all(&tmp).expect("o tmp da bancada");
     let tmp: &'static str = Box::leak(tmp.display().to_string().into_boxed_str());
@@ -8522,7 +9240,13 @@ fn rodar_com_tmp(bancada: &Bancada, argumentos: &[&str], ambiente: &[(&'static s
 /// Sobrou a pasta temporária do publicador (e com ela a cópia aprovada)?
 fn sobrou_a_copia(bancada: &Bancada) -> bool {
     std::fs::read_dir(bancada.base.join("tmp"))
-        .map(|entradas| entradas.flatten().any(|e| e.file_name().to_string_lossy().starts_with("seele-publicar")))
+        .map(|entradas| {
+            entradas.flatten().any(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("seele-publicar")
+            })
+        })
         .unwrap_or(false)
 }
 
@@ -8533,7 +9257,12 @@ fn recebidos(bancada: &Bancada, casa: &str) -> std::collections::BTreeMap<String
         .map(|entradas| {
             entradas
                 .flatten()
-                .map(|e| (e.file_name().to_string_lossy().into_owned(), std::fs::read(e.path()).expect("legível")))
+                .map(|e| {
+                    (
+                        e.file_name().to_string_lossy().into_owned(),
+                        std::fs::read(e.path()).expect("legível"),
+                    )
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -8547,22 +9276,41 @@ fn sha256(bytes: &[u8]) -> String {
         .stdout(std::process::Stdio::piped())
         .spawn()
         .expect("shasum");
-    filho.stdin.take().expect("entrada").write_all(bytes).expect("escrita");
+    filho
+        .stdin
+        .take()
+        .expect("entrada")
+        .write_all(bytes)
+        .expect("escrita");
     let saida = filho.wait_with_output().expect("shasum");
-    String::from_utf8_lossy(&saida.stdout).split_whitespace().next().unwrap_or_default().to_owned()
+    String::from_utf8_lossy(&saida.stdout)
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_owned()
 }
 
 /// O `SHA256SUMS` recebido descreve exatamente os outros anexos recebidos, com
 /// as somas dos bytes que chegaram.
-fn somas_batem_com_o_recebido(recebido: &std::collections::BTreeMap<String, Vec<u8>>) -> Result<(), String> {
-    let somas = String::from_utf8_lossy(recebido.get("SHA256SUMS").ok_or("sem SHA256SUMS")?).into_owned();
+fn somas_batem_com_o_recebido(
+    recebido: &std::collections::BTreeMap<String, Vec<u8>>,
+) -> Result<(), String> {
+    let somas =
+        String::from_utf8_lossy(recebido.get("SHA256SUMS").ok_or("sem SHA256SUMS")?).into_owned();
     let mut listados = std::collections::BTreeSet::new();
     for linha in somas.lines().filter(|l| !l.trim().is_empty()) {
         let mut partes = linha.split_whitespace();
-        let (soma, nome) = (partes.next().unwrap_or_default(), partes.next().unwrap_or_default());
-        let bytes = recebido.get(nome).ok_or(format!("{nome} está no SHA256SUMS e não chegou"))?;
+        let (soma, nome) = (
+            partes.next().unwrap_or_default(),
+            partes.next().unwrap_or_default(),
+        );
+        let bytes = recebido
+            .get(nome)
+            .ok_or(format!("{nome} está no SHA256SUMS e não chegou"))?;
         if sha256(bytes) != soma {
-            return Err(format!("{nome}: a soma do SHA256SUMS não é a dos bytes recebidos"));
+            return Err(format!(
+                "{nome}: a soma do SHA256SUMS não é a dos bytes recebidos"
+            ));
         }
         listados.insert(nome.to_owned());
     }
@@ -8600,10 +9348,18 @@ fn os_14_anexos() -> std::collections::BTreeSet<String> {
 /// Uma publicação completa de brinquedo em `local` (os três empacotadores) ou
 /// no `oficial` (o Mac reaproveitado, com a conferência criptográfica como
 /// dublê que aprova). Devolve `None` sem o `openssl`.
-fn publicacao_completa(bancada: &Bancada, modo: &str, casas: &'static str, extra: &[(&'static str, &'static str)]) -> Option<Saida> {
+fn publicacao_completa(
+    bancada: &Bancada,
+    modo: &str,
+    casas: &'static str,
+    extra: &[(&'static str, &'static str)],
+) -> Option<Saida> {
     let mut ambiente: Vec<(&'static str, &'static str)> = vec![
         ("SEELE_REPO", casas),
-        ("FALSO_LINUX_ARQUIVOS", "seele_%s_amd64.deb.sig seele-cli-%s-linux.tar.gz"),
+        (
+            "FALSO_LINUX_ARQUIVOS",
+            "seele_%s_amd64.deb.sig seele-cli-%s-linux.tar.gz",
+        ),
         ("FALSO_WINDOWS_ARQUIVOS", "seele-cli-%s-windows-x86_64.zip"),
     ];
     let mut argumentos = vec!["1.2.3", "--sem-bateria"];
@@ -8648,13 +9404,20 @@ fn a_publicacao_completa_sobe_o_conjunto_aprovado_com_as_somas_dos_bytes_recebid
             for casa in casas.split(' ') {
                 let recebido = recebidos(&bancada, casa);
                 let nomes: std::collections::BTreeSet<String> = recebido.keys().cloned().collect();
-                assert_eq!(nomes, os_14_anexos(), "{caso}: {casa} não recebeu o conjunto exato");
+                assert_eq!(
+                    nomes,
+                    os_14_anexos(),
+                    "{caso}: {casa} não recebeu o conjunto exato"
+                );
                 if let Err(erro) = somas_batem_com_o_recebido(&recebido) {
                     panic!("{caso}: {casa}: {erro}");
                 }
             }
             assert!(!sobrou_a_copia(&bancada), "{caso}: a cópia privada sobrou");
-            assert!(!bancada.repo.join("entrega/aprovados").exists(), "{caso}: a cópia foi parar em entrega/");
+            assert!(
+                !bancada.repo.join("entrega/aprovados").exists(),
+                "{caso}: a cópia foi parar em entrega/"
+            );
         }
     }
 }
@@ -8673,13 +9436,24 @@ fn um_pacote_trocado_com_o_mesmo_nome_nao_sobe_com_os_bytes_novos() {
         &bancada,
         "local",
         "casa/nova",
-        &[("FALSO_TROCA_EM", "antes-das-somas"), ("FALSO_TROCA_ALVO", ALVO_DA_TROCA)],
+        &[
+            ("FALSO_TROCA_EM", "antes-das-somas"),
+            ("FALSO_TROCA_ALVO", ALVO_DA_TROCA),
+        ],
     ) else {
         return;
     };
     assert_ne!(saida.estado, 0, "antes das somas: seguiu:\n{}", saida.texto);
-    assert!(saida.texto.contains("Bytes diferentes dos aprovados") && saida.texto.contains(ALVO_DA_TROCA), "{}", saida.texto);
-    assert!(recebidos(&bancada, "casa/nova").is_empty() && saida.corpos.is_empty(), "antes das somas: foi ao GitHub");
+    assert!(
+        saida.texto.contains("Bytes diferentes dos aprovados")
+            && saida.texto.contains(ALVO_DA_TROCA),
+        "{}",
+        saida.texto
+    );
+    assert!(
+        recebidos(&bancada, "casa/nova").is_empty() && saida.corpos.is_empty(),
+        "antes das somas: foi ao GitHub"
+    );
     assert!(!sobrou_a_copia(&bancada), "antes das somas: a cópia sobrou");
     // Depois das somas, em entrega/: sobe a cópia aprovada, com os bytes
     // aprovados, e o SHA256SUMS bate.
@@ -8690,16 +9464,29 @@ fn um_pacote_trocado_com_o_mesmo_nome_nao_sobe_com_os_bytes_novos() {
         &bancada,
         "local",
         "casa/nova",
-        &[("FALSO_TROCA_EM", "depois-das-somas"), ("FALSO_TROCA_ALVO", ALVO_DA_TROCA)],
+        &[
+            ("FALSO_TROCA_EM", "depois-das-somas"),
+            ("FALSO_TROCA_ALVO", ALVO_DA_TROCA),
+        ],
     ) else {
         return;
     };
-    assert!(bancada.base.join("troca.feita").exists(), "depois das somas: a troca não aconteceu");
+    assert!(
+        bancada.base.join("troca.feita").exists(),
+        "depois das somas: a troca não aconteceu"
+    );
     assert_eq!(saida.estado, 0, "depois das somas:\n{}", saida.texto);
     let recebido = recebidos(&bancada, "casa/nova");
-    assert_eq!(recebido.get(ALVO_DA_TROCA), Some(&original), "depois das somas: subiram os bytes trocados");
+    assert_eq!(
+        recebido.get(ALVO_DA_TROCA),
+        Some(&original),
+        "depois das somas: subiram os bytes trocados"
+    );
     somas_batem_com_o_recebido(&recebido).expect("depois das somas: o SHA256SUMS");
-    assert!(!sobrou_a_copia(&bancada), "depois das somas: a cópia sobrou");
+    assert!(
+        !sobrou_a_copia(&bancada),
+        "depois das somas: a cópia sobrou"
+    );
     // Depois das somas, na cópia privada: interrompe, e o trocado não sobe.
     let Some(bancada) = Bancada::nova() else {
         return;
@@ -8708,13 +9495,24 @@ fn um_pacote_trocado_com_o_mesmo_nome_nao_sobe_com_os_bytes_novos() {
         &bancada,
         "local",
         "casa/nova",
-        &[("FALSO_TROCA_EM", "depois-das-somas"), ("FALSO_TROCA_ALVO", ALVO_DA_TROCA), ("FALSO_TROCA_ONDE", "copia")],
+        &[
+            ("FALSO_TROCA_EM", "depois-das-somas"),
+            ("FALSO_TROCA_ALVO", ALVO_DA_TROCA),
+            ("FALSO_TROCA_ONDE", "copia"),
+        ],
     ) else {
         return;
     };
     assert_ne!(saida.estado, 0, "na cópia: seguiu:\n{}", saida.texto);
-    assert!(saida.texto.contains("com os bytes aprovados") && saida.texto.contains(ALVO_DA_TROCA), "{}", saida.texto);
-    assert!(!recebidos(&bancada, "casa/nova").contains_key(ALVO_DA_TROCA), "na cópia: o trocado subiu");
+    assert!(
+        saida.texto.contains("com os bytes aprovados") && saida.texto.contains(ALVO_DA_TROCA),
+        "{}",
+        saida.texto
+    );
+    assert!(
+        !recebidos(&bancada, "casa/nova").contains_key(ALVO_DA_TROCA),
+        "na cópia: o trocado subiu"
+    );
     assert!(!sobrou_a_copia(&bancada), "na cópia: a cópia sobrou");
     // Entre as casas: a segunda para antes do GitHub; a primeira recebeu o
     // conjunto aprovado.
@@ -8725,16 +9523,31 @@ fn um_pacote_trocado_com_o_mesmo_nome_nao_sobe_com_os_bytes_novos() {
         &bancada,
         "local",
         "casa/nova casa/velha",
-        &[("FALSO_TROCA_EM", "entre-casas"), ("FALSO_TROCA_ALVO", ALVO_DA_TROCA)],
+        &[
+            ("FALSO_TROCA_EM", "entre-casas"),
+            ("FALSO_TROCA_ALVO", ALVO_DA_TROCA),
+        ],
     ) else {
         return;
     };
     assert_ne!(saida.estado, 0, "entre as casas: seguiu:\n{}", saida.texto);
-    assert!(saida.texto.contains("Bytes diferentes dos aprovados") && saida.texto.contains(ALVO_DA_TROCA), "{}", saida.texto);
+    assert!(
+        saida.texto.contains("Bytes diferentes dos aprovados")
+            && saida.texto.contains(ALVO_DA_TROCA),
+        "{}",
+        saida.texto
+    );
     let primeira = recebidos(&bancada, "casa/nova");
-    assert_eq!(primeira.get(ALVO_DA_TROCA), Some(&original), "entre as casas: a primeira recebeu outros bytes");
+    assert_eq!(
+        primeira.get(ALVO_DA_TROCA),
+        Some(&original),
+        "entre as casas: a primeira recebeu outros bytes"
+    );
     somas_batem_com_o_recebido(&primeira).expect("entre as casas: o SHA256SUMS da primeira");
-    assert!(recebidos(&bancada, "casa/velha").is_empty(), "entre as casas: a segunda recebeu anexos");
+    assert!(
+        recebidos(&bancada, "casa/velha").is_empty(),
+        "entre as casas: a segunda recebeu anexos"
+    );
     assert!(!sobrou_a_copia(&bancada), "entre as casas: a cópia sobrou");
 }
 
@@ -8745,7 +9558,10 @@ fn um_aprovado_ausente_ilegivel_ou_link_nao_termina_com_sucesso() {
     for como in ["remove", "ilegivel", "link"] {
         // Em entrega/, antes das somas e entre as casas: interrompe antes do
         // GitHub daquela casa, nomeando o arquivo.
-        for (momento, casas) in [("antes-das-somas", "casa/nova"), ("entre-casas", "casa/nova casa/velha")] {
+        for (momento, casas) in [
+            ("antes-das-somas", "casa/nova"),
+            ("entre-casas", "casa/nova casa/velha"),
+        ] {
             let Some(bancada) = Bancada::nova() else {
                 return;
             };
@@ -8753,15 +9569,27 @@ fn um_aprovado_ausente_ilegivel_ou_link_nao_termina_com_sucesso() {
                 &bancada,
                 "local",
                 casas,
-                &[("FALSO_TROCA_EM", momento), ("FALSO_TROCA_ALVO", ALVO_DA_TROCA), ("FALSO_TROCA_COMO", como)],
+                &[
+                    ("FALSO_TROCA_EM", momento),
+                    ("FALSO_TROCA_ALVO", ALVO_DA_TROCA),
+                    ("FALSO_TROCA_COMO", como),
+                ],
             ) else {
                 return;
             };
             let caso = format!("{como} em entrega/, {momento}");
             assert_ne!(saida.estado, 0, "{caso}: seguiu:\n{}", saida.texto);
-            assert!(saida.texto.contains(ALVO_DA_TROCA) && saida.texto.contains("mudou depois da última conferência"), "{caso}:\n{}", saida.texto);
+            assert!(
+                saida.texto.contains(ALVO_DA_TROCA)
+                    && saida.texto.contains("mudou depois da última conferência"),
+                "{caso}:\n{}",
+                saida.texto
+            );
             let ultima = casas.split(' ').last().expect("uma casa");
-            assert!(recebidos(&bancada, ultima).is_empty(), "{caso}: {ultima} recebeu anexos");
+            assert!(
+                recebidos(&bancada, ultima).is_empty(),
+                "{caso}: {ultima} recebeu anexos"
+            );
             assert!(!sobrou_a_copia(&bancada), "{caso}: a cópia sobrou");
         }
         // Na cópia privada, depois das somas: interrompe no envio, nomeando o
@@ -8784,8 +9612,15 @@ fn um_aprovado_ausente_ilegivel_ou_link_nao_termina_com_sucesso() {
         };
         let caso = format!("{como} na cópia, depois das somas");
         assert_ne!(saida.estado, 0, "{caso}: seguiu:\n{}", saida.texto);
-        assert!(saida.texto.contains(ALVO_DA_TROCA) && saida.texto.contains("não subiu a casa/nova"), "{caso}:\n{}", saida.texto);
-        assert!(!recebidos(&bancada, "casa/nova").contains_key(ALVO_DA_TROCA), "{caso}: subiu");
+        assert!(
+            saida.texto.contains(ALVO_DA_TROCA) && saida.texto.contains("não subiu a casa/nova"),
+            "{caso}:\n{}",
+            saida.texto
+        );
+        assert!(
+            !recebidos(&bancada, "casa/nova").contains_key(ALVO_DA_TROCA),
+            "{caso}: subiu"
+        );
         assert!(!sobrou_a_copia(&bancada), "{caso}: a cópia sobrou");
         // O controle: em entrega/, depois das somas, a cópia aprovada sobe
         // inteira, com os bytes aprovados.
@@ -8796,7 +9631,11 @@ fn um_aprovado_ausente_ilegivel_ou_link_nao_termina_com_sucesso() {
             &bancada,
             "local",
             "casa/nova",
-            &[("FALSO_TROCA_EM", "depois-das-somas"), ("FALSO_TROCA_ALVO", ALVO_DA_TROCA), ("FALSO_TROCA_COMO", como)],
+            &[
+                ("FALSO_TROCA_EM", "depois-das-somas"),
+                ("FALSO_TROCA_ALVO", ALVO_DA_TROCA),
+                ("FALSO_TROCA_COMO", como),
+            ],
         ) else {
             return;
         };
@@ -8820,10 +9659,19 @@ fn um_link_oculto_em_entrega_tambem_para_antes_de_qualquer_efeito() {
     let alvo = bancada.base.join("de-fora/alvo");
     escrever(&alvo, "de fora\n", false);
     std::fs::create_dir_all(bancada.repo.join("entrega")).expect("entrega/");
-    std::os::unix::fs::symlink(&alvo, bancada.repo.join("entrega/.SEELE_1.2.3_aarch64.dmg")).expect("o link");
-    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "")]);
+    std::os::unix::fs::symlink(&alvo, bancada.repo.join("entrega/.SEELE_1.2.3_aarch64.dmg"))
+        .expect("o link");
+    let saida = bancada.rodar(
+        &["1.2.3", "--sem-bateria", "--pular", "macos"],
+        &[("SEELE_MAC_ASSINATURA", "")],
+    );
     assert_ne!(saida.estado, 0, "o link oculto passou:\n{}", saida.texto);
-    assert!(saida.texto.contains(".SEELE_1.2.3_aarch64.dmg") && saida.texto.contains("(link simbólico)"), "{}", saida.texto);
+    assert!(
+        saida.texto.contains(".SEELE_1.2.3_aarch64.dmg")
+            && saida.texto.contains("(link simbólico)"),
+        "{}",
+        saida.texto
+    );
     if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
         panic!("{efeito}\n{}\n{}", saida.texto, saida.diario);
     }
@@ -8832,8 +9680,15 @@ fn um_link_oculto_em_entrega_tambem_para_antes_de_qualquer_efeito() {
         return;
     };
     escrever(&bancada.repo.join("entrega/.DS_Store"), "finder\n", false);
-    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "")]);
-    assert_eq!(saida.estado, 0, "o .DS_Store parou a publicação:\n{}", saida.texto);
+    let saida = bancada.rodar(
+        &["1.2.3", "--sem-bateria", "--pular", "macos"],
+        &[("SEELE_MAC_ASSINATURA", "")],
+    );
+    assert_eq!(
+        saida.estado, 0,
+        "o .DS_Store parou a publicação:\n{}",
+        saida.texto
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -8904,7 +9759,11 @@ conferir_codigo_oficial_do_mac() {
 /// ou `seeled`).
 fn lido_pelo_verificador(saida: &Saida, o_que: &str) -> Vec<String> {
     let prefixo = format!("leu {o_que} ");
-    saida.diario.lines().filter_map(|l| l.strip_prefix(prefixo.as_str()).map(str::to_owned)).collect()
+    saida
+        .diario
+        .lines()
+        .filter_map(|l| l.strip_prefix(prefixo.as_str()).map(str::to_owned))
+        .collect()
 }
 
 #[test]
@@ -8920,14 +9779,21 @@ fn a_conferencia_do_mac_le_a_copia_aprovada_que_sobe() {
         return;
     };
     assert_eq!(saida.estado, 0, "{}", saida.texto);
-    let chamadas: Vec<&str> = saida.diario.lines().filter(|l| l.starts_with("instrumento final ")).collect();
+    let chamadas: Vec<&str> = saida
+        .diario
+        .lines()
+        .filter(|l| l.starts_with("instrumento final "))
+        .collect();
     assert!(
-        !chamadas.iter().any(|l| l.contains("/entrega/") && l.ends_with("copia=sim")),
+        !chamadas
+            .iter()
+            .any(|l| l.contains("/entrega/") && l.ends_with("copia=sim")),
         "com a cópia de pé, a conferência leu entrega/:\n{}",
         chamadas.join("\n")
     );
     assert!(
-        chamadas.iter().any(|l| l.contains("/aprovados/SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz")
+        chamadas.iter().any(|l| l
+            .contains("/aprovados/SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz")
             && l.contains("/aprovados/SEELE_1.2.3_aarch64.dmg")
             && l.ends_with("copia=sim")),
         "nenhuma conferência leu a cópia aprovada:\n{}",
@@ -8941,10 +9807,21 @@ fn a_conferencia_do_mac_le_a_copia_aprovada_que_sobe() {
         return;
     };
     assert_eq!(saida.estado, 0, "{}", saida.texto);
-    let conferencias: Vec<&str> = saida.diario.lines().filter(|l| l.starts_with("minisign ") && l.contains(" -m ")).collect();
-    assert!(!conferencias.is_empty(), "o local não conferiu o .sig:\n{}", saida.diario);
+    let conferencias: Vec<&str> = saida
+        .diario
+        .lines()
+        .filter(|l| l.starts_with("minisign ") && l.contains(" -m "))
+        .collect();
+    assert!(
+        !conferencias.is_empty(),
+        "o local não conferiu o .sig:\n{}",
+        saida.diario
+    );
     for linha in &conferencias {
-        assert!(linha.contains("/aprovados/") && !linha.contains("/entrega/"), "o local conferiu outro arquivo: {linha}");
+        assert!(
+            linha.contains("/aprovados/") && !linha.contains("/entrega/"),
+            "o local conferiu outro arquivo: {linha}"
+        );
     }
 }
 
@@ -8956,22 +9833,46 @@ fn um_pacote_trocado_e_devolvido_durante_a_conferencia_nao_muda_o_conferido_nem_
         return;
     };
     com_verificador_instrumentado(&bancada);
-    let Some(saida) = publicacao_completa(&bancada, "oficial", "casa/nova", &[("FALSO_TROCA_NA_CONFERENCIA", "1")]) else {
+    let Some(saida) = publicacao_completa(
+        &bancada,
+        "oficial",
+        "casa/nova",
+        &[("FALSO_TROCA_NA_CONFERENCIA", "1")],
+    ) else {
         return;
     };
-    assert!(bancada.base.join("troca-na-conferencia").exists(), "a troca não aconteceu:\n{}", saida.diario);
+    assert!(
+        bancada.base.join("troca-na-conferencia").exists(),
+        "a troca não aconteceu:\n{}",
+        saida.diario
+    );
     assert_eq!(saida.estado, 0, "{}", saida.texto);
-    for (o_que, original) in [("tar", "tar de mentira\n"), ("dmg", "dmg de uma rodada anterior\n"), ("seeled", "#!/bin/sh\n")] {
+    for (o_que, original) in [
+        ("tar", "tar de mentira\n"),
+        ("dmg", "dmg de uma rodada anterior\n"),
+        ("seeled", "#!/bin/sh\n"),
+    ] {
         let lidos = lido_pelo_verificador(&saida, o_que);
         assert!(!lidos.is_empty(), "o verificador não leu o {o_que}");
-        assert!(lidos.iter().all(|l| *l == sha256(original.as_bytes())), "o verificador leu outro {o_que}: {lidos:?}");
+        assert!(
+            lidos.iter().all(|l| *l == sha256(original.as_bytes())),
+            "o verificador leu outro {o_que}: {lidos:?}"
+        );
     }
     let recebido = recebidos(&bancada, "casa/nova");
-    assert_eq!(recebido.get("SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz"), Some(&b"tar de mentira\n".to_vec()));
-    assert_eq!(recebido.get("SEELE_1.2.3_aarch64.dmg"), Some(&b"dmg de uma rodada anterior\n".to_vec()));
+    assert_eq!(
+        recebido.get("SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz"),
+        Some(&b"tar de mentira\n".to_vec())
+    );
+    assert_eq!(
+        recebido.get("SEELE_1.2.3_aarch64.dmg"),
+        Some(&b"dmg de uma rodada anterior\n".to_vec())
+    );
     assert_eq!(
         recebido.get("seele-cli-1.2.3-macos.tar.gz"),
-        std::fs::read(bancada.repo.join("entrega/seele-cli-1.2.3-macos.tar.gz")).ok().as_ref(),
+        std::fs::read(bancada.repo.join("entrega/seele-cli-1.2.3-macos.tar.gz"))
+            .ok()
+            .as_ref(),
         "a CLI que subiu não é a aprovada"
     );
     somas_batem_com_o_recebido(&recebido).expect("o SHA256SUMS");
@@ -8986,13 +9887,29 @@ fn um_pacote_trocado_e_devolvido_durante_a_conferencia_nao_muda_o_conferido_nem_
         &bancada,
         "oficial",
         "casa/nova",
-        &[("FALSO_TROCA_NA_COPIA", "SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz")],
+        &[(
+            "FALSO_TROCA_NA_COPIA",
+            "SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz",
+        )],
     ) else {
         return;
     };
-    assert_ne!(saida.estado, 0, "a cópia reescrita seguiu:\n{}", saida.texto);
-    assert!(saida.texto.contains("a cópia aprovada do publicador (fora de entrega/) mudou durante as conferências"), "{}", saida.texto);
-    assert!(recebidos(&bancada, "casa/nova").is_empty() && saida.corpos.is_empty(), "foi ao GitHub");
+    assert_ne!(
+        saida.estado, 0,
+        "a cópia reescrita seguiu:\n{}",
+        saida.texto
+    );
+    assert!(
+        saida.texto.contains(
+            "a cópia aprovada do publicador (fora de entrega/) mudou durante as conferências"
+        ),
+        "{}",
+        saida.texto
+    );
+    assert!(
+        recebidos(&bancada, "casa/nova").is_empty() && saida.corpos.is_empty(),
+        "foi ao GitHub"
+    );
     assert!(!sobrou_a_copia(&bancada), "a cópia sobrou");
 }
 
@@ -9020,11 +9937,21 @@ fn o_latest_json_previsto_e_parte_do_conjunto_fixo_de_cada_casa() {
             return;
         };
         let caso = format!("latest.json {como}, antes do laço");
-        assert!(bancada.base.join("troca.feita").exists(), "{caso}: a troca não aconteceu");
+        assert!(
+            bancada.base.join("troca.feita").exists(),
+            "{caso}: a troca não aconteceu"
+        );
         assert_ne!(saida.estado, 0, "{caso}: seguiu:\n{}", saida.texto);
-        assert!(saida.texto.contains("«latest.json»") && saida.texto.contains("não subiu a casa/nova"), "{caso}:\n{}", saida.texto);
+        assert!(
+            saida.texto.contains("«latest.json»") && saida.texto.contains("não subiu a casa/nova"),
+            "{caso}:\n{}",
+            saida.texto
+        );
         let recebido = recebidos(&bancada, "casa/nova");
-        assert!(!recebido.contains_key("latest.json") && !recebido.contains_key("SHA256SUMS"), "{caso}: subiu");
+        assert!(
+            !recebido.contains_key("latest.json") && !recebido.contains_key("SHA256SUMS"),
+            "{caso}: subiu"
+        );
         assert!(!sobrou_a_copia(&bancada), "{caso}: a cópia sobrou");
     }
     // Entre as casas (depois das somas da segunda): a primeira fica inteira,
@@ -9045,28 +9972,59 @@ fn o_latest_json_previsto_e_parte_do_conjunto_fixo_de_cada_casa() {
     ) else {
         return;
     };
-    assert!(bancada.base.join("troca.feita").exists(), "entre as casas: a troca não aconteceu");
+    assert!(
+        bancada.base.join("troca.feita").exists(),
+        "entre as casas: a troca não aconteceu"
+    );
     assert_ne!(saida.estado, 0, "entre as casas: seguiu:\n{}", saida.texto);
-    assert!(saida.texto.contains("«latest.json»") && saida.texto.contains("não subiu a casa/velha"), "{}", saida.texto);
-    let nomes: std::collections::BTreeSet<String> = recebidos(&bancada, "casa/nova").keys().cloned().collect();
-    assert_eq!(nomes, os_14_anexos(), "entre as casas: a primeira não ficou inteira");
-    assert!(!recebidos(&bancada, "casa/velha").contains_key("latest.json"), "entre as casas: a segunda recebeu o latest.json");
+    assert!(
+        saida.texto.contains("«latest.json»") && saida.texto.contains("não subiu a casa/velha"),
+        "{}",
+        saida.texto
+    );
+    let nomes: std::collections::BTreeSet<String> =
+        recebidos(&bancada, "casa/nova").keys().cloned().collect();
+    assert_eq!(
+        nomes,
+        os_14_anexos(),
+        "entre as casas: a primeira não ficou inteira"
+    );
+    assert!(
+        !recebidos(&bancada, "casa/velha").contains_key("latest.json"),
+        "entre as casas: a segunda recebeu o latest.json"
+    );
     assert!(!sobrou_a_copia(&bancada), "entre as casas: a cópia sobrou");
     // Previsto e não gerado pelo manifesto, na primeira e na segunda casa:
     // interrompe antes do GitHub daquela casa.
-    for (casas, sem, inteira) in [("casa/nova", "casa/nova", None), ("casa/nova casa/velha", "casa/velha", Some("casa/nova"))] {
+    for (casas, sem, inteira) in [
+        ("casa/nova", "casa/nova", None),
+        ("casa/nova casa/velha", "casa/velha", Some("casa/nova")),
+    ] {
         let Some(bancada) = Bancada::nova() else {
             return;
         };
-        let Some(saida) = publicacao_completa(&bancada, "local", casas, &[("FALSO_MANIFESTO_SEM_LATEST", sem)]) else {
+        let Some(saida) = publicacao_completa(
+            &bancada,
+            "local",
+            casas,
+            &[("FALSO_MANIFESTO_SEM_LATEST", sem)],
+        ) else {
             return;
         };
         let caso = format!("manifesto sem latest.json em {sem}");
         assert_ne!(saida.estado, 0, "{caso}: seguiu:\n{}", saida.texto);
-        assert!(saida.texto.contains("a rodada prevê o latest.json"), "{caso}:\n{}", saida.texto);
-        assert!(recebidos(&bancada, sem).is_empty(), "{caso}: {sem} recebeu anexos");
+        assert!(
+            saida.texto.contains("a rodada prevê o latest.json"),
+            "{caso}:\n{}",
+            saida.texto
+        );
+        assert!(
+            recebidos(&bancada, sem).is_empty(),
+            "{caso}: {sem} recebeu anexos"
+        );
         if let Some(casa) = inteira {
-            let nomes: std::collections::BTreeSet<String> = recebidos(&bancada, casa).keys().cloned().collect();
+            let nomes: std::collections::BTreeSet<String> =
+                recebidos(&bancada, casa).keys().cloned().collect();
             assert_eq!(nomes, os_14_anexos(), "{caso}: {casa} não ficou inteira");
         }
         assert!(!sobrou_a_copia(&bancada), "{caso}: a cópia sobrou");
@@ -9090,7 +10048,10 @@ fn uma_rodada_sem_manifesto_sobe_como_na_base() {
             ("SEELE_REPO", "casa/nova"),
             ("TAURI_SIGNING_PRIVATE_KEY", ""),
             ("SEELE_MAC_ASSINATURA", "local"),
-            ("FALSO_MACOS_ARQUIVOS", "SEELE_%s_aarch64.dmg seele-cli-%s-macos.tar.gz"),
+            (
+                "FALSO_MACOS_ARQUIVOS",
+                "SEELE_%s_aarch64.dmg seele-cli-%s-macos.tar.gz",
+            ),
             ("FALSO_LINUX_ARQUIVOS", "seele-cli-%s-linux.tar.gz"),
             ("FALSO_WINDOWS_ARQUIVOS", "seele-cli-%s-windows-x86_64.zip"),
         ],
@@ -9124,12 +10085,20 @@ fn a_copia_aprovada_some_tambem_com_sinal() {
         let Some(bancada) = Bancada::nova() else {
             return;
         };
-        let Some(saida) = publicacao_completa(&bancada, "local", "casa/nova", &[("FALSO_MANIFESTO_SINAL", sinal)]) else {
+        let Some(saida) = publicacao_completa(
+            &bancada,
+            "local",
+            "casa/nova",
+            &[("FALSO_MANIFESTO_SINAL", sinal)],
+        ) else {
             return;
         };
         assert_eq!(saida.estado, estado, "{sinal}:\n{}", saida.texto);
         assert!(!sobrou_a_copia(&bancada), "{sinal}: a cópia sobrou");
-        assert!(recebidos(&bancada, "casa/nova").is_empty(), "{sinal}: foi ao GitHub");
+        assert!(
+            recebidos(&bancada, "casa/nova").is_empty(),
+            "{sinal}: foi ao GitHub"
+        );
     }
 }
 
@@ -9143,10 +10112,26 @@ fn um_link_de_nome_com_dois_pontos_tambem_para_antes_de_qualquer_efeito() {
     let alvo = bancada.base.join("de-fora/alvo");
     escrever(&alvo, "de fora\n", false);
     std::fs::create_dir_all(bancada.repo.join("entrega")).expect("entrega/");
-    std::os::unix::fs::symlink(&alvo, bancada.repo.join("entrega/..SEELE_1.2.3_aarch64.dmg")).expect("o link");
-    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "")]);
-    assert_ne!(saida.estado, 0, "o link de dois pontos passou:\n{}", saida.texto);
-    assert!(saida.texto.contains("..SEELE_1.2.3_aarch64.dmg") && saida.texto.contains("(link simbólico)"), "{}", saida.texto);
+    std::os::unix::fs::symlink(
+        &alvo,
+        bancada.repo.join("entrega/..SEELE_1.2.3_aarch64.dmg"),
+    )
+    .expect("o link");
+    let saida = bancada.rodar(
+        &["1.2.3", "--sem-bateria", "--pular", "macos"],
+        &[("SEELE_MAC_ASSINATURA", "")],
+    );
+    assert_ne!(
+        saida.estado, 0,
+        "o link de dois pontos passou:\n{}",
+        saida.texto
+    );
+    assert!(
+        saida.texto.contains("..SEELE_1.2.3_aarch64.dmg")
+            && saida.texto.contains("(link simbólico)"),
+        "{}",
+        saida.texto
+    );
     if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
         panic!("{efeito}\n{}\n{}", saida.texto, saida.diario);
     }

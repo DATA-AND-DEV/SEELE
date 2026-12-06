@@ -78,7 +78,9 @@ impl Brinquedo {
     fn rodar(&self, modo: &str, trecho: &str) -> (i32, String) {
         let saida = Command::new("/bin/sh")
             .arg("-c")
-            .arg(format!(". \"$RAIZ/empacotar/assinatura-do-mac.sh\"\n{trecho}"))
+            .arg(format!(
+                ". \"$RAIZ/empacotar/assinatura-do-mac.sh\"\n{trecho}"
+            ))
             .current_dir(&self.base)
             .env("RAIZ", raiz())
             .env("SEELE_MAC_ASSINATURA", modo)
@@ -97,11 +99,11 @@ impl Brinquedo {
     }
 
     fn assinar(&self) {
-        let (estado, texto) = self.rodar(
-            "ensaio",
-            "assinar_app_do_mac SEELE.app - \"$DIREITOS\"",
+        let (estado, texto) = self.rodar("ensaio", "assinar_app_do_mac SEELE.app - \"$DIREITOS\"");
+        assert_eq!(
+            estado, 0,
+            "a assinatura de dentro para fora falhou:\n{texto}"
         );
-        assert_eq!(estado, 0, "a assinatura de dentro para fora falhou:\n{texto}");
     }
 }
 
@@ -136,7 +138,11 @@ fn o_ensaio_assina_tudo_com_runtime_e_so_o_app_leva_direitos() {
     };
     brinquedo.assinar();
     let app = brinquedo.app();
-    for binario in [app.clone(), app.join("Contents/MacOS/seele-app"), app.join("Contents/MacOS/seeled")] {
+    for binario in [
+        app.clone(),
+        app.join("Contents/MacOS/seele-app"),
+        app.join("Contents/MacOS/seeled"),
+    ] {
         let d = detalhes(&binario);
         assert!(
             d.contains("(adhoc,runtime)"),
@@ -150,7 +156,10 @@ fn o_ensaio_assina_tudo_com_runtime_e_so_o_app_leva_direitos() {
         "com.apple.security.device.camera",
         "com.apple.security.cs.disable-library-validation",
     ] {
-        assert!(do_app.contains(direito), "o app saiu sem {direito}:\n{do_app}");
+        assert!(
+            do_app.contains(direito),
+            "o app saiu sem {direito}:\n{do_app}"
+        );
     }
     assert!(
         !do_app.contains("get-task-allow"),
@@ -162,12 +171,16 @@ fn o_ensaio_assina_tudo_com_runtime_e_so_o_app_leva_direitos() {
         "o seeled não precisa de direito nenhum, e saiu com:\n{do_seeled}"
     );
     assert!(
-        detalhes(&app.join("Contents/MacOS/seeled")).contains("Identifier=tech.datadev.seele.seeled"),
+        detalhes(&app.join("Contents/MacOS/seeled"))
+            .contains("Identifier=tech.datadev.seele.seeled"),
         "o seeled tem de levar o identificador sob o do app"
     );
 
     let (estado, texto) = brinquedo.rodar("ensaio", "conferir_assinatura_do_mac SEELE.app -");
-    assert_eq!(estado, 0, "a conferência do ensaio recusou o que acabou de assinar:\n{texto}");
+    assert_eq!(
+        estado, 0,
+        "a conferência do ensaio recusou o que acabou de assinar:\n{texto}"
+    );
 }
 
 #[test]
@@ -255,7 +268,10 @@ fn o_requisito_developer_id_e_texto_que_o_codesign_entende() {
         "oficial",
         "satisfaz_developer_id_do_mac SEELE.app ABCDE12345",
     );
-    assert_ne!(estado, 0, "o ad-hoc satisfez o requisito Developer ID:\n{texto}");
+    assert_ne!(
+        estado, 0,
+        "o ad-hoc satisfez o requisito Developer ID:\n{texto}"
+    );
     assert!(
         !texto.contains("não conseguiu testar o requisito"),
         "o codesign não entendeu o requisito:\n{texto}"
@@ -303,7 +319,10 @@ fn o_tar_do_atualizador_tem_tudo_debaixo_do_app_e_nada_do_finder() {
         "empacotar_tar_do_atualizador_do_mac SEELE.app saida/SEELE.app.tar.gz",
     );
     // A pasta de saída não existe: o tar tem de falhar dizendo.
-    assert_ne!(estado, 0, "o tar fingiu sair numa pasta que não existe:\n{texto}");
+    assert_ne!(
+        estado, 0,
+        "o tar fingiu sair numa pasta que não existe:\n{texto}"
+    );
 
     std::fs::create_dir_all(brinquedo.base.join("saida")).expect("a pasta de saída");
     let (estado, texto) = brinquedo.rodar(
@@ -326,7 +345,10 @@ fn o_tar_do_atualizador_tem_tudo_debaixo_do_app_e_nada_do_finder() {
         );
         assert!(!linha.contains("/._"), "metadado do Finder no tar: {linha}");
     }
-    assert!(lista.contains("SEELE.app/Contents/_CodeSignature/CodeResources"), "{lista}");
+    assert!(
+        lista.contains("SEELE.app/Contents/_CodeSignature/CodeResources"),
+        "{lista}"
+    );
     let pax = Command::new("python3")
         .args([
             "-I",
@@ -403,13 +425,20 @@ fn o_hardened_runtime_so_liga_nos_modos_que_reassinam() {
         .expect("o macos.sh não liga o hardened runtime em lugar nenhum");
     let condicao = macos[..liga]
         .rfind("if modo in (\"oficial\", \"ensaio\"):")
-        .expect("o hardened runtime tem de ligar só dentro do `if modo in (\"oficial\", \"ensaio\")`");
+        .expect(
+            "o hardened runtime tem de ligar só dentro do `if modo in (\"oficial\", \"ensaio\")`",
+        );
     assert!(
         !macos[condicao..liga].contains("\nelif") && !macos[condicao..liga].contains("\nelse"),
         "o hardened runtime saiu do ramo do oficial e do ensaio"
     );
     // E o Tauri nunca recebe credencial da Apple nesses modos.
-    for variavel in ["APPLE_CERTIFICATE", "APPLE_ID", "APPLE_PASSWORD", "APPLE_API_KEY"] {
+    for variavel in [
+        "APPLE_CERTIFICATE",
+        "APPLE_ID",
+        "APPLE_PASSWORD",
+        "APPLE_API_KEY",
+    ] {
         assert!(
             macos.contains(&format!("-u {variavel} ")),
             "o build do oficial não tira {variavel} do ambiente do Tauri"
@@ -421,10 +450,18 @@ fn o_hardened_runtime_so_liga_nos_modos_que_reassinam() {
 fn identidade_time_e_perfil_nao_ficam_no_repositorio() {
     // Os três vêm do ambiente. Um Team ID ou um perfil escrito num destes
     // arquivos seria o repositório decidindo por quem publica.
-    for arquivo in ["empacotar/macos.sh", "empacotar/assinatura-do-mac.sh", "empacotar/publicar.sh"] {
+    for arquivo in [
+        "empacotar/macos.sh",
+        "empacotar/assinatura-do-mac.sh",
+        "empacotar/publicar.sh",
+    ] {
         let texto = ler(arquivo);
         for linha in texto.lines().filter(|l| !l.trim_start().starts_with('#')) {
-            for variavel in ["SEELE_MAC_TIME=", "SEELE_MAC_PERFIL_NOTARIZACAO=", "APPLE_SIGNING_IDENTITY="] {
+            for variavel in [
+                "SEELE_MAC_TIME=",
+                "SEELE_MAC_PERFIL_NOTARIZACAO=",
+                "APPLE_SIGNING_IDENTITY=",
+            ] {
                 if let Some(depois) = linha.split(variavel).nth(1) {
                     let valor = depois.trim_start_matches(['"', '\'']);
                     assert!(
@@ -495,7 +532,10 @@ fn no_oficial_o_carimbo_e_exigido_sem_influencia_do_ambiente() {
         "oficial",
         &format!("{caminho}FALSO_CARIMBO=sim; export FALSO_CARIMBO; SEELE_MAC_TIME=ABCDE12345 conferir_assinatura_do_mac SEELE.app -"),
     );
-    assert_eq!(estado, 0, "com o carimbo, o dublê da Developer ID tem de passar:\n{texto}");
+    assert_eq!(
+        estado, 0,
+        "com o carimbo, o dublê da Developer ID tem de passar:\n{texto}"
+    );
 
     for trecho in [
         "SEM_CARIMBO_DO_MAC=sim; export SEM_CARIMBO_DO_MAC; SEELE_MAC_TIME=ABCDE12345 conferir_assinatura_do_mac SEELE.app -",
@@ -515,7 +555,10 @@ fn no_oficial_o_carimbo_e_exigido_sem_influencia_do_ambiente() {
         "ensaio",
         &format!("{caminho}SEELE_MAC_TIME=ABCDE12345 conferir_assinatura_do_mac SEELE.app 0123456789ABCDEF0123456789ABCDEF01234567"),
     );
-    assert_eq!(estado, 0, "o ensaio com identidade não pede carimbo:\n{texto}");
+    assert_eq!(
+        estado, 0,
+        "o ensaio com identidade não pede carimbo:\n{texto}"
+    );
     assert!(texto.contains("carimbo não pedido no ensaio"), "{texto}");
 
     let ajudante = ler("empacotar/assinatura-do-mac.sh");
@@ -533,7 +576,11 @@ fn o_dmg_oficial_sem_carimbo_e_recusado() {
     };
     com_codesign_de_developer_id(&brinquedo);
     // Qualquer código assinado serve ao dublê; o nome é o do DMG.
-    std::fs::copy("/usr/bin/true", brinquedo.base.join("SEELE_2.0.7_aarch64.dmg")).expect("o DMG de brinquedo");
+    std::fs::copy(
+        "/usr/bin/true",
+        brinquedo.base.join("SEELE_2.0.7_aarch64.dmg"),
+    )
+    .expect("o DMG de brinquedo");
     let caminho = "PATH=\"$PWD/dubles:$PATH\"; export PATH; codesign -f -s - SEELE_2.0.7_aarch64.dmg 2>/dev/null; ";
 
     let (estado, texto) = brinquedo.rodar(
@@ -541,14 +588,20 @@ fn o_dmg_oficial_sem_carimbo_e_recusado() {
         &format!("{caminho}conferir_codigo_oficial_do_mac SEELE_2.0.7_aarch64.dmg ABCDE12345 nao"),
     );
     assert_ne!(estado, 0, "o DMG sem carimbo passou:\n{texto}");
-    assert!(texto.contains("SEELE_2.0.7_aarch64.dmg: sem carimbo de tempo seguro"), "{texto}");
+    assert!(
+        texto.contains("SEELE_2.0.7_aarch64.dmg: sem carimbo de tempo seguro"),
+        "{texto}"
+    );
 
     let (estado, texto) = brinquedo.rodar(
         "oficial",
         &format!("{caminho}FALSO_CARIMBO=sim conferir_codigo_oficial_do_mac SEELE_2.0.7_aarch64.dmg ABCDE12345 nao"),
     );
     assert_eq!(estado, 0, "o DMG com carimbo foi recusado:\n{texto}");
-    assert!(texto.contains("carimbo seguro (6 Dec 2026 at 15:01:58)"), "{texto}");
+    assert!(
+        texto.contains("carimbo seguro (6 Dec 2026 at 15:01:58)"),
+        "{texto}"
+    );
 
     // E a conferência final do oficial usa essa conferência no DMG.
     let ajudante = ler("empacotar/assinatura-do-mac.sh");
@@ -614,22 +667,43 @@ fn a_notarizacao_confere_o_registro_de_cada_envio_antes_do_grampo() {
     let (estado, texto, diario) = rodar("falha");
     assert_ne!(estado, 0, "sem o registro, a notarização seguiu:\n{texto}");
     assert!(texto.contains("o registro do envio não baixou"), "{texto}");
-    assert!(!diario.contains("stapler"), "grampeou sem o registro:\n{diario}");
+    assert!(
+        !diario.contains("stapler"),
+        "grampeou sem o registro:\n{diario}"
+    );
 
     // O registro é de outro envio, ou não diz Accepted, ou tem erro.
     for (registro, motivo) in [
-        (r#"{"jobId": "outro", "status": "Accepted", "issues": null}"#, "é de outro envio"),
-        (r#"{"jobId": "id-do-envio", "status": "Invalid", "issues": null}"#, "não Accepted"),
+        (
+            r#"{"jobId": "outro", "status": "Accepted", "issues": null}"#,
+            "é de outro envio",
+        ),
+        (
+            r#"{"jobId": "id-do-envio", "status": "Invalid", "issues": null}"#,
+            "não Accepted",
+        ),
         (
             r#"{"jobId": "id-do-envio", "status": "Accepted", "issues": [{"severity": "error", "message": "The binary is not signed.", "path": "x"}]}"#,
             "The binary is not signed.",
         ),
-        (r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": "00", "issues": null}"#, "é de outro arquivo"),
+        (
+            r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": "00", "issues": null}"#,
+            "é de outro arquivo",
+        ),
     ] {
         let (estado, texto, diario) = rodar(registro);
-        assert_ne!(estado, 0, "um registro que não confere passou ({motivo}):\n{texto}");
-        assert!(texto.contains(motivo), "a recusa não disse «{motivo}»:\n{texto}");
-        assert!(!diario.contains("stapler"), "grampeou com o registro errado:\n{diario}");
+        assert_ne!(
+            estado, 0,
+            "um registro que não confere passou ({motivo}):\n{texto}"
+        );
+        assert!(
+            texto.contains(motivo),
+            "a recusa não disse «{motivo}»:\n{texto}"
+        );
+        assert!(
+            !diario.contains("stapler"),
+            "grampeou com o registro errado:\n{diario}"
+        );
     }
 
     // O registro certo: segue para o grampo e a validação.
@@ -637,7 +711,10 @@ fn a_notarizacao_confere_o_registro_de_cada_envio_antes_do_grampo() {
         r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": "SHA_DO_ENVIO", "issues": [{"severity": "warning", "message": "aviso", "path": "x"}]}"#,
     );
     assert_eq!(estado, 0, "o registro certo foi recusado:\n{texto}");
-    assert!(texto.contains("registro conferido: 1 aviso(s), sha256 confere"), "{texto}");
+    assert!(
+        texto.contains("registro conferido: 1 aviso(s), sha256 confere"),
+        "{texto}"
+    );
     assert!(
         diario.contains("stapler staple") && diario.contains("stapler validate"),
         "não grampeou depois do registro conferido:\n{diario}"
@@ -654,9 +731,14 @@ fn o_registro_sem_soma_ou_com_problema_sem_gravidade_para_os_tres_envios() {
     };
     brinquedo.assinar();
     com_xcrun_da_notarizacao(&brinquedo);
-    std::fs::copy("/usr/bin/true", brinquedo.base.join("SEELE_2.0.7_aarch64.dmg")).expect("o DMG de brinquedo");
+    std::fs::copy(
+        "/usr/bin/true",
+        brinquedo.base.join("SEELE_2.0.7_aarch64.dmg"),
+    )
+    .expect("o DMG de brinquedo");
     std::fs::create_dir_all(brinquedo.base.join("cli")).expect("a pasta da CLI");
-    std::fs::copy("/usr/bin/true", brinquedo.base.join("cli/seeled")).expect("o seeled avulso de brinquedo");
+    std::fs::copy("/usr/bin/true", brinquedo.base.join("cli/seeled"))
+        .expect("o seeled avulso de brinquedo");
     let rodar = |alvo: &str, registro: &str| {
         let _ = std::fs::remove_file(brinquedo.base.join("diario.txt"));
         let (estado, texto) = brinquedo.rodar(
@@ -671,9 +753,18 @@ fn o_registro_sem_soma_ou_com_problema_sem_gravidade_para_os_tres_envios() {
     };
     for alvo in ["SEELE.app", "SEELE_2.0.7_aarch64.dmg", "cli/seeled"] {
         for (registro, motivo) in [
-            (r#"{"jobId": "id-do-envio", "status": "Accepted", "issues": null}"#, "não traz o sha256"),
-            (r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": "", "issues": null}"#, "não traz o sha256"),
-            (r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": null, "issues": []}"#, "não traz o sha256"),
+            (
+                r#"{"jobId": "id-do-envio", "status": "Accepted", "issues": null}"#,
+                "não traz o sha256",
+            ),
+            (
+                r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": "", "issues": null}"#,
+                "não traz o sha256",
+            ),
+            (
+                r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": null, "issues": []}"#,
+                "não traz o sha256",
+            ),
             (
                 r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": "SHA_DO_ENVIO", "issues": [{"message": "sem gravidade", "path": "x"}]}"#,
                 "problema sem gravidade reconhecida",
@@ -686,13 +777,22 @@ fn o_registro_sem_soma_ou_com_problema_sem_gravidade_para_os_tres_envios() {
                 r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": "SHA_DO_ENVIO", "issues": ["texto solto"]}"#,
                 "problema ilegível",
             ),
-            (r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": "SHA_DO_ENVIO", "issues": {"a": 1}}"#, "não é uma lista"),
+            (
+                r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": "SHA_DO_ENVIO", "issues": {"a": 1}}"#,
+                "não é uma lista",
+            ),
             (r#"["id-do-envio", "Accepted"]"#, "não é um objeto JSON"),
         ] {
             let (estado, texto, diario) = rodar(alvo, registro);
             assert_ne!(estado, 0, "{alvo}: o registro passou ({motivo}):\n{texto}");
-            assert!(texto.contains(motivo), "{alvo}: a recusa não disse «{motivo}»:\n{texto}");
-            assert!(!diario.contains("stapler"), "{alvo}: grampeou com o registro ruim:\n{diario}");
+            assert!(
+                texto.contains(motivo),
+                "{alvo}: a recusa não disse «{motivo}»:\n{texto}"
+            );
+            assert!(
+                !diario.contains("stapler"),
+                "{alvo}: grampeou com o registro ruim:\n{diario}"
+            );
         }
         // O controle: com a soma certa, segue (e grampeia o que leva grampo).
         let (estado, texto, diario) = rodar(
@@ -735,8 +835,14 @@ fn uma_soma_que_falha_depois_de_imprimir_nao_vira_grampo() {
     // A reprodução: a soma de verdade na saída, e o retorno 7.
     let (estado, texto, diario) = rodar("#!/bin/sh\n/usr/bin/shasum \"$@\"\nexit 7\n");
     assert_ne!(estado, 0, "a soma que falhou passou:\n{texto}");
-    assert!(texto.contains("o shasum falhou"), "a recusa não disse que a soma falhou:\n{texto}");
-    assert!(!diario.contains("stapler"), "grampeou com a soma que falhou:\n{diario}");
+    assert!(
+        texto.contains("o shasum falhou"),
+        "a recusa não disse que a soma falhou:\n{texto}"
+    );
+    assert!(
+        !diario.contains("stapler"),
+        "grampeou com a soma que falhou:\n{diario}"
+    );
     // Uma saída que não é SHA-256, com retorno 0.
     let (estado, texto, diario) = rodar("#!/bin/sh\necho 'abc  arquivo'\nexit 0\n");
     assert_ne!(estado, 0, "uma soma que não é SHA-256 passou:\n{texto}");
@@ -756,12 +862,18 @@ fn um_file_que_falha_nao_pula_os_mach_o_de_dentro() {
     let Some(brinquedo) = Brinquedo::novo() else {
         return;
     };
-    escrever_executavel(&brinquedo.base.join("dubles/file"), "#!/bin/sh\necho 'file: erro de leitura' >&2\nexit 1\n");
+    escrever_executavel(
+        &brinquedo.base.join("dubles/file"),
+        "#!/bin/sh\necho 'file: erro de leitura' >&2\nexit 1\n",
+    );
     let (estado, texto) = brinquedo.rodar(
         "ensaio",
         "PATH=\"$PWD/dubles:$PATH\"; export PATH; assinar_app_do_mac SEELE.app - \"$DIREITOS\"",
     );
-    assert_ne!(estado, 0, "a assinatura seguiu sem saber o que há dentro:\n{texto}");
+    assert_ne!(
+        estado, 0,
+        "a assinatura seguiu sem saber o que há dentro:\n{texto}"
+    );
     assert!(texto.contains("não leu"), "{texto}");
 }
 
@@ -778,8 +890,14 @@ fn a_dispensa_do_carimbo_so_vale_no_ensaio_explicito() {
     let trecho = "PATH=\"$PWD/dubles:$PATH\"; export PATH; conferir_assinatura_oficial_do_mac SEELE.app ABCDE12345 sem-carimbo";
     for modo in ["local", "ofical", "oficial"] {
         let (estado, texto) = brinquedo.rodar(modo, trecho);
-        assert_ne!(estado, 0, "modo «{modo}» aceitou código sem carimbo com a dispensa:\n{texto}");
-        assert!(texto.contains("sem carimbo de tempo seguro"), "{modo}: {texto}");
+        assert_ne!(
+            estado, 0,
+            "modo «{modo}» aceitou código sem carimbo com a dispensa:\n{texto}"
+        );
+        assert!(
+            texto.contains("sem carimbo de tempo seguro"),
+            "{modo}: {texto}"
+        );
     }
     let (estado, texto) = brinquedo.rodar("ensaio", trecho);
     assert_eq!(estado, 0, "o ensaio explícito dispensa o carimbo:\n{texto}");
@@ -789,7 +907,10 @@ fn a_dispensa_do_carimbo_so_vale_no_ensaio_explicito() {
 fn o_macos_sh_confere_o_local_antes_de_perguntar_a_apple_e_nomeia_os_tres_envios() {
     let macos = ler("empacotar/macos.sh");
     let local = posicao(&macos, "exigir_assinatura_oficial_local_do_mac");
-    let chave = posicao(&macos, "[ -z \"${TAURI_SIGNING_PRIVATE_KEY:-}\" ] || [ -z \"$(chave_publica_do_atualizador");
+    let chave = posicao(
+        &macos,
+        "[ -z \"${TAURI_SIGNING_PRIVATE_KEY:-}\" ] || [ -z \"$(chave_publica_do_atualizador",
+    );
     let minisign = posicao(&macos, "command -v minisign");
     let apple = posicao(&macos, "provar_credencial_de_notarizacao_do_mac");
     assert!(
@@ -797,12 +918,18 @@ fn o_macos_sh_confere_o_local_antes_de_perguntar_a_apple_e_nomeia_os_tres_envios
         "no macos.sh, a identidade, a chave e o minisign têm de vir antes da pergunta à Apple"
     );
     for envio in ["envio 1 de 3", "envio 2 de 3", "envio 3 de 3"] {
-        assert!(macos.contains(envio), "o macos.sh não nomeia o {envio} à Apple");
+        assert!(
+            macos.contains(envio),
+            "o macos.sh não nomeia o {envio} à Apple"
+        );
     }
     // O seeled avulso é conferido como oficial antes de ir à Apple.
     let cli = posicao(&macos, "conferir_codigo_oficial_do_mac \"$SEELED_AVULSO\"");
     let envio_cli = posicao(&macos, "notarizar_do_mac \"$SEELED_AVULSO\"");
-    assert!(cli < envio_cli, "o seeled avulso vai à Apple sem ser conferido");
+    assert!(
+        cli < envio_cli,
+        "o seeled avulso vai à Apple sem ser conferido"
+    );
     let docs = ler("docs/assinatura-e-atualizacao.md");
     assert!(
         docs.contains("três envios") && docs.contains("seeled") && docs.contains("notarytool log"),
@@ -824,6 +951,12 @@ fn um_binario_que_o_codesign_nao_le_nao_passa_por_sem_direitos() {
          codesign --remove-signature SEELE.app/Contents/MacOS/extra && \
          conferir_direitos_do_mac SEELE.app",
     );
-    assert_ne!(estado, 0, "um binário sem assinatura passou como «sem direitos»:\n{texto}");
-    assert!(texto.contains("não consegui ler os direitos de Contents/MacOS/extra"), "{texto}");
+    assert_ne!(
+        estado, 0,
+        "um binário sem assinatura passou como «sem direitos»:\n{texto}"
+    );
+    assert!(
+        texto.contains("não consegui ler os direitos de Contents/MacOS/extra"),
+        "{texto}"
+    );
 }

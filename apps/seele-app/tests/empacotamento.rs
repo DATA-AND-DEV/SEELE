@@ -871,7 +871,9 @@ fn os_direitos_do_app_sao_so_os_que_o_hardened_runtime_pede() {
     let mut resto = direitos.as_str();
     while let Some(inicio) = resto.find("<!--") {
         sem_comentario.push_str(&resto[..inicio]);
-        resto = resto[inicio..].split_once("-->").map_or("", |(_, depois)| depois);
+        resto = resto[inicio..]
+            .split_once("-->")
+            .map_or("", |(_, depois)| depois);
     }
     sem_comentario.push_str(resto);
     let mut chaves: Vec<&str> = sem_comentario
