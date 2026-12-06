@@ -2222,8 +2222,64 @@ print(config.get("plugins", {}).get("updater", {}).get("pubkey", "").strip())' \
 # - sem o macOS na publicação (`--pular macos`), nada é exigido;
 # - o `macos.sh` sozinho (build local) não passa por aqui: lá, sem a variável,
 #   continua valendo o `local` de sempre.
+#
+# **E o pacote do Mac reaproveitado** (revisão 3 do Snake). Retomar com
+# `--pular macos` não compila o Mac, mas o envio sobe tudo o que está em
+# `entrega/`, e a limpeza guarda o que é desta versão: um DMG de uma rodada
+# anterior subia sem a escolha. A regra acompanha o que vai ao release, e não
+# o build pedido: Mac pedido **ou** pacote do Mac desta versão já em
+# `entrega/`. Uma entrega de fato sem Mac continua dispensada.
+
+# Os pacotes do Mac desta versão que já estão em `entrega/`, um por linha: o
+# que o laço de envio subiria sem que o Mac fosse compilado nesta execução. O
+# mesmo critério da limpeza (o nome tem a versão) e do envio (só o primeiro
+# nível). Volta 1 quando o `find` falha: um diretório ilegível não é «sem Mac».
+#
+# **A lista única do que é do Mac** (revisão 4 do Snake): a decisão (aqui), a
+# conferência antes do manifesto e o laço de envio perguntam a
+# `e_artefato_do_mac`, e nenhum tem padrão próprio. Antes a procura tinha a
+# sua lista, mais estreita que o laço de envio, e um
+# `SEELE_<versão>_aarch64.app.zip` subia sem a escolha. O filtro da versão é
+# o da limpeza: depois dela, o que sobra em entrega/ é o que o laço sobe.
+e_artefato_do_mac() {
+    case "$1" in
+        *.dmg | *.dmg.* | *.pkg | *.pkg.* | *.app.* | *darwin* | *macos* | *-apple-*) return 0 ;;
+    esac
+    return 1
+}
+pacotes_do_mac_em_entrega() {
+    [ -d "$RAIZ/entrega" ] || return 0
+    pme_todos=$(find "$RAIZ/entrega" -maxdepth 1 -type f -name "*$VERSAO*") || return 1
+    printf '%s\n' "$pme_todos" | while IFS= read -r pme_um; do
+        [ -n "$pme_um" ] || continue
+        if e_artefato_do_mac "$(basename "$pme_um")"; then printf '%s\n' "$pme_um"; fi
+    done
+}
+
+# Preenche `MAC_REAPROVEITADO` (os pacotes do Mac já em `entrega/`, quando o
+# Mac não foi pedido) e `MAC_A_PUBLICAR` (sim quando há Mac nesta publicação).
+ver_mac_a_publicar() {
+    MAC_REAPROVEITADO=""
+    MAC_A_PUBLICAR=nao
+    if pedido macos; then
+        MAC_A_PUBLICAR=sim
+        return 0
+    fi
+    if ! MAC_REAPROVEITADO=$(pacotes_do_mac_em_entrega); then
+        morrer "não consegui listar entrega/ atrás de pacotes do Mac desta versão." \
+            "Sem isso não sei se esta publicação leva um Mac. Nada foi apagado, perguntado à rede, enviado ou compilado."
+    fi
+    [ -z "$MAC_REAPROVEITADO" ] || MAC_A_PUBLICAR=sim
+}
+
 exigir_escolha_do_mac() {
-    pedido macos || return 0
+    ver_mac_a_publicar
+    [ "$MAC_A_PUBLICAR" = sim ] || return 0
+    if [ -n "$MAC_REAPROVEITADO" ]; then
+        eem_reaproveitado=$(printf '%s\n' "$MAC_REAPROVEITADO" | while IFS= read -r eem_um; do
+            printf '  %s\n' "${eem_um#"$RAIZ/"}"
+        done)
+    fi
     case "${SEELE_MAC_ASSINATURA-}" in
         local | oficial) return 0 ;;
         ensaio)
@@ -2238,6 +2294,21 @@ exigir_escolha_do_mac() {
     else
         eem_estado="vale «${SEELE_MAC_ASSINATURA}», que não é modo de assinatura para publicar"
     fi
+    if [ -n "$MAC_REAPROVEITADO" ]; then
+        morrer "publicar o macOS pede a escolha explícita da assinatura, e SEELE_MAC_ASSINATURA $eem_estado." \
+            "O Mac não foi pedido nesta execução, mas entrega/ já tem pacotes do Mac de $VERSAO," \
+            "e eles subiriam com este release (pacote reaproveitado):" \
+            "$eem_reaproveitado" \
+            "Escolha uma das duas, exatamente assim (minúsculas, sem espaço):" \
+            "  SEELE_MAC_ASSINATURA=oficial   a distribuição: o pacote reaproveitado tem de passar na" \
+            "                                 conferência oficial (Developer ID do time, carimbo seguro," \
+            "                                 notarização e grampo). Pede também APPLE_SIGNING_IDENTITY," \
+            "                                 SEELE_MAC_TIME e SEELE_MAC_PERFIL_NOTARIZACAO." \
+            "  SEELE_MAC_ASSINATURA=local     NÃO OFICIAL, de propósito: o pacote sobe como está, sem" \
+            "                                 notarização; o Gatekeeper recusa o pacote baixado." \
+            "Para publicar sem o macOS: tire esses arquivos de entrega/ (e use --pular macos)." \
+            "Nada foi apagado, perguntado à rede, enviado ou compilado."
+    fi
     morrer "publicar o macOS pede a escolha explícita da assinatura, e SEELE_MAC_ASSINATURA $eem_estado." \
         "Escolha uma das duas, exatamente assim (minúsculas, sem espaço):" \
         "  SEELE_MAC_ASSINATURA=oficial   a distribuição: Developer ID do time, hardened runtime," \
@@ -2249,6 +2320,90 @@ exigir_escolha_do_mac() {
         "Nada foi apagado, perguntado à rede, enviado ou compilado."
 }
 
+# **A conferência oficial do que está em `entrega/`**, a mesma no build e na
+# retomada: exatamente um tar do atualizador com `.sig` que confere com a
+# pública dos clientes; exatamente um DMG; o app do tar e o do DMG com
+# Developer ID do time, carimbo, tíquete grampeado e aceitos pelo Gatekeeper
+# (`conferir_entrega_final_do_mac`); e o `seeled` avulso da CLI com Developer
+# ID do time, hardened runtime e carimbo. Morre na primeira falta, dizendo que
+# nada foi ao GitHub.
+#
+# O tíquete do `seeled` avulso não é conferível aqui: binário solto não leva
+# grampo, e o Gatekeeper (`spctl`) não avalia ferramenta de linha de comando.
+# O registro da notarização dele é conferido pelo `macos.sh` na hora do envio.
+conferir_mac_oficial_em_entrega() {
+    . "$RAIZ/empacotar/assinatura-do-mac.sh"
+    # Todo arquivo do Mac que subiria tem de ser um dos quatro que esta
+    # conferência prova (revisão 4 do Snake): outro — um ZIP do app, por
+    # exemplo — subiria ao lado do DMG oficial sem conferência nenhuma.
+    if ! cmo_todos=$(pacotes_do_mac_em_entrega); then
+        morrer "não consegui listar entrega/ atrás de pacotes do Mac." "Nada foi ao GitHub."
+    fi
+    cmo_alheios=$(printf '%s\n' "$cmo_todos" | while IFS= read -r cmo_um; do
+        [ -n "$cmo_um" ] || continue
+        case "$(basename "$cmo_um")" in
+            # O `(` de abertura: sem ele o bash 3.2 do macOS lê o `)` do
+            # padrão como o fim do `$(…)`.
+            ("SEELE_${VERSAO}_"*.app.tar.gz | "SEELE_${VERSAO}_"*.app.tar.gz.sig | "SEELE_${VERSAO}_"*.dmg | "seele-cli-$VERSAO-macos.tar.gz") ;;
+            (*) printf '  %s\n' "${cmo_um#"$RAIZ/"}" ;;
+        esac
+    done)
+    if [ -n "$cmo_alheios" ]; then
+        morrer "o macOS oficial confere o tar do atualizador, o .sig, o DMG e a CLI, e entrega/ tem outro arquivo do Mac:" \
+            "$cmo_alheios" \
+            "Ele subiria com este release sem conferência oficial. Tire-o de entrega/. Nada foi ao GitHub."
+    fi
+    if ! cmo_publica=$(chave_publica_do_atualizador "$RAIZ/$CONFIG_TAURI") || [ -z "$cmo_publica" ]; then
+        morrer "não consegui ler a chave pública dos clientes em $CONFIG_TAURI (plugins.updater.pubkey)." \
+            "Nada foi ao GitHub."
+    fi
+    if ! cmo_tars=$(find "$RAIZ/entrega" -maxdepth 1 -type f -name "SEELE_${VERSAO}_*.app.tar.gz"); then
+        morrer "não consegui listar entrega/ atrás do tar do atualizador do macOS." "Nada foi ao GitHub."
+    fi
+    cmo_quantos=$(printf '%s' "$cmo_tars" | grep -c . || true)
+    if [ "$cmo_quantos" -ne 1 ]; then
+        morrer "o macOS oficial pede exatamente um tar do atualizador em entrega/, e achei $cmo_quantos." \
+            "Nada foi ao GitHub."
+    fi
+    if [ ! -s "$cmo_tars.sig" ]; then
+        morrer "o tar do atualizador do macOS está sem o .sig: $(basename "$cmo_tars")" \
+            "Sem ele não há entrada de Mac no latest.json. Nada foi ao GitHub."
+    fi
+    if ! conferir_sig_do_atualizador_do_mac "$cmo_tars" "$cmo_tars.sig" "$cmo_publica"; then
+        morrer "o .sig do macOS não confere com a chave pública dos clientes (plugins.updater.pubkey)." \
+            "Todo Mac que atualizasse recusaria o pacote. Nada foi ao GitHub."
+    fi
+    if ! cmo_dmgs=$(find "$RAIZ/entrega" -maxdepth 1 -type f -name "SEELE_${VERSAO}_*.dmg"); then
+        morrer "não consegui listar entrega/ atrás do DMG do macOS." "Nada foi ao GitHub."
+    fi
+    if [ "$(printf '%s' "$cmo_dmgs" | grep -c . || true)" -ne 1 ]; then
+        morrer "o macOS oficial pede exatamente um DMG de $VERSAO em entrega/." "Nada foi ao GitHub."
+    fi
+    passo "macOS oficial: conferindo o app do tar e o DMG (assinatura, tíquete, Gatekeeper)"
+    if ! conferir_entrega_final_do_mac "$cmo_tars" "$cmo_dmgs" "${IDENTIDADE_OFICIAL_SHA1:--}"; then
+        morrer "o tar ou o DMG do macOS em entrega/ não passou na conferência oficial." \
+            "Nada foi ao GitHub."
+    fi
+    cmo_cli="$RAIZ/entrega/seele-cli-$VERSAO-macos.tar.gz"
+    if [ ! -f "$cmo_cli" ]; then
+        morrer "o macOS oficial pede a CLI avulsa em entrega/, e não há $(basename "$cmo_cli")." \
+            "Nada foi ao GitHub."
+    fi
+    if ! cmo_lista=$(tar -tzf "$cmo_cli") || [ "$cmo_lista" != seeled ]; then
+        morrer "$(basename "$cmo_cli") não é o tar de um seeled só (o tar falhou, ou traz outra coisa)." \
+            "Nada foi ao GitHub."
+    fi
+    cmo_dir=$(mktemp -d "${TMPDIR:-/tmp}/seele-cli-do-mac.XXXXXX") ||
+        morrer "não consegui criar a pasta temporária da conferência da CLI do macOS."
+    if ! tar -xzf "$cmo_cli" -C "$cmo_dir" ||
+        ! conferir_codigo_oficial_do_mac "$cmo_dir/seeled" "${SEELE_MAC_TIME:-}" sim; then
+        rm -rf "$cmo_dir"
+        morrer "o seeled avulso de $(basename "$cmo_cli") não passou na conferência oficial" \
+            "(Developer ID do time, hardened runtime e carimbo). Nada foi ao GitHub."
+    fi
+    rm -rf "$cmo_dir"
+}
+
 # Com que identidade o `.app` do macOS vai sair, dito **antes** de compilar.
 #
 # Sem o certificado «SEELE Assinatura» no chaveiro (nem `APPLE_SIGNING_IDENTITY`),
@@ -2258,8 +2413,16 @@ exigir_escolha_do_mac() {
 # vem aqui, em negrito, onde ainda dá para parar e rodar o script do
 # certificado. Uma `APPLE_SIGNING_IDENTITY` que não existe reprova: quem a pôs
 # pediu aquela. `empacotar/assinatura-do-mac.sh` diz o resto.
+#
+# Com um pacote do Mac reaproveitado (revisão 3 do Snake): no `oficial`, a
+# identidade e o time são conferidos como num build, e o pacote que já está em
+# `entrega/` passa **agora** pela conferência oficial inteira
+# (`conferir_mac_oficial_em_entrega`), antes de qualquer rede e de qualquer
+# limpeza — a variável sozinha não basta. Não há envio à Apple numa retomada,
+# então a credencial de notarização não é perguntada. No `local`, o aviso de
+# não oficial, e o pacote sobe como está.
 conferir_identidade_do_mac() {
-    pedido macos || return 0
+    [ "${MAC_A_PUBLICAR:-nao}" = sim ] || return 0
     . "$RAIZ/empacotar/assinatura-do-mac.sh"
     if ! cim_modo=$(modo_da_assinatura_do_mac); then
         morrer "SEELE_MAC_ASSINATURA=«${SEELE_MAC_ASSINATURA:-}» não é modo de assinatura." \
@@ -2288,6 +2451,13 @@ conferir_identidade_do_mac() {
                 morrer "o fluxo oficial confere o .sig do atualizador com o minisign, e ele não está no PATH." \
                     "  brew install minisign"
             fi
+            if [ -n "${MAC_REAPROVEITADO:-}" ]; then
+                passo "macOS OFICIAL reaproveitado: o pacote de entrega/ passa pela conferência oficial antes de tudo"
+                conferir_mac_oficial_em_entrega
+                MAC_OFICIAL=sim
+                passo "macOS OFICIAL reaproveitado: Developer ID «${IDENTIDADE_OFICIAL_NOME}», time ${SEELE_MAC_TIME}; tar, DMG e CLI conferidos"
+                return 0
+            fi
             if ! provar_credencial_de_notarizacao_do_mac; then
                 morrer "o fluxo oficial do macOS parou antes de qualquer efeito (o que falta está logo acima)." \
                     "Nada foi apagado, compilado, assinado ou enviado."
@@ -2299,6 +2469,11 @@ conferir_identidade_do_mac() {
     esac
     aviso "macOS NÃO OFICIAL (SEELE_MAC_ASSINATURA=local): sem Developer ID e sem notarização," \
         "o Gatekeeper recusa o pacote baixado. A distribuição é SEELE_MAC_ASSINATURA=oficial."
+    if [ -n "${MAC_REAPROVEITADO:-}" ]; then
+        aviso "macOS reaproveitado de entrega/, sem compilar, e NÃO OFICIAL: sobe como está:" \
+            "$(printf '%s\n' "$MAC_REAPROVEITADO" | while IFS= read -r cim_um; do printf '  %s\n' "${cim_um#"$RAIZ/"}"; done)"
+        return 0
+    fi
     if ! cim_identidade=$(escolher_identidade_do_mac); then
         morrer "APPLE_SIGNING_IDENTITY=«${APPLE_SIGNING_IDENTITY}» não está em nenhum chaveiro desta máquina." \
             "Confira com: security find-identity -p codesigning" \
@@ -3389,36 +3564,38 @@ fi
 # estar assinados com Developer ID, grampeados e aceitos pelo Gatekeeper. No
 # `local`, um tar com `.sig` é conferido quando há minisign; um tar sem `.sig`
 # continua de fora do manifesto, como sempre.
+#
+# **O que vai subir decide, e não o build pedido** (revisão 3 do Snake): sem
+# pacote do Mac em `entrega/`, nada é exigido, em modo nenhum; com pacote do
+# Mac, a escolha explícita tem de estar feita (ela já foi exigida nas
+# conferências; isto é a mesma regra aqui, onde o pacote vai subir), e o
+# `oficial` passa pela conferência oficial inteira, compilado agora ou
+# reaproveitado.
 conferir_par_do_atualizador_do_mac() {
     . "$RAIZ/empacotar/assinatura-do-mac.sh"
-    cpa_modo=$(modo_da_assinatura_do_mac 2>/dev/null) || cpa_modo=local
-    cpa_publica=$(chave_publica_do_atualizador "$RAIZ/$CONFIG_TAURI")
-    cpa_tars=$(find "$RAIZ/entrega" -maxdepth 1 -type f -name "SEELE_${VERSAO}_*.app.tar.gz" 2>/dev/null)
-    cpa_quantos=$(printf '%s' "$cpa_tars" | grep -c . || true)
+    if ! cpa_mac=$(pacotes_do_mac_em_entrega); then
+        morrer "não consegui listar entrega/ atrás de pacotes do Mac." "Nada foi ao GitHub."
+    fi
+    [ -n "$cpa_mac" ] || return 0
+    case "${SEELE_MAC_ASSINATURA-}" in
+        local | oficial) cpa_modo="$SEELE_MAC_ASSINATURA" ;;
+        *)
+            morrer "entrega/ tem pacotes do Mac de $VERSAO e SEELE_MAC_ASSINATURA não é oficial nem local." \
+                "Eles não sobem sem a escolha explícita. Nada foi ao GitHub."
+            ;;
+    esac
+    # O laço de envio só sobe arquivo do Mac com esta marca (revisão 4 do
+    # Snake); quem morre abaixo não chega lá.
+    MAC_CONFERIDO=sim
     if [ "$cpa_modo" = oficial ]; then
-        if [ "$cpa_quantos" -ne 1 ]; then
-            morrer "o macOS oficial pede exatamente um tar do atualizador em entrega/, e achei $cpa_quantos." \
-                "Nada foi ao GitHub."
-        fi
-        if [ ! -s "$cpa_tars.sig" ]; then
-            morrer "o tar do atualizador do macOS está sem o .sig: $(basename "$cpa_tars")" \
-                "Sem ele não há entrada de Mac no latest.json. Nada foi ao GitHub."
-        fi
-        if ! conferir_sig_do_atualizador_do_mac "$cpa_tars" "$cpa_tars.sig" "$cpa_publica"; then
-            morrer "o .sig do macOS não confere com a chave pública dos clientes (plugins.updater.pubkey)." \
-                "Todo Mac que atualizasse recusaria o pacote. Nada foi ao GitHub."
-        fi
-        cpa_dmgs=$(find "$RAIZ/entrega" -maxdepth 1 -type f -name "SEELE_${VERSAO}_*.dmg" 2>/dev/null)
-        if [ "$(printf '%s' "$cpa_dmgs" | grep -c . || true)" -ne 1 ]; then
-            morrer "o macOS oficial pede exatamente um DMG de $VERSAO em entrega/." "Nada foi ao GitHub."
-        fi
-        passo "macOS oficial: conferindo de novo o app do tar e o DMG (assinatura, tíquete, Gatekeeper)"
-        if ! conferir_entrega_final_do_mac "$cpa_tars" "$cpa_dmgs" "${IDENTIDADE_OFICIAL_SHA1:--}"; then
-            morrer "o tar ou o DMG do macOS em entrega/ não passou na conferência oficial." \
-                "Nada foi ao GitHub."
-        fi
+        conferir_mac_oficial_em_entrega
         return 0
     fi
+    cpa_publica=$(chave_publica_do_atualizador "$RAIZ/$CONFIG_TAURI")
+    if ! cpa_tars=$(find "$RAIZ/entrega" -maxdepth 1 -type f -name "SEELE_${VERSAO}_*.app.tar.gz"); then
+        morrer "não consegui listar entrega/ atrás do tar do atualizador do macOS." "Nada foi ao GitHub."
+    fi
+    cpa_quantos=$(printf '%s' "$cpa_tars" | grep -c . || true)
     [ "$cpa_quantos" -gt 0 ] || return 0
     printf '%s\n' "$cpa_tars" | while IFS= read -r cpa_um; do
         [ -n "$cpa_um" ] || continue
@@ -3434,6 +3611,19 @@ conferir_par_do_atualizador_do_mac() {
         "Todo Mac que atualizasse recusaria o pacote. Nada foi ao GitHub."
 }
 conferir_par_do_atualizador_do_mac
+
+# **O conjunto do laço de envio, pela mesma lista do Mac** (revisão 4 do
+# Snake). O laço logo abaixo sobe tudo o que está em entrega/; aqui, antes do
+# primeiro pedido ao GitHub (e antes de apagar o rascunho anterior), todo
+# arquivo que `e_artefato_do_mac` reconhece tem de ter passado pela escolha e
+# pela conferência de `conferir_par_do_atualizador_do_mac`.
+for adm_mac in "$RAIZ"/entrega/*; do
+    [ -f "$adm_mac" ] || continue
+    if e_artefato_do_mac "$(basename "$adm_mac")" && [ "${MAC_CONFERIDO:-nao}" != sim ]; then
+        morrer "«$(basename "$adm_mac")» é do Mac e não passou pela escolha nem pela conferência do Mac." \
+            "Nada foi ao GitHub."
+    fi
+done
 
 RASCUNHOS=""
 for pub_repo in $REPOS; do

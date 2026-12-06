@@ -356,8 +356,24 @@ Ausente, vazia ou com qualquer outro valor (maiúsculas e espaços inclusive: o
 valor não é normalizado), o `publicar.sh` para logo depois de conferir a versão,
 antes da rede, do ponto de encontro, do preflight, da limpeza de `entrega/`, do
 SSH, do push e do release, e diz as duas escolhas. Vale também para o
-`--conferir`. `ensaio` continua recusado. Uma publicação sem o macOS
-(`--pular macos`) não pede a variável.
+`--conferir`. `ensaio` continua recusado.
+
+**O que conta como «publicar o macOS» é o que vai ao release, e não o build
+pedido.** A regra vale para todo artefato de Mac — o DMG, o tar do
+atualizador, o `.sig` dele, o ZIP do app e o `seeled` da CLI
+(`seele-cli-<versão>-macos.tar.gz`) —, compilado nesta execução **ou**
+reaproveitado de `entrega/` por uma rodada anterior, com ou sem
+`--pular macos`. O `publicar.sh` reconhece esses arquivos por uma lista só
+(`e_artefato_do_mac`), a mesma na decisão do começo e na conferência antes do
+envio, para que nenhum formato fique de fora. Com `oficial`, o pacote
+reaproveitado passa pela conferência oficial inteira antes de qualquer efeito
+(tar com `.sig` que confere com a pública dos clientes, DMG, app do tar e do
+DMG com Developer ID do time, carimbo, tíquete grampeado e Gatekeeper, e o
+`seeled` avulso com Developer ID, hardened runtime e carimbo), e um arquivo de
+Mac fora desses quatro é recusado. Com `local`, ele sobe como está, com o
+aviso de não oficial. Uma publicação sem nenhum artefato de Mac
+(`--pular macos` e nada do Mac desta versão em `entrega/`) não pede a
+variável.
 
 O `macos.sh` sozinho (o build local) não mudou: sem a variável, ele continua no
 `local` de sempre, **não oficial**, com o aviso em negrito.
