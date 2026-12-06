@@ -224,10 +224,22 @@ conferir_assinatura_caseira_do_mac() {
     fi
 
     # A folha esperada, do chaveiro: o SHA-1 que o `find-identity` lista.
-    ca_esperada=$(security find-identity -p codesigning 2>/dev/null |
+    # O `security` fora do pipe, e a folha esperada obrigatória (varredura da
+    # revisão 3 do Snake): um `security` que falhava deixava a esperada vazia,
+    # e a conferência de «assinado com outro certificado» era pulada.
+    if ! ca_identidades=$(security find-identity -p codesigning 2>/dev/null); then
+        printf 'não consegui ler as identidades do chaveiro (security find-identity) para conferir a folha de «%s».\n' \
+            "$ca_identidade" >&2
+        return 1
+    fi
+    ca_esperada=$(printf '%s\n' "$ca_identidades" |
         grep -F -e "\"$ca_identidade\"" -e " $ca_identidade " | head -n 1 |
         awk '{print $2}' | tr 'A-F' 'a-f')
-    if [ -n "$ca_esperada" ] && [ "$ca_esperada" != "$ca_folha" ]; then
+    if [ -z "$ca_esperada" ]; then
+        printf '«%s» não está nas identidades do chaveiro, e não sei qual folha esperar.\n' "$ca_identidade" >&2
+        return 1
+    fi
+    if [ "$ca_esperada" != "$ca_folha" ]; then
         printf 'o app foi assinado com outro certificado: folha %s, e «%s» é %s.\n' \
             "$ca_folha" "$ca_identidade" "$ca_esperada" >&2
         return 1
@@ -482,17 +494,49 @@ executavel_principal_do_mac() {
 # Procura em `Contents` inteiro, e não só em `Contents/MacOS`: uma biblioteca
 # ou um plug-in que entre numa versão futura tem de ser assinado e conferido
 # sem ninguém lembrar de mexer aqui.
+#
+# **Uma falha não é «nenhum Mach-O»** (varredura da revisão 3 do Snake): no
+# pipe `find | while | sort | cut`, um `find` ou um `file` que falhassem davam
+# uma lista vazia, e a assinatura e a conferência pulavam juntas o que não
+# viram. Agora cada um é conferido, e a função volta 1.
 machos_de_dentro_do_mac() {
     md_principal=$(executavel_principal_do_mac "$1") || return 1
-    find "$1/Contents" -type f | while IFS= read -r md_um; do
+    if ! command -v file >/dev/null 2>&1; then
+        printf 'listar os Mach-O de %s precisa do «file», e ele não está no PATH.\n' "$1" >&2
+        return 1
+    fi
+    if ! md_todos=$(find "$1/Contents" -type f); then
+        printf 'não consegui listar %s/Contents.\n' "$1" >&2
+        return 1
+    fi
+    md_marcados=""
+    md_velho_ifs=$IFS
+    IFS='
+'
+    for md_um in $md_todos; do
+        IFS=$md_velho_ifs
         [ "$md_um" = "$md_principal" ] && continue
-        case "$(file -b "$md_um" 2>/dev/null)" in
+        if ! md_tipo=$(file -b "$md_um"); then
+            printf 'o «file» não leu %s.\n' "$md_um" >&2
+            return 1
+        fi
+        case "$md_tipo" in
             *Mach-O*) ;;
             *) continue ;;
         esac
         md_fundo=$(printf '%s' "$md_um" | tr -cd '/' | wc -c | tr -d ' ')
-        printf '%s\t%s\n' "$md_fundo" "$md_um"
-    done | sort -rn -k1,1 | cut -f2-
+        md_marcados="$md_marcados$md_fundo	$md_um
+"
+    done
+    IFS=$md_velho_ifs
+    [ -n "$md_marcados" ] || return 0
+    if ! md_ordenados=$(printf '%s' "$md_marcados" | sort -rn -k1,1); then
+        printf 'não consegui ordenar os Mach-O de %s.\n' "$1" >&2
+        return 1
+    fi
+    printf '%s\n' "$md_ordenados" | while IFS= read -r md_linha; do
+        printf '%s\n' "${md_linha#*	}"
+    done
 }
 
 # Os bundles aninhados (framework, plug-in, auxiliar), do mais fundo ao mais
@@ -647,10 +691,14 @@ conferir_direitos_do_mac() {
     else
         printf '→ direitos do app: %s\n' "$(printf '%s' "$cd_do_app" | tr '\n' ' ')"
     fi
+    if ! cd_machos=$(machos_de_dentro_do_mac "$cd_app"); then
+        printf 'não consegui listar os Mach-O de %s para conferir os direitos.\n' "$cd_app" >&2
+        return 1
+    fi
     cd_velho_ifs=$IFS
     IFS='
 '
-    for cd_um in $(machos_de_dentro_do_mac "$cd_app"); do
+    for cd_um in $cd_machos; do
         IFS=$cd_velho_ifs
         if ! cd_dele=$(direitos_do_mac "$cd_um"); then
             printf 'não consegui ler os direitos de %s.\n' "${cd_um#"$cd_app"/}" >&2
@@ -667,7 +715,7 @@ conferir_direitos_do_mac() {
     done
     IFS='
 '
-    for cd_um in "$cd_app" "$cd_principal" $(machos_de_dentro_do_mac "$cd_app"); do
+    for cd_um in "$cd_app" "$cd_principal" $cd_machos; do
         IFS=$cd_velho_ifs
         if ! cd_dele=$(direitos_do_mac "$cd_um"); then
             cd_ruins=1
@@ -765,10 +813,14 @@ conferir_assinatura_oficial_do_mac() {
     fi
     co_ruins=0
     co_principal=$(executavel_principal_do_mac "$co_app") || return 1
+    if ! co_machos=$(machos_de_dentro_do_mac "$co_app"); then
+        printf 'não consegui listar os Mach-O de %s para conferir.\n' "$co_app" >&2
+        return 1
+    fi
     co_velho_ifs=$IFS
     IFS='
 '
-    for co_um in "$co_app" "$co_principal" $(machos_de_dentro_do_mac "$co_app"); do
+    for co_um in "$co_app" "$co_principal" $co_machos; do
         IFS=$co_velho_ifs
         co_rotulo=${co_um#"$co_app"/}
         [ "$co_um" = "$co_app" ] && co_rotulo=$(basename "$co_app")
@@ -878,10 +930,14 @@ conferir_assinatura_de_ensaio_do_mac() {
     fi
     ce_ruins=0
     ce_principal=$(executavel_principal_do_mac "$ce_app") || return 1
+    if ! ce_machos=$(machos_de_dentro_do_mac "$ce_app"); then
+        printf 'não consegui listar os Mach-O de %s para conferir.\n' "$ce_app" >&2
+        return 1
+    fi
     ce_velho_ifs=$IFS
     IFS='
 '
-    for ce_um in "$ce_app" "$ce_principal" $(machos_de_dentro_do_mac "$ce_app"); do
+    for ce_um in "$ce_app" "$ce_principal" $ce_machos; do
         IFS=$ce_velho_ifs
         ce_rotulo=${ce_um#"$ce_app"/}
         [ "$ce_um" = "$ce_app" ] && ce_rotulo=$(basename "$ce_app")
@@ -1000,8 +1056,25 @@ except Exception:
             "$nz_id" "$SEELE_MAC_PERFIL_NOTARIZACAO" >&2
         return 1
     fi
-    if ! nz_sha=$(shasum -a 256 "$nz_envio" | cut -d' ' -f1) || [ -z "$nz_sha" ]; then
-        printf 'não consegui somar %s para conferir o registro. Nada foi grampeado.\n' "$nz_envio" >&2
+    # O `shasum` sozinho na substituição, e não num pipe (revisão 3 do Snake):
+    # em `$(shasum … | cut …)` o retorno é o do `cut`, e uma soma que falhou
+    # depois de imprimir um texto plausível passava. O campo sai por expansão,
+    # e tem de ser exatamente 64 dígitos hexadecimais.
+    if ! nz_soma=$(shasum -a 256 "$nz_envio"); then
+        printf 'não consegui somar %s para conferir o registro (o shasum falhou). Nada foi grampeado.\n' "$nz_envio" >&2
+        return 1
+    fi
+    nz_sha=${nz_soma%%[!0-9A-Fa-f]*}
+    case "$nz_sha" in
+        *[!0-9a-f]* | "")
+            printf 'a soma de %s não saiu como SHA-256 («%s»). Nada foi grampeado.\n' "$nz_envio" \
+                "$(printf '%s' "$nz_soma" | head -c 100)" >&2
+            return 1
+            ;;
+    esac
+    if [ "${#nz_sha}" -ne 64 ]; then
+        printf 'a soma de %s não saiu como SHA-256 («%s»). Nada foi grampeado.\n' "$nz_envio" \
+            "$(printf '%s' "$nz_soma" | head -c 100)" >&2
         return 1
     fi
     if ! nz_conferido=$(python3 -I -c 'import json, sys

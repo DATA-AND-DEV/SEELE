@@ -708,6 +708,63 @@ fn o_registro_sem_soma_ou_com_problema_sem_gravidade_para_os_tres_envios() {
     }
 }
 
+/// Revisão 3 do Snake: um `shasum` que imprime a soma certa e sai com erro
+/// passava, porque o `cut` do pipe escondia o retorno, e o grampo era
+/// chamado. A soma tem de ter dado certo, e não só deixado texto.
+#[test]
+fn uma_soma_que_falha_depois_de_imprimir_nao_vira_grampo() {
+    let Some(brinquedo) = Brinquedo::novo() else {
+        return;
+    };
+    brinquedo.assinar();
+    com_xcrun_da_notarizacao(&brinquedo);
+    let registro = r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": "SHA_DO_ENVIO", "issues": null}"#;
+    let rodar = |shasum: &str| {
+        let _ = std::fs::remove_file(brinquedo.base.join("diario.txt"));
+        escrever_executavel(&brinquedo.base.join("dubles/shasum"), shasum);
+        let (estado, texto) = brinquedo.rodar(
+            "oficial",
+            &format!(
+                "PATH=\"$PWD/dubles:$PATH\"; export PATH; FALSO_REGISTRO='{registro}'; export FALSO_REGISTRO; \
+                 SEELE_MAC_PERFIL_NOTARIZACAO=perfil-de-mentira notarizar_do_mac SEELE.app registros"
+            ),
+        );
+        let diario = std::fs::read_to_string(brinquedo.base.join("diario.txt")).unwrap_or_default();
+        (estado, texto, diario)
+    };
+    // A reprodução: a soma de verdade na saída, e o retorno 7.
+    let (estado, texto, diario) = rodar("#!/bin/sh\n/usr/bin/shasum \"$@\"\nexit 7\n");
+    assert_ne!(estado, 0, "a soma que falhou passou:\n{texto}");
+    assert!(texto.contains("o shasum falhou"), "a recusa não disse que a soma falhou:\n{texto}");
+    assert!(!diario.contains("stapler"), "grampeou com a soma que falhou:\n{diario}");
+    // Uma saída que não é SHA-256, com retorno 0.
+    let (estado, texto, diario) = rodar("#!/bin/sh\necho 'abc  arquivo'\nexit 0\n");
+    assert_ne!(estado, 0, "uma soma que não é SHA-256 passou:\n{texto}");
+    assert!(texto.contains("não saiu como SHA-256"), "{texto}");
+    assert!(!diario.contains("stapler"), "{diario}");
+    // O controle: a soma de verdade, com retorno 0, segue para o grampo.
+    let (estado, texto, diario) = rodar("#!/bin/sh\nexec /usr/bin/shasum \"$@\"\n");
+    assert_eq!(estado, 0, "a soma certa foi recusada:\n{texto}");
+    assert!(diario.contains("stapler staple"), "{diario}");
+}
+
+/// Varredura da revisão 3 do Snake: um `file` que falha não é «nenhum
+/// Mach-O de dentro». Antes a lista saía vazia, e o `seeled` ficava sem a
+/// assinatura de dentro para fora sem ninguém saber.
+#[test]
+fn um_file_que_falha_nao_pula_os_mach_o_de_dentro() {
+    let Some(brinquedo) = Brinquedo::novo() else {
+        return;
+    };
+    escrever_executavel(&brinquedo.base.join("dubles/file"), "#!/bin/sh\necho 'file: erro de leitura' >&2\nexit 1\n");
+    let (estado, texto) = brinquedo.rodar(
+        "ensaio",
+        "PATH=\"$PWD/dubles:$PATH\"; export PATH; assinar_app_do_mac SEELE.app - \"$DIREITOS\"",
+    );
+    assert_ne!(estado, 0, "a assinatura seguiu sem saber o que há dentro:\n{texto}");
+    assert!(texto.contains("não leu"), "{texto}");
+}
+
 /// Revisão 2 do Snake: a dispensa do carimbo só vale com `ensaio` explícito.
 /// Em `local` e num modo inválido, a chamada direta com `sem-carimbo` tem de
 /// exigir o carimbo como o `oficial`.
