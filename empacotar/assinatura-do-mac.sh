@@ -587,7 +587,10 @@ carimbo_do_mac() {
 # Os direitos com valor verdadeiro de um código assinado, um por linha, em
 # ordem. Nada quando não há direitos.
 direitos_do_mac() {
-    codesign -d --entitlements - --xml "$1" 2>/dev/null | python3 -c 'import plistlib, sys
+    # Se o codesign não lê o código, falha: «sem direitos» é uma resposta, e
+    # não pode ser o que sobra de um erro.
+    dm_xml=$(codesign -d --entitlements - --xml "$1" 2>/dev/null) || return 1
+    printf '%s' "$dm_xml" | python3 -c 'import plistlib, sys
 dados = sys.stdin.buffer.read().strip()
 if dados:
     for chave, valor in sorted(plistlib.loads(dados).items()):
@@ -632,7 +635,10 @@ conferir_direitos_do_mac() {
     cd_ruins=0
     cd_esperados=$(direitos_do_arquivo_do_mac "$cd_arquivo")
     cd_principal=$(executavel_principal_do_mac "$cd_app") || return 1
-    cd_do_app=$(direitos_do_mac "$cd_app")
+    if ! cd_do_app=$(direitos_do_mac "$cd_app"); then
+        printf 'não consegui ler os direitos de %s (codesign -d --entitlements).\n' "$cd_app" >&2
+        return 1
+    fi
     if [ "$cd_do_app" != "$cd_esperados" ]; then
         printf 'os direitos do app não são os do %s:\n  assinados: %s\n  esperados: %s\n' \
             "$(basename "$cd_arquivo")" "$(printf '%s' "$cd_do_app" | tr '\n' ' ')" \
@@ -646,7 +652,11 @@ conferir_direitos_do_mac() {
 '
     for cd_um in $(machos_de_dentro_do_mac "$cd_app"); do
         IFS=$cd_velho_ifs
-        cd_dele=$(direitos_do_mac "$cd_um")
+        if ! cd_dele=$(direitos_do_mac "$cd_um"); then
+            printf 'não consegui ler os direitos de %s.\n' "${cd_um#"$cd_app"/}" >&2
+            cd_ruins=1
+            continue
+        fi
         if [ -n "$cd_dele" ]; then
             printf '%s tem direitos, e não precisa de nenhum: %s\n' \
                 "${cd_um#"$cd_app"/}" "$(printf '%s' "$cd_dele" | tr '\n' ' ')" >&2
@@ -659,7 +669,10 @@ conferir_direitos_do_mac() {
 '
     for cd_um in "$cd_app" "$cd_principal" $(machos_de_dentro_do_mac "$cd_app"); do
         IFS=$cd_velho_ifs
-        cd_dele=$(direitos_do_mac "$cd_um")
+        if ! cd_dele=$(direitos_do_mac "$cd_um"); then
+            cd_ruins=1
+            continue
+        fi
         for cd_proibido in $DIREITOS_PROIBIDOS_DO_MAC; do
             if printf '%s\n' "$cd_dele" | grep -qx "$cd_proibido\(=.*\)\{0,1\}"; then
                 printf '%s tem o direito proibido na distribuição %s.\n' \
@@ -731,8 +744,10 @@ satisfaz_developer_id_do_mac() {
 conferir_assinatura_oficial_do_mac() {
     co_app="$1"
     co_time="$2"
+    # A dispensa só vale com `ensaio` **explícito**: no `oficial`, no `local`
+    # e num modo inválido o carimbo é exigido, com ou sem o argumento.
     co_carimbo=exigido
-    if [ "${3:-}" = sem-carimbo ] && [ "$(modo_da_assinatura_do_mac 2>/dev/null)" != oficial ]; then
+    if [ "${3:-}" = sem-carimbo ] && [ "$(modo_da_assinatura_do_mac 2>/dev/null)" = ensaio ]; then
         co_carimbo=dispensado
     fi
     if [ -z "$co_time" ]; then
@@ -912,10 +927,11 @@ conferir_assinatura_de_ensaio_do_mac() {
 #
 # **O registro é obrigatório em cada envio.** Aceito pela resposta do `submit`,
 # o registro (`notarytool log`) tem de baixar e de dizer o mesmo: o `jobId`
-# deste envio, `status` Accepted, o SHA-256 do arquivo enviado (quando o
-# registro o traz) e nenhum problema de gravidade `error`. Sem o registro, ou
-# com ele discordando, para aqui — antes do grampo. Os avisos (`warning`) são
-# contados e mostrados, e não param.
+# deste envio, `status` Accepted, o SHA-256 do arquivo enviado (**obrigatório**:
+# sem o campo, vazio ou diferente, para) e nenhum problema que não seja
+# `warning` (`error`, gravidade ausente ou desconhecida, item ilegível: para).
+# Sem o registro, ou com ele discordando, para aqui — antes do grampo. Os
+# avisos (`warning`) são contados e mostrados, e não param.
 #
 # No `ensaio` (e no `local`): **não envia nada**. Diz em negrito que a Apple
 # entraria ali e devolve 0, para que o resto da ordem seja ensaiado.
@@ -984,7 +1000,10 @@ except Exception:
             "$nz_id" "$SEELE_MAC_PERFIL_NOTARIZACAO" >&2
         return 1
     fi
-    nz_sha=$(shasum -a 256 "$nz_envio" | cut -d' ' -f1)
+    if ! nz_sha=$(shasum -a 256 "$nz_envio" | cut -d' ' -f1) || [ -z "$nz_sha" ]; then
+        printf 'não consegui somar %s para conferir o registro. Nada foi grampeado.\n' "$nz_envio" >&2
+        return 1
+    fi
     if ! nz_conferido=$(python3 -I -c 'import json, sys
 registro, envio, sha = sys.argv[1], sys.argv[2], sys.argv[3]
 try:
@@ -992,21 +1011,41 @@ try:
 except Exception as erro:
     print("o registro não é JSON legível: %s" % erro)
     sys.exit(1)
+if not isinstance(dados, dict):
+    print("o registro não é um objeto JSON")
+    sys.exit(1)
 erros = []
 if dados.get("jobId") != envio:
     erros.append("é de outro envio (jobId %r, esperado %r)" % (dados.get("jobId"), envio))
 if dados.get("status") != "Accepted":
     erros.append("diz status %r, e não Accepted" % dados.get("status"))
-if dados.get("sha256") and dados.get("sha256").lower() != sha.lower():
-    erros.append("é de outro arquivo (sha256 %s, enviado %s)" % (dados.get("sha256"), sha))
-problemas = dados.get("issues") or []
-graves = [p for p in problemas if str(p.get("severity", "")).lower() == "error"]
-for p in graves:
-    erros.append("problema: %s (%s)" % (p.get("message"), p.get("path")))
+soma = dados.get("sha256")
+if not isinstance(soma, str) or not soma.strip():
+    erros.append("não traz o sha256 do arquivo enviado (sem ele, não há prova de que é este arquivo)")
+elif soma.strip().lower() != sha.lower():
+    erros.append("é de outro arquivo (sha256 %s, enviado %s)" % (soma, sha))
+problemas = dados.get("issues")
+if problemas is None:
+    problemas = []
+if not isinstance(problemas, list):
+    erros.append("a lista de problemas (issues) não é uma lista: %r" % (problemas,))
+    problemas = []
+avisos = 0
+for p in problemas:
+    if not isinstance(p, dict):
+        erros.append("problema ilegível: %r" % (p,))
+        continue
+    gravidade = p.get("severity")
+    if gravidade == "warning":
+        avisos += 1
+    elif gravidade == "error":
+        erros.append("problema: %s (%s)" % (p.get("message"), p.get("path")))
+    else:
+        erros.append("problema sem gravidade reconhecida (%r): %s (%s)" % (gravidade, p.get("message"), p.get("path")))
 if erros:
     print("; ".join(erros))
     sys.exit(1)
-print("%d aviso(s)%s" % (len(problemas), "" if dados.get("sha256") else ", registro sem sha256"))
+print("%d aviso(s), sha256 confere" % avisos)
 ' "$nz_registro" "$nz_id" "$nz_sha"); then
         printf 'o registro da notarização de %s não confere: %s\n' "$nz_nome" "$nz_conferido" >&2
         printf 'O registro está em %s. Nada foi grampeado.\n' "$nz_registro" >&2
@@ -1046,16 +1085,22 @@ empacotar_tar_do_atualizador_do_mac() {
         printf 'não consegui fazer o tar do atualizador de %s.\n' "$et_app" >&2
         return 1
     fi
-    et_fora=$(tar -tzf "$et_saida" | grep -v "^$(basename "$et_app")\(/\|$\)" || true)
+    # A listagem é lida uma vez, com o código de saída conferido: um tar que
+    # não lista não pode passar por «nada fora do app».
+    if ! et_lista=$(tar -tzf "$et_saida") || [ -z "$et_lista" ]; then
+        printf 'não consegui listar o tar do atualizador %s.\n' "$et_saida" >&2
+        return 1
+    fi
+    et_fora=$(printf '%s\n' "$et_lista" | grep -v "^$(basename "$et_app")\(/\|$\)" || true)
     if [ -n "$et_fora" ]; then
         printf 'o tar do atualizador tem entradas fora de %s:\n%s\n' "$(basename "$et_app")" "$et_fora" >&2
         return 1
     fi
-    if tar -tzf "$et_saida" | grep -q '/\._'; then
+    if printf '%s\n' "$et_lista" | grep -q '/\._'; then
         printf 'o tar do atualizador levou metadados do Mac (._*).\n' >&2
         return 1
     fi
-    printf '→ tar do atualizador: %s (%s entradas)\n' "$et_saida" "$(tar -tzf "$et_saida" | grep -c .)"
+    printf '→ tar do atualizador: %s (%s entradas)\n' "$et_saida" "$(printf '%s\n' "$et_lista" | grep -c .)"
 }
 
 # Assina o tar com a chave do atualizador, a do ambiente

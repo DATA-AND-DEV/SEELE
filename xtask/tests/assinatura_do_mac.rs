@@ -563,7 +563,8 @@ fn o_dmg_oficial_sem_carimbo_e_recusado() {
 
 /// Um `xcrun` de mentira para a notarização: o `submit` responde Accepted
 /// com o id `id-do-envio`; o `log` obedece a `FALSO_REGISTRO` (`falha`, ou o
-/// JSON que escreve no arquivo pedido); o `stapler` só anota. Tudo vai para
+/// JSON que escreve no arquivo pedido, com `SHA_DO_ENVIO` trocado pela soma
+/// do arquivo que o `submit` recebeu); o `stapler` só anota. Tudo vai para
 /// `diario.txt`. Nada fala com a Apple.
 fn com_xcrun_da_notarizacao(brinquedo: &Brinquedo) {
     escrever_executavel(
@@ -571,11 +572,15 @@ fn com_xcrun_da_notarizacao(brinquedo: &Brinquedo) {
         r#"#!/bin/sh
 printf 'xcrun %s\n' "$*" >> "$PWD/diario.txt"
 case "$1 $2" in
-    "notarytool submit") echo '{"id": "id-do-envio", "status": "Accepted"}'; exit 0 ;;
+    "notarytool submit")
+        shasum -a 256 "$3" | cut -d' ' -f1 > "$PWD/soma-do-envio"
+        echo '{"id": "id-do-envio", "status": "Accepted"}'
+        exit 0
+        ;;
     "notarytool log")
         [ "${FALSO_REGISTRO:-falha}" = falha ] && { echo 'Error: HTTP status code: 500' >&2; exit 1; }
         for ultimo in "$@"; do :; done
-        printf '%s\n' "$FALSO_REGISTRO" > "$ultimo"
+        printf '%s\n' "$FALSO_REGISTRO" | sed "s/SHA_DO_ENVIO/$(cat "$PWD/soma-do-envio")/" > "$ultimo"
         exit 0
         ;;
     "stapler "*) exit 0 ;;
@@ -629,14 +634,98 @@ fn a_notarizacao_confere_o_registro_de_cada_envio_antes_do_grampo() {
 
     // O registro certo: segue para o grampo e a validação.
     let (estado, texto, diario) = rodar(
-        r#"{"jobId": "id-do-envio", "status": "Accepted", "issues": [{"severity": "warning", "message": "aviso", "path": "x"}]}"#,
+        r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": "SHA_DO_ENVIO", "issues": [{"severity": "warning", "message": "aviso", "path": "x"}]}"#,
     );
     assert_eq!(estado, 0, "o registro certo foi recusado:\n{texto}");
-    assert!(texto.contains("registro conferido: 1 aviso(s)"), "{texto}");
+    assert!(texto.contains("registro conferido: 1 aviso(s), sha256 confere"), "{texto}");
     assert!(
         diario.contains("stapler staple") && diario.contains("stapler validate"),
         "não grampeou depois do registro conferido:\n{diario}"
     );
+}
+
+/// Revisão 2 do Snake: o registro sem soma (ou com soma vazia) e o problema
+/// sem gravidade passavam, e o grampo era chamado. Para o app, o DMG e o
+/// binário solto da CLI, os três têm de parar antes do grampo.
+#[test]
+fn o_registro_sem_soma_ou_com_problema_sem_gravidade_para_os_tres_envios() {
+    let Some(brinquedo) = Brinquedo::novo() else {
+        return;
+    };
+    brinquedo.assinar();
+    com_xcrun_da_notarizacao(&brinquedo);
+    std::fs::copy("/usr/bin/true", brinquedo.base.join("SEELE_2.0.7_aarch64.dmg")).expect("o DMG de brinquedo");
+    std::fs::create_dir_all(brinquedo.base.join("cli")).expect("a pasta da CLI");
+    std::fs::copy("/usr/bin/true", brinquedo.base.join("cli/seeled")).expect("o seeled avulso de brinquedo");
+    let rodar = |alvo: &str, registro: &str| {
+        let _ = std::fs::remove_file(brinquedo.base.join("diario.txt"));
+        let (estado, texto) = brinquedo.rodar(
+            "oficial",
+            &format!(
+                "PATH=\"$PWD/dubles:$PATH\"; export PATH; FALSO_REGISTRO='{registro}'; export FALSO_REGISTRO; \
+                 SEELE_MAC_PERFIL_NOTARIZACAO=perfil-de-mentira notarizar_do_mac {alvo} registros"
+            ),
+        );
+        let diario = std::fs::read_to_string(brinquedo.base.join("diario.txt")).unwrap_or_default();
+        (estado, texto, diario)
+    };
+    for alvo in ["SEELE.app", "SEELE_2.0.7_aarch64.dmg", "cli/seeled"] {
+        for (registro, motivo) in [
+            (r#"{"jobId": "id-do-envio", "status": "Accepted", "issues": null}"#, "não traz o sha256"),
+            (r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": "", "issues": null}"#, "não traz o sha256"),
+            (r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": null, "issues": []}"#, "não traz o sha256"),
+            (
+                r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": "SHA_DO_ENVIO", "issues": [{"message": "sem gravidade", "path": "x"}]}"#,
+                "problema sem gravidade reconhecida",
+            ),
+            (
+                r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": "SHA_DO_ENVIO", "issues": [{"severity": "Warning", "message": "maiúscula", "path": "x"}]}"#,
+                "problema sem gravidade reconhecida",
+            ),
+            (
+                r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": "SHA_DO_ENVIO", "issues": ["texto solto"]}"#,
+                "problema ilegível",
+            ),
+            (r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": "SHA_DO_ENVIO", "issues": {"a": 1}}"#, "não é uma lista"),
+            (r#"["id-do-envio", "Accepted"]"#, "não é um objeto JSON"),
+        ] {
+            let (estado, texto, diario) = rodar(alvo, registro);
+            assert_ne!(estado, 0, "{alvo}: o registro passou ({motivo}):\n{texto}");
+            assert!(texto.contains(motivo), "{alvo}: a recusa não disse «{motivo}»:\n{texto}");
+            assert!(!diario.contains("stapler"), "{alvo}: grampeou com o registro ruim:\n{diario}");
+        }
+        // O controle: com a soma certa, segue (e grampeia o que leva grampo).
+        let (estado, texto, diario) = rodar(
+            alvo,
+            r#"{"jobId": "id-do-envio", "status": "Accepted", "sha256": "SHA_DO_ENVIO", "issues": null}"#,
+        );
+        assert_eq!(estado, 0, "{alvo}: o registro certo foi recusado:\n{texto}");
+        assert_eq!(
+            diario.contains("stapler staple"),
+            alvo != "cli/seeled",
+            "{alvo}: o grampo só vale para app e DMG:\n{diario}"
+        );
+    }
+}
+
+/// Revisão 2 do Snake: a dispensa do carimbo só vale com `ensaio` explícito.
+/// Em `local` e num modo inválido, a chamada direta com `sem-carimbo` tem de
+/// exigir o carimbo como o `oficial`.
+#[test]
+fn a_dispensa_do_carimbo_so_vale_no_ensaio_explicito() {
+    let Some(brinquedo) = Brinquedo::novo() else {
+        return;
+    };
+    brinquedo.assinar();
+    com_codesign_de_developer_id(&brinquedo);
+    let trecho = "PATH=\"$PWD/dubles:$PATH\"; export PATH; conferir_assinatura_oficial_do_mac SEELE.app ABCDE12345 sem-carimbo";
+    for modo in ["local", "ofical", "oficial"] {
+        let (estado, texto) = brinquedo.rodar(modo, trecho);
+        assert_ne!(estado, 0, "modo «{modo}» aceitou código sem carimbo com a dispensa:\n{texto}");
+        assert!(texto.contains("sem carimbo de tempo seguro"), "{modo}: {texto}");
+    }
+    let (estado, texto) = brinquedo.rodar("ensaio", trecho);
+    assert_eq!(estado, 0, "o ensaio explícito dispensa o carimbo:\n{texto}");
 }
 
 #[test]
@@ -662,4 +751,22 @@ fn o_macos_sh_confere_o_local_antes_de_perguntar_a_apple_e_nomeia_os_tres_envios
         docs.contains("três envios") && docs.contains("seeled") && docs.contains("notarytool log"),
         "o docs não documenta os três envios e a conferência do registro"
     );
+}
+
+/// Da mesma classe, achado fora dos nove pontos: um Mach-O que o `codesign`
+/// não lê passava por «direitos: nenhum», porque o erro virava texto vazio.
+#[test]
+fn um_binario_que_o_codesign_nao_le_nao_passa_por_sem_direitos() {
+    let Some(brinquedo) = Brinquedo::novo() else {
+        return;
+    };
+    brinquedo.assinar();
+    let (estado, texto) = brinquedo.rodar(
+        "ensaio",
+        "cp /usr/bin/true SEELE.app/Contents/MacOS/extra && \
+         codesign --remove-signature SEELE.app/Contents/MacOS/extra && \
+         conferir_direitos_do_mac SEELE.app",
+    );
+    assert_ne!(estado, 0, "um binário sem assinatura passou como «sem direitos»:\n{texto}");
+    assert!(texto.contains("não consegui ler os direitos de Contents/MacOS/extra"), "{texto}");
 }

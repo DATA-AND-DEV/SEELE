@@ -329,7 +329,8 @@ que apaga arquivos.
 
 Em cada envio, o registro do serviço (`notarytool log <id>`) **tem de baixar e
 conferir**: o `jobId` daquele envio, `status` Accepted, o SHA-256 do arquivo
-enviado (quando o registro o traz) e nenhum problema de gravidade `error`. Sem o
+enviado (obrigatório: sem ele, vazio ou diferente, para) e nenhum problema que
+não seja `warning` (`error`, gravidade ausente ou desconhecida: para). Sem o
 registro, ou com ele discordando, o fluxo para antes do grampo. Os avisos são
 contados e mostrados. Os registros ficam em
 `target/release/bundle/assinatura-oficial/registros/`.
