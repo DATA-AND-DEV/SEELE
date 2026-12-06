@@ -285,6 +285,43 @@ desde então. Resumo do que preencher:
 | `APPLE_PASSWORD` | a senha específica de app |
 | `APPLE_TEAM_ID` | o identificador de dez caracteres |
 
+### Com a conta paga, empacotando à mão: `SEELE_MAC_ASSINATURA=oficial`
+
+A partir da 2.0.7, `empacotar/macos.sh` e `empacotar/publicar.sh` têm um fluxo
+oficial, ligado só por ambiente (nada disto fica no repositório):
+
+```sh
+export SEELE_MAC_ASSINATURA=oficial
+export APPLE_SIGNING_IDENTITY='Developer ID Application: <nome> (<time>)'   # ou o SHA-1
+export SEELE_MAC_TIME=<time>
+export SEELE_MAC_PERFIL_NOTARIZACAO=<perfil>
+```
+
+O perfil é guardado uma vez no chaveiro, fora do chat:
+`xcrun notarytool store-credentials <perfil> --apple-id <e-mail> --team-id <time>`
+(pede a senha específica de app), ou com a chave de API do App Store Connect.
+
+O fluxo **falha fechado**: sem a Developer ID válida do time (nome e OU), sem a
+credencial de notarização, sem a chave do atualizador ou sem `minisign`, para
+antes de compilar. A ordem é a que a auditoria da 2.0.7 pediu, e está no
+cabeçalho do `macos.sh`: o app é reassinado de dentro para fora com hardened
+runtime e carimbo seguro, notarizado e grampeado; só então sai o tar do
+atualizador, assinado com a chave de sempre; o DMG sai do mesmo app, assinado,
+notarizado e grampeado; tudo é conferido de novo no tar extraído e no DMG
+montado; e o `publicar.sh` confere o par tar/`.sig` com a chave pública dos
+clientes antes do `latest.json` e do `SHA256SUMS`.
+
+`SEELE_MAC_ASSINATURA=ensaio` faz a mesma ordem sem falar com a Apple (ad-hoc,
+ou a Developer ID sem carimbo, se posta) e deixa tudo em `entrega-ensaio/`, que
+nenhum publicador lê. Sem a variável vale o `local` de sempre, **não oficial**.
+
+O `tauri.conf.json` continua ad-hoc **sem** hardened runtime: os dois juntos não
+guardam a permissão de gravar a tela (ver o teste
+`o_build_ad_hoc_do_mac_nao_liga_o_hardened_runtime`). Quem liga o runtime é o
+`macos.sh`, na configuração temporária, nos dois modos que reassinam. Os
+direitos do app estão em `apps/seele-app/Entitlements.plist`, cada um com o
+porquê; o `seeled` não leva nenhum.
+
 **Não remova o `signingIdentity: "-"` do `tauri.conf.json` achando que ele foi
 substituído.** Ele é assinatura ad-hoc, e é o que faz a permissão de microfone
 grudar no macOS; o workflow o troca pela identidade de verdade quando o segredo
