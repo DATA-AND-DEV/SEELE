@@ -3837,6 +3837,60 @@ inventario_de_entrega() {
     done
 }
 INVENTARIO_APROVADO=$(inventario_de_entrega)
+
+# **Os bytes aprovados** (terceira validação do Snake do candidato mínimo). O
+# inventário guardava só nomes: um pacote trocado depois da conferência, com o
+# mesmo nome, entrava nas somas e subia. Agora, no momento em que o inventário
+# é fixado, cada arquivo é copiado para uma pasta privada do publicador
+# (`$TEMPORARIO/aprovados`, fora de entrega/, apagada pela faxina no sucesso e
+# na falha), e a soma de cada cópia é fixada em `$TEMPORARIO/somas-aprovadas`.
+# Depois da conferência do Mac, os bytes de entrega/ têm de ser os da cópia
+# (é a prova de que a conferência leu o que foi copiado). Daí em diante o
+# manifesto lê a cópia, o `SHA256SUMS` sai das somas fixadas, e o envio sobe a
+# cópia, conferida contra a soma fixada antes de cada arquivo.
+APROVADOS="$TEMPORARIO/aprovados"
+SOMAS_APROVADAS="$TEMPORARIO/somas-aprovadas"
+SOMAS_DO_ENVIO="$TEMPORARIO/somas-do-envio"
+aprovar_conteudo() {
+    rm -rf "$APROVADOS"
+    if ! mkdir -m 700 "$APROVADOS"; then
+        morrer "não consegui criar a pasta privada dos pacotes aprovados." "Nada foi ao GitHub."
+    fi
+    for apc_nome in $INVENTARIO_APROVADO; do
+        if ! cp "$RAIZ/entrega/$apc_nome" "$APROVADOS/$apc_nome" || ! chmod 444 "$APROVADOS/$apc_nome"; then
+            morrer "não consegui copiar entrega/$apc_nome para a pasta privada dos aprovados." "Nada foi ao GitHub."
+        fi
+    done
+    : > "$SOMAS_APROVADAS"
+    [ -n "$INVENTARIO_APROVADO" ] || return 0
+    # shellcheck disable=SC2086 # um nome por palavra, de propósito
+    if ! (cd "$APROVADOS" && $(somador) $INVENTARIO_APROVADO) > "$SOMAS_APROVADAS"; then
+        morrer "não consegui somar os pacotes aprovados." "Nada foi ao GitHub."
+    fi
+}
+aprovar_conteudo
+
+# Os aprovados cujos bytes em entrega/ não são os fixados, ou que não se
+# deixam ler, um por linha.
+bytes_divergentes_em_entrega() {
+    # shellcheck disable=SC2086 # um nome por palavra, de propósito
+    bde_agora=$(cd "$RAIZ/entrega" 2>/dev/null && $(somador) $INVENTARIO_APROVADO 2>/dev/null)
+    printf '%s\n' "$bde_agora" | awk -v fixas="$SOMAS_APROVADAS" '
+        BEGIN { while ((getline linha < fixas) > 0) { split(linha, c, " "); fixa[c[2]] = c[1] } }
+        NF >= 2 { agora[$2] = $1 }
+        END { for (nome in fixa) if (agora[nome] != fixa[nome]) print "  entrega/" nome }' | LC_ALL=C sort
+}
+
+# A soma esperada de um arquivo do envio (`$SOMAS_DO_ENVIO`, montado em cada
+# casa), e se a cópia privada dele é arquivo regular, legível, com essa soma.
+conferir_soma_do_envio() {
+    csde_caminho="$APROVADOS/$1"
+    [ -f "$csde_caminho" ] && [ ! -L "$csde_caminho" ] && [ -r "$csde_caminho" ] || return 1
+    csde_esperada=$(awk -v nome="$1" '$2 == nome { print $1 }' "$SOMAS_DO_ENVIO")
+    [ -n "$csde_esperada" ] || return 1
+    csde_agora=$($(somador) "$csde_caminho" 2>/dev/null) || return 1
+    [ "${csde_agora%% *}" = "$csde_esperada" ]
+}
 adm_irregulares=$(entradas_irregulares_em_entrega)
 if [ -n "$adm_irregulares" ]; then
     morrer "entrega/ só aceita arquivo regular, e tem:" \
@@ -3868,9 +3922,14 @@ for adm_mac in $INVENTARIO_APROVADO; do
     fi
 done
 
-# A pasta continua sendo o inventário aprovado depois da conferência do Mac.
-if [ "$(inventario_de_entrega)" != "$INVENTARIO_APROVADO" ] || [ -n "$(entradas_irregulares_em_entrega)" ]; then
-    morrer "entrega/ mudou durante as conferências do que sobe (algo foi criado, trocado de tipo ou apagado ali)." \
+# A pasta continua sendo o inventário aprovado depois da conferência do Mac,
+# nos nomes e nos bytes.
+adm_bytes=$(bytes_divergentes_em_entrega)
+if [ "$(inventario_de_entrega)" != "$INVENTARIO_APROVADO" ] || [ -n "$(entradas_irregulares_em_entrega)" ] ||
+    [ -n "$adm_bytes" ]; then
+    morrer "entrega/ mudou durante as conferências do que sobe (algo foi criado, trocado de tipo, apagado ou reescrito ali)." \
+        "${adm_bytes:+Bytes diferentes dos aprovados, ou ilegíveis:}" \
+        "$adm_bytes" \
         "O que aparecesse agora subiria sem ter passado por elas." \
         "Publique a partir de uma entrega/ exclusiva desta rodada, sem outra escrita. Nada foi ao GitHub."
 fi
@@ -3881,7 +3940,7 @@ fi
 # quando o segundo argumento é `com-somas`). Um nome por linha.
 envio_do_release() {
     printf '%s\n' "$INVENTARIO_APROVADO"
-    [ ! -f "$RAIZ/entrega/latest.json" ] || printf '%s\n' latest.json
+    [ ! -f "$APROVADOS/latest.json" ] || printf '%s\n' latest.json
     [ "${1:-}" != com-somas ] || printf '%s\n' SHA256SUMS
 }
 
@@ -3901,7 +3960,20 @@ conferir_entrega_igual_ao_envio() {
         [ -f "$RAIZ/entrega/$ceie_nome" ] && [ ! -L "$RAIZ/entrega/$ceie_nome" ] ||
             printf '  entrega/%s\n' "$ceie_nome"
     done)
-    [ -n "$ceie_irregulares$ceie_sobras$ceie_faltas" ] || return 0
+    # Os bytes de entrega/ ainda são os aprovados, e a cópia privada tem só o
+    # conjunto do envio (o manifesto escreve nela).
+    ceie_bytes=$(bytes_divergentes_em_entrega)
+    ceie_copia=$(
+        for ceie_um in "$APROVADOS"/* "$APROVADOS"/.[!.]*; do
+            [ -e "$ceie_um" ] || [ -L "$ceie_um" ] || continue
+            printf '%s\n' "$ceie_envio" | grep -Fxq -- "$(basename "$ceie_um")" || printf '  apareceu: %s\n' "$(basename "$ceie_um")"
+        done
+        printf '%s\n' "$ceie_envio" | while IFS= read -r ceie_nome; do
+            [ -n "$ceie_nome" ] || continue
+            [ -f "$APROVADOS/$ceie_nome" ] && [ ! -L "$APROVADOS/$ceie_nome" ] || printf '  sumiu: %s\n' "$ceie_nome"
+        done
+    )
+    [ -n "$ceie_irregulares$ceie_sobras$ceie_faltas$ceie_bytes$ceie_copia" ] || return 0
     morrer "entrega/ mudou depois da última conferência, e o envio usa só o inventário aprovado." \
         "${ceie_sobras:+Apareceu (não passou pelas conferências):}" \
         "$ceie_sobras" \
@@ -3909,6 +3981,10 @@ conferir_entrega_igual_ao_envio() {
         "$ceie_irregulares" \
         "${ceie_faltas:+Sumiu (estava aprovado):}" \
         "$ceie_faltas" \
+        "${ceie_bytes:+Bytes diferentes dos aprovados, ou ilegíveis:}" \
+        "$ceie_bytes" \
+        "${ceie_copia:+Na cópia aprovada do publicador (fora de entrega/):}" \
+        "$ceie_copia" \
         "Publique a partir de uma entrega/ exclusiva desta rodada, sem outra escrita. Nada foi a $1." \
         "$(rascunhos_ate_agora "$RASCUNHOS")"
 }
@@ -3947,19 +4023,37 @@ for pub_repo in $REPOS; do
     done
 
     # shellcheck disable=SC2086 # as opções do anterior são palavras separadas de propósito
-    if ! python3 "$RAIZ/empacotar/manifesto.py" "$RAIZ/entrega" "v$VERSAO" --repo "$pub_repo" $ma_anteriores; then
+    # O manifesto lê a cópia aprovada (os `.sig` e os bytes dos pacotes do
+    # launcher), e não entrega/, e escreve o `latest.json` nela.
+    if ! python3 "$RAIZ/empacotar/manifesto.py" "$APROVADOS" "v$VERSAO" --repo "$pub_repo" $ma_anteriores; then
         morrer "o manifesto de $pub_repo não saiu." \
             "Sem ele o botão de atualizar do app não acha este release."
     fi
 
     passo "somando os arquivos"
-    rm -f "$RAIZ/entrega/SHA256SUMS"
-    # Os nomes do inventário aprovado (`envio_do_release`), e não o `*` da
-    # pasta. Eles são todos de `anexos_conhecidos`: sem espaço nem glob.
-    # shellcheck disable=SC2046 # um nome por palavra, de propósito
-    if ! (cd "$RAIZ/entrega" && $(somador) $(envio_do_release) > SHA256SUMS); then
-        morrer "não consegui somar os arquivos de entrega/."
+    # O `SHA256SUMS` sai das somas fixadas na aprovação, mais a do
+    # `latest.json` que o manifesto acabou de escrever na cópia, e não de uma
+    # releitura de entrega/. Ele e o `latest.json` são copiados para entrega/,
+    # como sempre estiveram ali.
+    cp "$SOMAS_APROVADAS" "$SOMAS_DO_ENVIO"
+    if [ -f "$APROVADOS/latest.json" ]; then
+        if ! (cd "$APROVADOS" && $(somador) latest.json) >> "$SOMAS_DO_ENVIO"; then
+            morrer "não consegui somar o latest.json."
+        fi
     fi
+    rm -f "$APROVADOS/SHA256SUMS"
+    for ss_nome in $(envio_do_release); do
+        awk -v nome="$ss_nome" '$2 == nome { print; exit }' "$SOMAS_DO_ENVIO"
+    done > "$APROVADOS/SHA256SUMS"
+    if [ "$(grep -c . "$APROVADOS/SHA256SUMS")" != "$(envio_do_release | grep -c .)" ] ||
+        ! (cd "$APROVADOS" && $(somador) SHA256SUMS) >> "$SOMAS_DO_ENVIO"; then
+        morrer "não consegui montar o SHA256SUMS das somas aprovadas."
+    fi
+    rm -f "$RAIZ/entrega/SHA256SUMS" "$RAIZ/entrega/latest.json"
+    for ss_nome in SHA256SUMS latest.json; do
+        [ ! -f "$APROVADOS/$ss_nome" ] || cp "$APROVADOS/$ss_nome" "$RAIZ/entrega/$ss_nome" ||
+            morrer "não consegui copiar o $ss_nome para entrega/."
+    done
     conferir_entrega_igual_ao_envio "$pub_repo"
 
     # O rascunho anterior desta tag sai antes, para não acumular duplicata. Só o
@@ -4027,9 +4121,22 @@ print(json.load(open(sys.argv[1], encoding="utf-8")).get("html_url", ""))' "$COR
 
     # A fonte dos nomes é o conjunto do envio, conferido logo depois das
     # somas, e não a pasta.
+    #
+    # O arquivo enviado é a cópia aprovada, conferida contra a soma fixada logo
+    # antes do envio; ausente, ilegível ou com outra soma, interrompe (terceira
+    # validação do Snake: antes o laço pulava o que deixara de ser arquivo e a
+    # publicação saía com 0).
     for nome_do_envio in $(envio_do_release com-somas); do
-        arquivo="$RAIZ/entrega/$nome_do_envio"
-        [ -f "$arquivo" ] || continue
+        arquivo="$APROVADOS/$nome_do_envio"
+        if ! conferir_soma_do_envio "$nome_do_envio"; then
+            morrer "o aprovado «${nome_do_envio}» não está na cópia do publicador com os bytes aprovados" \
+                "(ausente, ilegível, link ou com outra soma), e não subiu a $pub_repo." \
+                "O rascunho ficou pela metade em:" \
+                "  $NOVA_URL" \
+                "$(rascunhos_ate_agora "$RASCUNHOS")" \
+                "" \
+                "Apague o que ficou pela metade e rode de novo, de uma entrega/ exclusiva desta rodada."
+        fi
         nome=$(basename "$arquivo")
         # Nome que precise de escape na URL é nome que eu não sei subir sem
         # corrompê-lo, e os empacotadores nunca produziram um.

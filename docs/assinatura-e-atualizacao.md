@@ -403,6 +403,16 @@ ou uma pasta ou outro tipo com a versão no nome ou com o nome de um anexo
 gerado, para a publicação antes de qualquer efeito, e de novo antes do GitHub
 se aparecer depois. O inventário aprovado só tem arquivos regulares.
 
+**Os bytes enviados são os aprovados** (terceira validação do Snake). No
+momento em que o inventário é fixado, o publicador copia cada arquivo para uma
+pasta privada dele (`$TEMPORARIO/aprovados`, fora de `entrega/`, apagada no
+sucesso e na falha) e fixa a soma de cada cópia. Depois da conferência do Mac,
+os bytes de `entrega/` têm de ser os da cópia. Daí em diante o manifesto lê a
+cópia e escreve nela o `latest.json`, o `SHA256SUMS` sai das somas fixadas, e
+o envio sobe a cópia, conferida contra a soma fixada logo antes de cada
+arquivo. Os bytes de `entrega/` são conferidos de novo antes de cada casa; uma
+troca ali depois disso não chega ao release, porque o que sobe é a cópia.
+
 O tar universal que o workflow do CI produz
 (`SEELE_<versão>_universal.app.tar.gz` e o `.sig`) **não** está na lista: o
 `publicar.sh` é o caminho sem o GitHub Actions, e levar a saída do CI a uma

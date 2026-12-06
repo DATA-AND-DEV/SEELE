@@ -1261,6 +1261,52 @@ printf 'curl %s\n' "$url" >> "$SEELE_TESTE_DIARIO"
 # `FALSO_ESCRITA_TARDIA` é outro processo escrevendo ali agora;
 # `FALSO_WINDOWS_TARDIO` libera a transferência atrasada do Windows (ver o
 # dublê do `ssh`) e espera que ela termine.
+# `FALSO_TROCA_EM` (terceira validação do Snake): num intervalo do envio, o
+# aprovado `FALSO_TROCA_ALVO` muda em `FALSO_TROCA_ONDE` (`entrega`, ou a cópia
+# privada do publicador, que exige `TMPDIR` dentro da bancada) do jeito
+# `FALSO_TROCA_COMO` (`bytes`, `remove`, `ilegivel` ou `link`). Os intervalos:
+# `antes-das-somas` (a busca do latest.json da primeira casa),
+# `depois-das-somas` (a criação do primeiro rascunho) e `entre-casas` (a busca
+# do latest.json da segunda casa).
+base_troca=$(dirname "$0")/..
+case "$url" in
+    */releases/latest/download/latest.json) momento_troca=latest ;;
+    */releases) momento_troca=criacao ;;
+    *) momento_troca= ;;
+esac
+if [ -n "${FALSO_TROCA_EM:-}" ] && [ -n "$momento_troca" ]; then
+    echo x >> "$base_troca/troca.$momento_troca"
+    vez=$(wc -l < "$base_troca/troca.$momento_troca" | tr -d ' ')
+    case "$FALSO_TROCA_EM $momento_troca $vez" in
+        "antes-das-somas latest 1" | "depois-das-somas criacao 1" | "entre-casas latest 2")
+            if [ "${FALSO_TROCA_ONDE:-entrega}" = copia ]; then
+                alvo_troca=$(ls -d "$base_troca"/tmp/seele-publicar.*/aprovados 2>/dev/null | head -n 1)/$FALSO_TROCA_ALVO
+            else
+                alvo_troca="$base_troca/repo/entrega/$FALSO_TROCA_ALVO"
+            fi
+            chmod u+w "$alvo_troca" 2>/dev/null
+            case "${FALSO_TROCA_COMO:-bytes}" in
+                bytes) printf 'bytes trocados depois da conferência\n' > "$alvo_troca" ;;
+                remove) rm -f "$alvo_troca" ;;
+                ilegivel) chmod 000 "$alvo_troca" ;;
+                link) mkdir -p "$base_troca/de-fora"; echo de-fora > "$base_troca/de-fora/alvo"
+                    rm -f "$alvo_troca"; ln -s "$base_troca/de-fora/alvo" "$alvo_troca" ;;
+            esac
+            echo "$alvo_troca" >> "$base_troca/troca.feita"
+            ;;
+    esac
+fi
+# Os bytes que cada anexo levou, por casa, em `recebidos/<dono>_<repo>/<nome>`.
+case "$url" in
+    */assets\?name=*)
+        casa_recebida=$(printf '%s' "$url" | sed -n 's|.*/repos/\([^/]*\)/\([^/]*\)/releases/.*|\1_\2|p')
+        nome_recebido=${url##*name=}
+        mkdir -p "$base_troca/recebidos/$casa_recebida"
+        for argumento in "$@"; do
+            case "$argumento" in @*) cat "${argumento#@}" > "$base_troca/recebidos/$casa_recebida/$nome_recebido" ;; esac
+        done
+        ;;
+esac
 case "$url" in
     */releases/latest/download/latest.json)
         base_tardia=$(dirname "$0")/..
@@ -8288,7 +8334,14 @@ fn um_arquivo_criado_depois_da_conferencia_nao_vai_ao_github() {
                 "{caso}: a recusa não nomeia o arquivo:\n{}",
                 saida.texto
             );
-            assert!(bancada.repo.join("entrega").join(nome).exists(), "{caso}: o arquivo não foi escrito");
+            if produtor == "FALSO_MANIFESTO_EXTRA" {
+                // Desde a terceira validação o manifesto lê e escreve na cópia
+                // aprovada do publicador, fora de entrega/, e é lá que a sobra
+                // aparece (a faxina apaga a cópia).
+                assert!(saida.texto.contains("Na cópia aprovada do publicador"), "{caso}:\n{}", saida.texto);
+            } else {
+                assert!(bancada.repo.join("entrega").join(nome).exists(), "{caso}: o arquivo não foi escrito");
+            }
             assert!(saida.corpos.is_empty() && anexos_que_subiram(&saida).is_empty(), "{caso}: foi ao GitHub:\n{}", saida.diario);
             let somas = std::fs::read_to_string(bancada.repo.join("entrega/SHA256SUMS")).unwrap_or_default();
             assert!(!somas.contains(nome), "{caso}: entrou nas somas:\n{somas}");
@@ -8418,4 +8471,245 @@ fn o_tar_universal_do_ci_fica_fora_da_lista_e_para_antes_de_qualquer_efeito() {
             panic!("{nome}: {efeito}\n{}\n{}", saida.texto, saida.diario);
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Terceira validação do Snake do candidato mínimo: os bytes enviados são os
+// aprovados, e o sucesso exige o conjunto inteiro. O publicador copia o
+// inventário aprovado para uma pasta privada (fora de entrega/), fixa as
+// somas, e o manifesto, o SHA256SUMS e o envio usam a cópia.
+// ---------------------------------------------------------------------------
+
+/// O aprovado que os testes trocam: o `.deb` do dublê do Linux, presente em
+/// toda publicação da bancada.
+const ALVO_DA_TROCA: &str = "seele_1.2.3_amd64.deb";
+
+/// Roda com `TMPDIR` dentro da bancada, para achar (e não achar) a cópia
+/// privada do publicador.
+fn rodar_com_tmp(bancada: &Bancada, argumentos: &[&str], ambiente: &[(&'static str, &'static str)]) -> Saida {
+    let tmp = bancada.base.join("tmp");
+    std::fs::create_dir_all(&tmp).expect("o tmp da bancada");
+    let tmp: &'static str = Box::leak(tmp.display().to_string().into_boxed_str());
+    let mut ambiente = ambiente.to_vec();
+    ambiente.push(("TMPDIR", tmp));
+    bancada.rodar(argumentos, &ambiente)
+}
+
+/// Sobrou a pasta temporária do publicador (e com ela a cópia aprovada)?
+fn sobrou_a_copia(bancada: &Bancada) -> bool {
+    std::fs::read_dir(bancada.base.join("tmp"))
+        .map(|entradas| entradas.flatten().any(|e| e.file_name().to_string_lossy().starts_with("seele-publicar")))
+        .unwrap_or(false)
+}
+
+/// Os anexos que uma casa recebeu (o dublê do `curl` guarda os bytes).
+fn recebidos(bancada: &Bancada, casa: &str) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let pasta = bancada.base.join("recebidos").join(casa.replace('/', "_"));
+    std::fs::read_dir(pasta)
+        .map(|entradas| {
+            entradas
+                .flatten()
+                .map(|e| (e.file_name().to_string_lossy().into_owned(), std::fs::read(e.path()).expect("legível")))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    use std::io::Write;
+    let mut filho = Command::new("shasum")
+        .args(["-a", "256"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("shasum");
+    filho.stdin.take().expect("entrada").write_all(bytes).expect("escrita");
+    let saida = filho.wait_with_output().expect("shasum");
+    String::from_utf8_lossy(&saida.stdout).split_whitespace().next().unwrap_or_default().to_owned()
+}
+
+/// O `SHA256SUMS` recebido descreve exatamente os outros anexos recebidos, com
+/// as somas dos bytes que chegaram.
+fn somas_batem_com_o_recebido(recebido: &std::collections::BTreeMap<String, Vec<u8>>) -> Result<(), String> {
+    let somas = String::from_utf8_lossy(recebido.get("SHA256SUMS").ok_or("sem SHA256SUMS")?).into_owned();
+    let mut listados = std::collections::BTreeSet::new();
+    for linha in somas.lines().filter(|l| !l.trim().is_empty()) {
+        let mut partes = linha.split_whitespace();
+        let (soma, nome) = (partes.next().unwrap_or_default(), partes.next().unwrap_or_default());
+        let bytes = recebido.get(nome).ok_or(format!("{nome} está no SHA256SUMS e não chegou"))?;
+        if sha256(bytes) != soma {
+            return Err(format!("{nome}: a soma do SHA256SUMS não é a dos bytes recebidos"));
+        }
+        listados.insert(nome.to_owned());
+    }
+    for nome in recebido.keys().filter(|n| n.as_str() != "SHA256SUMS") {
+        if !listados.contains(nome) {
+            return Err(format!("{nome} chegou e não está no SHA256SUMS"));
+        }
+    }
+    Ok(())
+}
+
+/// Os 14 anexos da base, em `local` ou no `oficial` reaproveitado.
+fn os_14_anexos() -> std::collections::BTreeSet<String> {
+    [
+        "SEELE_1.2.3_aarch64.dmg",
+        "SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz",
+        "SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz.sig",
+        "seele-cli-1.2.3-macos.tar.gz",
+        "seele-cli-1.2.3-linux.tar.gz",
+        "seele-cli-1.2.3-windows-x86_64.zip",
+        "SEELE_1.2.3_x64-instalador.exe",
+        "SEELE_1.2.3_x64-instalador.exe.sig",
+        "SEELE_1.2.3_x64-portatil.tar.gz",
+        "SEELE_1.2.3_x64-portatil.tar.gz.sig",
+        "seele_1.2.3_amd64.deb",
+        "seele_1.2.3_amd64.deb.sig",
+        "latest.json",
+        "SHA256SUMS",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect()
+}
+
+/// Uma publicação completa de brinquedo em `local` (os três empacotadores) ou
+/// no `oficial` (o Mac reaproveitado, com a conferência criptográfica como
+/// dublê que aprova). Devolve `None` sem o `openssl`.
+fn publicacao_completa(bancada: &Bancada, modo: &str, casas: &'static str, extra: &[(&'static str, &'static str)]) -> Option<Saida> {
+    let mut ambiente: Vec<(&'static str, &'static str)> = vec![
+        ("SEELE_REPO", casas),
+        ("FALSO_LINUX_ARQUIVOS", "seele_%s_amd64.deb.sig seele-cli-%s-linux.tar.gz"),
+        ("FALSO_WINDOWS_ARQUIVOS", "seele-cli-%s-windows-x86_64.zip"),
+    ];
+    let mut argumentos = vec!["1.2.3", "--sem-bateria"];
+    if modo == "oficial" {
+        if !com_chaveiro_do_mac(bancada, Some(DEVELOPER_ID_DE_MENTIRA), TIME_DE_MENTIRA) {
+            return None;
+        }
+        com_conferencia_oficial_que_aprova(bancada);
+        com_mac_oficial_reaproveitado(bancada);
+        ambiente.extend(ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
+        argumentos.extend(["--pular", "macos"]);
+    } else {
+        if !com_chaveiro_do_mac(bancada, None, TIME_DE_MENTIRA) {
+            return None;
+        }
+        ambiente.push(("SEELE_MAC_ASSINATURA", "local"));
+        ambiente.push((
+            "FALSO_MACOS_ARQUIVOS",
+            "SEELE_%s_aarch64.dmg SEELE_%s_aarch64-apple-darwin.app.tar.gz \
+             SEELE_%s_aarch64-apple-darwin.app.tar.gz.sig seele-cli-%s-macos.tar.gz",
+        ));
+    }
+    ambiente.extend_from_slice(extra);
+    Some(rodar_com_tmp(bancada, &argumentos, &ambiente))
+}
+
+#[test]
+fn a_publicacao_completa_sobe_o_conjunto_aprovado_com_as_somas_dos_bytes_recebidos() {
+    // O caminho normal: `local` e `oficial`, uma e duas casas. Sai com 0, cada
+    // casa recebe exatamente os 14 anexos, o SHA256SUMS recebido bate com os
+    // bytes recebidos, e a cópia privada não sobra.
+    for modo in ["local", "oficial"] {
+        for casas in ["casa/nova", "casa/nova casa/velha"] {
+            let Some(bancada) = Bancada::nova() else {
+                return;
+            };
+            let Some(saida) = publicacao_completa(&bancada, modo, casas, &[]) else {
+                return;
+            };
+            let caso = format!("{modo} em {casas}");
+            assert_eq!(saida.estado, 0, "{caso}:\n{}", saida.texto);
+            for casa in casas.split(' ') {
+                let recebido = recebidos(&bancada, casa);
+                let nomes: std::collections::BTreeSet<String> = recebido.keys().cloned().collect();
+                assert_eq!(nomes, os_14_anexos(), "{caso}: {casa} não recebeu o conjunto exato");
+                if let Err(erro) = somas_batem_com_o_recebido(&recebido) {
+                    panic!("{caso}: {casa}: {erro}");
+                }
+            }
+            assert!(!sobrou_a_copia(&bancada), "{caso}: a cópia privada sobrou");
+            assert!(!bancada.repo.join("entrega/aprovados").exists(), "{caso}: a cópia foi parar em entrega/");
+        }
+    }
+}
+
+#[test]
+fn um_pacote_trocado_com_o_mesmo_nome_nao_sobe_com_os_bytes_novos() {
+    // A simulação do Snake: o conteúdo de um pacote aprovado é trocado, com o
+    // mesmo nome, depois da conferência. O upload recebia os bytes novos e o
+    // processo saía com 0.
+    let original = b"deb\n".to_vec();
+    // Antes das somas, em entrega/: para antes do GitHub.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    let Some(saida) = publicacao_completa(
+        &bancada,
+        "local",
+        "casa/nova",
+        &[("FALSO_TROCA_EM", "antes-das-somas"), ("FALSO_TROCA_ALVO", ALVO_DA_TROCA)],
+    ) else {
+        return;
+    };
+    assert_ne!(saida.estado, 0, "antes das somas: seguiu:\n{}", saida.texto);
+    assert!(saida.texto.contains("Bytes diferentes dos aprovados") && saida.texto.contains(ALVO_DA_TROCA), "{}", saida.texto);
+    assert!(recebidos(&bancada, "casa/nova").is_empty() && saida.corpos.is_empty(), "antes das somas: foi ao GitHub");
+    assert!(!sobrou_a_copia(&bancada), "antes das somas: a cópia sobrou");
+    // Depois das somas, em entrega/: sobe a cópia aprovada, com os bytes
+    // aprovados, e o SHA256SUMS bate.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    let Some(saida) = publicacao_completa(
+        &bancada,
+        "local",
+        "casa/nova",
+        &[("FALSO_TROCA_EM", "depois-das-somas"), ("FALSO_TROCA_ALVO", ALVO_DA_TROCA)],
+    ) else {
+        return;
+    };
+    assert!(bancada.base.join("troca.feita").exists(), "depois das somas: a troca não aconteceu");
+    assert_eq!(saida.estado, 0, "depois das somas:\n{}", saida.texto);
+    let recebido = recebidos(&bancada, "casa/nova");
+    assert_eq!(recebido.get(ALVO_DA_TROCA), Some(&original), "depois das somas: subiram os bytes trocados");
+    somas_batem_com_o_recebido(&recebido).expect("depois das somas: o SHA256SUMS");
+    assert!(!sobrou_a_copia(&bancada), "depois das somas: a cópia sobrou");
+    // Depois das somas, na cópia privada: interrompe, e o trocado não sobe.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    let Some(saida) = publicacao_completa(
+        &bancada,
+        "local",
+        "casa/nova",
+        &[("FALSO_TROCA_EM", "depois-das-somas"), ("FALSO_TROCA_ALVO", ALVO_DA_TROCA), ("FALSO_TROCA_ONDE", "copia")],
+    ) else {
+        return;
+    };
+    assert_ne!(saida.estado, 0, "na cópia: seguiu:\n{}", saida.texto);
+    assert!(saida.texto.contains("com os bytes aprovados") && saida.texto.contains(ALVO_DA_TROCA), "{}", saida.texto);
+    assert!(!recebidos(&bancada, "casa/nova").contains_key(ALVO_DA_TROCA), "na cópia: o trocado subiu");
+    assert!(!sobrou_a_copia(&bancada), "na cópia: a cópia sobrou");
+    // Entre as casas: a segunda para antes do GitHub; a primeira recebeu o
+    // conjunto aprovado.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    let Some(saida) = publicacao_completa(
+        &bancada,
+        "local",
+        "casa/nova casa/velha",
+        &[("FALSO_TROCA_EM", "entre-casas"), ("FALSO_TROCA_ALVO", ALVO_DA_TROCA)],
+    ) else {
+        return;
+    };
+    assert_ne!(saida.estado, 0, "entre as casas: seguiu:\n{}", saida.texto);
+    assert!(saida.texto.contains("Bytes diferentes dos aprovados") && saida.texto.contains(ALVO_DA_TROCA), "{}", saida.texto);
+    let primeira = recebidos(&bancada, "casa/nova");
+    assert_eq!(primeira.get(ALVO_DA_TROCA), Some(&original), "entre as casas: a primeira recebeu outros bytes");
+    somas_batem_com_o_recebido(&primeira).expect("entre as casas: o SHA256SUMS da primeira");
+    assert!(recebidos(&bancada, "casa/velha").is_empty(), "entre as casas: a segunda recebeu anexos");
+    assert!(!sobrou_a_copia(&bancada), "entre as casas: a cópia sobrou");
 }
