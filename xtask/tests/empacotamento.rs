@@ -1426,14 +1426,19 @@ exec "{}" "$@"
             // ela muda a linha da bateria: cada teste que a quer, a pede.
             .env_remove("SEELE_BATERIA_SEM_WINDOWS")
             // O mesmo com a assinatura do Mac (o publicar-2.0.7-assinatura-oficial.zsh
-            // as exporta): sem elas, o macOS é o `local` de sempre.
-            .env_remove("SEELE_MAC_ASSINATURA")
+            // as exporta). Publicar o macOS exige a escolha explícita
+            // (`exigir_escolha_do_mac`); a bancada escolhe `local`, como faria
+            // quem publica um Mac não oficial de propósito. Os testes da
+            // escolha a tiram (valor vazio) ou a trocam.
+            .env("SEELE_MAC_ASSINATURA", "local")
             .env_remove("APPLE_SIGNING_IDENTITY")
             .env_remove("SEELE_MAC_TIME")
             .env_remove("SEELE_MAC_PERFIL_NOTARIZACAO");
         for (chave, valor) in ambiente {
             if valor.is_empty() {
                 comando.env_remove(chave);
+            } else if *valor == VARIAVEL_VAZIA {
+                comando.env(chave, "");
             } else {
                 comando.env(chave, valor);
             }
@@ -7278,4 +7283,207 @@ fn o_mac_oficial_pergunta_a_apple_so_depois_das_checagens_locais() {
         "depois da credencial recusada, nada mais pode ter rodado:\n{}",
         saida.diario
     );
+}
+
+// ---------------------------------------------------------------------------
+// A escolha explícita do Mac (decisão do Alexandre, 06/12/2026, opção B):
+// publicar o macOS pede SEELE_MAC_ASSINATURA=oficial ou =local, e sem ela o
+// publicar.sh para antes de qualquer efeito.
+// ---------------------------------------------------------------------------
+
+/// No `ambiente` de `Bancada::rodar`, define a variável como texto vazio (o
+/// valor `""` a tira do ambiente).
+const VARIAVEL_VAZIA: &str = "<vazia>";
+
+/// Nada de rede, limpeza, SSH, push, Apple, GitHub ou build.
+fn nenhum_efeito(bancada: &Bancada, saida: &Saida) -> Result<(), String> {
+    if !bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists() {
+        return Err("a limpeza de entrega/ rodou".into());
+    }
+    if !sem_rede_das_conferencias(saida) {
+        return Err("o ponto de encontro ou o preflight falaram com a rede".into());
+    }
+    for marca in ["ssh", "push", "notarytool", "docker", "security"] {
+        if saida.diario.contains(marca) {
+            return Err(format!("o diário tem «{marca}»"));
+        }
+    }
+    if !saida.nada_foi_empacotado() {
+        return Err("compilou".into());
+    }
+    if !saida.corpos.is_empty() {
+        return Err("foi ao GitHub".into());
+    }
+    Ok(())
+}
+
+fn diz_as_duas_escolhas(texto: &str) -> bool {
+    texto.contains("SEELE_MAC_ASSINATURA=oficial")
+        && texto.contains("SEELE_MAC_ASSINATURA=local")
+        && texto.contains("a distribuição")
+        && texto.contains("NÃO OFICIAL")
+}
+
+#[test]
+fn sem_a_escolha_do_mac_a_publicacao_para_antes_de_qualquer_efeito() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    com_resto(&bancada);
+    // A publicação de verdade (sem --conferir) e o --conferir.
+    for argumentos in [&["1.2.3", "--sem-bateria"][..], &["1.2.3", "--conferir"][..]] {
+        let saida = bancada.rodar(argumentos, &[("SEELE_MAC_ASSINATURA", "")]);
+        assert_ne!(saida.estado, 0, "{argumentos:?} sem a escolha do Mac seguiu:\n{}", saida.texto);
+        assert!(
+            saida.texto.contains("SEELE_MAC_ASSINATURA não está definida") && diz_as_duas_escolhas(&saida.texto),
+            "a recusa tem de dizer as duas escolhas e o que cada uma é:\n{}",
+            saida.texto
+        );
+        if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
+            panic!("{argumentos:?} sem a escolha: {efeito}\n{}\n{}", saida.texto, saida.diario);
+        }
+    }
+}
+
+#[test]
+fn uma_escolha_do_mac_invalida_para_como_a_ausente() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    com_resto(&bancada);
+    // Sem normalizar: maiúsculas e espaços não são escolha.
+    for valor in [VARIAVEL_VAZIA, "Oficial", "LOCAL", " oficial", "oficial ", "of", "sim", "local,oficial"] {
+        let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &[("SEELE_MAC_ASSINATURA", valor)]);
+        assert_ne!(saida.estado, 0, "SEELE_MAC_ASSINATURA=«{valor}» seguiu:\n{}", saida.texto);
+        assert!(
+            saida.texto.contains("que não é modo de assinatura para publicar") && diz_as_duas_escolhas(&saida.texto),
+            "«{valor}»: a recusa tem de dizer as duas escolhas:\n{}",
+            saida.texto
+        );
+        if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
+            panic!("«{valor}»: {efeito}\n{}\n{}", saida.texto, saida.diario);
+        }
+    }
+}
+
+#[test]
+fn o_ensaio_continua_sem_publicar_e_para_antes_de_qualquer_efeito() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    com_resto(&bancada);
+    let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &[("SEELE_MAC_ASSINATURA", "ensaio")]);
+    assert_ne!(saida.estado, 0, "o ensaio publicou:\n{}", saida.texto);
+    assert!(saida.texto.contains("ensaio não publica"), "{}", saida.texto);
+    if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
+        panic!("ensaio: {efeito}\n{}\n{}", saida.texto, saida.diario);
+    }
+}
+
+#[test]
+fn com_local_explicito_segue_como_publicacao_nao_oficial() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    // O contraste: a mesma bancada, sem a escolha, para. É a variável que decide.
+    let sem = bancada.rodar(&["1.2.3", "--conferir"], &[("SEELE_MAC_ASSINATURA", "")]);
+    assert!(
+        sem.estado != 0 && sem.texto.contains("escolha explícita"),
+        "sem a escolha a bancada tinha de parar:\n{}",
+        sem.texto
+    );
+    let saida = bancada.rodar(&["1.2.3", "--conferir"], &[("SEELE_MAC_ASSINATURA", "local")]);
+    assert_eq!(saida.estado, 0, "local explícito tem de seguir:\n{}", saida.texto);
+    assert!(
+        saida.texto.contains("macOS NÃO OFICIAL (SEELE_MAC_ASSINATURA=local)"),
+        "o local segue com o aviso de não oficial:\n{}",
+        saida.texto
+    );
+    assert!(saida.texto.contains("tudo conferido"), "{}", saida.texto);
+}
+
+#[test]
+fn com_oficial_explicito_segue_para_identidade_e_notarizacao() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    // O contraste: a mesma bancada, sem a escolha, para. É a variável que decide.
+    let sem = bancada.rodar(&["1.2.3", "--conferir"], &[("SEELE_MAC_ASSINATURA", "")]);
+    assert!(
+        sem.estado != 0 && sem.texto.contains("escolha explícita"),
+        "sem a escolha a bancada tinha de parar:\n{}",
+        sem.texto
+    );
+    // Sem nenhuma das variáveis do oficial: passa da escolha e para nas
+    // conferências de identidade, dizendo o que falta.
+    let saida = bancada.rodar(&["1.2.3", "--conferir"], &[("SEELE_MAC_ASSINATURA", "oficial")]);
+    assert_ne!(saida.estado, 0, "{}", saida.texto);
+    assert!(
+        !saida.texto.contains("escolha explícita") && saida.texto.contains("APPLE_SIGNING_IDENTITY"),
+        "o oficial tem de chegar às conferências de identidade:\n{}",
+        saida.texto
+    );
+    // Com a identidade e sem a credencial: chega à notarização e falha fechado.
+    if !com_chaveiro_do_mac(&bancada, Some(DEVELOPER_ID_DE_MENTIRA), TIME_DE_MENTIRA) {
+        return;
+    }
+    let mut ambiente = ambiente_oficial(DEVELOPER_ID_DE_MENTIRA);
+    ambiente.push(("FALSO_NOTARIZACAO", "recusa"));
+    let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente);
+    assert_ne!(saida.estado, 0, "sem credencial o oficial tem de parar:\n{}", saida.texto);
+    assert!(
+        saida.diario.contains("notarytool history") && !saida.diario.contains("submit"),
+        "o oficial tem de chegar à prova da credencial, sem enviar nada:\n{}",
+        saida.diario
+    );
+    assert!(saida.texto.contains("credencial de notarização"), "{}", saida.texto);
+}
+
+#[test]
+fn sem_o_macos_na_publicacao_a_escolha_nao_e_exigida() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    let saida = bancada.rodar(
+        &["1.2.3", "--conferir", "--pular", "macos"],
+        &[("SEELE_MAC_ASSINATURA", "")],
+    );
+    assert_eq!(saida.estado, 0, "sem o macOS, a escolha do Mac não pode ser exigida:\n{}", saida.texto);
+    assert!(!saida.texto.contains("escolha explícita"), "{}", saida.texto);
+    // O contraste: com o macOS, a mesma falta para.
+    let com_mac = bancada.rodar(&["1.2.3", "--conferir"], &[("SEELE_MAC_ASSINATURA", "")]);
+    assert!(
+        com_mac.estado != 0 && com_mac.texto.contains("escolha explícita"),
+        "com o macOS, a falta da escolha tinha de parar:\n{}",
+        com_mac.texto
+    );
+}
+
+#[test]
+fn a_escolha_do_mac_vem_logo_depois_da_versao() {
+    let publicar = std::fs::read_to_string(raiz().join("empacotar/publicar.sh")).expect("o publicar.sh");
+    let inicio = publicar
+        .find("printf -- '--- conferindo antes de compilar ---")
+        .expect("o começo das conferências");
+    let sequencia = &publicar[inicio..];
+    let posicao = |chamada: &str| {
+        sequencia
+            .lines()
+            .position(|linha| linha.trim() == chamada)
+            .unwrap_or_else(|| panic!("a sequência não chama {chamada}"))
+    };
+    let escolha = posicao("exigir_escolha_do_mac");
+    assert!(posicao("conferir_versao") < escolha);
+    for depois in [
+        "conferir_ferramentas",
+        "conferir_chave",
+        "conferir_identidade_do_mac",
+        "conferir_ponto_de_encontro",
+        "preflight_de_ativacao",
+        "limpar_entrega",
+        "conferir_windows",
+        "conferir_github",
+    ] {
+        assert!(escolha < posicao(depois), "a escolha do Mac tem de vir antes de {depois}");
+    }
 }

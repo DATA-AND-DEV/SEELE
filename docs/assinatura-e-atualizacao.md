@@ -342,7 +342,31 @@ conferência, não por ambiente.
 
 `SEELE_MAC_ASSINATURA=ensaio` faz a mesma ordem sem falar com a Apple (ad-hoc,
 ou a Developer ID sem carimbo, se posta) e deixa tudo em `entrega-ensaio/`, que
-nenhum publicador lê. Sem a variável vale o `local` de sempre, **não oficial**.
+nenhum publicador lê.
+
+**Publicar o macOS exige a escolha explícita** (decisão do Alexandre,
+06/12/2026). O `publicar.sh` só segue com uma destas duas, escritas assim:
+
+| Valor | O que é |
+|---|---|
+| `SEELE_MAC_ASSINATURA=oficial` | a distribuição: Developer ID do time, hardened runtime, carimbo seguro, notarização e grampo |
+| `SEELE_MAC_ASSINATURA=local` | **não oficial**, de propósito: certificado «SEELE Assinatura» ou ad-hoc, sem notarização; o Gatekeeper recusa o pacote baixado |
+
+Ausente, vazia ou com qualquer outro valor (maiúsculas e espaços inclusive: o
+valor não é normalizado), o `publicar.sh` para logo depois de conferir a versão,
+antes da rede, do ponto de encontro, do preflight, da limpeza de `entrega/`, do
+SSH, do push e do release, e diz as duas escolhas. Vale também para o
+`--conferir`. `ensaio` continua recusado. Uma publicação sem o macOS
+(`--pular macos`) não pede a variável.
+
+O `macos.sh` sozinho (o build local) não mudou: sem a variável, ele continua no
+`local` de sempre, **não oficial**, com o aviso em negrito.
+
+Consequência conhecida: um roteiro que chame o `publicar.sh` deste ramo sem a
+variável passa a parar ali. É o caso do `publicar-2.0.7.zsh` original, se o
+preparo for levado ao ramo da entrega: ele precisa de
+`export SEELE_MAC_ASSINATURA=local` (não oficial) antes de rodar. A variante
+`publicar-2.0.7-assinatura-oficial.zsh` já exporta `oficial`.
 
 O `tauri.conf.json` continua ad-hoc **sem** hardened runtime: os dois juntos não
 guardam a permissão de gravar a tela (ver o teste

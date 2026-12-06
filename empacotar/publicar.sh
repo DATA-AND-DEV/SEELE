@@ -283,8 +283,10 @@ uso() {
 "                                        (padrão: rendzvous.seele.sh)" \
 "  SEELE_MANIFESTO_ANTERIOR              manifestos a acumular além do publicado" \
 "                                        (a 0.16.0 recebe o da 0.15.2 por aqui)" \
-"  SEELE_MAC_ASSINATURA=oficial          o macOS com Developer ID, hardened runtime e" \
-"                                        notarização (sem ele: local, NÃO OFICIAL)" \
+"  SEELE_MAC_ASSINATURA=oficial|local    OBRIGATÓRIA quando o macOS é publicado:" \
+"                                        oficial = Developer ID, hardened runtime e" \
+"                                        notarização; local = NÃO OFICIAL (certificado" \
+"                                        caseiro ou ad-hoc). Sem ela, para antes de tudo" \
 "  APPLE_SIGNING_IDENTITY                a Developer ID Application (nome ou SHA-1)" \
 "  SEELE_MAC_TIME                        o Team ID esperado" \
 "  SEELE_MAC_PERFIL_NOTARIZACAO          o perfil do notarytool no chaveiro"
@@ -2207,6 +2209,46 @@ print(config.get("plugins", {}).get("updater", {}).get("pubkey", "").strip())' \
         "Para empacotar assim mesmo, e sem botão de atualizar: --sem-assinatura"
 }
 
+# **A escolha explícita do Mac** (decisão do Alexandre, 06/12/2026, opção B
+# do preparo da assinatura oficial). Publicar o macOS pede
+# `SEELE_MAC_ASSINATURA=oficial` ou `SEELE_MAC_ASSINATURA=local`, escrito assim,
+# em minúsculas e sem espaço. Ausente, vazia ou qualquer outro valor para aqui,
+# antes de qualquer efeito: é a primeira conferência depois da versão, antes da
+# rede, do ponto de encontro, do preflight, da limpeza de `entrega/`, do SSH,
+# do push e do release. Um esquecimento da variável não vira mais, calado, um
+# Mac não oficial no rascunho.
+#
+# - `ensaio` continua não publicando, com a mesma recusa de antes;
+# - sem o macOS na publicação (`--pular macos`), nada é exigido;
+# - o `macos.sh` sozinho (build local) não passa por aqui: lá, sem a variável,
+#   continua valendo o `local` de sempre.
+exigir_escolha_do_mac() {
+    pedido macos || return 0
+    case "${SEELE_MAC_ASSINATURA-}" in
+        local | oficial) return 0 ;;
+        ensaio)
+            morrer "SEELE_MAC_ASSINATURA=ensaio não publica: ele assina ad-hoc, pula a notarização" \
+                "e deixa os pacotes em entrega-ensaio/." \
+                "Para publicar: SEELE_MAC_ASSINATURA=oficial, ou SEELE_MAC_ASSINATURA=local (não oficial)." \
+                "Nada foi apagado, perguntado à rede, enviado ou compilado."
+            ;;
+    esac
+    if [ -z "${SEELE_MAC_ASSINATURA+definida}" ]; then
+        eem_estado="não está definida"
+    else
+        eem_estado="vale «${SEELE_MAC_ASSINATURA}», que não é modo de assinatura para publicar"
+    fi
+    morrer "publicar o macOS pede a escolha explícita da assinatura, e SEELE_MAC_ASSINATURA $eem_estado." \
+        "Escolha uma das duas, exatamente assim (minúsculas, sem espaço):" \
+        "  SEELE_MAC_ASSINATURA=oficial   a distribuição: Developer ID do time, hardened runtime," \
+        "                                 carimbo seguro, notarização e grampo. Pede também" \
+        "                                 APPLE_SIGNING_IDENTITY, SEELE_MAC_TIME e SEELE_MAC_PERFIL_NOTARIZACAO." \
+        "  SEELE_MAC_ASSINATURA=local     NÃO OFICIAL, de propósito: certificado «SEELE Assinatura» ou" \
+        "                                 ad-hoc, sem notarização; o Gatekeeper recusa o pacote baixado." \
+        "Para publicar sem o macOS: --pular macos." \
+        "Nada foi apagado, perguntado à rede, enviado ou compilado."
+}
+
 # Com que identidade o `.app` do macOS vai sair, dito **antes** de compilar.
 #
 # Sem o certificado «SEELE Assinatura» no chaveiro (nem `APPLE_SIGNING_IDENTITY`),
@@ -2221,13 +2263,13 @@ conferir_identidade_do_mac() {
     . "$RAIZ/empacotar/assinatura-do-mac.sh"
     if ! cim_modo=$(modo_da_assinatura_do_mac); then
         morrer "SEELE_MAC_ASSINATURA=«${SEELE_MAC_ASSINATURA:-}» não é modo de assinatura." \
-            "Aceito: local (o padrão, não oficial), oficial ou ensaio."
+            "Aceito para publicar: oficial, ou local (não oficial)."
     fi
     case "$cim_modo" in
         ensaio)
             morrer "SEELE_MAC_ASSINATURA=ensaio não publica: ele assina ad-hoc, pula a notarização" \
                 "e deixa os pacotes em entrega-ensaio/." \
-                "Para publicar: SEELE_MAC_ASSINATURA=oficial (ou tire a variável para o local, não oficial)."
+                "Para publicar: SEELE_MAC_ASSINATURA=oficial, ou SEELE_MAC_ASSINATURA=local (não oficial)."
             ;;
         oficial)
             # Falha fechado, e antes de qualquer efeito: a identidade, o time,
@@ -2876,6 +2918,8 @@ fi
 
 printf -- '--- conferindo antes de compilar ---\n'
 conferir_versao
+# A escolha do Mac antes de tudo o mais: sem ela, nada a seguir vale a pena.
+exigir_escolha_do_mac
 conferir_ferramentas
 conferir_condicoes_das_notas
 conferir_marcadores
