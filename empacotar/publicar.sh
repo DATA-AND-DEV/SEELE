@@ -2241,12 +2241,100 @@ print(config.get("plugins", {}).get("updater", {}).get("pubkey", "").strip())' \
 # sua lista, mais estreita que o laço de envio, e um
 # `SEELE_<versão>_aarch64.app.zip` subia sem a escolha. O filtro da versão é
 # o da limpeza: depois dela, o que sobra em entrega/ é o que o laço sobe.
+#
+# **Sem distinguir maiúsculas** (validação do Snake do candidato mínimo): um
+# `SEELE_<versão>_aarch64.DMG` escapava da lista e subia sem a escolha, e no
+# `oficial` sem a conferência da Developer ID. O nome é comparado em
+# minúsculas, e a lista larga (`mac`, `apple`, `osx`, `.app`) pega também o que
+# nenhum empacotador daqui produz: o que ela reconhece e não é um anexo
+# conhecido para em `conferir_nomes_em_entrega`.
 e_artefato_do_mac() {
-    case "$1" in
-        *.dmg | *.dmg.* | *.pkg | *.pkg.* | *.app.* | *darwin* | *macos* | *-apple-*) return 0 ;;
+    eam_nome=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    case "$eam_nome" in
+        *.dmg | *.dmg.* | *.pkg | *.pkg.* | *.mpkg | *.mpkg.* | *.app | *.app.* | *darwin* | *mac* | *apple* | *osx*) return 0 ;;
     esac
     return 1
 }
+
+# **Os anexos que um release desta versão pode levar, um por linha** — a lista
+# fechada (validação do Snake do candidato mínimo). O envio subia todo arquivo
+# regular de entrega/ com nome admissível numa URL: um nome desconhecido, ou
+# um do Mac com a caixa trocada, ia ao release. Agora o que vai ao release é
+# decidido por nome esperado, e não por exclusão. Cada nome vem de quem o
+# produz e de quem o consome:
+#
+# - Mac (`macos.sh`, na arquitetura da máquina que compila — `aarch64` ou
+#   `x86_64`): o DMG, o tar do atualizador e o `.sig` dele (que o
+#   `manifesto.py` mapeia), e a CLI avulsa (`install.sh`, `homebrew.sh`). O
+#   ZIP do app nenhum empacotador produz; ele está aqui porque a regra da
+#   escolha do Mac aprovada pelo Alexandre o lista entre os formatos do Mac
+#   (sobe só no `local`, com o aviso; o `oficial` o recusa).
+# - Windows (`windows.ps1`): o instalador e o portátil, com os `.sig` que o
+#   `manifesto.py` mapeia, e o zip da CLI que o `install.ps1` baixa.
+# - Linux (`linux.sh`): o `.deb` e o `.sig` dele, e a CLI (`install.sh`,
+#   `homebrew.sh`). O Tauri escreve o `.deb` como `SEELE_…` (as entregas da
+#   2.0.x); a bancada e o teste do manifesto usam `seele_…`, e os dois servem.
+#   O `linux-arm64` da CLI nenhum empacotador daqui produz, mas o `install.sh`
+#   o baixa no modo servidor.
+# - O `latest.json` e o `SHA256SUMS`, que o próprio envio monta.
+anexos_conhecidos() {
+    for akn_arq in aarch64 x86_64; do
+        printf '%s\n' "SEELE_${VERSAO}_${akn_arq}.dmg" \
+            "SEELE_${VERSAO}_${akn_arq}-apple-darwin.app.tar.gz" \
+            "SEELE_${VERSAO}_${akn_arq}-apple-darwin.app.tar.gz.sig" \
+            "SEELE_${VERSAO}_${akn_arq}.app.zip"
+    done
+    printf '%s\n' "seele-cli-$VERSAO-macos.tar.gz" \
+        "SEELE_${VERSAO}_x64-instalador.exe" "SEELE_${VERSAO}_x64-instalador.exe.sig" \
+        "SEELE_${VERSAO}_x64-portatil.tar.gz" "SEELE_${VERSAO}_x64-portatil.tar.gz.sig" \
+        "seele-cli-$VERSAO-windows-x86_64.zip" \
+        "SEELE_${VERSAO}_amd64.deb" "SEELE_${VERSAO}_amd64.deb.sig" \
+        "seele_${VERSAO}_amd64.deb" "seele_${VERSAO}_amd64.deb.sig" \
+        "seele-cli-$VERSAO-linux.tar.gz" "seele-cli-$VERSAO-linux-arm64.tar.gz" \
+        latest.json SHA256SUMS
+}
+e_anexo_conhecido() {
+    anexos_conhecidos | grep -Fxq -- "$1"
+}
+
+# Os arquivos de entrega/ que não são anexo conhecido, um por linha, com a
+# marca do Mac quando `e_artefato_do_mac` os reconhece. Recebe os caminhos na
+# entrada.
+anexos_desconhecidos() {
+    while IFS= read -r adc_um; do
+        [ -n "$adc_um" ] || continue
+        adc_nome=$(basename "$adc_um")
+        e_anexo_conhecido "$adc_nome" && continue
+        if e_artefato_do_mac "$adc_nome"; then
+            printf '  %s   (parece do Mac)\n' "${adc_um#"$RAIZ/"}"
+        else
+            printf '  %s\n' "${adc_um#"$RAIZ/"}"
+        fi
+    done
+}
+
+# **A barreira dos nomes antes de qualquer efeito.** O que sobrevive à limpeza
+# é o que tem a versão no nome, e é o que o envio subiria: cada um tem de ser
+# um anexo conhecido. Um que não é para aqui, dizendo qual, antes da escolha
+# do Mac, da rede, da limpeza, do SSH, do build e do GitHub. O que chega
+# depois (a transferência do Windows, os builds) passa pela mesma lista antes
+# do envio.
+conferir_nomes_em_entrega() {
+    [ -d "$RAIZ/entrega" ] || return 0
+    if ! cne_todos=$(find "$RAIZ/entrega" -maxdepth 1 -type f -name "*$VERSAO*"); then
+        morrer "não consegui listar entrega/ para conferir os nomes dos anexos." \
+            "Nada foi apagado, perguntado à rede, enviado ou compilado."
+    fi
+    cne_alheios=$(printf '%s\n' "$cne_todos" | anexos_desconhecidos)
+    [ -n "$cne_alheios" ] || return 0
+    morrer "entrega/ tem arquivo de $VERSAO que não é anexo conhecido deste release:" \
+        "$cne_alheios" \
+        "O release leva só os nomes que os empacotadores produzem e os instaladores e o manifesto" \
+        "baixam (anexos_conhecidos, em empacotar/publicar.sh). Um nome com a caixa trocada não é" \
+        "o mesmo nome. Tire-o de entrega/ ou dê a ele o nome certo." \
+        "Nada foi apagado, perguntado à rede, enviado ou compilado."
+}
+
 pacotes_do_mac_em_entrega() {
     [ -d "$RAIZ/entrega" ] || return 0
     pme_todos=$(find "$RAIZ/entrega" -maxdepth 1 -type f -name "*$VERSAO*") || return 1
@@ -2344,8 +2432,9 @@ conferir_mac_oficial_em_entrega() {
         case "$(basename "$cmo_um")" in
             # O `(` de abertura: sem ele o bash 3.2 do macOS lê o `)` do
             # padrão como o fim do `$(…)`.
-            ("SEELE_${VERSAO}_"*.app.tar.gz | "SEELE_${VERSAO}_"*.app.tar.gz.sig | "SEELE_${VERSAO}_"*.dmg | "seele-cli-$VERSAO-macos.tar.gz") ;;
-            (*) printf '  %s\n' "${cmo_um#"$RAIZ/"}" ;;
+            # Só os nomes conhecidos (`anexos_conhecidos`), e o ZIP do app não.
+            (*.app.zip) printf '  %s\n' "${cmo_um#"$RAIZ/"}" ;;
+            (*) e_anexo_conhecido "$(basename "$cmo_um")" || printf '  %s\n' "${cmo_um#"$RAIZ/"}" ;;
         esac
     done)
     if [ -n "$cmo_alheios" ]; then
@@ -3093,7 +3182,9 @@ fi
 
 printf -- '--- conferindo antes de compilar ---\n'
 conferir_versao
-# A escolha do Mac antes de tudo o mais: sem ela, nada a seguir vale a pena.
+# Os nomes do que já está em entrega/ e a escolha do Mac antes de tudo o mais:
+# sem eles, nada a seguir vale a pena.
+conferir_nomes_em_entrega
 exigir_escolha_do_mac
 conferir_ferramentas
 conferir_condicoes_das_notas
@@ -3610,13 +3701,28 @@ conferir_par_do_atualizador_do_mac() {
     done || morrer "o .sig do macOS não confere com a chave pública dos clientes (plugins.updater.pubkey)." \
         "Todo Mac que atualizasse recusaria o pacote. Nada foi ao GitHub."
 }
+
+# **Os nomes do que vai subir, antes de qualquer conferência do Mac** (validação
+# do Snake do candidato mínimo): todo arquivo de entrega/ tem de ser um anexo
+# conhecido (`anexos_conhecidos`), também o que chegou depois da barreira do
+# começo, como a transferência do Windows ou um build.
+adm_alheios=$(for adm_um in "$RAIZ"/entrega/*; do
+    [ -f "$adm_um" ] && printf '%s\n' "$adm_um"
+done | anexos_desconhecidos)
+if [ -n "$adm_alheios" ]; then
+    morrer "entrega/ tem arquivo que não é anexo conhecido deste release:" \
+        "$adm_alheios" \
+        "Ele chegou depois da conferência do começo (um build, ou a transferência do Windows)." \
+        "Tire-o de entrega/ ou dê a ele o nome certo, e rode de novo só a publicação. Nada foi ao GitHub."
+fi
 conferir_par_do_atualizador_do_mac
 
 # **O conjunto do laço de envio, pela mesma lista do Mac** (revisão 4 do
 # Snake). O laço logo abaixo sobe tudo o que está em entrega/; aqui, antes do
 # primeiro pedido ao GitHub (e antes de apagar o rascunho anterior), todo
 # arquivo que `e_artefato_do_mac` reconhece tem de ter passado pela escolha e
-# pela conferência de `conferir_par_do_atualizador_do_mac`.
+# pela conferência de `conferir_par_do_atualizador_do_mac`. (Os nomes
+# desconhecidos já pararam logo antes dela.)
 for adm_mac in "$RAIZ"/entrega/*; do
     [ -f "$adm_mac" ] || continue
     if e_artefato_do_mac "$(basename "$adm_mac")" && [ "${MAC_CONFERIDO:-nao}" != sim ]; then

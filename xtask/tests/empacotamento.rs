@@ -779,8 +779,13 @@ mkdir -p "$raiz/entrega"
 # a matriz da escolha do Mac compila um formato de cada vez.
 if [ -n "${FALSO_MACOS_ARQUIVOS:-}" ]; then
     for molde in $FALSO_MACOS_ARQUIVOS; do
+        # O `.sig` em base64, como o do Tauri, para chegar ao `minisign`.
+        case "$molde" in
+            *.sig) conteudo='YXNzaW5hdHVyYSBkZSBtZW50aXJhCg==' ;;
+            *) conteudo="$molde" ;;
+        esac
         # shellcheck disable=SC2059
-        echo "$molde" > "$raiz/entrega/$(printf "$molde" "$1")"
+        echo "$conteudo" > "$raiz/entrega/$(printf "$molde" "$1")"
     done
     exit 0
 fi
@@ -802,6 +807,12 @@ printf 'empacotei linux %s\n' "$1" >> "$SEELE_TESTE_DIARIO"
 raiz=$(dirname "$0")/..
 mkdir -p "$raiz/entrega"
 echo deb > "$raiz/entrega/seele_$1_amd64.deb"
+# `FALSO_LINUX_ARQUIVOS` acrescenta arquivos (nomes com `%s` no lugar da
+# versão): o `.sig` do `.deb` e a CLI, no controle dos anexos do release.
+for molde in ${FALSO_LINUX_ARQUIVOS:-}; do
+    # shellcheck disable=SC2059
+    echo "$molde" > "$raiz/entrega/$(printf "$molde" "$1")"
+done
 "#,
             true,
         );
@@ -1167,7 +1178,11 @@ with zipfile.ZipFile(memoria, "w") as pacote:
     pacote.writestr("SEELE_%s_x64-instalador.exe" % sys.argv[1], "instalador de mentira")
     if sys.argv[2] != "1":
         pacote.writestr("SEELE_%s_x64-portatil.tar.gz" % sys.argv[1], "portatil de mentira")
-sys.stdout.write(base64.b64encode(memoria.getvalue()).decode())' "${FALSO_VERSAO:-1.2.3}" "${FALSO_SEM_PORTATIL:-0}"
+    # `FALSO_WINDOWS_ARQUIVOS`: o que mais o Windows devolve (nomes com `%s`
+    # no lugar da versão), como o zip da CLI ou um arquivo esquecido lá.
+    for molde in sys.argv[3].split():
+        pacote.writestr(molde % sys.argv[1], "de mentira")
+sys.stdout.write(base64.b64encode(memoria.getvalue()).decode())' "${FALSO_VERSAO:-1.2.3}" "${FALSO_SEM_PORTATIL:-0}" "${FALSO_WINDOWS_ARQUIVOS:-}"
         exit 0
         ;;
 esac
@@ -7822,4 +7837,239 @@ fn uma_entrega_sem_nenhum_artefato_de_mac_dispensa_a_escolha() {
         assert!(subiu(&saida, "seele_1.2.3_amd64.deb"), "{}", saida.diario);
         assert!(!saida.diario.contains("assets?name=SEELE_1.2.3_aarch64"), "{}", saida.diario);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Validação do Snake do candidato mínimo: a classificação dos artefatos do
+// Mac. O release leva só anexos conhecidos (`anexos_conhecidos`), o Mac é
+// reconhecido sem distinguir maiúsculas, todo `.sig` do Mac no oficial casa
+// com um tar presente, e o que já está em entrega/ é decidido antes de
+// qualquer efeito, também com o Mac pedido.
+// ---------------------------------------------------------------------------
+
+/// Os anexos que subiram, em ordem, sem repetir (duas casas sobem o mesmo).
+fn anexos_que_subiram(saida: &Saida) -> std::collections::BTreeSet<String> {
+    saida
+        .diario
+        .split("assets?name=")
+        .skip(1)
+        .filter_map(|resto| resto.split(|c: char| c.is_whitespace() || c == '"' || c == '\'').next())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Os modos do item 1 do Snake: ausente, `local` e `oficial` (com a
+/// identidade de mentira). Devolve `None` quando falta o `openssl`.
+fn modos_da_classificacao(bancada: &Bancada, modo: &str) -> Option<Vec<(&'static str, &'static str)>> {
+    match modo {
+        "ausente" => Some(vec![("SEELE_MAC_ASSINATURA", "")]),
+        "local" => Some(vec![("SEELE_MAC_ASSINATURA", "local")]),
+        _ => com_chaveiro_do_mac(bancada, Some(DEVELOPER_ID_DE_MENTIRA), TIME_DE_MENTIRA)
+            .then(|| ambiente_oficial(DEVELOPER_ID_DE_MENTIRA)),
+    }
+}
+
+/// Nomes do Mac que nenhum empacotador daqui produz: a caixa trocada, o
+/// `universal`, o `x86_64` sem o alvo inteiro, o `.pkg` e um nome inventado.
+const NOMES_DO_MAC_FORA_DA_LISTA: [&str; 11] = [
+    "SEELE_1.2.3_aarch64.DMG",
+    "SEELE_1.2.3_aarch64.Dmg",
+    "SEELE_1.2.3_aarch64-apple-darwin.APP.TAR.GZ",
+    "SEELE_1.2.3_aarch64.app.ZIP",
+    "SEELE_1.2.3_aarch64.APP.zip",
+    "seele-cli-1.2.3-MacOS.tar.gz",
+    "SEELE_1.2.3_universal.dmg",
+    "SEELE_1.2.3_universal.app.zip",
+    "SEELE_1.2.3_x86_64.app.tar.gz",
+    "SEELE_1.2.3_aarch64.pkg",
+    "SEELE_1.2.3_mac-arm64.zip",
+];
+
+#[test]
+fn um_nome_do_mac_fora_da_lista_nao_sobe_em_modo_nenhum() {
+    // A simulação do Snake: um DMG `.DMG` em entrega/, o Mac pulado, chegava ao
+    // upload com retorno 0, sem a escolha e também no `oficial`.
+    for nome in NOMES_DO_MAC_FORA_DA_LISTA {
+        for modo in ["ausente", "local", "oficial"] {
+            for pular in [true, false] {
+                let Some(bancada) = Bancada::nova() else {
+                    return;
+                };
+                let Some(ambiente) = modos_da_classificacao(&bancada, modo) else {
+                    return;
+                };
+                com_resto(&bancada);
+                escrever(&bancada.repo.join("entrega").join(nome), "de uma rodada anterior\n", false);
+                let mut argumentos = vec!["1.2.3", "--sem-bateria"];
+                if pular {
+                    argumentos.extend(["--pular", "macos"]);
+                }
+                let saida = bancada.rodar(&argumentos, &ambiente);
+                let caso = format!("{nome} em {modo}, Mac {}", if pular { "pulado" } else { "pedido" });
+                assert_ne!(saida.estado, 0, "{caso}: seguiu:\n{}", saida.texto);
+                assert!(
+                    saida.texto.contains("não é anexo conhecido") && saida.texto.contains(nome),
+                    "{caso}: a recusa não nomeia o arquivo:\n{}",
+                    saida.texto
+                );
+                assert!(saida.texto.contains("(parece do Mac)"), "{caso}: não o reconheceu como do Mac:\n{}", saida.texto);
+                if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
+                    panic!("{caso}: {efeito}\n{}\n{}", saida.texto, saida.diario);
+                }
+                assert!(!subiu(&saida, nome), "{caso}: subiu");
+            }
+        }
+    }
+}
+
+#[test]
+fn o_mac_e_reconhecido_sem_distinguir_maiusculas() {
+    // A função de classificação sozinha, de verdade, com os nomes da lista
+    // de cima e os canônicos.
+    let publicar = std::fs::read_to_string(publicar()).expect("legível");
+    let funcao = publicar
+        .split("\ne_artefato_do_mac() {")
+        .nth(1)
+        .and_then(|resto| resto.split("\n}\n").next())
+        .expect("a função de classificação");
+    let mut nomes: Vec<&str> = NOMES_DO_MAC_FORA_DA_LISTA.to_vec();
+    nomes.extend(FORMATOS_DO_MAC.iter().map(|(_, molde)| *molde));
+    nomes.extend(["SEELE_1.2.3_x86_64.dmg", "SEELE_1.2.3_X86_64-Apple-Darwin.app.tar.gz.SIG", "SEELE.APP"]);
+    for nome in nomes {
+        let nome = nome.replace("%s", "1.2.3");
+        let script = format!("e_artefato_do_mac() {{{funcao}\n}}\ne_artefato_do_mac \"$1\"");
+        let status = Command::new("sh").args(["-c", &script, "sh", &nome]).status().expect("sh");
+        assert!(status.success(), "«{nome}» não foi reconhecido como do Mac");
+    }
+    for nome in ["seele_1.2.3_amd64.deb", "SEELE_1.2.3_x64-instalador.exe", "seele-cli-1.2.3-windows-x86_64.zip", "latest.json"] {
+        let script = format!("e_artefato_do_mac() {{{funcao}\n}}\ne_artefato_do_mac \"$1\"");
+        let status = Command::new("sh").args(["-c", &script, "sh", nome]).status().expect("sh");
+        assert!(!status.success(), "«{nome}» foi tomado por do Mac");
+    }
+}
+
+#[test]
+fn um_mac_x86_64_com_o_nome_do_empacotador_segue_a_escolha_do_mac() {
+    // O `macos.sh` num Mac Intel escreve `x86_64`: é anexo conhecido, e a regra
+    // da escolha vale para ele como para o `aarch64`.
+    for nome in ["SEELE_1.2.3_x86_64.dmg", "SEELE_1.2.3_x86_64-apple-darwin.app.tar.gz"] {
+        for modo in ["ausente", "local", "oficial"] {
+            let Some(bancada) = Bancada::nova() else {
+                return;
+            };
+            let Some(ambiente) = modos_da_classificacao(&bancada, modo) else {
+                return;
+            };
+            com_resto(&bancada);
+            escrever(&bancada.repo.join("entrega").join(nome), "de uma rodada anterior\n", false);
+            let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &ambiente);
+            let caso = format!("{nome} em {modo}");
+            match modo {
+                "ausente" => {
+                    assert_ne!(saida.estado, 0, "{caso}:\n{}", saida.texto);
+                    assert!(saida.texto.contains("SEELE_MAC_ASSINATURA") && saida.texto.contains(nome), "{caso}:\n{}", saida.texto);
+                    if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
+                        panic!("{caso}: {efeito}\n{}\n{}", saida.texto, saida.diario);
+                    }
+                }
+                "local" => {
+                    assert_eq!(saida.estado, 0, "{caso}:\n{}", saida.texto);
+                    assert!(saida.texto.contains("NÃO OFICIAL") && subiu(&saida, nome), "{caso}:\n{}", saida.texto);
+                }
+                _ => {
+                    assert_ne!(saida.estado, 0, "{caso}: um formato de brinquedo passou no oficial:\n{}", saida.texto);
+                    assert!(saida.texto.contains("macOS OFICIAL reaproveitado"), "{caso}:\n{}", saida.texto);
+                    assert!(bancada.repo.join(RESTO_DE_OUTRA_VERSAO).exists(), "{caso}: a limpeza rodou");
+                    assert!(sem_rede_das_conferencias(&saida) && !saida.diario.contains("ssh"), "{caso}:\n{}", saida.diario);
+                    assert!(saida.corpos.is_empty(), "{caso}: foi ao GitHub");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn um_arquivo_desconhecido_em_entrega_nao_sobe() {
+    // Sem nada do Mac: um arquivo qualquer com a versão no nome, que a limpeza
+    // guarda, subia ao release.
+    for nome in ["notas-1.2.3.txt", "SEELE_1.2.3_x64-instalador.msi", "SEELE_1.2.30_amd64.deb"] {
+        let Some(bancada) = Bancada::nova() else {
+            return;
+        };
+        com_resto(&bancada);
+        escrever(&bancada.repo.join("entrega").join(nome), "esquecido\n", false);
+        let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "")]);
+        assert_ne!(saida.estado, 0, "{nome}: subiu:\n{}", saida.texto);
+        assert!(saida.texto.contains("não é anexo conhecido") && saida.texto.contains(nome), "{nome}:\n{}", saida.texto);
+        assert!(!saida.texto.contains("(parece do Mac)"), "{nome}: tomado por do Mac:\n{}", saida.texto);
+        if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
+            panic!("{nome}: {efeito}\n{}\n{}", saida.texto, saida.diario);
+        }
+    }
+}
+
+#[test]
+fn um_arquivo_desconhecido_que_chega_do_windows_nao_vai_ao_github() {
+    // O que chega depois da barreira do começo (a transferência do Windows)
+    // passa pela mesma lista antes do envio: nem o DMG com a caixa trocada nem
+    // um nome qualquer sobem.
+    for molde in ["SEELE_%s_aarch64.DMG", "SEELE_%s_x64-instalador.msi"] {
+        let nome = molde.replace("%s", "1.2.3");
+        let Some(bancada) = Bancada::nova() else {
+            return;
+        };
+        let saida = bancada.rodar(
+            &["1.2.3", "--sem-bateria", "--pular", "macos"],
+            &[("SEELE_MAC_ASSINATURA", ""), ("FALSO_WINDOWS_ARQUIVOS", molde)],
+        );
+        assert_ne!(saida.estado, 0, "{nome}: subiu:\n{}", saida.texto);
+        assert!(saida.texto.contains("não é anexo conhecido") && saida.texto.contains(&nome), "{nome}:\n{}", saida.texto);
+        assert!(saida.corpos.is_empty() && anexos_que_subiram(&saida).is_empty(), "{nome}: foi ao GitHub:\n{}", saida.diario);
+    }
+}
+
+#[test]
+fn com_local_e_pares_validos_o_release_leva_os_mesmos_14_anexos() {
+    // O controle do Snake: base e candidato, em `local`, com os três
+    // empacotadores e o minisign que aprova, anexam os mesmos 14 arquivos.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    if !com_chaveiro_do_mac(&bancada, None, TIME_DE_MENTIRA) {
+        return;
+    }
+    let saida = bancada.rodar(
+        &["1.2.3", "--sem-bateria"],
+        &[
+            ("SEELE_MAC_ASSINATURA", "local"),
+            (
+                "FALSO_MACOS_ARQUIVOS",
+                "SEELE_%s_aarch64.dmg SEELE_%s_aarch64-apple-darwin.app.tar.gz \
+                 SEELE_%s_aarch64-apple-darwin.app.tar.gz.sig seele-cli-%s-macos.tar.gz",
+            ),
+            ("FALSO_LINUX_ARQUIVOS", "seele_%s_amd64.deb.sig seele-cli-%s-linux.tar.gz"),
+            ("FALSO_WINDOWS_ARQUIVOS", "seele-cli-%s-windows-x86_64.zip"),
+        ],
+    );
+    assert_eq!(saida.estado, 0, "{}", saida.texto);
+    let esperados: std::collections::BTreeSet<String> = [
+        "SEELE_1.2.3_aarch64.dmg",
+        "SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz",
+        "SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz.sig",
+        "seele-cli-1.2.3-macos.tar.gz",
+        "seele-cli-1.2.3-linux.tar.gz",
+        "seele-cli-1.2.3-windows-x86_64.zip",
+        "SEELE_1.2.3_x64-instalador.exe",
+        "SEELE_1.2.3_x64-instalador.exe.sig",
+        "SEELE_1.2.3_x64-portatil.tar.gz",
+        "SEELE_1.2.3_x64-portatil.tar.gz.sig",
+        "seele_1.2.3_amd64.deb",
+        "seele_1.2.3_amd64.deb.sig",
+        "latest.json",
+        "SHA256SUMS",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    assert_eq!(anexos_que_subiram(&saida), esperados, "{}", saida.diario);
 }

@@ -375,6 +375,20 @@ aviso de não oficial. Uma publicação sem nenhum artefato de Mac
 (`--pular macos` e nada do Mac desta versão em `entrega/`) não pede a
 variável.
 
+**O release leva só anexos conhecidos** (validação do Snake do candidato
+mínimo). O `publicar.sh` tem a lista fechada do que um release pode levar
+(`anexos_conhecidos`): o que os empacotadores produzem e os instaladores e o
+manifesto baixam — no Mac, o DMG, o tar do atualizador e o `.sig` dele, em
+`aarch64` ou `x86_64`, a CLI e o ZIP do app da regra acima; no Windows, o
+instalador, o portátil, os `.sig` deles e o zip da CLI; no Linux, o `.deb`, o
+`.sig` dele e as CLIs; e o `latest.json` e o `SHA256SUMS`. Um arquivo de
+`entrega/` com a versão no nome que não está na lista para a publicação antes
+de qualquer efeito, dizendo qual é; o que chega depois (a transferência do
+Windows, um build) para antes do GitHub. O nome é comparado exatamente: um
+`SEELE_<versão>_aarch64.DMG` não é o DMG. A lista do que é do Mac
+(`e_artefato_do_mac`) não distingue maiúsculas, e serve para dizer, na recusa,
+que o arquivo parece do Mac.
+
 O `macos.sh` sozinho (o build local) não mudou: sem a variável, ele continua no
 `local` de sempre, **não oficial**, com o aviso em negrito.
 
