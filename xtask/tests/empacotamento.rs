@@ -776,6 +776,12 @@ raiz=$(dirname "$0")/..
 [ "${FALSO_MACOS:-0}" = 0 ] || exit "${FALSO_MACOS}"
 mkdir -p "$raiz/entrega"
 echo dmg > "$raiz/entrega/SEELE_$1_aarch64.dmg"
+# O par do atualizador, quando o teste pede: o `.sig` é base64, como o do
+# Tauri, para que a conferência chegue ao `minisign` (o dublê decide).
+if [ -n "${FALSO_MACOS_TAR:-}" ]; then
+    echo tar > "$raiz/entrega/SEELE_$1_aarch64-apple-darwin.app.tar.gz"
+    echo 'YXNzaW5hdHVyYSBkZSBtZW50aXJhCg==' > "$raiz/entrega/SEELE_$1_aarch64-apple-darwin.app.tar.gz.sig"
+fi
 "#,
             true,
         );
@@ -945,7 +951,7 @@ print("bancada do convite cego da VPS: tudo passou")
             &repo.join("apps/seele-app/tauri.conf.json"),
             "{\n  \"productName\": \"SEELE\",\n  \"app\": { \"windows\": [ { \"title\": \
              \"SEELE\" } ] },\n  \"plugins\": { \"updater\": { \"pubkey\": \
-             \"chave-publica-de-mentira\" } }\n}\n",
+             \"Y2hhdmUgcHVibGljYSBkZSBtZW50aXJhCg==\" } }\n}\n",
             false,
         );
         escrever(
@@ -1418,7 +1424,13 @@ exec "{}" "$@"
             .env_remove("TAURI_SIGNING_PRIVATE_KEY_PASSWORD")
             // Quem publica pode tê-la exportada (o publicar-2.0.0.zsh exporta), e
             // ela muda a linha da bateria: cada teste que a quer, a pede.
-            .env_remove("SEELE_BATERIA_SEM_WINDOWS");
+            .env_remove("SEELE_BATERIA_SEM_WINDOWS")
+            // O mesmo com a assinatura do Mac (o publicar-2.0.7-assinatura-oficial.zsh
+            // as exporta): sem elas, o macOS é o `local` de sempre.
+            .env_remove("SEELE_MAC_ASSINATURA")
+            .env_remove("APPLE_SIGNING_IDENTITY")
+            .env_remove("SEELE_MAC_TIME")
+            .env_remove("SEELE_MAC_PERFIL_NOTARIZACAO");
         for (chave, valor) in ambiente {
             if valor.is_empty() {
                 comando.env_remove(chave);
@@ -6866,4 +6878,331 @@ fn o_guarda_das_variaveis_coladas_ve_o_defeito_e_respeita_aspas_simples() {
     assert!(variaveis_coladas_em_texto_nao_ascii("echo '«$literal»'").is_empty());
     assert!(variaveis_coladas_em_texto_nao_ascii("echo \"\\$preço\"").is_empty());
     assert!(variaveis_coladas_em_texto_nao_ascii("# «$so_no_comentario»").is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// A assinatura oficial do macOS (2.0.7): falha fechado, antes de compilar, e o
+// par tar/.sig conferido antes do manifesto
+// ---------------------------------------------------------------------------
+
+/// O time de mentira das identidades destes testes.
+const TIME_DE_MENTIRA: &str = "ABCDE12345";
+/// O SHA-1 de mentira da identidade Developer ID destes testes.
+const SHA1_DE_MENTIRA: &str = "0123456789ABCDEF0123456789ABCDEF01234567";
+
+/// Os dublês do chaveiro, do `xcrun` e do `minisign`, fora do repositório.
+///
+/// `identidade` é o nome que o `security find-identity -v` lista (ou nada).
+/// O certificado é de verdade — um autoassinado feito agora pelo `openssl`,
+/// com o OU do time — porque é o `openssl` de verdade que o script usa para
+/// ler o OU e a validade; só o chaveiro é de mentira. O `xcrun` anota cada
+/// chamada e responde ao `notarytool history` conforme `FALSO_NOTARIZACAO`;
+/// qualquer outro subcomando do `notarytool` reprova, porque nas conferências
+/// nada pode ir à Apple. Devolve `false` quando falta o `openssl` aqui.
+fn com_chaveiro_do_mac(bancada: &Bancada, identidade: Option<&str>, ou: &str) -> bool {
+    let pasta = bancada.base.join("certificado");
+    std::fs::create_dir_all(&pasta).expect("a pasta do certificado");
+    let assunto = format!(
+        "/CN={}/OU={ou}/O=Teste",
+        identidade.unwrap_or("ninguem")
+    );
+    let feito = Command::new("openssl")
+        .args(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-subj"])
+        .arg(&assunto)
+        .arg("-keyout")
+        .arg(pasta.join("chave.pem"))
+        .arg("-out")
+        .arg(pasta.join("certificado.pem"))
+        .output();
+    if !feito.is_ok_and(|saida| saida.status.success()) {
+        eprintln!("PULADO: sem openssl para fazer o certificado de mentira.");
+        return false;
+    }
+    let lista = match identidade {
+        Some(nome) => format!("  1) {SHA1_DE_MENTIRA} \"{nome}\"\n     1 valid identities found\n"),
+        None => "  1) FEDCBA9876543210FEDCBA9876543210FEDCBA98 \"Apple Development: alguem (QWERTY1234)\"\n     1 valid identities found\n".to_owned(),
+    };
+    escrever(&pasta.join("lista.txt"), &lista, false);
+    escrever(
+        &bancada.base.join("ferramentas/security"),
+        &format!(
+            r#"#!/bin/sh
+printf 'security %s\n' "$*" >> "$SEELE_TESTE_DIARIO"
+case "$1" in
+    find-identity) cat '{lista}' ;;
+    find-certificate) printf 'SHA-1 hash: {SHA1_DE_MENTIRA}\n'; cat '{pem}' ;;
+esac
+exit 0
+"#,
+            lista = pasta.join("lista.txt").display(),
+            pem = pasta.join("certificado.pem").display(),
+        ),
+        true,
+    );
+    escrever(
+        &bancada.base.join("ferramentas/xcrun"),
+        r#"#!/bin/sh
+printf 'xcrun %s\n' "$*" >> "$SEELE_TESTE_DIARIO"
+case "$1 $2" in
+    "--find "*) echo "/dublê/$2"; exit 0 ;;
+    "notarytool history")
+        if [ "${FALSO_NOTARIZACAO:-ok}" = ok ]; then echo '{"history": []}'; exit 0; fi
+        echo 'Error: No Keychain password item found for profile: perfil-de-mentira' >&2
+        exit 1
+        ;;
+esac
+echo "xcrun $*: não devia ser chamado nas conferências" >&2
+exit 1
+"#,
+        true,
+    );
+    escrever(
+        &bancada.base.join("ferramentas/minisign"),
+        "#!/bin/sh\nprintf 'minisign %s\\n' \"$*\" >> \"$SEELE_TESTE_DIARIO\"\n\
+         [ \"${FALSO_MINISIGN:-ok}\" = ok ] || { echo 'Signature verification failed' >&2; exit 1; }\nexit 0\n",
+        true,
+    );
+    true
+}
+
+/// O ambiente do fluxo oficial, com a identidade de mentira.
+fn ambiente_oficial(identidade: &'static str) -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("SEELE_MAC_ASSINATURA", "oficial"),
+        ("APPLE_SIGNING_IDENTITY", identidade),
+        ("SEELE_MAC_TIME", TIME_DE_MENTIRA),
+        ("SEELE_MAC_PERFIL_NOTARIZACAO", "perfil-de-mentira"),
+    ]
+}
+
+const DEVELOPER_ID_DE_MENTIRA: &str = "Developer ID Application: Teste (ABCDE12345)";
+
+#[test]
+fn o_mac_oficial_sem_as_variaveis_diz_todas_as_que_faltam_antes_de_compilar() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    let saida = bancada.rodar(&["1.2.3", "--conferir"], &[("SEELE_MAC_ASSINATURA", "oficial")]);
+    assert_ne!(saida.estado, 0, "o oficial sem nada tem de parar:\n{}", saida.texto);
+    for variavel in ["APPLE_SIGNING_IDENTITY", "SEELE_MAC_TIME", "SEELE_MAC_PERFIL_NOTARIZACAO"] {
+        assert!(
+            saida.texto.contains(variavel),
+            "a recusa não disse que falta {variavel}:\n{}",
+            saida.texto
+        );
+    }
+    assert!(saida.nada_foi_empacotado(), "compilou sem identidade:\n{}", saida.diario);
+    assert!(saida.corpos.is_empty(), "foi ao GitHub sem identidade:\n{}", saida.corpos);
+}
+
+#[test]
+fn o_mac_oficial_sem_developer_id_para_antes_de_compilar() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    if !com_chaveiro_do_mac(&bancada, None, TIME_DE_MENTIRA) {
+        return;
+    }
+    let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
+    assert_ne!(saida.estado, 0, "o oficial sem Developer ID tem de parar:\n{}", saida.texto);
+    assert!(
+        saida.texto.contains("Nenhuma Developer ID Application válida"),
+        "a recusa não disse o que falta nem como obter:\n{}",
+        saida.texto
+    );
+    assert!(
+        !saida.diario.contains("notarytool"),
+        "sem identidade, nem se pergunta pela notarização:\n{}",
+        saida.diario
+    );
+    assert!(saida.nada_foi_empacotado(), "compilou sem identidade:\n{}", saida.diario);
+}
+
+#[test]
+fn o_mac_oficial_com_developer_id_de_outro_time_para() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    let outro = "Developer ID Application: Outra (ZZZZZ99999)";
+    if !com_chaveiro_do_mac(&bancada, Some(outro), "ZZZZZ99999") {
+        return;
+    }
+    let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente_oficial(outro));
+    assert_ne!(saida.estado, 0, "Developer ID de outro time tem de parar:\n{}", saida.texto);
+    assert!(saida.texto.contains("outro time"), "a recusa não disse o time:\n{}", saida.texto);
+    assert!(saida.nada_foi_empacotado(), "compilou com o time errado:\n{}", saida.diario);
+}
+
+#[test]
+fn o_mac_oficial_confere_o_ou_do_certificado_e_nao_so_o_nome() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    // O nome diz o time certo; o certificado, outro OU.
+    if !com_chaveiro_do_mac(&bancada, Some(DEVELOPER_ID_DE_MENTIRA), "ZZZZZ99999") {
+        return;
+    }
+    let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
+    assert_ne!(saida.estado, 0, "um OU que não é o time tem de parar:\n{}", saida.texto);
+    assert!(
+        saida.texto.contains("OU=ABCDE12345"),
+        "a recusa não disse o OU esperado:\n{}",
+        saida.texto
+    );
+}
+
+#[test]
+fn o_mac_oficial_sem_credencial_de_notarizacao_para_antes_de_compilar() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    if !com_chaveiro_do_mac(&bancada, Some(DEVELOPER_ID_DE_MENTIRA), TIME_DE_MENTIRA) {
+        return;
+    }
+    let mut ambiente = ambiente_oficial(DEVELOPER_ID_DE_MENTIRA);
+    ambiente.push(("FALSO_NOTARIZACAO", "recusa"));
+    let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente);
+    assert_ne!(saida.estado, 0, "sem credencial de notarização tem de parar:\n{}", saida.texto);
+    assert!(
+        saida.texto.contains("credencial de notarização")
+            && saida.texto.contains("store-credentials"),
+        "a recusa não disse o que falta nem como guardar a credencial:\n{}",
+        saida.texto
+    );
+    assert!(
+        saida.diario.contains("notarytool history") && !saida.diario.contains("submit"),
+        "a credencial se prova com o histórico, sem enviar nada:\n{}",
+        saida.diario
+    );
+    assert!(saida.nada_foi_empacotado(), "compilou sem credencial:\n{}", saida.diario);
+}
+
+#[test]
+fn o_mac_oficial_com_tudo_no_lugar_passa_as_conferencias_sem_enviar_nada() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    if !com_chaveiro_do_mac(&bancada, Some(DEVELOPER_ID_DE_MENTIRA), TIME_DE_MENTIRA) {
+        return;
+    }
+    let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA));
+    assert_eq!(saida.estado, 0, "com tudo no lugar o oficial passa:\n{}", saida.texto);
+    assert!(
+        saida.texto.contains("macOS OFICIAL") && saida.texto.contains(TIME_DE_MENTIRA),
+        "faltou dizer com que identidade e time o Mac sai:\n{}",
+        saida.texto
+    );
+    assert!(!saida.diario.contains("submit"), "--conferir enviou à Apple:\n{}", saida.diario);
+    assert!(saida.nada_foi_empacotado(), "--conferir compilou:\n{}", saida.diario);
+}
+
+#[test]
+fn o_mac_oficial_pelo_sha1_tambem_serve() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    if !com_chaveiro_do_mac(&bancada, Some(DEVELOPER_ID_DE_MENTIRA), TIME_DE_MENTIRA) {
+        return;
+    }
+    let saida = bancada.rodar(&["1.2.3", "--conferir"], &ambiente_oficial(SHA1_DE_MENTIRA));
+    assert_eq!(saida.estado, 0, "o SHA-1 da identidade tem de servir:\n{}", saida.texto);
+}
+
+#[test]
+fn o_mac_oficial_nao_anda_com_sem_assinatura() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    if !com_chaveiro_do_mac(&bancada, Some(DEVELOPER_ID_DE_MENTIRA), TIME_DE_MENTIRA) {
+        return;
+    }
+    let saida = bancada.rodar(
+        &["1.2.3", "--conferir", "--sem-assinatura"],
+        &ambiente_oficial(DEVELOPER_ID_DE_MENTIRA),
+    );
+    assert_ne!(saida.estado, 0, "oficial sem a chave do atualizador:\n{}", saida.texto);
+    assert!(saida.texto.contains("--sem-assinatura"), "{}", saida.texto);
+}
+
+#[test]
+fn o_ensaio_do_mac_nao_publica() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    let saida = bancada.rodar(&["1.2.3", "--conferir"], &[("SEELE_MAC_ASSINATURA", "ensaio")]);
+    assert_ne!(saida.estado, 0, "o ensaio não pode virar release:\n{}", saida.texto);
+    assert!(saida.texto.contains("ensaio não publica"), "{}", saida.texto);
+    assert!(saida.nada_foi_empacotado(), "{}", saida.diario);
+}
+
+#[test]
+fn um_modo_de_assinatura_que_nao_existe_e_recusado() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    let saida = bancada.rodar(&["1.2.3", "--conferir"], &[("SEELE_MAC_ASSINATURA", "ofical")]);
+    assert_ne!(saida.estado, 0, "um erro de digitação não pode cair no local:\n{}", saida.texto);
+    assert!(saida.texto.contains("não é modo de assinatura"), "{}", saida.texto);
+}
+
+#[test]
+fn o_local_diz_que_nao_e_oficial() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    let saida = bancada.rodar(&["1.2.3", "--conferir"], &[]);
+    assert_eq!(saida.estado, 0, "{}", saida.texto);
+    assert!(
+        saida.texto.contains("NÃO OFICIAL"),
+        "o caminho local tem de dizer que não é a distribuição:\n{}",
+        saida.texto
+    );
+}
+
+#[test]
+fn um_sig_do_mac_que_nao_confere_nao_vira_rascunho() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    if !com_chaveiro_do_mac(&bancada, None, TIME_DE_MENTIRA) {
+        return;
+    }
+    let saida = bancada.rodar(
+        &["1.2.3", "--sem-bateria"],
+        &[("FALSO_MACOS_TAR", "1"), ("FALSO_MINISIGN", "recusa")],
+    );
+    assert_ne!(saida.estado, 0, "um .sig que não confere não pode virar release:\n{}", saida.texto);
+    assert!(
+        saida.texto.contains("não confere com a chave pública"),
+        "a recusa tem de dizer que a chave dos clientes recusaria:\n{}",
+        saida.texto
+    );
+    assert!(
+        !saida.diario.contains("manifesto "),
+        "o manifesto saiu antes de o par ser conferido:\n{}",
+        saida.diario
+    );
+    assert!(saida.corpos.is_empty(), "foi ao GitHub com o .sig errado:\n{}", saida.corpos);
+}
+
+#[test]
+fn o_par_do_mac_e_conferido_antes_do_manifesto_e_das_somas() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    if !com_chaveiro_do_mac(&bancada, None, TIME_DE_MENTIRA) {
+        return;
+    }
+    let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &[("FALSO_MACOS_TAR", "1")]);
+    assert_eq!(saida.estado, 0, "com o par certo a publicação segue:\n{}", saida.texto);
+    let conferido = saida
+        .diario
+        .find("minisign -V")
+        .expect("o .sig do Mac não foi conferido com o minisign");
+    let manifesto = saida.diario.find("manifesto ").expect("o manifesto não saiu");
+    assert!(
+        conferido < manifesto,
+        "o manifesto saiu antes da conferência do par:\n{}",
+        saida.diario
+    );
 }

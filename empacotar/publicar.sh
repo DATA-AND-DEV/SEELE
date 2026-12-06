@@ -194,6 +194,9 @@ SO_CONFERIR=nao
 # Se o .app do macOS vai sair ad-hoc (`conferir_identidade_do_mac`): o AVISO
 # volta no fim.
 MAC_AD_HOC=nao
+# Se o macOS sai pelo fluxo oficial (`SEELE_MAC_ASSINATURA=oficial`): Developer
+# ID, notarização, e o par tar/.sig conferido antes do manifesto.
+MAC_OFICIAL=nao
 SO_ATIVACAO=nao
 LINHA_LEGADA=nao
 
@@ -279,7 +282,12 @@ uso() {
 "  SEELE_ENCONTRO_DO_PORTAO              o ponto que o portão do ENC/2 confere" \
 "                                        (padrão: rendzvous.seele.sh)" \
 "  SEELE_MANIFESTO_ANTERIOR              manifestos a acumular além do publicado" \
-"                                        (a 0.16.0 recebe o da 0.15.2 por aqui)"
+"                                        (a 0.16.0 recebe o da 0.15.2 por aqui)" \
+"  SEELE_MAC_ASSINATURA=oficial          o macOS com Developer ID, hardened runtime e" \
+"                                        notarização (sem ele: local, NÃO OFICIAL)" \
+"  APPLE_SIGNING_IDENTITY                a Developer ID Application (nome ou SHA-1)" \
+"  SEELE_MAC_TIME                        o Team ID esperado" \
+"  SEELE_MAC_PERFIL_NOTARIZACAO          o perfil do notarytool no chaveiro"
 }
 
 # ------------------------------------------------------------- a decisão
@@ -2211,6 +2219,39 @@ print(config.get("plugins", {}).get("updater", {}).get("pubkey", "").strip())' \
 conferir_identidade_do_mac() {
     pedido macos || return 0
     . "$RAIZ/empacotar/assinatura-do-mac.sh"
+    if ! cim_modo=$(modo_da_assinatura_do_mac); then
+        morrer "SEELE_MAC_ASSINATURA=«${SEELE_MAC_ASSINATURA:-}» não é modo de assinatura." \
+            "Aceito: local (o padrão, não oficial), oficial ou ensaio."
+    fi
+    case "$cim_modo" in
+        ensaio)
+            morrer "SEELE_MAC_ASSINATURA=ensaio não publica: ele assina ad-hoc, pula a notarização" \
+                "e deixa os pacotes em entrega-ensaio/." \
+                "Para publicar: SEELE_MAC_ASSINATURA=oficial (ou tire a variável para o local, não oficial)."
+            ;;
+        oficial)
+            # Falha fechado, e antes de compilar: a identidade, o time e a
+            # credencial de notarização, e as ferramentas da conferência do
+            # par tar/.sig.
+            if [ "$SEM_ASSINATURA" = sim ]; then
+                morrer "o macOS oficial não sai com --sem-assinatura: o tar do atualizador tem de" \
+                    "ser assinado com a chave que os clientes já têm, depois do grampo."
+            fi
+            if ! exigir_assinatura_oficial_do_mac; then
+                morrer "o fluxo oficial do macOS parou antes de compilar (o que falta está logo acima)." \
+                    "Nada foi compilado, assinado ou enviado."
+            fi
+            if ! command -v minisign >/dev/null 2>&1; then
+                morrer "o fluxo oficial confere o .sig do atualizador com o minisign, e ele não está no PATH." \
+                    "  brew install minisign"
+            fi
+            MAC_OFICIAL=sim
+            passo "macOS OFICIAL: Developer ID «${IDENTIDADE_OFICIAL_NOME}», time ${SEELE_MAC_TIME}, notarização pelo perfil «${SEELE_MAC_PERFIL_NOTARIZACAO}»"
+            return 0
+            ;;
+    esac
+    aviso "macOS NÃO OFICIAL (SEELE_MAC_ASSINATURA=local): sem Developer ID e sem notarização," \
+        "o Gatekeeper recusa o pacote baixado. A distribuição é SEELE_MAC_ASSINATURA=oficial."
     if ! cim_identidade=$(escolher_identidade_do_mac); then
         morrer "APPLE_SIGNING_IDENTITY=«${APPLE_SIGNING_IDENTITY}» não está em nenhum chaveiro desta máquina." \
             "Confira com: security find-identity -p codesigning" \
@@ -3280,6 +3321,64 @@ if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
         fi
     done
 fi
+
+# **O par tar/.sig do macOS, conferido antes do manifesto** (item 5 da
+# auditoria da 2.0.7). O `latest.json` leva a assinatura do `.sig` e o
+# endereço do tar; se o tar foi refeito depois de assinado — por exemplo, de
+# um app grampeado depois —, a assinatura velha não confere e todo Mac que
+# atualizar recusa o pacote. Por isso a conferência é com a chave pública que
+# **os clientes já têm** (`plugins.updater.pubkey`), e só depois vêm o
+# `latest.json` e o `SHA256SUMS`.
+#
+# No `oficial` o par é obrigatório, e o app de dentro do tar e o DMG têm de
+# estar assinados com Developer ID, grampeados e aceitos pelo Gatekeeper. No
+# `local`, um tar com `.sig` é conferido quando há minisign; um tar sem `.sig`
+# continua de fora do manifesto, como sempre.
+conferir_par_do_atualizador_do_mac() {
+    . "$RAIZ/empacotar/assinatura-do-mac.sh"
+    cpa_modo=$(modo_da_assinatura_do_mac 2>/dev/null) || cpa_modo=local
+    cpa_publica=$(chave_publica_do_atualizador "$RAIZ/$CONFIG_TAURI")
+    cpa_tars=$(find "$RAIZ/entrega" -maxdepth 1 -type f -name "SEELE_${VERSAO}_*.app.tar.gz" 2>/dev/null)
+    cpa_quantos=$(printf '%s' "$cpa_tars" | grep -c . || true)
+    if [ "$cpa_modo" = oficial ]; then
+        if [ "$cpa_quantos" -ne 1 ]; then
+            morrer "o macOS oficial pede exatamente um tar do atualizador em entrega/, e achei $cpa_quantos." \
+                "Nada foi ao GitHub."
+        fi
+        if [ ! -s "$cpa_tars.sig" ]; then
+            morrer "o tar do atualizador do macOS está sem o .sig: $(basename "$cpa_tars")" \
+                "Sem ele não há entrada de Mac no latest.json. Nada foi ao GitHub."
+        fi
+        if ! conferir_sig_do_atualizador_do_mac "$cpa_tars" "$cpa_tars.sig" "$cpa_publica"; then
+            morrer "o .sig do macOS não confere com a chave pública dos clientes (plugins.updater.pubkey)." \
+                "Todo Mac que atualizasse recusaria o pacote. Nada foi ao GitHub."
+        fi
+        cpa_dmgs=$(find "$RAIZ/entrega" -maxdepth 1 -type f -name "SEELE_${VERSAO}_*.dmg" 2>/dev/null)
+        if [ "$(printf '%s' "$cpa_dmgs" | grep -c . || true)" -ne 1 ]; then
+            morrer "o macOS oficial pede exatamente um DMG de $VERSAO em entrega/." "Nada foi ao GitHub."
+        fi
+        passo "macOS oficial: conferindo de novo o app do tar e o DMG (assinatura, tíquete, Gatekeeper)"
+        if ! conferir_entrega_final_do_mac "$cpa_tars" "$cpa_dmgs" "${IDENTIDADE_OFICIAL_SHA1:--}"; then
+            morrer "o tar ou o DMG do macOS em entrega/ não passou na conferência oficial." \
+                "Nada foi ao GitHub."
+        fi
+        return 0
+    fi
+    [ "$cpa_quantos" -gt 0 ] || return 0
+    printf '%s\n' "$cpa_tars" | while IFS= read -r cpa_um; do
+        [ -n "$cpa_um" ] || continue
+        [ -s "$cpa_um.sig" ] || continue
+        if ! command -v minisign >/dev/null 2>&1; then
+            aviso "sem minisign, o .sig de $(basename "$cpa_um") não foi conferido com a chave pública dos clientes."
+            continue
+        fi
+        if ! conferir_sig_do_atualizador_do_mac "$cpa_um" "$cpa_um.sig" "$cpa_publica"; then
+            exit 1
+        fi
+    done || morrer "o .sig do macOS não confere com a chave pública dos clientes (plugins.updater.pubkey)." \
+        "Todo Mac que atualizasse recusaria o pacote. Nada foi ao GitHub."
+}
+conferir_par_do_atualizador_do_mac
 
 RASCUNHOS=""
 for pub_repo in $REPOS; do
