@@ -21,5 +21,28 @@
 	-->
 	<key>com.apple.security.device.camera</key>
 	<true/>
+	<!--
+	  O módulo de vídeo (OpenH264) é o binário do Cisco, baixado em tempo de
+	  execução por licença (`crates/seele-video/src/modulo.rs`) e carregado
+	  com `dlopen` **neste** processo. Ele vem assinado com o Developer ID do
+	  Cisco, time DE8Y96K9QP, e o hardened runtime só deixa carregar
+	  biblioteca da Apple ou do mesmo time do app: sem este direito, o vídeo
+	  morre com «mapping process and mapped file (non-platform) have different
+	  Team IDs» (medido em 06/12/2026 com a própria libopenh264 2.6.0 e um
+	  executável assinado com e sem `runtime`).
+
+	  O risco que ele abre é carregar uma biblioteca trocada na pasta de
+	  configuração. Hoje o hash fixado do módulo é conferido quando ele é
+	  baixado (`instalar_em`), e não a cada carga (`BibliotecaDeVideo::carregar`
+	  diz isso): conferir também antes do `dlopen` fecharia esse resto.
+
+	  Ficam de fora, de propósito: `get-task-allow` (a notarização o recusa),
+	  JIT e memória executável (o WebAssembly da interface roda no processo do
+	  WebKit, que tem o direito dele, e o QuickJS dos MODs é interpretador).
+	  O `seeled` não recebe direito nenhum: não abre microfone, câmera nem
+	  biblioteca de terceiros (`empacotar/assinatura-do-mac.sh`).
+	-->
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
 </dict>
 </plist>
