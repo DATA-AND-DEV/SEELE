@@ -8400,3 +8400,22 @@ fn um_arquivo_criado_durante_a_conferencia_do_mac_nao_entra_no_envio() {
     assert!(saida.texto.contains("mudou durante as conferências"), "{}", saida.texto);
     assert!(saida.corpos.is_empty() && anexos_que_subiram(&saida).is_empty(), "foi ao GitHub:\n{}", saida.diario);
 }
+
+#[test]
+fn o_tar_universal_do_ci_fica_fora_da_lista_e_para_antes_de_qualquer_efeito() {
+    // A ressalva do Snake, registrada como limitação: o conjunto universal do
+    // CI numa retomada daqui para antes de qualquer efeito, dizendo o nome.
+    for nome in ["SEELE_1.2.3_universal.app.tar.gz", "SEELE_1.2.3_universal.app.tar.gz.sig"] {
+        let Some(bancada) = Bancada::nova() else {
+            return;
+        };
+        com_resto(&bancada);
+        escrever(&bancada.repo.join("entrega").join(nome), "do CI\n", false);
+        let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "local")]);
+        assert_ne!(saida.estado, 0, "{nome}: subiu:\n{}", saida.texto);
+        assert!(saida.texto.contains("não é anexo conhecido") && saida.texto.contains(nome), "{nome}:\n{}", saida.texto);
+        if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
+            panic!("{nome}: {efeito}\n{}\n{}", saida.texto, saida.diario);
+        }
+    }
+}

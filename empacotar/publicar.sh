@@ -2277,6 +2277,15 @@ e_artefato_do_mac() {
 #   O `linux-arm64` da CLI nenhum empacotador daqui produz, mas o `install.sh`
 #   o baixa no modo servidor.
 # - O `latest.json` e o `SHA256SUMS`, que o próprio envio monta.
+#
+# **O tar universal do CI fica de fora, de propósito** (segunda validação do
+# Snake). O `release.yml` escreve `SEELE_<versão>_universal.app.tar.gz` e o
+# `.sig`, e o `manifesto.py` o reconhece, mas este publicador é o caminho
+# sem o GitHub Actions, e nenhum documento prevê levar a saída do CI a uma
+# retomada daqui. O DMG e os pacotes de Windows e Linux do CI também têm
+# outros nomes, e nenhum está na lista. Uma retomada com o conjunto universal
+# para antes de qualquer efeito, dizendo o nome. Pô-lo aqui é decidir que esse
+# caminho existe.
 anexos_conhecidos() {
     for akn_arq in aarch64 x86_64; do
         printf '%s\n' "SEELE_${VERSAO}_${akn_arq}.dmg" \

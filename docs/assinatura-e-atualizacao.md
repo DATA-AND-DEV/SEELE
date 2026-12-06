@@ -403,6 +403,13 @@ ou uma pasta ou outro tipo com a versão no nome ou com o nome de um anexo
 gerado, para a publicação antes de qualquer efeito, e de novo antes do GitHub
 se aparecer depois. O inventário aprovado só tem arquivos regulares.
 
+O tar universal que o workflow do CI produz
+(`SEELE_<versão>_universal.app.tar.gz` e o `.sig`) **não** está na lista: o
+`publicar.sh` é o caminho sem o GitHub Actions, e levar a saída do CI a uma
+retomada daqui não é um caminho previsto. Uma retomada com ele para antes de
+qualquer efeito. O build desta máquina (`macos.sh`) escreve `aarch64` ou
+`x86_64`, e esses estão na lista.
+
 No `oficial`, todo `.sig` do atualizador do Mac em `entrega/` tem de casar com
 um tar presente: um `.sig` de outra arquitetura, sem o tar dele, para a
 conferência oficial. (O tar é um só, e o `.sig` dele confere com a pública
