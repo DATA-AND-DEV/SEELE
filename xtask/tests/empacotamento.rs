@@ -8298,3 +8298,71 @@ fn as_somas_e_o_envio_usam_o_inventario_aprovado_e_nao_a_pasta() {
     assert!(envio.contains("for nome_do_envio in $(envio_do_release com-somas)"), "o laço de envio relê a pasta");
     assert!(!envio.contains("for arquivo in \"$RAIZ\"/entrega/*"), "o laço de envio relê a pasta");
 }
+
+#[test]
+fn um_link_ou_uma_pasta_com_nome_de_anexo_para_antes_de_qualquer_efeito() {
+    // A simulação do Snake: um link simbólico com o nome canônico do DMG,
+    // apontando para um arquivo de fora, o Mac pulado e a escolha ausente. A
+    // leitura do começo não o via, e só a barreira final o recusava, depois
+    // do SSH e do build. Aqui com os nomes do DMG, do tar, do ZIP e da CLI,
+    // nos três modos, com o Mac pulado e pedido, e uma pasta com nome de
+    // anexo.
+    let nomes = [
+        "SEELE_1.2.3_aarch64.dmg",
+        "SEELE_1.2.3_aarch64-apple-darwin.app.tar.gz",
+        "SEELE_1.2.3_aarch64.app.zip",
+        "seele-cli-1.2.3-macos.tar.gz",
+    ];
+    for nome in nomes {
+        for modo in ["ausente", "local", "oficial"] {
+            for pular in [true, false] {
+                let Some(bancada) = Bancada::nova() else {
+                    return;
+                };
+                let Some(ambiente) = modos_da_classificacao(&bancada, modo) else {
+                    return;
+                };
+                com_resto(&bancada);
+                let alvo = bancada.base.join("de-fora").join(nome);
+                escrever(&alvo, "um arquivo de fora de entrega/\n", false);
+                std::fs::create_dir_all(bancada.repo.join("entrega")).expect("entrega/");
+                std::os::unix::fs::symlink(&alvo, bancada.repo.join("entrega").join(nome)).expect("o link");
+                let mut argumentos = vec!["1.2.3", "--sem-bateria"];
+                if pular {
+                    argumentos.extend(["--pular", "macos"]);
+                }
+                let saida = bancada.rodar(&argumentos, &ambiente);
+                let caso = format!("link {nome} em {modo}, Mac {}", if pular { "pulado" } else { "pedido" });
+                assert_ne!(saida.estado, 0, "{caso}: seguiu:\n{}", saida.texto);
+                assert!(
+                    saida.texto.contains("só aceita arquivo regular") && saida.texto.contains(nome) && saida.texto.contains("(link simbólico)"),
+                    "{caso}: a recusa não veio da leitura do começo:\n{}",
+                    saida.texto
+                );
+                if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
+                    panic!("{caso}: {efeito}\n{}\n{}", saida.texto, saida.diario);
+                }
+                assert!(!subiu(&saida, nome), "{caso}: subiu");
+            }
+        }
+    }
+    // Uma pasta com o nome do DMG.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    com_resto(&bancada);
+    escrever(&bancada.repo.join("entrega/SEELE_1.2.3_aarch64.dmg/dentro.txt"), "numa pasta\n", false);
+    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "")]);
+    assert_ne!(saida.estado, 0, "{}", saida.texto);
+    assert!(saida.texto.contains("(não é arquivo regular)"), "{}", saida.texto);
+    if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
+        panic!("pasta: {efeito}\n{}\n{}", saida.texto, saida.diario);
+    }
+    // Uma pasta de teste sem a versão continua ignorada, como sempre.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    escrever(&bancada.repo.join("entrega/portatil/dentro.txt"), "teste manual\n", false);
+    let saida = bancada.rodar(&["1.2.3", "--sem-bateria", "--pular", "macos"], &[("SEELE_MAC_ASSINATURA", "")]);
+    assert_eq!(saida.estado, 0, "uma pasta sem a versão parou a publicação:\n{}", saida.texto);
+}

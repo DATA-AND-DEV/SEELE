@@ -2313,6 +2313,28 @@ anexos_desconhecidos() {
     done
 }
 
+# **Em entrega/ só vale arquivo regular** (segunda validação do Snake do
+# candidato mínimo). A leitura com `find -type f` não via um link simbólico, e
+# o teste `[ -f ]` do envio o seguia: um link com o nome do DMG passava pela
+# decisão do começo sem a escolha do Mac, e só a barreira final o recusava,
+# depois do SSH e do build. Escreve, um por linha, todo link simbólico de
+# entrega/ (com qualquer nome) e toda pasta ou outro tipo com a versão no nome
+# ou com o nome de um anexo gerado. Pastas de teste sem a versão continuam
+# ignoradas, como sempre: nada as envia.
+entradas_irregulares_em_entrega() {
+    for eie_um in "$RAIZ"/entrega/*; do
+        if [ -L "$eie_um" ]; then
+            printf '  %s   (link simbólico)\n' "${eie_um#"$RAIZ/"}"
+            continue
+        fi
+        [ -e "$eie_um" ] || continue
+        [ ! -f "$eie_um" ] || continue
+        case "$(basename "$eie_um")" in
+            *"$VERSAO"* | latest.json | SHA256SUMS) printf '  %s   (não é arquivo regular)\n' "${eie_um#"$RAIZ/"}" ;;
+        esac
+    done
+}
+
 # **A barreira dos nomes antes de qualquer efeito.** O que sobrevive à limpeza
 # é o que tem a versão no nome, e é o que o envio subiria: cada um tem de ser
 # um anexo conhecido. Um que não é para aqui, dizendo qual, antes da escolha
@@ -2321,6 +2343,14 @@ anexos_desconhecidos() {
 # do envio.
 conferir_nomes_em_entrega() {
     [ -d "$RAIZ/entrega" ] || return 0
+    cne_irregulares=$(entradas_irregulares_em_entrega)
+    if [ -n "$cne_irregulares" ]; then
+        morrer "entrega/ só aceita arquivo regular, e tem:" \
+            "$cne_irregulares" \
+            "Um link ou uma pasta com nome de anexo não passa pelas conferências do que sobe." \
+            "Publique a partir de uma entrega/ plana, exclusiva desta rodada e sem links." \
+            "Nada foi apagado, perguntado à rede, enviado ou compilado."
+    fi
     if ! cne_todos=$(find "$RAIZ/entrega" -maxdepth 1 -type f -name "*$VERSAO*"); then
         morrer "não consegui listar entrega/ para conferir os nomes dos anexos." \
             "Nada foi apagado, perguntado à rede, enviado ou compilado."
@@ -3779,8 +3809,15 @@ conferir_par_do_atualizador_do_mac() {
 # do Snake do candidato mínimo): todo arquivo de entrega/ tem de ser um anexo
 # conhecido (`anexos_conhecidos`), também o que chegou depois da barreira do
 # começo, como a transferência do Windows ou um build.
+adm_irregulares=$(entradas_irregulares_em_entrega)
+if [ -n "$adm_irregulares" ]; then
+    morrer "entrega/ só aceita arquivo regular, e tem:" \
+        "$adm_irregulares" \
+        "Ele chegou depois da conferência do começo (um build, ou a transferência do Windows)." \
+        "Publique a partir de uma entrega/ plana, exclusiva desta rodada e sem links. Nada foi ao GitHub."
+fi
 adm_alheios=$(for adm_um in "$RAIZ"/entrega/*; do
-    [ -f "$adm_um" ] && printf '%s\n' "$adm_um"
+    [ -f "$adm_um" ] && [ ! -L "$adm_um" ] && printf '%s\n' "$adm_um"
 done | anexos_desconhecidos)
 if [ -n "$adm_alheios" ]; then
     morrer "entrega/ tem arquivo que não é anexo conhecido deste release:" \
@@ -3812,7 +3849,7 @@ done
 # acima, um nome por linha; o `latest.json` e o `SHA256SUMS`, que o envio
 # gera de propósito, entram em cada casa (`envio_do_release`).
 INVENTARIO_APROVADO=$(for ia_um in "$RAIZ"/entrega/*; do
-    [ -f "$ia_um" ] || continue
+    [ -f "$ia_um" ] && [ ! -L "$ia_um" ] || continue
     case "$(basename "$ia_um")" in
         # O `(` de abertura: sem ele o bash 3.2 do macOS lê o `)` do padrão
         # como o fim do `$(…)`.
@@ -3836,18 +3873,22 @@ envio_do_release() {
 # de esta casa falar com o GitHub.
 conferir_entrega_igual_ao_envio() {
     ceie_envio=$(envio_do_release com-somas)
+    ceie_irregulares=$(entradas_irregulares_em_entrega)
     ceie_sobras=$(for ceie_um in "$RAIZ"/entrega/*; do
         [ -f "$ceie_um" ] || continue
         printf '%s\n' "$ceie_envio" | grep -Fxq -- "$(basename "$ceie_um")" || printf '  %s\n' "${ceie_um#"$RAIZ/"}"
     done)
     ceie_faltas=$(printf '%s\n' "$ceie_envio" | while IFS= read -r ceie_nome; do
         [ -n "$ceie_nome" ] || continue
-        [ -f "$RAIZ/entrega/$ceie_nome" ] || printf '  entrega/%s\n' "$ceie_nome"
+        [ -f "$RAIZ/entrega/$ceie_nome" ] && [ ! -L "$RAIZ/entrega/$ceie_nome" ] ||
+            printf '  entrega/%s\n' "$ceie_nome"
     done)
-    [ -n "$ceie_sobras$ceie_faltas" ] || return 0
+    [ -n "$ceie_irregulares$ceie_sobras$ceie_faltas" ] || return 0
     morrer "entrega/ mudou depois da última conferência, e o envio usa só o inventário aprovado." \
         "${ceie_sobras:+Apareceu (não passou pelas conferências):}" \
         "$ceie_sobras" \
+        "${ceie_irregulares:+Não é arquivo regular:}" \
+        "$ceie_irregulares" \
         "${ceie_faltas:+Sumiu (estava aprovado):}" \
         "$ceie_faltas" \
         "Publique a partir de uma entrega/ exclusiva desta rodada, sem outra escrita. Nada foi a $1." \
