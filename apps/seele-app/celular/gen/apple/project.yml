@@ -51,8 +51,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 2.0.5
-        CFBundleVersion: "2.0.5"
+        CFBundleShortVersionString: 2.0.7
+        CFBundleVersion: "2.0.7"
     entitlements:
       path: seele-celular_iOS/seele-celular_iOS.entitlements
     scheme:
