@@ -30,7 +30,10 @@ members = [
 ]
 # A cópia do `swift-rs` que o casco do celular usa (`[patch.crates-io]` no fim
 # deste arquivo) não é membro: é a dependência do Tauri, com uma linha a mais.
-exclude = ["apps/seele-app/celular/vendor/swift-rs"]
+exclude = [
+    "apps/seele-app/celular/vendor/swift-rs",
+    "apps/seele-app/celular/vendor/tao",
+]
 
 # Every crate specs/01-arquitetura.md names now exists. Each arrived with the
 # first code that belonged to it, never before (risk R10): `seele-server` with
@@ -124,4 +127,5 @@ opt-level = 3
 # `apps/seele-app/celular/vendor/LEIA-ME.md`.
 [patch.crates-io]
 swift-rs = { path = "apps/seele-app/celular/vendor/swift-rs" }
+tao = { path = "apps/seele-app/celular/vendor/tao" }
 
