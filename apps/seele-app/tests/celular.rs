@@ -1960,6 +1960,23 @@ fn as_telas_fora_do_servidor_respeitam_as_margens_do_sistema_no_app_nativo() {
             ));
         }
     }
+    // CONFIGURAÇÕES (`#tela-server`): dentro do servidor mora abaixo do topo
+    // da sessão (`--cel-ajustes-topo`), aberta do início é a tela inteira. O
+    // recuo é o que a barra passa da borda dela, nos dois casos (relato do
+    // dono, 2.0.7: o «‹ Ajustes» de CONTA debaixo do relógio do iPhone).
+    let camada_de_ajustes = regras.iter().any(|(seletor, corpo)| {
+        seletor == ":root[data-casca=\"celular\"] #tela-server"
+            && declara(corpo, "padding", "--cel-seguro-topo")
+            && declara(corpo, "padding", "--cel-ajustes-topo")
+            && declara(corpo, "padding", "--cel-seguro-pe")
+    });
+    if !camada_de_ajustes {
+        falhas.push(
+            "#tela-server: aberta do início, a camada de AJUSTES não desconta as barras do \
+             sistema (o recuo de `--cel-seguro-topo|pe` menos `--cel-ajustes-topo|pe`)"
+                .to_owned(),
+        );
+    }
     assert!(
         falhas.is_empty(),
         "no app nativo, estas telas desenham debaixo da barra do sistema:\n{}",

@@ -113,6 +113,25 @@ const PASSOS_NA_PAGINA = `
   const $$clica = (s) => { const b = [...document.querySelectorAll(s)].find((e) => e.checkVisibility?.({ checkVisibilityCSS: true })); if (!b) throw new Error("nada à vista para tocar: " + s); b.click(); };
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));`;
 
+// As margens do iPhone 16 Pro Max em pé (62 pt no alto, 34 no pé), pela
+// variável que o casco escreve (`--nativo-seguro-*`): o `env()` do Chromium
+// da bancada é 0.
+const MARGENS_DO_16_PRO_MAX = `const r = document.documentElement.style;
+  r.setProperty("--nativo-seguro-topo", "62px"); r.setProperty("--nativo-seguro-pe", "34px");`;
+// Um «voltar» à vista, abaixo da barra do alto, com o alvo de 44 × 44, e o
+// ponto do meio dele é ele mesmo (nada por cima).
+const VOLTAR_LIVRE = (seletor, barra) => `{
+  const v = [...document.querySelectorAll("${seletor}")].find(vis);
+  const q = v?.getBoundingClientRect();
+  exige(v, "nenhum ${seletor} à vista");
+  if (v) {
+    exige(q.top >= ${barra} - 0.5, "${seletor} começa a " + Math.round(q.top) + " px, debaixo da barra do sistema (${barra})");
+    exige(q.width >= 44 && q.height >= 44, "${seletor} tem " + Math.round(q.width) + "×" + Math.round(q.height) + ", menos que 44×44");
+    const no = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+    exige(no && v.contains(no), "o toque no meio de ${seletor} cai em outro elemento: " + (no?.className || no?.tagName));
+  }
+}`;
+
 // Ajudantes que rodam na página, antes do `confere`.
 const NA_PAGINA = `
   const vis = (e) => !!e && e.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 0;
@@ -183,7 +202,7 @@ const CENAS = [
     confere: `
       const b = $("#cel-entrar-conta");
       exige(vis(b) && texto(b) === "Entrar" && b.dataset.conta === "fora", "sem a conta do app, o alto do início não diz «Entrar»: «" + texto(b) + "»");` },
-  { nome: "j2-volta-da-conta-app", jornada: 2, nativo: "ios", inicio: true, contaDoApp: { entrou: true }, espera: 600,
+  { nome: "j2-volta-da-conta-app", jornada: 2, conta: true, nativo: "ios", inicio: true, contaDoApp: { entrou: true }, espera: 600,
     passos: `$$clica("#cel-entrar-conta"); await espera(700);
       window.__contaAberta = !document.getElementById("conta-aberta").hidden && !document.getElementById("painel-conta").hidden;
       $$clica(".cel-ajustes-voltar"); await espera(300); $$clica(".cel-ajustes-ao-inicio");`,
@@ -191,13 +210,32 @@ const CENAS = [
       exige(window.__contaAberta === true, "«Conta» no início não abriu a conta aberta");
       const b = $("#cel-entrar-conta");
       exige($("#tela-server").hidden && vis(b) && texto(b) === "Conta", "de volta da conta ao início, o alto não diz «Conta»: «" + texto(b) + "»");` },
-  { nome: "j2-sair-da-conta-app", jornada: 2, nativo: "ios", inicio: true, contaDoApp: { entrou: true }, espera: 600,
+  { nome: "j2-sair-da-conta-app", jornada: 2, conta: true, nativo: "ios", inicio: true, contaDoApp: { entrou: true }, espera: 600,
     passos: `$$clica("#cel-entrar-conta"); await espera(700); $$clica("#conta-sair"); await espera(500);
       $$clica(".cel-ajustes-voltar"); await espera(300); $$clica(".cel-ajustes-ao-inicio");`,
     confere: `
       const b = $("#cel-entrar-conta");
       exige(window.__contaDoApp?.entrou === false, "a cena não saiu da conta (o «Sair» não chegou ao duble)");
       exige($("#tela-server").hidden && vis(b) && texto(b) === "Entrar" && b.dataset.conta === "fora", "depois de sair da conta, o alto do início não volta a «Entrar»: «" + texto(b) + "»");` },
+  // **O «‹ Ajustes» de CONTA fora da barra do sistema** (relato do dono,
+  // 2.0.7, iPhone 16 Pro Max: 62 pt no alto e 34 no pé). Aberta pelo início, a
+  // camada é a tela inteira; dentro do servidor, mora abaixo do topo dela, e o
+  // recuo não pode valer duas vezes. Cada «voltar» à vista, abaixo da barra,
+  // com 44 × 44 e o toque no meio dele caindo nele.
+  { nome: "j2-conta-do-inicio-margens", jornada: 2, conta: true, nativo: "ios", inicio: true, contaDoApp: { entrou: false }, espera: 600,
+    passos: MARGENS_DO_16_PRO_MAX + `$$clica("#cel-entrar-conta"); await espera(700);`,
+    confere: VOLTAR_LIVRE(".cel-ajustes-voltar", 62) + `
+      const titulo = [...document.querySelectorAll("#tela-server .server-titulo")].find(vis);
+      exige(titulo && titulo.getBoundingClientRect().top >= 62, "o título da seção fica debaixo da barra do sistema");` },
+  { nome: "j2-ajustes-do-inicio-margens", jornada: 2, nativo: "ios", inicio: true, contaDoApp: { entrou: false }, espera: 600,
+    passos: MARGENS_DO_16_PRO_MAX + `$$clica("#botao-server"); await espera(500);`,
+    confere: VOLTAR_LIVRE(".cel-ajustes-ao-inicio", 62) },
+  { nome: "j2-conta-no-servidor-margens", jornada: 2, conta: true, nativo: "ios", contaDoApp: { entrou: true }, resposta: { messages: CONVERSA }, espera: 900,
+    passos: MARGENS_DO_16_PRO_MAX + `await espera(200); CELULAR.ajudante('abrirConta')();`,
+    confere: VOLTAR_LIVRE(".cel-ajustes-voltar", 62) + `
+      // O topo da sessão já desconta a barra: o recuo da camada é 0 aqui.
+      const recuo = getComputedStyle($("#tela-server")).paddingTop;
+      exige(parseFloat(recuo) === 0, "dentro do servidor o recuo da barra vale duas vezes: a camada recua " + recuo + " abaixo do topo da sessão");` },
   { nome: "j2-conta-pelo-inicio", jornada: 2, web: true, conta: true, passos: `document.getElementById('cel-entrar-conta')?.click();`, espera: 900,
     confere: `exige(vis($("#painel-conta-web")), "«Entrar» no início não abre a conta");` },
   { nome: "j2-conta-no-servidor", jornada: 2, conta: true, resposta: { messages: CONVERSA }, passos: `CELULAR.ajudante('abrirConta')();`, espera: 900,
@@ -336,6 +374,8 @@ const MUTANTES = {
   visibility: hidden;`, para: `.cel-entrar-conta[data-conta="lendo"] {
   visibility: visible;`, so: "j2-inicio-app-lendo" },
   "conta-nao-rele-ao-sair": { arquivo: "celular-ajustes.js", de: `document.addEventListener("seele:servidores-da-conta", desenharEntrarNaConta);`, para: "", so: "j2-sair-da-conta-app" },
+  "ajustes-sem-recuo": { arquivo: "celular-sessao.css", de: "padding: max(0px, calc(var(--cel-seguro-topo) - var(--cel-ajustes-topo, 0px))) 0 max(0px, calc(var(--cel-seguro-pe) - var(--cel-ajustes-pe, 0px)));", para: "padding: 0;", so: "j2-conta-do-inicio-margens" },
+  "recuo-dobrado": { arquivo: "celular-sessao.css", de: "padding: max(0px, calc(var(--cel-seguro-topo) - var(--cel-ajustes-topo, 0px))) 0 max(0px, calc(var(--cel-seguro-pe) - var(--cel-ajustes-pe, 0px)));", para: "padding: var(--cel-seguro-topo) 0 0;", so: "j2-conta-no-servidor-margens" },
   "remover-de-uma-vez": { arquivo: "celular-entrada.js", de: `if (!esquecer || esquecer.dataset.celConfirmar === "sim") return;`, para: "return;", so: "j2-remover-armado" },
   "microfone-cortado-calado": { arquivo: "celular-microfone.js", de: "porOEscondido(faixa, !naSala);", para: "porOEscondido(faixa, true);", so: "j3-cortado" },
   "sem-folha-da-permissao": { arquivo: "celular-microfone.js", de: `if (estado === "concedida") entrarDeVerdade(botao);`, para: "entrarDeVerdade(botao);", so: "j3-permissao" },
