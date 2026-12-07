@@ -17,6 +17,12 @@
 //!
 //! Só no macOS: fora dele não há `codesign`.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "num teste, o pânico é o relatório"
+)]
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};

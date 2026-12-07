@@ -9585,7 +9585,7 @@ fn um_aprovado_ausente_ilegivel_ou_link_nao_termina_com_sucesso() {
                 "{caso}:\n{}",
                 saida.texto
             );
-            let ultima = casas.split(' ').last().expect("uma casa");
+            let ultima = casas.split(' ').next_back().expect("uma casa");
             assert!(
                 recebidos(&bancada, ultima).is_empty(),
                 "{caso}: {ultima} recebeu anexos"
