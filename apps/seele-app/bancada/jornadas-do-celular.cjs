@@ -107,6 +107,12 @@ const nativo = (pode, microfone = "concedida") => `globalThis.CELULAR_NATIVO = {
   permissoes: async () => ({ microfone: "${microfone}" }), pedirPermissoes: async () => ({ microfone: "concedida" }), abrirAjustes: async () => { window.__abriuAjustes = true; } };
   document.documentElement.dataset.nativo = "android";`;
 
+// Ajudantes dos `passos`: tocar num botão à vista (o primeiro que casa e está
+// à vista, como um dedo acharia) e esperar.
+const PASSOS_NA_PAGINA = `
+  const $$clica = (s) => { const b = [...document.querySelectorAll(s)].find((e) => e.checkVisibility?.({ checkVisibilityCSS: true })); if (!b) throw new Error("nada à vista para tocar: " + s); b.click(); };
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));`;
+
 // Ajudantes que rodam na página, antes do `confere`.
 const NA_PAGINA = `
   const vis = (e) => !!e && e.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 0;
@@ -160,6 +166,38 @@ const CENAS = [
       const botao = $("#boot-servidores-lista button[data-esquecer]");
       exige(botao && botao.dataset.celConfirmar === "sim" && texto(botao) === "Tocar para confirmar", "o primeiro toque em REMOVER não pede confirmação");
       exige(document.querySelectorAll("#boot-servidores-lista > li").length === 2, "o primeiro toque em REMOVER já tirou o servidor");` },
+  // **A conta do app no alto do início** (relato do dono, 2.0.7 no iPhone:
+  // «Entrar» com a conta já dentro). A ponte de verdade (`ponte-celular.js`,
+  // com `data-nativo`), e a conta do app pelo `conta_estado` do duble:
+  // dentro, lendo (a resposta não chega), fora, a volta de CONTA e a saída.
+  { nome: "j2-inicio-app-com-conta", jornada: 2, nativo: "ios", inicio: true, contaDoApp: { entrou: true },
+    confere: `
+      const b = $("#cel-entrar-conta");
+      exige(vis(b) && texto(b) === "Conta" && b.dataset.conta === "dentro", "com a conta do app aberta, o alto do início não diz «Conta»: «" + texto(b) + "» (" + b?.dataset.conta + ")");` },
+  { nome: "j2-inicio-app-lendo", jornada: 2, nativo: "ios", inicio: true, contaDoApp: { entrou: true, atraso: 60000 },
+    confere: `
+      const b = $("#cel-entrar-conta");
+      exige(b && b.dataset.conta === "lendo" && !vis(b), "com a conta ainda sendo lida, o alto do início já diz «" + texto(b) + "»");
+      exige(b && b.getBoundingClientRect().width > 0, "lendo a conta, o botão não guarda o lugar dele");` },
+  { nome: "j2-inicio-app-sem-conta", jornada: 2, nativo: "ios", inicio: true, contaDoApp: { entrou: false },
+    confere: `
+      const b = $("#cel-entrar-conta");
+      exige(vis(b) && texto(b) === "Entrar" && b.dataset.conta === "fora", "sem a conta do app, o alto do início não diz «Entrar»: «" + texto(b) + "»");` },
+  { nome: "j2-volta-da-conta-app", jornada: 2, nativo: "ios", inicio: true, contaDoApp: { entrou: true }, espera: 600,
+    passos: `$$clica("#cel-entrar-conta"); await espera(700);
+      window.__contaAberta = !document.getElementById("conta-aberta").hidden && !document.getElementById("painel-conta").hidden;
+      $$clica(".cel-ajustes-voltar"); await espera(300); $$clica(".cel-ajustes-ao-inicio");`,
+    confere: `
+      exige(window.__contaAberta === true, "«Conta» no início não abriu a conta aberta");
+      const b = $("#cel-entrar-conta");
+      exige($("#tela-server").hidden && vis(b) && texto(b) === "Conta", "de volta da conta ao início, o alto não diz «Conta»: «" + texto(b) + "»");` },
+  { nome: "j2-sair-da-conta-app", jornada: 2, nativo: "ios", inicio: true, contaDoApp: { entrou: true }, espera: 600,
+    passos: `$$clica("#cel-entrar-conta"); await espera(700); $$clica("#conta-sair"); await espera(500);
+      $$clica(".cel-ajustes-voltar"); await espera(300); $$clica(".cel-ajustes-ao-inicio");`,
+    confere: `
+      const b = $("#cel-entrar-conta");
+      exige(window.__contaDoApp?.entrou === false, "a cena não saiu da conta (o «Sair» não chegou ao duble)");
+      exige($("#tela-server").hidden && vis(b) && texto(b) === "Entrar" && b.dataset.conta === "fora", "depois de sair da conta, o alto do início não volta a «Entrar»: «" + texto(b) + "»");` },
   { nome: "j2-conta-pelo-inicio", jornada: 2, web: true, conta: true, passos: `document.getElementById('cel-entrar-conta')?.click();`, espera: 900,
     confere: `exige(vis($("#painel-conta-web")), "«Entrar» no início não abre a conta");` },
   { nome: "j2-conta-no-servidor", jornada: 2, conta: true, resposta: { messages: CONVERSA }, passos: `CELULAR.ajudante('abrirConta')();`, espera: 900,
@@ -292,6 +330,12 @@ const MUTANTES = {
   "margens-so-env": { arquivo: "celular-base.css", de: "--cel-seguro-topo: max(env(safe-area-inset-top, 0px), var(--nativo-seguro-topo, 0px));", para: "--cel-seguro-topo: env(safe-area-inset-top, 0px);", so: "j8-margens-do-app" },
   "recusado-sem-caminho": { arquivo: "celular-entrada.js", de: "return PALAVRAS.desfechos.recusadoSemFrase;", para: "return PALAVRAS.desfechos.recusado;", so: "j1-recusado" },
   "sem-entrar-no-inicio": { arquivo: "celular-ajustes.js", de: `document.getElementById("botao-server").before(entrarNaConta);`, para: "void entrarNaConta;", so: "j2-inicio" },
+  // O defeito do iPhone da 2.0.7: o app lia a conta da página, e não a dele.
+  "conta-da-pagina-no-app": { arquivo: "celular-ajustes.js", de: `const lerNoApp = globalThis.CELULAR_NATIVO?.contaAberta;`, para: "const lerNoApp = null;", so: "j2-inicio-app-com-conta" },
+  "entrar-enquanto-le": { arquivo: "celular-sessao.css", de: `.cel-entrar-conta[data-conta="lendo"] {
+  visibility: hidden;`, para: `.cel-entrar-conta[data-conta="lendo"] {
+  visibility: visible;`, so: "j2-inicio-app-lendo" },
+  "conta-nao-rele-ao-sair": { arquivo: "celular-ajustes.js", de: `document.addEventListener("seele:servidores-da-conta", desenharEntrarNaConta);`, para: "", so: "j2-sair-da-conta-app" },
   "remover-de-uma-vez": { arquivo: "celular-entrada.js", de: `if (!esquecer || esquecer.dataset.celConfirmar === "sim") return;`, para: "return;", so: "j2-remover-armado" },
   "microfone-cortado-calado": { arquivo: "celular-microfone.js", de: "porOEscondido(faixa, !naSala);", para: "porOEscondido(faixa, true);", so: "j3-cortado" },
   "sem-folha-da-permissao": { arquivo: "celular-microfone.js", de: `if (estado === "concedida") entrarDeVerdade(botao);`, para: "entrarDeVerdade(botao);", so: "j3-permissao" },
@@ -431,25 +475,45 @@ async function rodar() {
                 const foto = retrato(cena.retrato ?? {});
                 t.snapshot = foto;
                 t.ler_anexo = PNG_1PX;
-                await aba.addInitScript(({ tabela, foto }) => {
+                await aba.addInitScript(({ tabela, foto, nativo, conta }) => {
                   window.__retrato = foto;
-                  new MutationObserver((_, o) => { if (!document.documentElement) return; document.documentElement.dataset.casca = "celular"; o.disconnect(); }).observe(document, { childList: true });
-                  window.__TAURI__ = { core: { invoke: async (cmd) => (Object.hasOwn(tabela, cmd) ? structuredClone(tabela[cmd]) : null) },
+                  new MutationObserver((_, o) => {
+                    if (!document.documentElement) return;
+                    document.documentElement.dataset.casca = "celular";
+                    // O app nativo: a marca que o Rust põe antes da primeira pintura.
+                    if (nativo) document.documentElement.dataset.nativo = nativo;
+                    o.disconnect();
+                  }).observe(document, { childList: true });
+                  // A conta do app (`contaDoApp`): o `conta_estado` responde o
+                  // que ela é agora (depois de `atraso` ms, se houver), e o
+                  // `conta_sair` a fecha, como o Rust.
+                  const viva = conta ? { entrou: conta.entrou } : null;
+                  window.__contaDoApp = viva;
+                  const telaDaConta = () => ({ estado: { url: "https://contas.exemplo", url_padrao: true, email: viva.entrou ? "teste@exemplo.com" : null, entrou: viva.entrou, aparelho: "iPhone de teste", codigo: viva.entrou ? "AAAA" : null, sincronizado_em: null }, arquivadas: [], servidores: [], troca: null });
+                  window.__TAURI__ = { core: { invoke: async (cmd) => {
+                    if (viva && cmd === "conta_estado") {
+                      if (conta.atraso) await new Promise((r) => setTimeout(r, conta.atraso));
+                      return telaDaConta();
+                    }
+                    if (viva && cmd === "conta_sair") { viva.entrou = false; return telaDaConta(); }
+                    return Object.hasOwn(tabela, cmd) ? structuredClone(tabela[cmd]) : null;
+                  } },
                     event: { listen: async () => () => {} },
                     window: { getCurrentWindow: () => ({ onCloseRequested: () => {}, isMaximized: async () => false }) } };
-                }, { tabela: t, foto });
+                }, { tabela: t, foto, nativo: cena.nativo ?? null, conta: cena.contaDoApp ?? null });
               }
               await aba.goto(url, { waitUntil: "domcontentloaded", timeout: 15000 });
               await aba.waitForTimeout(900);
-              if (!cena.web) {
+              if (!cena.web && !cena.inicio) {
                 await aba.evaluate(`for (const s of document.querySelectorAll("section.tela")) s.hidden = true;
                   document.getElementById("tela-sessao").hidden = false; window.desenhar(window.__retrato);
                   if (typeof sincronizarMensagens === "function") sincronizarMensagens(99);`);
                 await aba.waitForTimeout(500);
               } else {
+                // Também no início do app (`inicio`): a entrada desenhada.
                 await aba.waitForFunction(() => typeof CELULAR !== "undefined" && CELULAR.ajudante("entrada"), null, { timeout: 8000 });
               }
-              if (cena.passos) await aba.evaluate(`(async () => { ${cena.passos} })()`);
+              if (cena.passos) await aba.evaluate(`(async () => { ${PASSOS_NA_PAGINA} ${cena.passos} })()`);
               await aba.waitForTimeout(cena.espera ?? 700);
               if (cena.confere) falhas.push(...await aba.evaluate(`(() => { ${NA_PAGINA} ${cena.confere}; return falhas; })()`));
               // `--mostrar=<seletor>`: o HTML do nó, para investigar uma reprovação.

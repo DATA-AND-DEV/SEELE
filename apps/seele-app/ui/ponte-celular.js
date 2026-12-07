@@ -10,6 +10,7 @@
 //     permissoes(),            → { microfone, notificacoes }
 //     pedirPermissoes(quais),  → o mesmo formato
 //     abrirAjustes(),
+//     contaAberta(),           → se a conta do app está aberta (`true`/`false`)
 //   }
 //
 // com os estados `concedida`, `negada` e `perguntar`, e três eventos no
@@ -66,7 +67,17 @@
     pedirPermissoes: (quais = ["microfone", "notificacoes"]) =>
       invocarNaJanela("celular_pedir_permissoes", { quais }),
     abrirAjustes: () => invocarNaJanela("celular_abrir_ajustes"),
+    // **Se a conta do app está aberta** (`conta_estado`, o mesmo de
+    // CONFIGURAÇÕES › CONTA): `true` ou `false`, ou rejeita. É o que o alto do
+    // início lê para dizer CONTA ou ENTRAR (`celular-ajustes.js`); a conta do
+    // navegador (`conta-web.js`) não existe no app, e lê-la dava «Entrar» a
+    // quem já estava dentro (relato do dono, 2.0.7 no iPhone).
+    contaAberta: () => invoke("conta_estado").then((tela) => Boolean(tela?.estado?.entrou)),
   });
+
+  // A conta mudou por fora da tela (a espera longa do Rust,
+  // `vigia_da_conta.rs`): o alto do início relê.
+  ouvirNaJanela("seele://conta-mudou", () => document.dispatchEvent(new CustomEvent("seele:celular-conta")));
 
   const assentarMargens = (margens) => {
     if (!margens) return;
