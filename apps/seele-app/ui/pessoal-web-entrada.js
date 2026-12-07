@@ -373,7 +373,28 @@ function instalarConversasPessoaisWeb() {
     void abrir(hash);
   }
   const nomeLocal = () => apelidoDaConversa || String(document.getElementById("boot-perfil-nome")?.textContent || "").replace(/^—$/, "").trim() || "Pessoa";
+  // **Tenta de novo sozinha** (2.0.7, pedido do coordenador): parada a
+  // recepção pelo código (o ponto de encontro fora do alcance, ou as três
+  // tentativas de `chamada-web.js` gastas), a página volta a tentar de 60 em
+  // 60 s, e na hora em que a rede volta ou a aba volta a ficar visível, para
+  // ninguém precisar do «Tentar receber de novo». É o mesmo caminho do botão.
+  const ESPERA_PARA_RECEBER_DE_NOVO_MS = 60000;
+  let receberDeNovo = null;
+  function tentarReceberDeNovoSozinha() {
+    clearTimeout(receberDeNovo);
+    receberDeNovo = null;
+    if (!recebendoCodigo || estadoDoCodigoDireto?.estado !== "Falhou") return;
+    void window.seelePessoalWeb.receber(true).catch(() => { /* Já anunciou Falhou, e reagendou. */ });
+  }
+  window.addEventListener("online", tentarReceberDeNovoSozinha);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") tentarReceberDeNovoSozinha();
+  });
   function anunciarSala(estado) {
+    clearTimeout(receberDeNovo);
+    receberDeNovo = estado?.estado === "Falhou" && recebendoCodigo
+      ? setTimeout(tentarReceberDeNovoSozinha, ESPERA_PARA_RECEBER_DE_NOVO_MS)
+      : null;
     estadoDoCodigoDireto = estado;
     document.dispatchEvent(new CustomEvent("seele:estado-pessoal-direto", { detail: estado }));
     estadoPessoalDaPonte = estado;

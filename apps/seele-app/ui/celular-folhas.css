@@ -409,6 +409,9 @@
   background: var(--seele-laranja-fraco);
   text-align: left;
   box-shadow: none;
+  /* A caixa do desktop pega o toque (`pointer-events: auto`); a faixa não
+     tem controle nenhum no celular, e a conversa embaixo continua ao alcance. */
+  pointer-events: none;
 }
 
 :root[data-casca="celular"] #bateria .bateria-caixa::before {

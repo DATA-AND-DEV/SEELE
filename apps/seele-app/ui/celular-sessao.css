@@ -872,7 +872,9 @@
   margin: 0 -9px 0 0;
   opacity: 1;
   font-size: calc(20px * var(--cel-escala));
-  color: var(--seele-osso-apagado);
+  /* O tom de rótulo, e não o `osso-apagado`: sob um tema ele só tem 3:1
+     garantido, e o nome destes botões é texto pequeno (saía 3,01:1 no claro). */
+  color: var(--seele-rotulo-painel);
   background: none;
   border: 0;
   border-radius: var(--seele-raio-miudo);
@@ -1201,6 +1203,11 @@
   min-height: 48px;
   margin: 0;
   font-size: calc(15px * var(--cel-escala));
+  /* Com o texto do sistema grande, «Entrar na chamada» quebra em duas linhas
+     em vez de passar da caixa (o `.botao` não quebra). */
+  white-space: normal;
+  line-height: 1.2;
+  text-wrap: balance;
 }
 
 :root[data-casca="celular"] .cel-entrar-mudo {
@@ -1214,7 +1221,7 @@
   min-height: 48px;
   margin: 0;
   padding: 4px 8px;
-  color: var(--seele-osso-apagado);
+  color: var(--seele-rotulo-painel);
 }
 
 :root[data-casca="celular"] .cel-entrar-mudo .cel-icone {

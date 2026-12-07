@@ -716,11 +716,13 @@ async function noCelular(navegador, servidor) {
   assert.equal(await visivel(pagina, `${mensagem(1)} button[data-responder]`), false, "o RESPONDER da fileira aparece no celular");
   await captura(pagina, "resposta-e-mencao-celular-390x844");
 
-  // A folha da mensagem de outra pessoa: RESPONDER, sem EDITAR.
+  // A folha da mensagem de outra pessoa: RESPONDER, sem EDITAR, e o REMOVER
+  // de quem pode remover (o quadro desta bancada pode; o celular modera desde
+  // a design-celular, f52807ed).
   await pagina.locator(`${mensagem(1)} .corpo`).click();
   await pagina.waitForSelector("#cel-folha-mensagem");
   const acoesDaOutra = await pagina.locator("#cel-folha-mensagem .cel-folha-acoes button").evaluateAll((bs) => bs.map((b) => b.dataset.acao));
-  assert.deepEqual(acoesDaOutra, ["responder", "copiar"]);
+  assert.deepEqual(acoesDaOutra, ["responder", "copiar", "remover"]);
   await pagina.locator('#cel-folha-mensagem button[data-acao="responder"]').click();
   assert.equal(await texto(pagina, "#compor-modo-frase"), "Respondendo a Lia");
   assert.equal(await visivel(pagina, "#compor-modo"), true, "a faixa de resposta não aparece no celular");
@@ -801,10 +803,13 @@ async function noCelular(navegador, servidor) {
   await pagina.waitForFunction(() => document.querySelector('#lista-linhas button[data-linha="3"]').classList.contains("aberto"));
   assert.equal(await pagina.locator(`${canal(3)} .linha-nao-lidas`).count(), 0);
 
-  // Moderar é pelo computador: a porta dos banidos não aparece no celular.
+  // O celular modera desde a design-celular (f52807ed): a porta dos banidos
+  // aparece para quem pode banir (o quadro desta bancada pode), com 44.
   await pagina.evaluate(() => { document.getElementById("tela-sessao").dataset.aba = "pessoas"; });
   await pagina.waitForTimeout(150);
-  assert.equal(await visivel(pagina, "#abrir-banidos"), false, "a porta dos banidos aparece no celular");
+  assert.equal(await visivel(pagina, "#abrir-banidos"), true, "a porta dos banidos não aparece no celular para quem pode banir");
+  const altoDaPorta = await pagina.locator("#abrir-banidos").evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  assert.ok(altoDaPorta >= 44, `a porta dos banidos é pequena para o dedo (${altoDaPorta}px)`);
 
   assert.deepEqual(erros, [], "erros de página (celular)");
   await contexto.close();

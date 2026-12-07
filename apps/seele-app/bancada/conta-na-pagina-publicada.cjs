@@ -170,7 +170,7 @@ async function subirOServico(origens, pasta) {
     const prazo = setTimeout(() => falha(new Error(`o seele-contas não disse onde ouve:\n${saida}`)), 15000);
     filho.stderr.on("data", (b) => {
       saida += b;
-      const achado = saida.match(/ouvindo em (\S+)/);
+      const achado = saida.match(/ouvindo em (\S+)\r?\n/);
       if (achado) { clearTimeout(prazo); ok(achado[1]); }
     });
     filho.on("exit", (codigo) => falha(new Error(`o seele-contas saiu (${codigo}):\n${saida}`)));
@@ -248,14 +248,21 @@ async function criarAContaComOPerfil(servico) {
 /** Leva cada pedido ao serviço oficial para o local; recusa e anota o resto. */
 async function encaminhar(ctx, origensDaPagina, servico, fora) {
   await ctx.route("**/*", async (rota) => {
-    const url = new URL(rota.request().url());
-    if (origensDaPagina.includes(url.origin)) return rota.continue();
-    if (url.origin === SERVICO_OFICIAL) {
-      const resposta = await rota.fetch({ url: `${servico.url}${url.pathname}${url.search}` });
-      return rota.fulfill({ response: resposta });
+    try {
+      const url = new URL(rota.request().url());
+      if (origensDaPagina.includes(url.origin)) return await rota.continue();
+      if (url.origin === SERVICO_OFICIAL) {
+        const resposta = await rota.fetch({ url: `${servico.url}${url.pathname}${url.search}` });
+        return await rota.fulfill({ response: resposta });
+      }
+      fora.push(url.href);
+      return await rota.abort();
+    } catch (falha) {
+      // A página fica num `/v1/eventos` longo, e o contexto pode fechar com
+      // ele no meio: não há mais a quem responder. Sem isto, a rejeição
+      // derrubava o Node depois do «ok» (como na `conta-traz-tudo`).
+      if (!/disposed|has been closed/i.test(String(falha))) throw falha;
     }
-    fora.push(url.href);
-    return rota.abort();
   });
 }
 

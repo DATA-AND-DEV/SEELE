@@ -285,6 +285,189 @@ desde então. Resumo do que preencher:
 | `APPLE_PASSWORD` | a senha específica de app |
 | `APPLE_TEAM_ID` | o identificador de dez caracteres |
 
+### Com a conta paga, empacotando à mão: `SEELE_MAC_ASSINATURA=oficial`
+
+A partir da 2.0.7, `empacotar/macos.sh` e `empacotar/publicar.sh` têm um fluxo
+oficial, ligado só por ambiente (nada disto fica no repositório):
+
+```sh
+export SEELE_MAC_ASSINATURA=oficial
+export APPLE_SIGNING_IDENTITY='Developer ID Application: <nome> (<time>)'   # ou o SHA-1
+export SEELE_MAC_TIME=<time>
+export SEELE_MAC_PERFIL_NOTARIZACAO=<perfil>
+```
+
+O perfil é guardado uma vez no chaveiro, fora do chat:
+`xcrun notarytool store-credentials <perfil> --apple-id <e-mail> --team-id <time>`
+(pede a senha específica de app), ou com a chave de API do App Store Connect.
+
+O fluxo **falha fechado**: sem a Developer ID válida do time (nome e OU), sem a
+credencial de notarização, sem a chave do atualizador ou sem `minisign`, para
+antes de compilar. A ordem é a que a auditoria da 2.0.7 pediu, e está no
+cabeçalho do `macos.sh`: o app é reassinado de dentro para fora com hardened
+runtime e carimbo seguro, notarizado e grampeado; só então sai o tar do
+atualizador, assinado com a chave de sempre; o DMG sai do mesmo app, assinado,
+notarizado e grampeado; tudo é conferido de novo no tar extraído e no DMG
+montado; e o `publicar.sh` confere o par tar/`.sig` com a chave pública dos
+clientes antes do `latest.json` e do `SHA256SUMS`.
+
+**Primeiro o que é local, depois a Apple, depois os efeitos.** A identidade, o
+time (no nome e no OU do certificado), o perfil nomeado, a chave do atualizador
+e o `minisign` são conferidos sem rede. Só então vem a primeira conversa com a
+Apple: `notarytool history`, que só lê o histórico e prova a credencial. No
+`publicar.sh`, as duas conferências (chave e identidade) vêm antes do ponto de
+encontro e do preflight, que falam com a rede, e antes da limpeza de `entrega/`,
+que apaga arquivos.
+
+**O Mac vai à Apple em três envios** (`notarytool submit --wait`), nesta ordem:
+
+| Envio | O que vai | Depois do aceite |
+|---|---|---|
+| 1 | o `SEELE.app`, num ZIP do `ditto` | grampo no app; o tar do atualizador sai dele |
+| 2 | o DMG, como está | grampo no DMG |
+| 3 | o `seeled` avulso da CLI (`seele-cli-<versão>-macos.tar.gz`), num ZIP | nenhum: binário solto não leva grampo, e o Gatekeeper confere o tíquete pela rede |
+
+Em cada envio, o registro do serviço (`notarytool log <id>`) **tem de baixar e
+conferir**: o `jobId` daquele envio, `status` Accepted, o SHA-256 do arquivo
+enviado (obrigatório: sem ele, vazio ou diferente, para) e nenhum problema que
+não seja `warning` (`error`, gravidade ausente ou desconhecida: para). Sem o
+registro, ou com ele discordando, o fluxo para antes do grampo. Os avisos são
+contados e mostrados. Os registros ficam em
+`target/release/bundle/assinatura-oficial/registros/`.
+
+O carimbo de tempo seguro é exigido no `oficial` em cada Mach-O, no app, no DMG
+e no `seeled` avulso, sem variável de ambiente que o dispense. Só o `ensaio` com
+identidade real deixa de pedir o carimbo, e isso vai por argumento da função de
+conferência, não por ambiente.
+
+`SEELE_MAC_ASSINATURA=ensaio` faz a mesma ordem sem falar com a Apple (ad-hoc,
+ou a Developer ID sem carimbo, se posta) e deixa tudo em `entrega-ensaio/`, que
+nenhum publicador lê.
+
+**Publicar o macOS exige a escolha explícita** (decisão do Alexandre,
+06/12/2026). O `publicar.sh` só segue com uma destas duas, escritas assim:
+
+| Valor | O que é |
+|---|---|
+| `SEELE_MAC_ASSINATURA=oficial` | a distribuição: Developer ID do time, hardened runtime, carimbo seguro, notarização e grampo |
+| `SEELE_MAC_ASSINATURA=local` | **não oficial**, de propósito: certificado «SEELE Assinatura» ou ad-hoc, sem notarização; o Gatekeeper recusa o pacote baixado |
+
+Ausente, vazia ou com qualquer outro valor (maiúsculas e espaços inclusive: o
+valor não é normalizado), o `publicar.sh` para logo depois de conferir a versão,
+antes da rede, do ponto de encontro, do preflight, da limpeza de `entrega/`, do
+SSH, do push e do release, e diz as duas escolhas. Vale também para o
+`--conferir`. `ensaio` continua recusado.
+
+**O que conta como «publicar o macOS» é o que vai ao release, e não o build
+pedido.** A regra vale para todo artefato de Mac — o DMG, o tar do
+atualizador, o `.sig` dele, o ZIP do app e o `seeled` da CLI
+(`seele-cli-<versão>-macos.tar.gz`) —, compilado nesta execução **ou**
+reaproveitado de `entrega/` por uma rodada anterior, com ou sem
+`--pular macos`. O `publicar.sh` reconhece esses arquivos por uma lista só
+(`e_artefato_do_mac`), a mesma na decisão do começo e na conferência antes do
+envio, para que nenhum formato fique de fora. Com `oficial`, o pacote
+reaproveitado passa pela conferência oficial inteira antes de qualquer efeito
+(tar com `.sig` que confere com a pública dos clientes, DMG, app do tar e do
+DMG com Developer ID do time, carimbo, tíquete grampeado e Gatekeeper, e o
+`seeled` avulso com Developer ID, hardened runtime e carimbo), e um arquivo de
+Mac fora desses quatro é recusado. Com `local`, ele sobe como está, com o
+aviso de não oficial. Uma publicação sem nenhum artefato de Mac
+(`--pular macos` e nada do Mac desta versão em `entrega/`) não pede a
+variável.
+
+**O release leva só anexos conhecidos** (validação do Snake do candidato
+mínimo). O `publicar.sh` tem a lista fechada do que um release pode levar
+(`anexos_conhecidos`): o que os empacotadores produzem e os instaladores e o
+manifesto baixam — no Mac, o DMG, o tar do atualizador e o `.sig` dele, em
+`aarch64` ou `x86_64`, a CLI e o ZIP do app da regra acima; no Windows, o
+instalador, o portátil, os `.sig` deles e o zip da CLI; no Linux, o `.deb`, o
+`.sig` dele e as CLIs; e o `latest.json` e o `SHA256SUMS`. Um arquivo de
+`entrega/` com a versão no nome que não está na lista para a publicação antes
+de qualquer efeito, dizendo qual é; o que chega depois (a transferência do
+Windows, um build) para antes do GitHub. O nome é comparado exatamente: um
+`SEELE_<versão>_aarch64.DMG` não é o DMG. A lista do que é do Mac
+(`e_artefato_do_mac`) não distingue maiúsculas, e serve para dizer, na recusa,
+que o arquivo parece do Mac.
+
+**O envio usa o inventário aprovado, e não a pasta** (segunda validação do
+Snake). Depois da última conferência, a lista do que está em `entrega/` fica
+fixa (`INVENTARIO_APROVADO`). O `SHA256SUMS` e o laço de envio usam essa
+lista, mais o `latest.json` e o próprio `SHA256SUMS`, que o envio gera. Se
+`entrega/` tiver um arquivo a mais na hora do envio (criado depois das
+conferências, por outro processo ou pelo manifesto), ou se um aprovado tiver
+sumido, a publicação para antes de aquela casa falar com o GitHub. Publique a
+partir de uma `entrega/` plana, exclusiva da rodada e sem links.
+
+Em `entrega/` só vale arquivo regular. Um link simbólico (com qualquer nome,
+inclusive oculto ou começado por dois pontos),
+ou uma pasta ou outro tipo com a versão no nome ou com o nome de um anexo
+gerado, para a publicação antes de qualquer efeito, e de novo antes do GitHub
+se aparecer depois. O inventário aprovado só tem arquivos regulares.
+
+**Os bytes enviados são os aprovados** (terceira validação do Snake). No
+momento em que o inventário é fixado, o publicador copia cada arquivo para uma
+pasta privada dele (`$TEMPORARIO/aprovados`, fora de `entrega/`, apagada no
+sucesso, na falha e no Ctrl-C) e fixa a soma de cada cópia. **A conferência do
+Mac que aprova o envio lê essa cópia, e não `entrega/`** (quarta validação):
+no `oficial`, o tar, o `.sig`, o DMG e a CLI que passam pela assinatura, pelo
+tíquete, pelo Gatekeeper e pelo par do atualizador são os da cópia; no `local`,
+o `.sig` é conferido com o tar da cópia. A conferência de antes de qualquer
+efeito, num Mac oficial reaproveitado, ainda lê `entrega/`, porque a cópia não
+existe nessa hora; ela não aprova o envio, que depende da segunda. Depois da
+conferência, os bytes da cópia têm de continuar os fixados, e os de `entrega/`
+também. Daí em diante o manifesto lê a cópia e escreve nela o `latest.json`, e
+o `SHA256SUMS` sai das somas fixadas. No envio, cada arquivo da cópia é lido
+uma vez para a memória, a soma desses bytes é conferida com a fixada e, só se
+bater, **esses bytes** vão ao `curl` por um tubo: o `curl` não reabre o
+arquivo. Os bytes de `entrega/` são conferidos de novo antes de cada casa; uma
+troca ali depois disso não chega ao release, porque o que sobe é a cópia.
+
+O sucesso de cada casa exige o conjunto inteiro: ao fim do envio, o que subiu
+tem de ser o inventário aprovado mais o `SHA256SUMS` e, quando a rodada prevê
+manifesto, o `latest.json`; senão a publicação sai com erro, nomeando o que
+faltou. **Esse conjunto é decidido uma vez, pelo inventário** (quarta
+validação): a rodada prevê o `latest.json` quando o inventário tem um `.sig`
+com o seu pacote ao lado, que é quando o `manifesto.py` o escreve. Previsto e
+não gerado, ausente, ilegível ou com outros bytes no envio, interrompe com
+erro que o nomeia; gerado sem estar previsto, também. A soma do `latest.json`
+e a do `SHA256SUMS` são fixadas quando eles são gerados, e o envio confere os
+dois como os pacotes. Uma rodada sem nenhum `.sig` (`--sem-assinatura`) sobe
+sem `latest.json`, como antes.
+
+O tar universal que o workflow do CI produz
+(`SEELE_<versão>_universal.app.tar.gz` e o `.sig`) **não** está na lista: o
+`publicar.sh` é o caminho sem o GitHub Actions, e levar a saída do CI a uma
+retomada daqui não é um caminho previsto. Uma retomada com ele para antes de
+qualquer efeito. O build desta máquina (`macos.sh`) escreve `aarch64` ou
+`x86_64`, e esses estão na lista.
+
+No `oficial`, todo `.sig` do atualizador do Mac em `entrega/` tem de casar com
+um tar presente: um `.sig` de outra arquitetura, sem o tar dele, para a
+conferência oficial. (O tar é um só, e o `.sig` dele confere com a pública
+dos clientes.)
+
+No `oficial` com o Mac pedido, o que já está em `entrega/` é decidido antes de
+qualquer efeito: o build substitui o DMG, o tar, o `.sig` e a CLI da
+arquitetura desta máquina, e qualquer outro arquivo do Mac que já estava ali
+(o ZIP do app, os de outra arquitetura) para a publicação antes da rede, da
+limpeza, do SSH e do build.
+
+O `macos.sh` sozinho (o build local) não mudou: sem a variável, ele continua no
+`local` de sempre, **não oficial**, com o aviso em negrito.
+
+Consequência conhecida: um roteiro que chame o `publicar.sh` deste ramo sem a
+variável passa a parar ali. É o caso do `publicar-2.0.7.zsh` original, se o
+preparo for levado ao ramo da entrega: ele precisa de
+`export SEELE_MAC_ASSINATURA=local` (não oficial) antes de rodar. A variante
+`publicar-2.0.7-assinatura-oficial.zsh` já exporta `oficial`.
+
+O `tauri.conf.json` continua ad-hoc **sem** hardened runtime: os dois juntos não
+guardam a permissão de gravar a tela (ver o teste
+`o_build_ad_hoc_do_mac_nao_liga_o_hardened_runtime`). Quem liga o runtime é o
+`macos.sh`, na configuração temporária, nos dois modos que reassinam. Os
+direitos do app estão em `apps/seele-app/Entitlements.plist`, cada um com o
+porquê; o `seeled` não leva nenhum.
+
 **Não remova o `signingIdentity: "-"` do `tauri.conf.json` achando que ele foi
 substituído.** Ele é assinatura ad-hoc, e é o que faz a permissão de microfone
 grudar no macOS; o workflow o troca pela identidade de verdade quando o segredo

@@ -194,6 +194,9 @@ SO_CONFERIR=nao
 # Se o .app do macOS vai sair ad-hoc (`conferir_identidade_do_mac`): o AVISO
 # volta no fim.
 MAC_AD_HOC=nao
+# Se o macOS sai pelo fluxo oficial (`SEELE_MAC_ASSINATURA=oficial`): Developer
+# ID, notarização, e o par tar/.sig conferido antes do manifesto.
+MAC_OFICIAL=nao
 SO_ATIVACAO=nao
 LINHA_LEGADA=nao
 
@@ -279,7 +282,14 @@ uso() {
 "  SEELE_ENCONTRO_DO_PORTAO              o ponto que o portão do ENC/2 confere" \
 "                                        (padrão: rendzvous.seele.sh)" \
 "  SEELE_MANIFESTO_ANTERIOR              manifestos a acumular além do publicado" \
-"                                        (a 0.16.0 recebe o da 0.15.2 por aqui)"
+"                                        (a 0.16.0 recebe o da 0.15.2 por aqui)" \
+"  SEELE_MAC_ASSINATURA=oficial|local    OBRIGATÓRIA quando o macOS é publicado:" \
+"                                        oficial = Developer ID, hardened runtime e" \
+"                                        notarização; local = NÃO OFICIAL (certificado" \
+"                                        caseiro ou ad-hoc). Sem ela, para antes de tudo" \
+"  APPLE_SIGNING_IDENTITY                a Developer ID Application (nome ou SHA-1)" \
+"  SEELE_MAC_TIME                        o Team ID esperado" \
+"  SEELE_MAC_PERFIL_NOTARIZACAO          o perfil do notarytool no chaveiro"
 }
 
 # ------------------------------------------------------------- a decisão
@@ -1418,7 +1428,9 @@ todas_as_bancadas_de_navegador() {
     cargo build --quiet --package seele-contas ||
         BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS seele-contas"
     uma_bancada node apps/seele-app/bancada/conta-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_conta.wasm target/debug/seele-contas
-    uma_bancada node apps/seele-app/bancada/conta-traz-tudo.cjs target/debug/seele-contas
+    cargo build --quiet --package seele-encontro ||
+        BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS seele-encontro"
+    uma_bancada node apps/seele-app/bancada/conta-traz-tudo.cjs target/debug/seele-contas target/debug/seele-encontro
     uma_bancada node apps/seele-app/bancada/recorte-do-perfil.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     uma_bancada node apps/seele-app/bancada/recorte-da-imagem-do-servidor.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     # O servidor de verdade da bancada da sessão pelo navegador (Tarefa 2.6 da F4).
@@ -2197,6 +2209,418 @@ print(config.get("plugins", {}).get("updater", {}).get("pubkey", "").strip())' \
         "Para empacotar assim mesmo, e sem botão de atualizar: --sem-assinatura"
 }
 
+# **A escolha explícita do Mac** (decisão do Alexandre, 06/12/2026, opção B
+# do preparo da assinatura oficial). Publicar o macOS pede
+# `SEELE_MAC_ASSINATURA=oficial` ou `SEELE_MAC_ASSINATURA=local`, escrito assim,
+# em minúsculas e sem espaço. Ausente, vazia ou qualquer outro valor para aqui,
+# antes de qualquer efeito: é a primeira conferência depois da versão, antes da
+# rede, do ponto de encontro, do preflight, da limpeza de `entrega/`, do SSH,
+# do push e do release. Um esquecimento da variável não vira mais, calado, um
+# Mac não oficial no rascunho.
+#
+# - `ensaio` continua não publicando, com a mesma recusa de antes;
+# - sem o macOS na publicação (`--pular macos`), nada é exigido;
+# - o `macos.sh` sozinho (build local) não passa por aqui: lá, sem a variável,
+#   continua valendo o `local` de sempre.
+#
+# **E o pacote do Mac reaproveitado** (revisão 3 do Snake). Retomar com
+# `--pular macos` não compila o Mac, mas o envio sobe tudo o que está em
+# `entrega/`, e a limpeza guarda o que é desta versão: um DMG de uma rodada
+# anterior subia sem a escolha. A regra acompanha o que vai ao release, e não
+# o build pedido: Mac pedido **ou** pacote do Mac desta versão já em
+# `entrega/`. Uma entrega de fato sem Mac continua dispensada.
+
+# Os pacotes do Mac desta versão que já estão em `entrega/`, um por linha: o
+# que o laço de envio subiria sem que o Mac fosse compilado nesta execução. O
+# mesmo critério da limpeza (o nome tem a versão) e do envio (só o primeiro
+# nível). Volta 1 quando o `find` falha: um diretório ilegível não é «sem Mac».
+#
+# **A lista única do que é do Mac** (revisão 4 do Snake): a decisão (aqui), a
+# conferência antes do manifesto e o laço de envio perguntam a
+# `e_artefato_do_mac`, e nenhum tem padrão próprio. Antes a procura tinha a
+# sua lista, mais estreita que o laço de envio, e um
+# `SEELE_<versão>_aarch64.app.zip` subia sem a escolha. O filtro da versão é
+# o da limpeza: depois dela, o que sobra em entrega/ é o que o laço sobe.
+#
+# **Sem distinguir maiúsculas** (validação do Snake do candidato mínimo): um
+# `SEELE_<versão>_aarch64.DMG` escapava da lista e subia sem a escolha, e no
+# `oficial` sem a conferência da Developer ID. O nome é comparado em
+# minúsculas, e a lista larga (`mac`, `apple`, `osx`, `.app`) pega também o que
+# nenhum empacotador daqui produz: o que ela reconhece e não é um anexo
+# conhecido para em `conferir_nomes_em_entrega`.
+e_artefato_do_mac() {
+    eam_nome=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    case "$eam_nome" in
+        *.dmg | *.dmg.* | *.pkg | *.pkg.* | *.mpkg | *.mpkg.* | *.app | *.app.* | *darwin* | *mac* | *apple* | *osx*) return 0 ;;
+    esac
+    return 1
+}
+
+# **Os anexos que um release desta versão pode levar, um por linha** — a lista
+# fechada (validação do Snake do candidato mínimo). O envio subia todo arquivo
+# regular de entrega/ com nome admissível numa URL: um nome desconhecido, ou
+# um do Mac com a caixa trocada, ia ao release. Agora o que vai ao release é
+# decidido por nome esperado, e não por exclusão. Cada nome vem de quem o
+# produz e de quem o consome:
+#
+# - Mac (`macos.sh`, na arquitetura da máquina que compila — `aarch64` ou
+#   `x86_64`): o DMG, o tar do atualizador e o `.sig` dele (que o
+#   `manifesto.py` mapeia), e a CLI avulsa (`install.sh`, `homebrew.sh`). O
+#   ZIP do app nenhum empacotador produz; ele está aqui porque a regra da
+#   escolha do Mac aprovada pelo Alexandre o lista entre os formatos do Mac
+#   (sobe só no `local`, com o aviso; o `oficial` o recusa).
+# - Windows (`windows.ps1`): o instalador e o portátil, com os `.sig` que o
+#   `manifesto.py` mapeia, e o zip da CLI que o `install.ps1` baixa.
+# - Linux (`linux.sh`): o `.deb` e o `.sig` dele, e a CLI (`install.sh`,
+#   `homebrew.sh`). O Tauri escreve o `.deb` como `SEELE_…` (as entregas da
+#   2.0.x); a bancada e o teste do manifesto usam `seele_…`, e os dois servem.
+#   O `linux-arm64` da CLI nenhum empacotador daqui produz, mas o `install.sh`
+#   o baixa no modo servidor.
+# - O `latest.json` e o `SHA256SUMS`, que o próprio envio monta.
+#
+# **O tar universal do CI fica de fora, de propósito** (segunda validação do
+# Snake). O `release.yml` escreve `SEELE_<versão>_universal.app.tar.gz` e o
+# `.sig`, e o `manifesto.py` o reconhece, mas este publicador é o caminho
+# sem o GitHub Actions, e nenhum documento prevê levar a saída do CI a uma
+# retomada daqui. O DMG e os pacotes de Windows e Linux do CI também têm
+# outros nomes, e nenhum está na lista. Uma retomada com o conjunto universal
+# para antes de qualquer efeito, dizendo o nome. Pô-lo aqui é decidir que esse
+# caminho existe.
+anexos_conhecidos() {
+    for akn_arq in aarch64 x86_64; do
+        printf '%s\n' "SEELE_${VERSAO}_${akn_arq}.dmg" \
+            "SEELE_${VERSAO}_${akn_arq}-apple-darwin.app.tar.gz" \
+            "SEELE_${VERSAO}_${akn_arq}-apple-darwin.app.tar.gz.sig" \
+            "SEELE_${VERSAO}_${akn_arq}.app.zip"
+    done
+    printf '%s\n' "seele-cli-$VERSAO-macos.tar.gz" \
+        "SEELE_${VERSAO}_x64-instalador.exe" "SEELE_${VERSAO}_x64-instalador.exe.sig" \
+        "SEELE_${VERSAO}_x64-portatil.tar.gz" "SEELE_${VERSAO}_x64-portatil.tar.gz.sig" \
+        "seele-cli-$VERSAO-windows-x86_64.zip" \
+        "SEELE_${VERSAO}_amd64.deb" "SEELE_${VERSAO}_amd64.deb.sig" \
+        "seele_${VERSAO}_amd64.deb" "seele_${VERSAO}_amd64.deb.sig" \
+        "seele-cli-$VERSAO-linux.tar.gz" "seele-cli-$VERSAO-linux-arm64.tar.gz" \
+        latest.json SHA256SUMS
+}
+e_anexo_conhecido() {
+    anexos_conhecidos | grep -Fxq -- "$1"
+}
+
+# Os arquivos de entrega/ que não são anexo conhecido, um por linha, com a
+# marca do Mac quando `e_artefato_do_mac` os reconhece. Recebe os caminhos na
+# entrada.
+anexos_desconhecidos() {
+    while IFS= read -r adc_um; do
+        [ -n "$adc_um" ] || continue
+        adc_nome=$(basename "$adc_um")
+        e_anexo_conhecido "$adc_nome" && continue
+        if e_artefato_do_mac "$adc_nome"; then
+            printf '  %s   (parece do Mac)\n' "${adc_um#"$RAIZ/"}"
+        else
+            printf '  %s\n' "${adc_um#"$RAIZ/"}"
+        fi
+    done
+}
+
+# **Em entrega/ só vale arquivo regular** (segunda validação do Snake do
+# candidato mínimo). A leitura com `find -type f` não via um link simbólico, e
+# o teste `[ -f ]` do envio o seguia: um link com o nome do DMG passava pela
+# decisão do começo sem a escolha do Mac, e só a barreira final o recusava,
+# depois do SSH e do build. Escreve, um por linha, todo link simbólico de
+# entrega/ (com qualquer nome) e toda pasta ou outro tipo com a versão no nome
+# ou com o nome de um anexo gerado. Pastas de teste sem a versão continuam
+# ignoradas, como sempre: nada as envia.
+entradas_irregulares_em_entrega() {
+    # As ocultas também (terceira validação do Snake): um link de nome
+    # iniciado por ponto escapava do `*`, e um de nome iniciado por dois pontos
+    # escapava do `.[!.]*` (quarta).
+    for eie_um in "$RAIZ"/entrega/* "$RAIZ"/entrega/.[!.]* "$RAIZ"/entrega/..?*; do
+        if [ -L "$eie_um" ]; then
+            printf '  %s   (link simbólico)\n' "${eie_um#"$RAIZ/"}"
+            continue
+        fi
+        [ -e "$eie_um" ] || continue
+        [ ! -f "$eie_um" ] || continue
+        case "$(basename "$eie_um")" in
+            *"$VERSAO"* | latest.json | SHA256SUMS) printf '  %s   (não é arquivo regular)\n' "${eie_um#"$RAIZ/"}" ;;
+        esac
+    done
+}
+
+# **A barreira dos nomes antes de qualquer efeito.** O que sobrevive à limpeza
+# é o que tem a versão no nome, e é o que o envio subiria: cada um tem de ser
+# um anexo conhecido. Um que não é para aqui, dizendo qual, antes da escolha
+# do Mac, da rede, da limpeza, do SSH, do build e do GitHub. O que chega
+# depois (a transferência do Windows, os builds) passa pela mesma lista antes
+# do envio.
+conferir_nomes_em_entrega() {
+    [ -d "$RAIZ/entrega" ] || return 0
+    cne_irregulares=$(entradas_irregulares_em_entrega)
+    if [ -n "$cne_irregulares" ]; then
+        morrer "entrega/ só aceita arquivo regular, e tem:" \
+            "$cne_irregulares" \
+            "Um link ou uma pasta com nome de anexo não passa pelas conferências do que sobe." \
+            "Publique a partir de uma entrega/ plana, exclusiva desta rodada e sem links." \
+            "Nada foi apagado, perguntado à rede, enviado ou compilado."
+    fi
+    if ! cne_todos=$(find "$RAIZ/entrega" -maxdepth 1 -type f -name "*$VERSAO*"); then
+        morrer "não consegui listar entrega/ para conferir os nomes dos anexos." \
+            "Nada foi apagado, perguntado à rede, enviado ou compilado."
+    fi
+    cne_alheios=$(printf '%s\n' "$cne_todos" | anexos_desconhecidos)
+    [ -n "$cne_alheios" ] || return 0
+    morrer "entrega/ tem arquivo de $VERSAO que não é anexo conhecido deste release:" \
+        "$cne_alheios" \
+        "O release leva só os nomes que os empacotadores produzem e os instaladores e o manifesto" \
+        "baixam (anexos_conhecidos, em empacotar/publicar.sh). Um nome com a caixa trocada não é" \
+        "o mesmo nome. Tire-o de entrega/ ou dê a ele o nome certo." \
+        "Nada foi apagado, perguntado à rede, enviado ou compilado."
+}
+
+# **No `oficial`, todo `.sig` do Mac casa com um tar presente** (validação do
+# Snake do candidato mínimo): um `.sig` de outra arquitetura, sem o tar dele,
+# passava no inventário oficial, que só olhava a assinatura irmã do tar
+# presente. E o tar é um só, e o `.sig` dele confere com a pública dos
+# clientes. Recebe os caminhos dos arquivos do Mac na entrada; escreve os
+# órfãos. (No `local` um `.sig` sozinho continua subindo, com o aviso de não
+# oficial: é um dos formatos da matriz da escolha do Mac.)
+sigs_orfaos_do_mac() {
+    while IFS= read -r som_um; do
+        [ -n "$som_um" ] || continue
+        case "$som_um" in
+            *.app.tar.gz.sig) [ -f "${som_um%.sig}" ] || printf '  entrega/%s\n' "${som_um##*/}" ;;
+        esac
+    done
+}
+# Sem argumento, em entrega/; com um, na pasta dada (a cópia aprovada).
+pacotes_do_mac_em_entrega() {
+    pme_pasta="${1:-$RAIZ/entrega}"
+    [ -d "$pme_pasta" ] || return 0
+    pme_todos=$(find "$pme_pasta" -maxdepth 1 -type f -name "*$VERSAO*") || return 1
+    printf '%s\n' "$pme_todos" | while IFS= read -r pme_um; do
+        [ -n "$pme_um" ] || continue
+        if e_artefato_do_mac "$(basename "$pme_um")"; then printf '%s\n' "$pme_um"; fi
+    done
+}
+
+# Preenche `MAC_REAPROVEITADO` (os pacotes do Mac já em `entrega/`, quando o
+# Mac não foi pedido) e `MAC_A_PUBLICAR` (sim quando há Mac nesta publicação).
+ver_mac_a_publicar() {
+    MAC_REAPROVEITADO=""
+    MAC_A_PUBLICAR=nao
+    if pedido macos; then
+        MAC_A_PUBLICAR=sim
+        return 0
+    fi
+    if ! MAC_REAPROVEITADO=$(pacotes_do_mac_em_entrega); then
+        morrer "não consegui listar entrega/ atrás de pacotes do Mac desta versão." \
+            "Sem isso não sei se esta publicação leva um Mac. Nada foi apagado, perguntado à rede, enviado ou compilado."
+    fi
+    [ -z "$MAC_REAPROVEITADO" ] || MAC_A_PUBLICAR=sim
+}
+
+exigir_escolha_do_mac() {
+    ver_mac_a_publicar
+    [ "$MAC_A_PUBLICAR" = sim ] || return 0
+    if [ -n "$MAC_REAPROVEITADO" ]; then
+        eem_reaproveitado=$(printf '%s\n' "$MAC_REAPROVEITADO" | while IFS= read -r eem_um; do
+            printf '  %s\n' "${eem_um#"$RAIZ/"}"
+        done)
+    fi
+    case "${SEELE_MAC_ASSINATURA-}" in
+        local | oficial) return 0 ;;
+        ensaio)
+            morrer "SEELE_MAC_ASSINATURA=ensaio não publica: ele assina ad-hoc, pula a notarização" \
+                "e deixa os pacotes em entrega-ensaio/." \
+                "Para publicar: SEELE_MAC_ASSINATURA=oficial, ou SEELE_MAC_ASSINATURA=local (não oficial)." \
+                "Nada foi apagado, perguntado à rede, enviado ou compilado."
+            ;;
+    esac
+    if [ -z "${SEELE_MAC_ASSINATURA+definida}" ]; then
+        eem_estado="não está definida"
+    else
+        eem_estado="vale «${SEELE_MAC_ASSINATURA}», que não é modo de assinatura para publicar"
+    fi
+    if [ -n "$MAC_REAPROVEITADO" ]; then
+        morrer "publicar o macOS pede a escolha explícita da assinatura, e SEELE_MAC_ASSINATURA $eem_estado." \
+            "O Mac não foi pedido nesta execução, mas entrega/ já tem pacotes do Mac de $VERSAO," \
+            "e eles subiriam com este release (pacote reaproveitado):" \
+            "$eem_reaproveitado" \
+            "Escolha uma das duas, exatamente assim (minúsculas, sem espaço):" \
+            "  SEELE_MAC_ASSINATURA=oficial   a distribuição: o pacote reaproveitado tem de passar na" \
+            "                                 conferência oficial (Developer ID do time, carimbo seguro," \
+            "                                 notarização e grampo). Pede também APPLE_SIGNING_IDENTITY," \
+            "                                 SEELE_MAC_TIME e SEELE_MAC_PERFIL_NOTARIZACAO." \
+            "  SEELE_MAC_ASSINATURA=local     NÃO OFICIAL, de propósito: o pacote sobe como está, sem" \
+            "                                 notarização; o Gatekeeper recusa o pacote baixado." \
+            "Para publicar sem o macOS: tire esses arquivos de entrega/ (e use --pular macos)." \
+            "Nada foi apagado, perguntado à rede, enviado ou compilado."
+    fi
+    morrer "publicar o macOS pede a escolha explícita da assinatura, e SEELE_MAC_ASSINATURA $eem_estado." \
+        "Escolha uma das duas, exatamente assim (minúsculas, sem espaço):" \
+        "  SEELE_MAC_ASSINATURA=oficial   a distribuição: Developer ID do time, hardened runtime," \
+        "                                 carimbo seguro, notarização e grampo. Pede também" \
+        "                                 APPLE_SIGNING_IDENTITY, SEELE_MAC_TIME e SEELE_MAC_PERFIL_NOTARIZACAO." \
+        "  SEELE_MAC_ASSINATURA=local     NÃO OFICIAL, de propósito: certificado «SEELE Assinatura» ou" \
+        "                                 ad-hoc, sem notarização; o Gatekeeper recusa o pacote baixado." \
+        "Para publicar sem o macOS: --pular macos." \
+        "Nada foi apagado, perguntado à rede, enviado ou compilado."
+}
+
+# O alvo do Mac que o `macos.sh` compilaria nesta máquina: o mesmo `host` do
+# `rustc` que ele usa; sem o `rustc`, a arquitetura do `uname`.
+alvo_do_mac() {
+    adm_alvo=$(rustc -vV 2>/dev/null | sed -n 's/^host: //p')
+    case "$adm_alvo" in
+        *-apple-darwin) printf '%s\n' "$adm_alvo"; return 0 ;;
+    esac
+    case "$(uname -m)" in
+        arm64 | aarch64) printf '%s\n' aarch64-apple-darwin ;;
+        *) printf '%s\n' "$(uname -m)-apple-darwin" ;;
+    esac
+}
+
+# **A decisão sobre o Mac que já está em entrega/, antes de qualquer efeito,
+# também quando o Mac vai ser compilado agora** (validação do Snake do
+# candidato mínimo). No `oficial` com o Mac pedido, o build substitui
+# exatamente o DMG, o tar, o `.sig` e a CLI da arquitetura desta máquina;
+# qualquer outro arquivo do Mac já em entrega/ (o ZIP do app, os de outra
+# arquitetura, um `.sig` sem tar) a conferência oficial recusaria só depois da
+# limpeza, do SSH e do build. Ele para aqui. Com o Mac pulado, o reaproveitado
+# do `oficial` passa pela conferência inteira em `conferir_identidade_do_mac`,
+# também antes de qualquer efeito. Os arquivos que o build produzir passam
+# pela conferência de depois.
+conferir_mac_ja_em_entrega() {
+    [ "${MAC_A_PUBLICAR:-nao}" = sim ] || return 0
+    if ! cmj_todos=$(pacotes_do_mac_em_entrega); then
+        morrer "não consegui listar entrega/ atrás de pacotes do Mac desta versão." \
+            "Nada foi apagado, perguntado à rede, enviado ou compilado."
+    fi
+    [ -n "$cmj_todos" ] || return 0
+    pedido macos || return 0
+    [ "${SEELE_MAC_ASSINATURA-}" = oficial ] || return 0
+    cmj_alvo=$(alvo_do_mac)
+    cmj_arq=${cmj_alvo%%-*}
+    cmj_alheios=$(printf '%s\n' "$cmj_todos" | while IFS= read -r cmj_um; do
+        [ -n "$cmj_um" ] || continue
+        case "$(basename "$cmj_um")" in
+            # O `(` de abertura: sem ele o bash 3.2 do macOS lê o `)` do
+            # padrão como o fim do `$(…)`.
+            ("SEELE_${VERSAO}_${cmj_arq}.dmg" | "SEELE_${VERSAO}_${cmj_alvo}.app.tar.gz" | "SEELE_${VERSAO}_${cmj_alvo}.app.tar.gz.sig" | "seele-cli-$VERSAO-macos.tar.gz") ;;
+            (*) printf '  %s\n' "${cmj_um#"$RAIZ/"}" ;;
+        esac
+    done)
+    if [ -n "$cmj_alheios" ]; then
+        morrer "o macOS oficial vai ser compilado agora e substitui o DMG, o tar, o .sig e a CLI de $cmj_alvo;" \
+            "entrega/ já tem outro arquivo do Mac, que o build não substitui e a conferência oficial recusaria:" \
+            "$cmj_alheios" \
+            "Tire-o de entrega/. Nada foi apagado, perguntado à rede, enviado ou compilado."
+    fi
+}
+
+# **A conferência oficial do que está em `entrega/`**, a mesma no build e na
+# retomada: exatamente um tar do atualizador com `.sig` que confere com a
+# pública dos clientes; exatamente um DMG; o app do tar e o do DMG com
+# Developer ID do time, carimbo, tíquete grampeado e aceitos pelo Gatekeeper
+# (`conferir_entrega_final_do_mac`); e o `seeled` avulso da CLI com Developer
+# ID do time, hardened runtime e carimbo. Morre na primeira falta, dizendo que
+# nada foi ao GitHub.
+#
+# O tíquete do `seeled` avulso não é conferível aqui: binário solto não leva
+# grampo, e o Gatekeeper (`spctl`) não avalia ferramenta de linha de comando.
+# O registro da notarização dele é conferido pelo `macos.sh` na hora do envio.
+#
+# **A pasta lida** (quarta validação do Snake do candidato mínimo): sem
+# argumento, entrega/ — a conferência de antes de qualquer efeito, quando a
+# cópia aprovada ainda não existe. Com um argumento, a pasta dada: a conferência
+# que aprova o envio lê a cópia aprovada (`$APROVADOS`), a mesma que o
+# manifesto lê e que sobe, e não entrega/. As mensagens nomeiam entrega/, que é
+# onde quem publica corrige.
+conferir_mac_oficial_em_entrega() {
+    cmo_pasta="${1:-$RAIZ/entrega}"
+    . "$RAIZ/empacotar/assinatura-do-mac.sh"
+    # Todo arquivo do Mac que subiria tem de ser um dos quatro que esta
+    # conferência prova (revisão 4 do Snake): outro — um ZIP do app, por
+    # exemplo — subiria ao lado do DMG oficial sem conferência nenhuma.
+    if ! cmo_todos=$(pacotes_do_mac_em_entrega "$cmo_pasta"); then
+        morrer "não consegui listar entrega/ atrás de pacotes do Mac." "Nada foi ao GitHub."
+    fi
+    cmo_alheios=$(printf '%s\n' "$cmo_todos" | while IFS= read -r cmo_um; do
+        [ -n "$cmo_um" ] || continue
+        case "$(basename "$cmo_um")" in
+            # O `(` de abertura: sem ele o bash 3.2 do macOS lê o `)` do
+            # padrão como o fim do `$(…)`.
+            # Só os nomes conhecidos (`anexos_conhecidos`), e o ZIP do app não.
+            (*.app.zip) printf '  entrega/%s\n' "${cmo_um##*/}" ;;
+            (*) e_anexo_conhecido "$(basename "$cmo_um")" || printf '  entrega/%s\n' "${cmo_um##*/}" ;;
+        esac
+    done)
+    if [ -n "$cmo_alheios" ]; then
+        morrer "o macOS oficial confere o tar do atualizador, o .sig, o DMG e a CLI, e entrega/ tem outro arquivo do Mac:" \
+            "$cmo_alheios" \
+            "Ele subiria com este release sem conferência oficial. Tire-o de entrega/. Nada foi ao GitHub."
+    fi
+    cmo_orfaos=$(printf '%s\n' "$cmo_todos" | sigs_orfaos_do_mac)
+    if [ -n "$cmo_orfaos" ]; then
+        morrer "o macOS oficial confere cada .sig do atualizador com o tar dele, e entrega/ tem .sig sem tar:" \
+            "$cmo_orfaos" \
+            "Tire-o de entrega/. Nada foi ao GitHub."
+    fi
+    if ! cmo_publica=$(chave_publica_do_atualizador "$RAIZ/$CONFIG_TAURI") || [ -z "$cmo_publica" ]; then
+        morrer "não consegui ler a chave pública dos clientes em $CONFIG_TAURI (plugins.updater.pubkey)." \
+            "Nada foi ao GitHub."
+    fi
+    if ! cmo_tars=$(find "$cmo_pasta" -maxdepth 1 -type f -name "SEELE_${VERSAO}_*.app.tar.gz"); then
+        morrer "não consegui listar entrega/ atrás do tar do atualizador do macOS." "Nada foi ao GitHub."
+    fi
+    cmo_quantos=$(printf '%s' "$cmo_tars" | grep -c . || true)
+    if [ "$cmo_quantos" -ne 1 ]; then
+        morrer "o macOS oficial pede exatamente um tar do atualizador em entrega/, e achei $cmo_quantos." \
+            "Nada foi ao GitHub."
+    fi
+    if [ ! -s "$cmo_tars.sig" ]; then
+        morrer "o tar do atualizador do macOS está sem o .sig: $(basename "$cmo_tars")" \
+            "Sem ele não há entrada de Mac no latest.json. Nada foi ao GitHub."
+    fi
+    if ! conferir_sig_do_atualizador_do_mac "$cmo_tars" "$cmo_tars.sig" "$cmo_publica"; then
+        morrer "o .sig do macOS não confere com a chave pública dos clientes (plugins.updater.pubkey)." \
+            "Todo Mac que atualizasse recusaria o pacote. Nada foi ao GitHub."
+    fi
+    if ! cmo_dmgs=$(find "$cmo_pasta" -maxdepth 1 -type f -name "SEELE_${VERSAO}_*.dmg"); then
+        morrer "não consegui listar entrega/ atrás do DMG do macOS." "Nada foi ao GitHub."
+    fi
+    if [ "$(printf '%s' "$cmo_dmgs" | grep -c . || true)" -ne 1 ]; then
+        morrer "o macOS oficial pede exatamente um DMG de $VERSAO em entrega/." "Nada foi ao GitHub."
+    fi
+    if [ "$cmo_pasta" = "$RAIZ/entrega" ]; then
+        passo "macOS oficial: conferindo o app do tar e o DMG (assinatura, tíquete, Gatekeeper)"
+    else
+        passo "macOS oficial: conferindo, na cópia aprovada que sobe, o app do tar e o DMG (assinatura, tíquete, Gatekeeper)"
+    fi
+    if ! conferir_entrega_final_do_mac "$cmo_tars" "$cmo_dmgs" "${IDENTIDADE_OFICIAL_SHA1:--}"; then
+        morrer "o tar ou o DMG do macOS em entrega/ não passou na conferência oficial." \
+            "Nada foi ao GitHub."
+    fi
+    cmo_cli="$cmo_pasta/seele-cli-$VERSAO-macos.tar.gz"
+    if [ ! -f "$cmo_cli" ]; then
+        morrer "o macOS oficial pede a CLI avulsa em entrega/, e não há $(basename "$cmo_cli")." \
+            "Nada foi ao GitHub."
+    fi
+    if ! cmo_lista=$(tar -tzf "$cmo_cli") || [ "$cmo_lista" != seeled ]; then
+        morrer "$(basename "$cmo_cli") não é o tar de um seeled só (o tar falhou, ou traz outra coisa)." \
+            "Nada foi ao GitHub."
+    fi
+    cmo_dir=$(mktemp -d "${TMPDIR:-/tmp}/seele-cli-do-mac.XXXXXX") ||
+        morrer "não consegui criar a pasta temporária da conferência da CLI do macOS."
+    if ! tar -xzf "$cmo_cli" -C "$cmo_dir" ||
+        ! conferir_codigo_oficial_do_mac "$cmo_dir/seeled" "${SEELE_MAC_TIME:-}" sim; then
+        rm -rf "$cmo_dir"
+        morrer "o seeled avulso de $(basename "$cmo_cli") não passou na conferência oficial" \
+            "(Developer ID do time, hardened runtime e carimbo). Nada foi ao GitHub."
+    fi
+    rm -rf "$cmo_dir"
+}
+
 # Com que identidade o `.app` do macOS vai sair, dito **antes** de compilar.
 #
 # Sem o certificado «SEELE Assinatura» no chaveiro (nem `APPLE_SIGNING_IDENTITY`),
@@ -2206,9 +2630,67 @@ print(config.get("plugins", {}).get("updater", {}).get("pubkey", "").strip())' \
 # vem aqui, em negrito, onde ainda dá para parar e rodar o script do
 # certificado. Uma `APPLE_SIGNING_IDENTITY` que não existe reprova: quem a pôs
 # pediu aquela. `empacotar/assinatura-do-mac.sh` diz o resto.
+#
+# Com um pacote do Mac reaproveitado (revisão 3 do Snake): no `oficial`, a
+# identidade e o time são conferidos como num build, e o pacote que já está em
+# `entrega/` passa **agora** pela conferência oficial inteira
+# (`conferir_mac_oficial_em_entrega`), antes de qualquer rede e de qualquer
+# limpeza — a variável sozinha não basta. Não há envio à Apple numa retomada,
+# então a credencial de notarização não é perguntada. No `local`, o aviso de
+# não oficial, e o pacote sobe como está.
 conferir_identidade_do_mac() {
-    pedido macos || return 0
+    [ "${MAC_A_PUBLICAR:-nao}" = sim ] || return 0
     . "$RAIZ/empacotar/assinatura-do-mac.sh"
+    if ! cim_modo=$(modo_da_assinatura_do_mac); then
+        morrer "SEELE_MAC_ASSINATURA=«${SEELE_MAC_ASSINATURA:-}» não é modo de assinatura." \
+            "Aceito para publicar: oficial, ou local (não oficial)."
+    fi
+    case "$cim_modo" in
+        ensaio)
+            morrer "SEELE_MAC_ASSINATURA=ensaio não publica: ele assina ad-hoc, pula a notarização" \
+                "e deixa os pacotes em entrega-ensaio/." \
+                "Para publicar: SEELE_MAC_ASSINATURA=oficial, ou SEELE_MAC_ASSINATURA=local (não oficial)."
+            ;;
+        oficial)
+            # Falha fechado, e antes de qualquer efeito: a identidade, o time,
+            # as ferramentas da conferência do par tar/.sig — tudo local —, e
+            # só então a credencial de notarização, que é a primeira (e só
+            # leitura) conversa com a Apple.
+            if [ "$SEM_ASSINATURA" = sim ]; then
+                morrer "o macOS oficial não sai com --sem-assinatura: o tar do atualizador tem de" \
+                    "ser assinado com a chave que os clientes já têm, depois do grampo."
+            fi
+            if ! exigir_assinatura_oficial_local_do_mac; then
+                morrer "o fluxo oficial do macOS parou antes de qualquer efeito (o que falta está logo acima)." \
+                    "Nada foi apagado, perguntado à rede, compilado, assinado ou enviado."
+            fi
+            if ! command -v minisign >/dev/null 2>&1; then
+                morrer "o fluxo oficial confere o .sig do atualizador com o minisign, e ele não está no PATH." \
+                    "  brew install minisign"
+            fi
+            if [ -n "${MAC_REAPROVEITADO:-}" ]; then
+                passo "macOS OFICIAL reaproveitado: o pacote de entrega/ passa pela conferência oficial antes de tudo"
+                conferir_mac_oficial_em_entrega
+                MAC_OFICIAL=sim
+                passo "macOS OFICIAL reaproveitado: Developer ID «${IDENTIDADE_OFICIAL_NOME}», time ${SEELE_MAC_TIME}; tar, DMG e CLI conferidos"
+                return 0
+            fi
+            if ! provar_credencial_de_notarizacao_do_mac; then
+                morrer "o fluxo oficial do macOS parou antes de qualquer efeito (o que falta está logo acima)." \
+                    "Nada foi apagado, compilado, assinado ou enviado."
+            fi
+            MAC_OFICIAL=sim
+            passo "macOS OFICIAL: Developer ID «${IDENTIDADE_OFICIAL_NOME}», time ${SEELE_MAC_TIME}, notarização pelo perfil «${SEELE_MAC_PERFIL_NOTARIZACAO}»"
+            return 0
+            ;;
+    esac
+    aviso "macOS NÃO OFICIAL (SEELE_MAC_ASSINATURA=local): sem Developer ID e sem notarização," \
+        "o Gatekeeper recusa o pacote baixado. A distribuição é SEELE_MAC_ASSINATURA=oficial."
+    if [ -n "${MAC_REAPROVEITADO:-}" ]; then
+        aviso "macOS reaproveitado de entrega/, sem compilar, e NÃO OFICIAL: sobe como está:" \
+            "$(printf '%s\n' "$MAC_REAPROVEITADO" | while IFS= read -r cim_um; do printf '  %s\n' "${cim_um#"$RAIZ/"}"; done)"
+        return 0
+    fi
     if ! cim_identidade=$(escolher_identidade_do_mac); then
         morrer "APPLE_SIGNING_IDENTITY=«${APPLE_SIGNING_IDENTITY}» não está em nenhum chaveiro desta máquina." \
             "Confira com: security find-identity -p codesigning" \
@@ -2828,17 +3310,28 @@ fi
 
 printf -- '--- conferindo antes de compilar ---\n'
 conferir_versao
+# Os nomes do que já está em entrega/ e a escolha do Mac antes de tudo o mais:
+# sem eles, nada a seguir vale a pena.
+conferir_nomes_em_entrega
+exigir_escolha_do_mac
+conferir_mac_ja_em_entrega
 conferir_ferramentas
 conferir_condicoes_das_notas
 conferir_marcadores
 conferir_arvore
 conferir_validacao
 conferir_config_tauri
+# **A identidade do Mac antes de qualquer efeito.** O ponto de encontro e o
+# preflight falam com a rede, e o limpar_entrega apaga arquivos: um Mac
+# oficial sem identidade, time ou credencial tem de parar antes deles, e não
+# só antes do build. A única conversa que vem antes é a pergunta (só leitura)
+# do oficial à Apple, que é a própria conferência da credencial, depois das
+# checagens locais dele. (A ordem do resto, a chave inclusive, é a de sempre.)
+conferir_identidade_do_mac
 conferir_ponto_de_encontro
 preflight_de_ativacao
 limpar_entrega
 conferir_chave
-conferir_identidade_do_mac
 conferir_docker
 conferir_windows
 conferir_github
@@ -3279,6 +3772,308 @@ if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
     done
 fi
 
+# **O par tar/.sig do macOS, conferido antes do manifesto** (item 5 da
+# auditoria da 2.0.7). O `latest.json` leva a assinatura do `.sig` e o
+# endereço do tar; se o tar foi refeito depois de assinado — por exemplo, de
+# um app grampeado depois —, a assinatura velha não confere e todo Mac que
+# atualizar recusa o pacote. Por isso a conferência é com a chave pública que
+# **os clientes já têm** (`plugins.updater.pubkey`), e só depois vêm o
+# `latest.json` e o `SHA256SUMS`.
+#
+# No `oficial` o par é obrigatório, e o app de dentro do tar e o DMG têm de
+# estar assinados com Developer ID, grampeados e aceitos pelo Gatekeeper. No
+# `local`, um tar com `.sig` é conferido quando há minisign; um tar sem `.sig`
+# continua de fora do manifesto, como sempre.
+#
+# **O que vai subir decide, e não o build pedido** (revisão 3 do Snake): sem
+# pacote do Mac em `entrega/`, nada é exigido, em modo nenhum; com pacote do
+# Mac, a escolha explícita tem de estar feita (ela já foi exigida nas
+# conferências; isto é a mesma regra aqui, onde o pacote vai subir), e o
+# `oficial` passa pela conferência oficial inteira, compilado agora ou
+# reaproveitado.
+#
+# **Na cópia aprovada** (quarta validação do Snake do candidato mínimo): tudo o
+# que esta conferência lê — o tar, o `.sig`, o DMG, a CLI — vem de
+# `$APROVADOS`, a mesma cópia que o manifesto lê e que sobe, nos dois modos.
+conferir_par_do_atualizador_do_mac() {
+    . "$RAIZ/empacotar/assinatura-do-mac.sh"
+    if ! cpa_mac=$(pacotes_do_mac_em_entrega "$APROVADOS"); then
+        morrer "não consegui listar entrega/ atrás de pacotes do Mac." "Nada foi ao GitHub."
+    fi
+    [ -n "$cpa_mac" ] || return 0
+    case "${SEELE_MAC_ASSINATURA-}" in
+        local | oficial) cpa_modo="$SEELE_MAC_ASSINATURA" ;;
+        *)
+            morrer "entrega/ tem pacotes do Mac de $VERSAO e SEELE_MAC_ASSINATURA não é oficial nem local." \
+                "Eles não sobem sem a escolha explícita. Nada foi ao GitHub."
+            ;;
+    esac
+    # O laço de envio só sobe arquivo do Mac com esta marca (revisão 4 do
+    # Snake); quem morre abaixo não chega lá.
+    MAC_CONFERIDO=sim
+    if [ "$cpa_modo" = oficial ]; then
+        conferir_mac_oficial_em_entrega "$APROVADOS"
+        return 0
+    fi
+    cpa_publica=$(chave_publica_do_atualizador "$RAIZ/$CONFIG_TAURI")
+    if ! cpa_tars=$(find "$APROVADOS" -maxdepth 1 -type f -name "SEELE_${VERSAO}_*.app.tar.gz"); then
+        morrer "não consegui listar entrega/ atrás do tar do atualizador do macOS." "Nada foi ao GitHub."
+    fi
+    cpa_quantos=$(printf '%s' "$cpa_tars" | grep -c . || true)
+    [ "$cpa_quantos" -gt 0 ] || return 0
+    printf '%s\n' "$cpa_tars" | while IFS= read -r cpa_um; do
+        [ -n "$cpa_um" ] || continue
+        [ -s "$cpa_um.sig" ] || continue
+        if ! command -v minisign >/dev/null 2>&1; then
+            aviso "sem minisign, o .sig de $(basename "$cpa_um") não foi conferido com a chave pública dos clientes."
+            continue
+        fi
+        if ! conferir_sig_do_atualizador_do_mac "$cpa_um" "$cpa_um.sig" "$cpa_publica"; then
+            exit 1
+        fi
+    done || morrer "o .sig do macOS não confere com a chave pública dos clientes (plugins.updater.pubkey)." \
+        "Todo Mac que atualizasse recusaria o pacote. Nada foi ao GitHub."
+}
+
+# **Os nomes do que vai subir, antes de qualquer conferência do Mac** (validação
+# do Snake do candidato mínimo): todo arquivo de entrega/ tem de ser um anexo
+# conhecido (`anexos_conhecidos`), também o que chegou depois da barreira do
+# começo, como a transferência do Windows ou um build.
+# **O inventário aprovado** (segunda validação do Snake do candidato mínimo).
+# Daqui em diante as conferências, as somas e o envio usam esta lista, e não o
+# que estiver na pasta: antes eles reliam entrega/, e um arquivo criado depois
+# da última conferência (por outro processo, ou por quem escreve ali no
+# intervalo) entrava no SHA256SUMS e subia. A lista é fixada aqui, antes da
+# barreira dos nomes e da conferência do Mac, e depois delas a pasta tem de
+# continuar igual a ela: o que aparecer durante a conferência do Mac não
+# entra sem ter passado por ela. O `latest.json` e o `SHA256SUMS`, que o envio
+# gera de propósito, entram em cada casa (`envio_do_release`).
+inventario_de_entrega() {
+    for ia_um in "$RAIZ"/entrega/*; do
+        [ -f "$ia_um" ] && [ ! -L "$ia_um" ] || continue
+        case "$(basename "$ia_um")" in
+            latest.json | SHA256SUMS) continue ;;
+        esac
+        basename "$ia_um"
+    done
+}
+INVENTARIO_APROVADO=$(inventario_de_entrega)
+
+# **Os bytes aprovados** (terceira validação do Snake do candidato mínimo). O
+# inventário guardava só nomes: um pacote trocado depois da conferência, com o
+# mesmo nome, entrava nas somas e subia. Agora, no momento em que o inventário
+# é fixado, cada arquivo é copiado para uma pasta privada do publicador
+# (`$TEMPORARIO/aprovados`, fora de entrega/, apagada pela faxina no sucesso e
+# na falha), e a soma de cada cópia é fixada em `$TEMPORARIO/somas-aprovadas`.
+# A conferência do Mac (quarta validação do Snake) lê esta cópia, e não
+# entrega/; o manifesto também; o `SHA256SUMS` sai das somas fixadas, e o envio
+# sobe a cópia, com os bytes conferidos contra a soma fixada no mesmo instante
+# em que são entregues ao `curl` (`ENVIO_CONFERIDO`). Depois da conferência, os
+# bytes de entrega/ continuam tendo de ser os aprovados: não é mais a prova do
+# que foi conferido, é o que mantém entrega/ igual ao que sobe.
+APROVADOS="$TEMPORARIO/aprovados"
+SOMAS_APROVADAS="$TEMPORARIO/somas-aprovadas"
+SOMAS_DO_ENVIO="$TEMPORARIO/somas-do-envio"
+aprovar_conteudo() {
+    rm -rf "$APROVADOS"
+    if ! mkdir -m 700 "$APROVADOS"; then
+        morrer "não consegui criar a pasta privada dos pacotes aprovados." "Nada foi ao GitHub."
+    fi
+    for apc_nome in $INVENTARIO_APROVADO; do
+        if ! cp "$RAIZ/entrega/$apc_nome" "$APROVADOS/$apc_nome" || ! chmod 444 "$APROVADOS/$apc_nome"; then
+            morrer "não consegui copiar entrega/$apc_nome para a pasta privada dos aprovados." "Nada foi ao GitHub."
+        fi
+    done
+    : > "$SOMAS_APROVADAS"
+    [ -n "$INVENTARIO_APROVADO" ] || return 0
+    # shellcheck disable=SC2086 # um nome por palavra, de propósito
+    if ! (cd "$APROVADOS" && $(somador) $INVENTARIO_APROVADO) > "$SOMAS_APROVADAS"; then
+        morrer "não consegui somar os pacotes aprovados." "Nada foi ao GitHub."
+    fi
+}
+aprovar_conteudo
+
+# Os aprovados cujos bytes na pasta `$1` não são os fixados, ou que não se
+# deixam ler, um por linha, com o rótulo `$2` na frente.
+bytes_divergentes_em() {
+    # shellcheck disable=SC2086 # um nome por palavra, de propósito
+    bde_agora=$(cd "$1" 2>/dev/null && $(somador) $INVENTARIO_APROVADO 2>/dev/null)
+    printf '%s\n' "$bde_agora" | awk -v fixas="$SOMAS_APROVADAS" -v rotulo="$2" '
+        BEGIN { while ((getline linha < fixas) > 0) { split(linha, c, " "); fixa[c[2]] = c[1] } }
+        NF >= 2 { agora[$2] = $1 }
+        END { for (nome in fixa) if (agora[nome] != fixa[nome]) print "  " rotulo nome }' | LC_ALL=C sort
+}
+bytes_divergentes_em_entrega() { bytes_divergentes_em "$RAIZ/entrega" entrega/; }
+
+# A soma esperada de um arquivo do envio (`$SOMAS_DO_ENVIO`, montado em cada
+# casa), e se a cópia privada dele é arquivo regular, legível, com essa soma.
+conferir_soma_do_envio() {
+    csde_caminho="$APROVADOS/$1"
+    [ -f "$csde_caminho" ] && [ ! -L "$csde_caminho" ] && [ -r "$csde_caminho" ] || return 1
+    csde_esperada=$(awk -v nome="$1" '$2 == nome { print $1 }' "$SOMAS_DO_ENVIO")
+    [ -n "$csde_esperada" ] || return 1
+    csde_agora=$($(somador) "$csde_caminho" 2>/dev/null) || return 1
+    [ "${csde_agora%% *}" = "$csde_esperada" ]
+}
+adm_irregulares=$(entradas_irregulares_em_entrega)
+if [ -n "$adm_irregulares" ]; then
+    morrer "entrega/ só aceita arquivo regular, e tem:" \
+        "$adm_irregulares" \
+        "Ele chegou depois da conferência do começo (um build, ou a transferência do Windows)." \
+        "Publique a partir de uma entrega/ plana, exclusiva desta rodada e sem links. Nada foi ao GitHub."
+fi
+adm_alheios=$(printf '%s\n' "$INVENTARIO_APROVADO" | while IFS= read -r adm_nome; do
+    [ -z "$adm_nome" ] || printf '%s\n' "$RAIZ/entrega/$adm_nome"
+done | anexos_desconhecidos)
+if [ -n "$adm_alheios" ]; then
+    morrer "entrega/ tem arquivo que não é anexo conhecido deste release:" \
+        "$adm_alheios" \
+        "Ele chegou depois da conferência do começo (um build, ou a transferência do Windows)." \
+        "Tire-o de entrega/ ou dê a ele o nome certo, e rode de novo só a publicação. Nada foi ao GitHub."
+fi
+conferir_par_do_atualizador_do_mac
+
+# **O conjunto do laço de envio, pela mesma lista do Mac** (revisão 4 do
+# Snake). O laço logo abaixo sobe tudo o que está em entrega/; aqui, antes do
+# primeiro pedido ao GitHub (e antes de apagar o rascunho anterior), todo
+# arquivo que `e_artefato_do_mac` reconhece tem de ter passado pela escolha e
+# pela conferência de `conferir_par_do_atualizador_do_mac`. (Os nomes
+# desconhecidos já pararam logo antes dela.)
+for adm_mac in $INVENTARIO_APROVADO; do
+    if e_artefato_do_mac "$adm_mac" && [ "${MAC_CONFERIDO:-nao}" != sim ]; then
+        morrer "«${adm_mac}» é do Mac e não passou pela escolha nem pela conferência do Mac." \
+            "Nada foi ao GitHub."
+    fi
+done
+
+# A cópia que a conferência do Mac leu continua com os bytes fixados (quarta
+# validação do Snake): é ela que o manifesto lê e que sobe.
+adm_copia=$(bytes_divergentes_em "$APROVADOS" "")
+if [ -n "$adm_copia" ]; then
+    morrer "a cópia aprovada do publicador (fora de entrega/) mudou durante as conferências:" \
+        "$adm_copia" \
+        "Ela é o que foi conferido e o que subiria. Nada foi ao GitHub."
+fi
+
+# A pasta continua sendo o inventário aprovado depois da conferência do Mac,
+# nos nomes e nos bytes.
+adm_bytes=$(bytes_divergentes_em_entrega)
+if [ "$(inventario_de_entrega)" != "$INVENTARIO_APROVADO" ] || [ -n "$(entradas_irregulares_em_entrega)" ] ||
+    [ -n "$adm_bytes" ]; then
+    morrer "entrega/ mudou durante as conferências do que sobe (algo foi criado, trocado de tipo, apagado ou reescrito ali)." \
+        "${adm_bytes:+Bytes diferentes dos aprovados, ou ilegíveis:}" \
+        "$adm_bytes" \
+        "O que aparecesse agora subiria sem ter passado por elas." \
+        "Publique a partir de uma entrega/ exclusiva desta rodada, sem outra escrita. Nada foi ao GitHub."
+fi
+
+
+# **Se a rodada gera manifesto, decidido uma vez, pelo inventário** (quarta
+# validação do Snake do candidato mínimo). O `manifesto.py` escreve o
+# `latest.json` quando há ao menos um `.sig` com o seu pacote ao lado; todo
+# `.sig` de `anexos_conhecidos` é de um pacote que ele sabe anunciar. Antes, a
+# presença do `latest.json` na hora decidia o laço e a lista esperada: um
+# `latest.json` que sumisse encolhia a própria lista de comparação.
+manifesto_previsto() {
+    for mpv_nome in $INVENTARIO_APROVADO; do
+        case "$mpv_nome" in
+            *.sig) printf '%s\n' "$INVENTARIO_APROVADO" | grep -Fxq -- "${mpv_nome%.sig}" && return 0 ;;
+        esac
+    done
+    return 1
+}
+if manifesto_previsto; then MANIFESTO_PREVISTO=sim; else MANIFESTO_PREVISTO=nao; fi
+
+# O conjunto do envio de cada casa: o inventário aprovado, o `latest.json`
+# quando a rodada o prevê, e o `SHA256SUMS` quando o argumento é `com-somas`.
+# Um nome por linha, fixo para a rodada inteira: nada aqui olha a pasta.
+envio_do_release() {
+    printf '%s\n' "$INVENTARIO_APROVADO"
+    [ "$MANIFESTO_PREVISTO" != sim ] || printf '%s\n' latest.json
+    [ "${1:-}" != com-somas ] || printf '%s\n' SHA256SUMS
+}
+ENVIO_ESPERADO=$(envio_do_release com-somas)
+
+# **O envio de um arquivo, com os bytes conferidos no mesmo instante** (quarta
+# validação do Snake). Antes, a soma era calculada numa abertura da cópia e o
+# `curl` a reabria depois. Agora este ajudante abre o arquivo uma vez (sem
+# seguir link, e só arquivo regular), lê os bytes para a memória, confere a
+# soma deles com a fixada e, só se bater, chama o `curl` com os mesmos
+# argumentos e entrega a ele **esses bytes** por um tubo
+# (`--data-binary @/dev/fd/N`). O `curl` não abre o arquivo. Se não bater, o
+# `curl` não roda, e a última linha é `nao-conferido` no lugar do código HTTP.
+#   python3 -c "$ENVIO_CONFERIDO" <arquivo> <soma esperada> curl <argumentos…>
+# A entrada (a configuração com o token) passa direto ao `curl`.
+ENVIO_CONFERIDO='import hashlib, os, stat, subprocess, sys
+caminho, esperada, comando = sys.argv[1], sys.argv[2], sys.argv[3:]
+try:
+    descritor = os.open(caminho, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(descritor, "rb") as arquivo:
+        if not stat.S_ISREG(os.fstat(arquivo.fileno()).st_mode):
+            raise OSError("não é arquivo regular")
+        corpo = arquivo.read()
+except OSError as erro:
+    sys.stdout.buffer.write(("não consegui ler %s: %s\nnao-conferido\n" % (os.path.basename(caminho), erro)).encode("utf-8"))
+    sys.exit(1)
+if not esperada or hashlib.sha256(corpo).hexdigest() != esperada:
+    sys.stdout.buffer.write(("os bytes lidos de %s não têm a soma aprovada\nnao-conferido\n" % os.path.basename(caminho)).encode("utf-8"))
+    sys.exit(1)
+leitura, escrita = os.pipe()
+filho = subprocess.Popen([comando[0], "--data-binary", "@/dev/fd/%d" % leitura] + comando[1:], pass_fds=(leitura,))
+os.close(leitura)
+try:
+    with os.fdopen(escrita, "wb") as tubo:
+        tubo.write(corpo)
+except BrokenPipeError:
+    pass
+sys.exit(filho.wait())'
+
+
+# **Na hora do envio, a pasta é o conjunto do envio, nem mais nem menos.** Um
+# arquivo a mais (criado depois da última conferência, inclusive pelo
+# manifesto, que lê a pasta inteira) ou um aprovado que sumiu interrompe antes
+# de esta casa falar com o GitHub.
+conferir_entrega_igual_ao_envio() {
+    ceie_envio="$ENVIO_ESPERADO"
+    ceie_irregulares=$(entradas_irregulares_em_entrega)
+    ceie_sobras=$(for ceie_um in "$RAIZ"/entrega/*; do
+        [ -f "$ceie_um" ] || continue
+        printf '%s\n' "$ceie_envio" | grep -Fxq -- "$(basename "$ceie_um")" || printf '  %s\n' "${ceie_um#"$RAIZ/"}"
+    done)
+    ceie_faltas=$(printf '%s\n' "$ceie_envio" | while IFS= read -r ceie_nome; do
+        [ -n "$ceie_nome" ] || continue
+        [ -f "$RAIZ/entrega/$ceie_nome" ] && [ ! -L "$RAIZ/entrega/$ceie_nome" ] ||
+            printf '  entrega/%s\n' "$ceie_nome"
+    done)
+    # Os bytes de entrega/ ainda são os aprovados, e a cópia privada tem só o
+    # conjunto do envio (o manifesto escreve nela).
+    ceie_bytes=$(bytes_divergentes_em_entrega)
+    ceie_copia=$(
+        for ceie_um in "$APROVADOS"/* "$APROVADOS"/.[!.]* "$APROVADOS"/..?*; do
+            [ -e "$ceie_um" ] || [ -L "$ceie_um" ] || continue
+            printf '%s\n' "$ceie_envio" | grep -Fxq -- "$(basename "$ceie_um")" || printf '  apareceu: %s\n' "$(basename "$ceie_um")"
+        done
+        printf '%s\n' "$ceie_envio" | while IFS= read -r ceie_nome; do
+            [ -n "$ceie_nome" ] || continue
+            [ -f "$APROVADOS/$ceie_nome" ] && [ ! -L "$APROVADOS/$ceie_nome" ] || printf '  sumiu: %s\n' "$ceie_nome"
+        done
+    )
+    [ -n "$ceie_irregulares$ceie_sobras$ceie_faltas$ceie_bytes$ceie_copia" ] || return 0
+    morrer "entrega/ mudou depois da última conferência, e o envio usa só o inventário aprovado." \
+        "${ceie_sobras:+Apareceu (não passou pelas conferências):}" \
+        "$ceie_sobras" \
+        "${ceie_irregulares:+Não é arquivo regular:}" \
+        "$ceie_irregulares" \
+        "${ceie_faltas:+Sumiu (estava aprovado):}" \
+        "$ceie_faltas" \
+        "${ceie_bytes:+Bytes diferentes dos aprovados, ou ilegíveis:}" \
+        "$ceie_bytes" \
+        "${ceie_copia:+Na cópia aprovada do publicador (fora de entrega/):}" \
+        "$ceie_copia" \
+        "Publique a partir de uma entrega/ exclusiva desta rodada, sem outra escrita. Nada foi a $1." \
+        "$(rascunhos_ate_agora "$RASCUNHOS")"
+}
+
 RASCUNHOS=""
 for pub_repo in $REPOS; do
     printf '\n'
@@ -3313,16 +4108,59 @@ for pub_repo in $REPOS; do
     done
 
     # shellcheck disable=SC2086 # as opções do anterior são palavras separadas de propósito
-    if ! python3 "$RAIZ/empacotar/manifesto.py" "$RAIZ/entrega" "v$VERSAO" --repo "$pub_repo" $ma_anteriores; then
+    # O manifesto lê a cópia aprovada (os `.sig` e os bytes dos pacotes do
+    # launcher), e não entrega/, e escreve o `latest.json` nela. O da casa
+    # anterior e o `SHA256SUMS` dela saem antes (estão fixados em 444).
+    rm -f "$APROVADOS/latest.json" "$APROVADOS/SHA256SUMS"
+    if ! python3 "$RAIZ/empacotar/manifesto.py" "$APROVADOS" "v$VERSAO" --repo "$pub_repo" $ma_anteriores; then
         morrer "o manifesto de $pub_repo não saiu." \
             "Sem ele o botão de atualizar do app não acha este release."
     fi
+    # O previsto, e só ele: a decisão é do inventário (`MANIFESTO_PREVISTO`),
+    # e não da presença do arquivo agora.
+    if [ "$MANIFESTO_PREVISTO" = sim ]; then
+        if [ ! -f "$APROVADOS/latest.json" ] || [ -L "$APROVADOS/latest.json" ] || [ ! -s "$APROVADOS/latest.json" ]; then
+            morrer "a rodada prevê o latest.json (há .sig com o seu pacote no inventário aprovado)," \
+                "e ele não está na cópia do publicador depois do manifesto de $pub_repo." \
+                "Sem ele o botão de atualizar do app não acha este release. Nada foi a $pub_repo." \
+                "$(rascunhos_ate_agora "$RASCUNHOS")"
+        fi
+        chmod 444 "$APROVADOS/latest.json" || morrer "não consegui fixar o latest.json."
+    elif [ -e "$APROVADOS/latest.json" ] || [ -L "$APROVADOS/latest.json" ]; then
+        morrer "apareceu um latest.json na cópia do publicador, e a rodada não o prevê" \
+            "(nenhum .sig com o seu pacote no inventário aprovado). Nada foi a $pub_repo." \
+            "$(rascunhos_ate_agora "$RASCUNHOS")"
+    fi
 
     passo "somando os arquivos"
-    rm -f "$RAIZ/entrega/SHA256SUMS"
-    if ! (cd "$RAIZ/entrega" && $(somador) * > SHA256SUMS); then
-        morrer "não consegui somar os arquivos de entrega/."
+    # O `SHA256SUMS` sai das somas fixadas na aprovação, mais a do
+    # `latest.json` que o manifesto acabou de escrever na cópia, e não de uma
+    # releitura de entrega/. Ele e o `latest.json` são copiados para entrega/,
+    # como sempre estiveram ali.
+    # A soma do `latest.json` e a do `SHA256SUMS` ficam fixadas aqui, como as
+    # dos pacotes, e o envio confere cada um contra ela.
+    cp "$SOMAS_APROVADAS" "$SOMAS_DO_ENVIO"
+    if [ "$MANIFESTO_PREVISTO" = sim ]; then
+        if ! (cd "$APROVADOS" && $(somador) latest.json) >> "$SOMAS_DO_ENVIO"; then
+            morrer "não consegui somar o latest.json."
+        fi
     fi
+    rm -f "$APROVADOS/SHA256SUMS"
+    for ss_nome in $(envio_do_release); do
+        awk -v nome="$ss_nome" '$2 == nome { print; exit }' "$SOMAS_DO_ENVIO"
+    done > "$APROVADOS/SHA256SUMS"
+    if [ "$(grep -c . "$APROVADOS/SHA256SUMS")" != "$(envio_do_release | grep -c .)" ] ||
+        ! chmod 444 "$APROVADOS/SHA256SUMS" ||
+        ! (cd "$APROVADOS" && $(somador) SHA256SUMS) >> "$SOMAS_DO_ENVIO"; then
+        morrer "não consegui montar o SHA256SUMS das somas aprovadas."
+    fi
+    rm -f "$RAIZ/entrega/SHA256SUMS" "$RAIZ/entrega/latest.json"
+    for ss_nome in SHA256SUMS latest.json; do
+        printf '%s\n' "$ENVIO_ESPERADO" | grep -Fxq -- "$ss_nome" || continue
+        cp "$APROVADOS/$ss_nome" "$RAIZ/entrega/$ss_nome" ||
+            morrer "não consegui copiar o $ss_nome para entrega/."
+    done
+    conferir_entrega_igual_ao_envio "$pub_repo"
 
     # O rascunho anterior desta tag sai antes, para não acumular duplicata. Só o
     # rascunho: o publicado já foi barrado lá atrás, nas conferências.
@@ -3387,8 +4225,25 @@ print(json.load(open(sys.argv[1], encoding="utf-8"))["id"])' "$CORPO_API")
     NOVA_URL=$(python3 -c 'import json, sys
 print(json.load(open(sys.argv[1], encoding="utf-8")).get("html_url", ""))' "$CORPO_API")
 
-    for arquivo in "$RAIZ"/entrega/*; do
-        [ -f "$arquivo" ] || continue
+    # A fonte dos nomes é o conjunto do envio, conferido logo depois das
+    # somas, e não a pasta.
+    #
+    # O arquivo enviado é a cópia aprovada, conferida contra a soma fixada logo
+    # antes do envio; ausente, ilegível ou com outra soma, interrompe (terceira
+    # validação do Snake: antes o laço pulava o que deixara de ser arquivo e a
+    # publicação saía com 0).
+    ENVIADOS=""
+    for nome_do_envio in $ENVIO_ESPERADO; do
+        arquivo="$APROVADOS/$nome_do_envio"
+        if ! conferir_soma_do_envio "$nome_do_envio"; then
+            morrer "o aprovado «${nome_do_envio}» não está na cópia do publicador com os bytes aprovados" \
+                "(ausente, ilegível, link ou com outra soma), e não subiu a $pub_repo." \
+                "O rascunho ficou pela metade em:" \
+                "  $NOVA_URL" \
+                "$(rascunhos_ate_agora "$RASCUNHOS")" \
+                "" \
+                "Apague o que ficou pela metade e rode de novo, de uma entrega/ exclusiva desta rodada."
+        fi
         nome=$(basename "$arquivo")
         # Nome que precise de escape na URL é nome que eu não sei subir sem
         # corrompê-lo, e os empacotadores nunca produziram um.
@@ -3399,15 +4254,27 @@ print(json.load(open(sys.argv[1], encoding="utf-8")).get("html_url", ""))' "$COR
                 ;;
         esac
 
+        envio_soma=$(awk -v nome="$nome_do_envio" '$2 == nome { print $1 }' "$SOMAS_DO_ENVIO")
         passo "subindo $nome"
-        envio_bruto=$(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" | curl --config - \
+        # Os bytes vão ao `curl` pelo `ENVIO_CONFERIDO`, conferidos contra a
+        # soma fixada na mesma leitura que os entrega (o `--data-binary`).
+        envio_bruto=$(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" |
+            python3 -c "$ENVIO_CONFERIDO" "$arquivo" "$envio_soma" curl --config - \
             -sS -X POST \
             -H 'Accept: application/vnd.github+json' \
             -H 'Content-Type: application/octet-stream' \
-            --data-binary "@$arquivo" \
             -w '\n%{http_code}' \
             "$ENVIO/repos/$pub_repo/releases/$NOVO_ID/assets?name=$nome" 2>&1)
         envio_codigo=$(printf '%s\n' "$envio_bruto" | tail -n 1)
+        if [ "$envio_codigo" = nao-conferido ]; then
+            morrer "o aprovado «${nome_do_envio}» não tinha, na leitura para o envio, os bytes aprovados," \
+                "e não subiu a $pub_repo: $(printf '%s\n' "$envio_bruto" | sed '$d' | head -c 300)" \
+                "O rascunho ficou pela metade em:" \
+                "  $NOVA_URL" \
+                "$(rascunhos_ate_agora "$RASCUNHOS")" \
+                "" \
+                "Apague o que ficou pela metade e rode de novo, de uma entrega/ exclusiva desta rodada."
+        fi
         if [ "$envio_codigo" != "201" ]; then
             morrer "o envio de «${nome}» para $pub_repo falhou (HTTP $envio_codigo)." \
                 "$(printf '%s\n' "$envio_bruto" | sed '$d' | head -c 500)" \
@@ -3419,7 +4286,21 @@ print(json.load(open(sys.argv[1], encoding="utf-8")).get("html_url", ""))' "$COR
                 "Apague o que ficou pela metade e rode de novo — os arquivos" \
                 "continuam em entrega/."
         fi
+        ENVIADOS="$ENVIADOS$nome_do_envio
+"
     done
+    # O sucesso desta casa exige o conjunto inteiro: o aprovado, o latest.json
+    # e o SHA256SUMS.
+    if [ "$ENVIADOS" != "$ENVIO_ESPERADO
+" ]; then
+        morrer "o que subiu a $pub_repo não é o conjunto aprovado." \
+            "Faltou: $(printf '%s\n' "$ENVIO_ESPERADO" | while IFS= read -r ec_nome; do
+                printf '%s\n' "$ENVIADOS" | grep -Fxq -- "$ec_nome" || printf '%s ' "$ec_nome"
+            done)" \
+            "O rascunho ficou pela metade em:" \
+            "  $NOVA_URL" \
+            "$(rascunhos_ate_agora "$RASCUNHOS")"
+    fi
 
     RASCUNHOS="$RASCUNHOS$pub_repo	$NOVA_URL
 "

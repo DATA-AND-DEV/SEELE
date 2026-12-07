@@ -105,7 +105,10 @@ const engines = require('./playwright.cjs');
         const campoMovel=await mobile.locator('#cel-entrada-apelido').boundingBox();
         assert.ok(campoMovel.y>=0 && campoMovel.y+campoMovel.height<=844);
         assert.equal(await mobile.locator('.cel-entrada-pe .botao:not(.botao-secundario)').count(),1);
-        assert.ok(await mobile.getByText('Continuar nesta aba',{exact:true}).isVisible());
+        // O aviso da aba, pela frase do produto (a design-celular, f90a9084,
+        // trocou «Continuar nesta aba» por «Você está numa aba do navegador»).
+        const avisoDaAba=await mobile.evaluate(()=>FRASES_DO_CELULAR.entrada.estados['numa-aba'].titulo);
+        assert.ok(await mobile.getByText(avisoDaAba,{exact:true}).isVisible());
         assert.equal(await mobile.evaluate(()=>entradasNaAba),0);
         if(process.env.SEELE_PREVIEW_DIR) await mobile.screenshot({path:`${process.env.SEELE_PREVIEW_DIR}/${engine}-mobile.png`});
         await mobile.getByRole('button',{name:'Entrar',exact:true}).click();

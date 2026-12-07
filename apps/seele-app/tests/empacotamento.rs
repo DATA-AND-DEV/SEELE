@@ -849,3 +849,53 @@ fn nenhum_comentario_do_modelo_parece_handlebars() {
          apontando para uma frase."
     );
 }
+
+/// **Os direitos do app são exatamente os que o hardened runtime pede**, e
+/// nenhum dos que abrem a memória do processo.
+///
+/// Com a assinatura oficial (2.0.7) o hardened runtime liga, e cada direito
+/// aqui passa a valer. Três são necessários: microfone e câmera, que o runtime
+/// bloqueia sem aviso, e `disable-library-validation`, porque o módulo de
+/// vídeo é o binário do Cisco, assinado por outro time, carregado com `dlopen`
+/// neste processo — sem ele o vídeo morre com «different Team IDs» (medido).
+///
+/// `get-task-allow` a notarização recusa; JIT e memória executável o SEELE não
+/// usa (o WebAssembly da interface roda no processo do WebKit, e o QuickJS dos
+/// MODs é interpretador). Um direito a mais aqui é uma porta a mais aberta em
+/// todo Mac que instalar.
+#[test]
+fn os_direitos_do_app_sao_so_os_que_o_hardened_runtime_pede() {
+    let direitos = ler("Entitlements.plist");
+    // Fora dos comentários: eles citam os direitos que ficam de fora.
+    let mut sem_comentario = String::new();
+    let mut resto = direitos.as_str();
+    while let Some(inicio) = resto.find("<!--") {
+        sem_comentario.push_str(&resto[..inicio]);
+        resto = resto[inicio..]
+            .split_once("-->")
+            .map_or("", |(_, depois)| depois);
+    }
+    sem_comentario.push_str(resto);
+    let mut chaves: Vec<&str> = sem_comentario
+        .split("<key>")
+        .skip(1)
+        .filter_map(|pedaco| pedaco.split_once("</key>").map(|(chave, _)| chave.trim()))
+        .collect();
+    chaves.sort_unstable();
+    assert_eq!(
+        chaves,
+        [
+            "com.apple.security.cs.disable-library-validation",
+            "com.apple.security.device.audio-input",
+            "com.apple.security.device.camera",
+        ],
+        "os direitos do app mudaram; cada um vale em todo Mac com o hardened runtime"
+    );
+    for chave in &chaves {
+        assert_eq!(
+            valor_no_plist(&direitos, chave).as_deref(),
+            Some("true"),
+            "{chave} tem de ser <true/>"
+        );
+    }
+}

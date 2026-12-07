@@ -132,7 +132,7 @@
   const codigoEstado = document.getElementById("boot-codigo-estado");
   if (codigo && codigoEstado && PONTE_NO_LUGAR_DO_TAURI) {
     const tentar = document.createElement("button"); tentar.type = "button"; tentar.className = "botao-fantasma";
-    tentar.textContent = "Tentar de novo"; tentar.hidden = true;
+    tentar.textContent = SALA_PESSOAL.codigo.tentarReceberDeNovo; tentar.hidden = true;
     const atualizar = () => { tentar.hidden = estadoDoCodigoPessoal()?.estado !== "Falhou"; };
     tentar.addEventListener("click", async () => {
       tentar.disabled = true;

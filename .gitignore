@@ -48,6 +48,9 @@ apps/seele-app/binaries/
 # Saída dos scripts de `empacotar/`: os instaladores prontos e o alvo separado
 # que o contêiner do Linux usa para não se misturar com o build desta máquina.
 /entrega/
+# O ensaio da assinatura oficial do macOS (`SEELE_MAC_ASSINATURA=ensaio`): nunca
+# é distribuição, e nenhum publicador lê esta pasta.
+/entrega-ensaio/
 /target-linux/
 
 # Capturas de tela que o parceiro humano deixa na raiz para consulta. São dele,
