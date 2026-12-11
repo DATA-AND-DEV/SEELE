@@ -54,7 +54,11 @@ const engines = require('./playwright.cjs');
       if(view==='call')assert.equal(await page.locator('#vista-chamada').isVisible(),true,'Escape fecha só a gaveta');
      }
      if(width<=1240) {
-      const toggle=page.locator('.sessao-navegacao .linha-pessoas');
+      // Na moldura do Ramal (2.0.7), de 901 a 1240 px a porta de Pessoas é a do
+      // trilho (`.ramal-trilha-pessoas`): a barra de navegação só volta até 900 px.
+      // Decisão do dono do teste (Leif, 11/12, saída «b»): muda só o seletor; as
+      // afirmações são as mesmas.
+      const toggle=page.locator(width>900&&await page.locator('#tela-sessao[data-moldura="ramal"]').count()?'.trilha .ramal-trilha-pessoas':'.sessao-navegacao .linha-pessoas');
       await toggle.click();
       const panel=await inspect('.painel-pessoas');
       assert.ok(panel.visible&&panel.width>=180&&panel.left>=0&&panel.right<=width,`${view} ${width}: pessoas ${JSON.stringify(panel)}`);
