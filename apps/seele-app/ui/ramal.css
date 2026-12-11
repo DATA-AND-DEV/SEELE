@@ -990,7 +990,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 }
 
 /* ==== 8. Os canais ==== */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-canais {
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel.painel-canais {
   flex-direction: column;
   min-height: 0;
   padding: 0 13px 0 18px;
@@ -1001,7 +1001,10 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 0;
+  /* A rolagem ocupa a coluna inteira, e o recuo fica dentro dela: o cabeçalho
+     «Canais de texto» encosta nas bordas sem ser cortado. */
+  margin: 0 -13px 0 -18px;
+  padding: 0 13px 0 18px;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .canais-cabeca {
   display: flex;
@@ -1115,6 +1118,25 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
    ele só ganha o filete do Ramal em cima. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .operador {
   border-top: 1px solid var(--seele-ramal-filete);
+}
+/* A coluna do Ramal tem 176 px, e numa linha só o nome ficava com 25. O operador
+   vira duas fileiras: o perfil na largura toda, e embaixo o microfone, o som e
+   a engrenagem, os mesmos botões, na mesma ordem do documento. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-canais .operador {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 6px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-canais .operador > :not(.operador-topo, .operador-fileira, .capa-camada),
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-canais .operador #operador-quem,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-canais .operador .operador-fileira > * {
+  grid-column: 1 / -1;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-canais .operador .operador-topo > :is(#botao-mudo, #botao-surdo, #botao-server-sessao) {
+  grid-row: 2;
+  justify-self: stretch;
+  width: auto;
 }
 /* Na coluna de 176 px, o estado («Microfone desligado») encolhe com reticências
    em vez de passar por baixo da engrenagem. */
