@@ -1502,6 +1502,20 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   outline: 2px solid var(--seele-ramal-falando);
   outline-offset: 1px;
 }
+/* Na janela baixa (1280 × 720) a moldura deixa à grade cartões de uns 90 px de
+   altura: o avatar de 64 px cobria o nome, e o estado («microfone
+   silenciado») passava por cima dele. Ali o avatar desce a 44 px e o estado
+   sai da vista; ele continua no nome acessível do cartão, no selo de mudo do
+   avatar e na coluna de membros. */
+@media (max-height: 800px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #chamada-grade#chamada-grade > .chamada-cartao:not([data-video]) .chamada-avatar {
+    width: 44px;
+    height: 44px;
+    font-size: 17px;
+  }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #chamada-grade#chamada-grade > .chamada-cartao .chamada-cartao-estado { display: none; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #chamada-grade#chamada-grade > .chamada-cartao .chamada-cartao-nome { max-width: calc(100% - 24px); }
+}
 /* O quadro da tela: o filme do protótipo, com a borda forte e o mesmo canto. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #chamada-grade#chamada-grade > :is(#palco-quadro, .chamada-quadro-outra) {
   border-radius: 5px;
