@@ -82,7 +82,11 @@ function lerOAlto() {
     lupa: { ...caixa(lupa), nomeAcessivel: lupa.getAttribute("aria-label") ?? "" },
     desenhoDaLupa: caixa(desenhoDaLupa),
     bases: {
-      canais: caixa(document.querySelector("#tela-sessao .canais-servidor")).base,
+      // O alto da coluna de canais. Na moldura do Ramal (2.0.7) o servidor
+      // virou a faixa do alto, de largura inteira, e o topo desta coluna é o
+      // cabeçalho «Canais de texto» (decisão do Leif, dono do teste, 11/12):
+      // muda só a peça medida; a regra (três linhas no mesmo pixel) é a mesma.
+      canais: caixa(document.querySelector("#tela-sessao .painel-canais .canais-cabeca-linhas")).base,
       conversa: caixa(barra).base,
       membros: caixa(cartela).base,
     },
