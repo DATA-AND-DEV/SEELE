@@ -895,11 +895,12 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   line-height: 1.4;
 }
 /* «Conexão boa» é um botão (abre os detalhes técnicos): a área de clique tem
-   a altura dos vizinhos da faixa, 34 px (revisão da Hild, 11/12). */
+   a altura dos vizinhos da faixa (microfone, som, sair), 40 px (revisão da
+   Hild, 11/12). */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-qualidade {
   display: inline-flex;
   align-items: center;
-  min-height: 34px;
+  min-height: 40px;
   border-radius: 4px;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-qualidade:focus-visible {
