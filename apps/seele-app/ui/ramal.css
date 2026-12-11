@@ -993,7 +993,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-canais {
   flex-direction: column;
   min-height: 0;
-  padding: 22px 13px 0 18px;
+  padding: 0 13px 0 18px;
   background: var(--seele-ramal-canal-fundo);
   border-right: 1px solid var(--seele-ramal-filete);
 }
@@ -1035,6 +1035,24 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .canais-cabeca > .painel-acao + .painel-acao { right: 0; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .canais-cabeca > .painel-acao:not(:last-child) { right: 26px; }
+/* **O alto da coluna de canais é «Canais de texto»**: na moldura do Ramal o
+   servidor virou a faixa do alto, e o topo desta coluna é este cabeçalho. Ele
+   tem a altura dos outros dois topos (`--freq-cabeca-altura`) e a linha de
+   baixo no mesmo pixel da conversa e dos membros (`bancada/alto-da-conversa.cjs`).
+   Fica preso no alto quando a lista rola. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .canais-cabeca.canais-cabeca-linhas {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  height: var(--freq-cabeca-altura, 72px);
+  margin: 0 -13px 10px -18px;
+  padding: 0 13px 0 18px;
+  background: var(--seele-ramal-canal-fundo);
+  border-bottom: 1px solid var(--seele-ramal-filete);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .canais-cabeca.canais-cabeca-linhas > .painel-acao.painel-acao { right: 13px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .canais-cabeca.canais-cabeca-linhas > .painel-acao.painel-acao:not(:last-child) { right: 39px; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .painel-acao {
   width: 24px;
   height: 24px;
