@@ -30,7 +30,7 @@
 //   5. lista longa: cada lista rola só dentro dela, chega ao último item, e o
 //      que é fixo da área (Início e o pé do trilho, o título «Canais de texto»
 //      e o operador, o título «Salas de voz», o título de Membros) continua à
-//      vista com a lista no fim;
+//      vista com a lista no fim e no começo;
 //   6. na moldura compacta o nome do servidor, os controles da chamada
 //      (microfone, som, sair) e o campo de escrever ficam à vista, inteiros e
 //      sem nada por cima; a compacta só vale abaixo de 720 px de altura (1280 ×
@@ -177,14 +177,18 @@ function aoFim() {
       const alvo = document.elementFromPoint(u.left + Math.min(20, u.width / 2), u.top + Math.min(10, u.height / 2));
       if (!alvo || !(ultimo === alvo || ultimo.contains(alvo))) falhas.push(`${area}: o último item fica coberto`);
     }
+    // O fixo fica à vista com a lista no fim e de volta no começo.
     const daArea = caixaDaArea.getBoundingClientRect();
-    for (const f of fixosSel) {
-      const el = document.querySelector(f);
-      if (!visivel(el)) continue;
-      const fr = el.getBoundingClientRect();
-      const ok = fr.top >= daArea.top - 1 && fr.bottom <= daArea.bottom + 1 && fr.bottom <= innerHeight + 0.5 && fr.top >= -0.5;
-      const alvo = ok && document.elementFromPoint(fr.left + fr.width / 2, fr.top + Math.min(fr.height / 2, 12));
-      if (!ok || !alvo || !(el === alvo || el.contains(alvo) || alvo.contains(el))) falhas.push(`${area}: «${f}» sai da vista com a lista no fim`);
+    for (const ponta of ["no fim", "no começo"]) {
+      if (ponta === "no começo" && r) r.scrollTop = 0;
+      for (const f of fixosSel) {
+        const el = document.querySelector(f);
+        if (!visivel(el)) continue;
+        const fr = el.getBoundingClientRect();
+        const ok = fr.top >= daArea.top - 1 && fr.bottom <= daArea.bottom + 1 && fr.bottom <= innerHeight + 0.5 && fr.top >= -0.5;
+        const alvo = ok && document.elementFromPoint(fr.left + fr.width / 2, fr.top + Math.min(fr.height / 2, 12));
+        if (!ok || !alvo || !(el === alvo || el.contains(alvo) || alvo.contains(el))) falhas.push(`${area}: «${f}» sai da vista com a lista ${ponta}`);
+      }
     }
     if (r) r.scrollTop = 0;
   }
