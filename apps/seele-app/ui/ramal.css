@@ -16,7 +16,8 @@
 
    Seções: 1 tokens da sessão · 2 grade · 3 barra da janela · 4 trilha ·
    5 cabeçalho do servidor · 6 salas · 7 «Sua chamada» · 8 canais ·
-   9 conversa · 10 gaveta de pessoas · 11 banner do servidor (isolado). */
+   9 conversa · 10 gaveta de pessoas · 11 banner do servidor (isolado) ·
+   12 vista da chamada · 13 Configurações. */
 
 /* ==== 1. Os tokens da sessão, nas duas aparências ====
    A tela do servidor inteira passa a ler a paleta do Ramal: os tokens antigos
@@ -29,8 +30,14 @@
 
    Os apelidos (`--seele-bg`, `--nucleo-*` …) são declarados de novo aqui
    porque uma propriedade que lê outra é resolvida onde é declarada: herdados
-   da raiz, eles trariam a cor antiga. */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] {
+   da raiz, eles trariam a cor antiga.
+
+   As Configurações (`#tela-server`, seção 13) moram fora de `#tela-sessao` e
+   leem os mesmos apelidos: o segundo seletor dá a elas esta paleta enquanto a
+   moldura estiver no app. Elas não recebem o tema de um MOD (ele é escrito no
+   estilo de `#tela-sessao`): são deste aparelho, na aparência pessoal. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"],
+:root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server {
   --seele-negro-absoluto: var(--seele-ramal-fundo);
   --seele-negro-painel: var(--seele-ramal-painel);
   --seele-linha: var(--seele-ramal-filete);
@@ -103,7 +110,8 @@
 }
 /* No Claro pessoal, os sinais do núcleo são os do Claro: nomes por tema, que
    nem o espelho do MOD nem `data-avisos` reescrevem. */
-:root[data-tema="claro"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] {
+:root[data-tema="claro"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"],
+:root[data-tema="claro"]:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server {
   --nucleo-fundo: var(--seele-ramal-claro-fundo);
   --nucleo-painel: var(--seele-ramal-claro-painel);
   --nucleo-texto: var(--seele-ramal-claro-texto);
@@ -1438,4 +1446,167 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
     color-mix(in srgb, var(--seele-ramal-fundo) 72%, transparent) 70%,
     var(--seele-ramal-fundo) 100%
   );
+}
+
+/* ==== 12. A vista da chamada (fatia 2) ====
+   Pele, não lugar: a vista continua na coluna da conversa, onde
+   `painel-da-chamada.cjs` e `alto-da-conversa.cjs` a medem (o protótipo a
+   desenha num painel ao lado das salas; mudar de lugar é decisão aberta no
+   mapa). O que muda é o desenho do Ramal: cartões planos de painel com a
+   borda do Ramal e canto de 5 px, quem fala com a borda verde da fala, o
+   avatar redondo do protótipo, o quadro da tela em filme e a bandeja com os
+   botões de 4 px do «Sua chamada». Só `background-color` nos cartões: a capa
+   e a cor do perfil moram na `.capa-camada`, por cima. `#chamada-grade` duas
+   vezes vence as regras do palco (`palco-da-chamada.css`, 4 ids). */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .vista-chamada-barra .chamada-nome {
+  color: var(--seele-ramal-texto);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .vista-chamada-barra .chamada-enlace { color: var(--seele-ramal-conectada); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .vista-chamada-barra .chamada-situacao { color: var(--seele-ramal-secundario); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #chamada-grade#chamada-grade > .chamada-cartao {
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 5px;
+  background-image: none;
+  background-color: var(--seele-ramal-painel);
+  box-shadow: none;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #chamada-grade#chamada-grade > .chamada-cartao[data-fala="sim"] {
+  border-color: var(--seele-ramal-falando);
+  box-shadow: inset 0 0 0 1px var(--seele-ramal-falando);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #chamada-grade#chamada-grade > .chamada-cartao .chamada-cartao-abrir:hover { background: var(--seele-ramal-pressionado); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #chamada-grade#chamada-grade > .chamada-cartao .chamada-cartao-abrir:focus-visible {
+  outline: 3px solid var(--seele-ramal-foco);
+  outline-offset: -3px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #chamada-grade#chamada-grade > .chamada-cartao:not([data-com-capa]) .chamada-cartao-nome {
+  color: var(--seele-ramal-texto);
+  font-weight: 650;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #chamada-grade#chamada-grade > .chamada-cartao:not([data-com-capa]) .chamada-cartao-estado { color: var(--seele-ramal-secundario); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #chamada-grade#chamada-grade > .chamada-cartao[data-fala="sim"]:not([data-com-capa]) .chamada-cartao-estado {
+  color: var(--seele-ramal-falando);
+  font-weight: 650;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #chamada-grade#chamada-grade > .chamada-cartao .chamada-avatar {
+  border-radius: 50%;
+  background-color: var(--seele-ramal-avatar-fundo);
+  color: var(--seele-ramal-avatar-texto);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  box-shadow: inset 0 0 0 1px var(--seele-ramal-sombra);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #chamada-grade#chamada-grade > .chamada-cartao[data-fala="sim"] .chamada-avatar {
+  outline: 2px solid var(--seele-ramal-falando);
+  outline-offset: 1px;
+}
+/* O quadro da tela: o filme do protótipo, com a borda forte e o mesmo canto. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #chamada-grade#chamada-grade > :is(#palco-quadro, .chamada-quadro-outra) {
+  border-radius: 5px;
+  background-color: var(--seele-ramal-filme);
+  box-shadow: inset 0 0 0 1px var(--seele-ramal-forte);
+}
+/* A bandeja: a faixa do Ramal, com os botões de 4 px de «Sua chamada». O SAIR
+   continua com os sinais do núcleo (`--nucleo-perigo*`). */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #vista-chamada #chamada-controles#chamada-controles {
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 5px;
+  background: var(--seele-ramal-painel);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #vista-chamada #chamada-controles#chamada-controles .chamada-controle {
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 4px;
+  background: var(--seele-ramal-painel);
+  color: var(--seele-ramal-texto);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #vista-chamada #chamada-controles#chamada-controles .chamada-controle[data-rotulo]::after { font-weight: 650; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #vista-chamada #chamada-controles#chamada-controles .chamada-controle:hover { background: var(--seele-ramal-pressionado); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #vista-chamada #chamada-controles#chamada-controles .chamada-controle:focus-visible {
+  outline: 3px solid var(--seele-ramal-foco);
+  outline-offset: -3px;
+}
+/* Microfone ou som desligados: a palavra de mudo do Ramal. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #vista-chamada #chamada-controles#chamada-controles .chamada-controle:is([data-rotulo="Ligar microfone"], [data-rotulo="Ligar som"]) {
+  border-color: var(--seele-ramal-mudo);
+  color: var(--seele-ramal-mudo);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #vista-chamada #chamada-controles#chamada-controles .chamada-controle[aria-pressed="true"] {
+  border-color: var(--seele-ramal-selecao-texto);
+  background: var(--seele-ramal-selecao);
+  color: var(--seele-ramal-selecao-texto);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #vista-chamada #chamada-controles#chamada-controles .chamada-controle:disabled {
+  border-color: var(--seele-ramal-borda);
+  background: var(--seele-ramal-inativo-fundo);
+  color: var(--seele-ramal-inativo);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #vista-chamada #chamada-controles#chamada-controles .chamada-controle-sair {
+  border-color: var(--nucleo-perigo-borda);
+  background: var(--nucleo-perigo-fundo);
+  color: var(--nucleo-perigo);
+}
+
+/* ==== 13. As Configurações (fatia 2) ====
+   A pele do modal de ajustes do protótipo (`.rv-modal`): véu do Ramal, caixa
+   de painel com borda forte, canto de 8 px e a sombra do Ramal; a coluna das
+   seções no tom do mapa, com o item escolhido em seleção e o filete de 3 px à
+   esquerda. Tamanho, seções, nomes e o ✕ ficam os do produto: a caixa tem a
+   área útil que `area-util.cjs` cobra (o modal do protótipo, de 860 px, não
+   a teria), e o modal comum com Tab em círculo, o «continuar editando ou
+   descartar» e o bilhete da chamada no pé são fatias seguintes (mapa: C).
+   Os apelidos de cor chegam da seção 1. */
+@media (min-width: 701px) {
+  :root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server { background: transparent; }
+  :root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server::before {
+    background: var(--seele-ramal-veu);
+    backdrop-filter: none;
+  }
+  :root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server > .server {
+    border: 1px solid var(--seele-ramal-forte);
+    border-radius: 8px;
+    background: var(--seele-ramal-painel);
+    box-shadow: 0 18px 72px var(--seele-ramal-sombra);
+  }
+  :root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server .server-coluna {
+    background: var(--seele-ramal-mapa);
+    border-right: 1px solid var(--seele-ramal-borda);
+  }
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server .server-marca-titulo {
+  color: var(--seele-ramal-texto);
+  letter-spacing: -0.045em;
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server .server-grupo { color: var(--seele-ramal-secundario); }
+:root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server .server-secao {
+  border-color: transparent;
+  border-radius: 4px;
+  color: var(--seele-ramal-texto);
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server .server-secao:hover { background: var(--seele-ramal-pressionado); }
+:root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server .server-secao[aria-current="true"] {
+  border-color: transparent;
+  background: var(--seele-ramal-selecao);
+  color: var(--seele-ramal-selecao-texto);
+  box-shadow: inset 3px 0 var(--seele-ramal-selecao-texto);
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server .server-secao[aria-current="true"] .server-secao-nome { font-weight: 700; }
+:root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server :is(.server-secao, .server-voltar):focus-visible {
+  outline: 3px solid var(--seele-ramal-foco);
+  outline-offset: -3px;
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server .server-titulo {
+  color: var(--seele-ramal-texto);
+  letter-spacing: -0.035em;
+}
+/* O ✕ do canto com a borda forte do «Fechar» do protótipo (`.rv-close`). */
+@media (min-width: 701px) {
+  :root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server .server-voltar:not(.server-so-celular) {
+    border: 1px solid var(--seele-ramal-forte);
+    border-radius: 4px;
+    background: var(--seele-ramal-painel);
+    color: var(--seele-ramal-texto);
+  }
+  :root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server .server-voltar:not(.server-so-celular):hover { background: var(--seele-ramal-pressionado); }
 }
