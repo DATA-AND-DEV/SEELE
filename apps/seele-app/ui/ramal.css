@@ -664,6 +664,18 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   margin: 0 0 6px;
   padding: 0;
 }
+/* Quando a faixa rola (muitas salas, ou a moldura compacta), rola só a lista:
+   o título «Salas de voz» e o «+» ficam parados no lugar deles (o `top` 0
+   conta a partir do recuo de cima da faixa), e a sombra no tom do mapa cobre
+   o recuo e o vão de baixo, para a sala que passa não aparecer por trás. Sem rolagem, nada
+   muda (`bancada/redimensionar-sem-rolagem.cjs`). */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz > .canais-cabeca {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--seele-ramal-mapa);
+  box-shadow: 0 -10px 0 var(--seele-ramal-mapa), 0 6px 0 var(--seele-ramal-mapa);
+}
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz .painel-titulo {
   margin: 0;
   font-family: var(--seele-display);
@@ -1786,6 +1798,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
     padding-bottom: 4px;
   }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz .canais-cabeca { min-height: 24px; margin-bottom: 2px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz > .canais-cabeca { box-shadow: 0 -4px 0 var(--seele-ramal-mapa), 0 2px 0 var(--seele-ramal-mapa); }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz .painel-titulo { font-size: 16px; line-height: 24px; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms > li.voice_room.aberto { order: -1; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > #painel-chamada:not([hidden]) { min-height: 44px; }
