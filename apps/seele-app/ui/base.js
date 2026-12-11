@@ -670,6 +670,12 @@ async function passaDoTeto(campo, texto) {
 //     aparelho (as cascas do navegador, onde o endereço sozinho não abre
 //     conexão), e não pelo link ou endereço neste computador. Só muda a frase
 //     de `perguntarAntesDeSairDaEspera` (0.19).
+//   - `entrouNoServidor`: a sessão acabou de ficar à vista depois de uma
+//     entrada (`inserirPlug`, em `tela-auth.js`), uma vez por entrada. No
+//     computador não faz nada; o celular (2.0.7) abre nela a tela do
+//     servidor, com o nome e o banner, em vez da conversa. Trocar de sessão
+//     pela trilha não passa aqui, e a ligação pessoal que entra direto na
+//     chamada continua indo para a chamada, que abre depois.
 //   (O `detalhesNaLinha` saiu na 0.19: a linha da pessoa não mostra mais o
 //   `pessoa.detalhes` em casca nenhuma; o lugar dele é a ficha da pessoa,
 //   `fichaDaPessoa` no tela-sessao.js, nas duas.)
@@ -688,6 +694,7 @@ const CASCA = Object.seal({
   vestirASala: (item, sala) => vestirASalaComoItem(item, sala),
   dizerFalhaDaTela: (frase) => anunciar(frase),
   esperaNoAparelho: false,
+  entrouNoServidor: () => {},
 });
 
 // --------------------------------------------------------------- o snapshot

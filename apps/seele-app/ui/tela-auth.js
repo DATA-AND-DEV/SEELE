@@ -430,6 +430,9 @@ async function inserirPlug() {
     // `<section>`. Ver a marcação dela — focar o compositor aqui desligaria o
     // push-to-talk no primeiro segundo de sessão.
     abrirTela("tela-sessao");
+    // A casca diz o que se vê primeiro nesta entrada (`CASCA.entrouNoServidor`):
+    // no computador, nada muda; no celular, a tela do servidor.
+    CASCA.entrouNoServidor();
     // **A ligação pessoal entra direto na chamada** (pedido do dono): o
     // pedido vai à vista pessoal, que entra na sala de voz da ligação e abre a
     // grade, ou mostra a falha no painel de fora. Um servidor comum não chega
