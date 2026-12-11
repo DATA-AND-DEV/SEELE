@@ -112,7 +112,9 @@
   const pessoas = novo("button", "ramal-trilha-pessoas");
   pessoas.type = "button";
   pessoas.setAttribute("aria-expanded", "false");
-  pessoas.setAttribute("aria-controls", "lista-roster");
+  // Controla a gaveta inteira, como a porta antiga da barra (`.linha-pessoas`):
+  // `tela-sessao.js` dá a `.painel-pessoas` o id `painel-pessoas`.
+  pessoas.setAttribute("aria-controls", "painel-pessoas");
   pessoas.append(icone("M15 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0zM4 21v-3a8 8 0 0 1 16 0v3"), rotulo(F.pessoas));
   pessoas.addEventListener("click", () => {
     const aberta = tela.dataset.pessoas === "abertas";

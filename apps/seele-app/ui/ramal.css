@@ -238,13 +238,14 @@
 
 /* ==== 2. A grade ====
    Trilha de 108 px na altura toda; à direita, de cima para baixo: servidor,
-   salas, «Sua chamada» e, embaixo, canais (176 px), conversa e, de 1241 px
+   salas, «Sua chamada» e, embaixo, canais (180 px: a largura mínima que
+   `desktop-estreito` cobra da coluna; o protótipo tem 176), conversa e, de 1241 px
    para cima, a coluna de pessoas como era (seção 10). */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis {
   position: relative;
   overflow: clip;
   display: grid !important;
-  grid-template-columns: 108px 176px minmax(0, 1fr) auto !important;
+  grid-template-columns: 108px 180px minmax(0, 1fr) auto !important;
   grid-template-rows: auto auto auto minmax(0, 1fr) !important;
   grid-template-areas:
     "trilha cabeca cabeca cabeca"
@@ -257,7 +258,7 @@
 }
 @media (min-width: 1241px) {
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis {
-    grid-template-columns: 108px 176px minmax(0, 1fr) minmax(280px, 300px) auto !important;
+    grid-template-columns: 108px 180px minmax(0, 1fr) minmax(280px, 300px) auto !important;
     grid-template-areas:
       "trilha cabeca cabeca cabeca cabeca"
       "trilha voz voz voz voz"
@@ -265,7 +266,7 @@
       "trilha canais linha pessoas painelmod" !important;
   }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-pessoas-recolhidas="sim"] .paineis {
-    grid-template-columns: 108px 176px minmax(0, 1fr) 72px auto !important;
+    grid-template-columns: 108px 180px minmax(0, 1fr) 72px auto !important;
   }
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .trilha { grid-area: trilha !important; }
@@ -345,6 +346,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   width: 108px;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 13px 8px 18px;
   background: var(--seele-ramal-trilho);
   color: var(--seele-ramal-trilho-texto);
@@ -481,6 +483,16 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   gap: 2px;
   margin-top: auto;
   padding-top: 12px;
+}
+/* «Configurações» tem 90 px a 13 px e passava da trilha (108 px menos o recuo),
+   com uma barra de rolagem lateral no pé. Os botões do pé encolhem até a
+   trilha, com a palavra a 12 px e recuo lateral menor; a trilha não rola de
+   lado. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > button {
+  min-width: 0;
+  padding-right: 2px;
+  padding-left: 2px;
+  font-size: 12px;
 }
 
 /* ==== 5. O cabeçalho do servidor ==== */
@@ -806,11 +818,17 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms button.voice_room-entrar:hover .voice_room-verbo {
   background: var(--seele-ramal-pressionado);
 }
+/* Renomear e apagar aparecem ao passar o mouse ou com o foco, como na 2.0.
+   Lá eles flutuam sobre a contagem; aqui a contagem e o verbo («Entrar»,
+   «Voltar à chamada») ficam à direita da linha, e os dois botões cobriam o
+   verbo. No Ramal eles ficam no fluxo, depois do verbo, com o lugar guardado. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms .voice_room-controles {
+  position: static;
   display: flex;
   gap: 2px;
   flex: 0 0 auto;
 }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms .canal-cabeca:is(:hover, :focus-within) .voice_room-conta { visibility: visible; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms .voice_room-controles button {
   width: 24px;
   height: 24px;
@@ -1139,7 +1157,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .operador {
   border-top: 1px solid var(--seele-ramal-filete);
 }
-/* A coluna do Ramal tem 176 px, e numa linha só o nome ficava com 25. O operador
+/* A coluna do Ramal tem 180 px, e numa linha só o nome ficava com 25. O operador
    vira duas fileiras: o perfil na largura toda, e embaixo o microfone, o som e
    a engrenagem, os mesmos botões, na mesma ordem do documento. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-canais .operador {
@@ -1153,12 +1171,46 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-canais .operador .operador-fileira > * {
   grid-column: 1 / -1;
 }
+/* O SAIR do núcleo volta ao operador quando a faixa «Sua chamada» não está à
+   vista (fora de uma sala e na vista da chamada). Sozinho na terceira fileira,
+   só com o «×», parecia sobra; aqui ele é a fileira inteira, com a palavra e
+   o vermelho de saída do núcleo, como na faixa. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-canais .operador #operador-sair {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  justify-self: stretch;
+  width: auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--nucleo-perigo-borda);
+  border-radius: 4px;
+  background: var(--nucleo-perigo-fundo);
+  color: var(--nucleo-perigo);
+  font-family: var(--seele-mono);
+  font-weight: 650;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-canais .operador #operador-sair::after {
+  /* «Sair do servidor» não cabe nos 120 px do operador: a palavra à vista é
+     «Sair», contida no nome acessível («Sair do servidor», «Sair da
+     chamada»), e o `title` diz o resto. */
+  content: "Sair";
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-canais .operador #operador-sair svg { flex: 0 0 auto; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-canais .operador .operador-topo > :is(#botao-mudo, #botao-surdo, #botao-server-sessao) {
   grid-row: 2;
   justify-self: stretch;
   width: auto;
 }
-/* Na coluna de 176 px, o estado («Microfone desligado») encolhe com reticências
+/* Na coluna de 180 px, o estado («Microfone desligado») encolhe com reticências
    em vez de passar por baixo da engrenagem. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .operador-quem-texto { overflow: hidden; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .operador-estado {
@@ -1700,4 +1752,51 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
     color: var(--seele-ramal-texto);
   }
   :root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server .server-voltar:not(.server-so-celular):hover { background: var(--seele-ramal-pressionado); }
+}
+
+/* ==== 14. A janela baixa: a moldura compacta ====
+   O Ramal empilha, em cima da conversa, o servidor, as salas e «Sua chamada».
+   Na janela mínima do app (720 × 480, `tauri.conf.json`) essa pilha deixava
+   cerca de 0 px de conversa (`bancada/mesa-de-texto.cjs`). Abaixo de 640 px de
+   altura a moldura inteira com a chamada deixa menos de 110 px de conversa
+   (duas mensagens), então daí para baixo as três faixas encolhem, sem tirar
+   nada da tela:
+   - o servidor fica com 44 px, nome a 20 px;
+   - as salas viram uma faixa de 66 px com rolagem própria (o título e uma
+     sala), e a sala em que se está vem primeiro;
+   - «Sua chamada» fica com 44 px;
+   - os topos de canais, conversa e membros ficam com 48 px;
+   - até 900 px de largura, a barra das gavetas fica com 41 px;
+   - o campo de escrever encosta 4 px na conversa, e não 8.
+   Assim cabe inteira uma mensagem com citação (94 px em `mesa-de-texto`). */
+@media (max-height: 640px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] { --freq-cabeca-altura: 48px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca { min-height: 44px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor { min-height: 40px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca .canais-servidor-nome,
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor[data-banner] .canais-servidor-nome { font-size: 20px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca .canais-servidor-marca { width: 28px; height: 28px; line-height: 28px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz {
+    max-height: 66px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz .canais-cabeca { min-height: 24px; margin-bottom: 2px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz .painel-titulo { font-size: 16px; line-height: 24px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms > li.voice_room.aberto { order: -1; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > #painel-chamada:not([hidden]) { min-height: 44px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .sessao-navegacao { padding-top: 4px; padding-bottom: 4px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .sessao-navegacao > button { min-height: 32px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem { margin-top: 4px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles > button,
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-qualidade { height: 34px; min-height: 34px; }
+}
+
+/* ==== 15. A janela estreita: «Sua chamada» numa linha ====
+   Abaixo de 1040 px de largura a faixa não cabe com as palavras e o «Sair»
+   saía da tela. Os controles ficam só com o ícone; o nome acessível e o
+   `title` continuam dizendo o estado («Microfone desligado»…). */
+@media (max-width: 1040px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > #painel-chamada:not([hidden]) { padding: 0 14px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles > button::after { content: none; }
 }
