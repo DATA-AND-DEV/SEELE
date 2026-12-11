@@ -74,6 +74,18 @@ const HASH_B = 'a7'.repeat(32);
           faixaVisivel: !document.getElementById('canais-servidor-banner').hidden,
           src: document.getElementById('canais-servidor-banner-imagem').getAttribute('src'),
           conversaFundo: conversa ? conversa.getBoundingClientRect().bottom : null,
+          // Contrato «Nome sobre a paisagem» (11/12): a faixa do cabeçalho que
+          // contém o servidor (no Ramal, `.ramal-cabeca`), a caixa do nome e a
+          // da imagem do banner.
+          cabecaAltura: (c.closest('.ramal-cabeca') || c).getBoundingClientRect().height,
+          nome: (({ left, top, right, bottom }) => ({ left, top, right, bottom }))(c.querySelector('.canais-servidor-nome').getBoundingClientRect()),
+          imagem: (() => {
+            const faixa = document.getElementById('canais-servidor-banner');
+            const img = document.getElementById('canais-servidor-banner-imagem');
+            const { left, top, right, bottom, width, height } = faixa.getBoundingClientRect();
+            const vista = [faixa, img].every(el => { const s = getComputedStyle(el); return s.visibility !== 'hidden' && Number(s.opacity) > 0; });
+            return { left, top, right, bottom, visivel: vista && width > 0 && height > 0 && !!img.getClientRects().length };
+          })(),
         };
       });
 
@@ -83,15 +95,24 @@ const HASH_B = 'a7'.repeat(32);
       assert.equal(antes.faixaVisivel, false, 'sem banner, a faixa fica escondida');
       assert.equal(await page.evaluate(() => calls.filter(c => c.cmd === 'banner_do_servidor').length), 0);
 
-      // ---- com banner: a faixa atrás do nome, 3:1, a linha do nome em cima
+      // ---- com banner: «Nome sobre a paisagem»
       await page.evaluate(async h => { r.banner_do_servidor = { hash: h, tipo: 'Png', bytes: 412000 }; await sincronizarBanner(r); }, HASH_A);
       const com = await cabeca();
       assert.equal(com.marca, true, 'com banner, o cabeçalho ganha `data-banner`');
       assert.equal(com.faixaVisivel, true);
       assert.equal(com.src, await page.evaluate(() => uris[0]));
-      assert.ok(Math.abs(com.altura - com.largura / 3) <= 2, `o cabeçalho com banner tem 3:1 da coluna (${com.largura} × ${com.altura})`);
-      assert.ok(com.linhaMeio - com.topo <= antes.altura / 2 + 2, `a linha do nome continua na faixa de cima (${com.linhaMeio - com.topo} > ${antes.altura / 2})`);
-      assert.ok(Math.abs((com.linhaMeio - com.topo) - (antes.linhaMeio - antes.topo)) <= 2, 'o nome não muda de altura com o banner');
+      // Contrato do computador desde a escolha do Alexandre de 11/12, «Nome sobre
+      // a paisagem» (decisão do dono do teste, Leif): o cabeçalho 3:1 da coluna
+      // com o nome na faixa de cima deixou de valer. O 3:1 do arquivo enviado
+      // não muda (o recorte, abaixo).
+      // (i) O banner não custa espaço: a faixa do cabeçalho tem a mesma altura.
+      assert.ok(Math.abs(com.cabecaAltura - antes.cabecaAltura) <= 2, `com banner, o cabeçalho muda de altura (${com.cabecaAltura} contra ${antes.cabecaAltura})`);
+      // (ii) O nome fica inteiro dentro da imagem do banner, e a imagem está à vista.
+      assert.equal(com.imagem.visivel, true, `com banner, a imagem não está à vista ${JSON.stringify(com.imagem)}`);
+      assert.ok(com.nome.left >= com.imagem.left - 0.5 && com.nome.right <= com.imagem.right + 0.5 && com.nome.top >= com.imagem.top - 0.5 && com.nome.bottom <= com.imagem.bottom + 0.5,
+        `o nome sai da imagem do banner ${JSON.stringify({ nome: com.nome, imagem: com.imagem })}`);
+      // (iii) O nome não muda de lugar na página: o meio da linha, em posição absoluta.
+      assert.ok(Math.abs(com.linhaMeio - antes.linhaMeio) <= 2, `o nome muda de lugar com o banner (${com.linhaMeio} contra ${antes.linhaMeio})`);
       const pedidos = await page.evaluate(() => calls.filter(c => c.cmd === 'banner_do_servidor'));
       assert.deepEqual(pedidos.map(c => c.args), [{ hash: HASH_A }]);
 
@@ -175,7 +196,7 @@ const HASH_B = 'a7'.repeat(32);
       await page.waitForFunction(() => $('server-banner-estado').textContent === 'Banner removido.');
 
       assert.deepEqual(erros, [], `erros na página: ${erros.join(' | ')}`);
-      console.log('chromium: banner na lista (3:1, nome na faixa de cima, cache por hash, tirar), bloco só no 18, recorte 3:1, recusa e remoção PASS');
+      console.log('chromium: banner na lista («Nome sobre a paisagem»: mesma altura, nome dentro da imagem e no mesmo lugar; cache por hash, tirar), bloco só no 18, recorte 3:1, recusa e remoção PASS');
     } finally { await browser.close(); }
   } finally { server.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
