@@ -634,7 +634,6 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca .canais-servidor-marca { width: 34px; height: 34px; line-height: 34px; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz { padding-top: 6px; padding-bottom: 8px; max-height: 30vh; }
 }
-
 /* ==== 6. As salas de voz, como ramais ==== */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz {
   min-width: 0;
@@ -894,6 +893,18 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   font-weight: 650;
   font-size: 12px;
   line-height: 1.4;
+}
+/* «Conexão boa» é um botão (abre os detalhes técnicos): a área de clique tem
+   a altura dos vizinhos da faixa, 34 px (revisão da Hild, 11/12). */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-qualidade {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  border-radius: 4px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-qualidade:focus-visible {
+  outline: 3px solid var(--seele-ramal-foco);
+  outline-offset: 2px;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-qualidade[data-qualidade="instavel"] { color: var(--seele-ramal-alerta); }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-qualidade[data-qualidade="caiu"] { color: var(--seele-ramal-sair); }
@@ -1249,6 +1260,16 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   border-top: 0;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem:hover { background: var(--seele-ramal-mapa); }
+/* A mensagem que chama você continua destacada (forma e cor, como na 2.0):
+   o fundo de seleção do Ramal e o filete de 3 px à esquerda. A regra acima,
+   que limpa o fundo das fileiras, o apagava (`mesa-de-texto.cjs`). */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem.mensagem-chamou,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem.mensagem-chamou:hover {
+  background: var(--seele-ramal-selecao);
+  box-shadow: inset 3px 0 0 var(--seele-ramal-selecao-texto);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem.mensagem-chamou::before { content: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-chamou .mensagem-chamou-marca { color: var(--seele-ramal-selecao-texto); }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-conteudo,
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-cabeca { display: contents; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-conteudo > * { grid-column: 4; min-width: 0; }
@@ -1306,6 +1327,16 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   line-height: 1.42;
   color: var(--seele-ramal-texto);
 }
+/* A resposta: a citação na fileira do autor e o corpo logo abaixo dela
+   (`mesa-de-texto.cjs`: a citação fica acima do que a mensagem diz). */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem :is(.mensagem-citacao, .mensagem-citacao-ausente) {
+  grid-column: 4;
+  grid-row: 1;
+  justify-self: start;
+  /* Fora do canto das ações (responder, remover), que aparecem por cima. */
+  max-width: calc(100% - 176px);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem:has(> .mensagem-conteudo > :is(.mensagem-citacao, .mensagem-citacao-ausente)) .corpo { grid-row: 2; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .editada,
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-chamou-marca {
   grid-column: 4;
