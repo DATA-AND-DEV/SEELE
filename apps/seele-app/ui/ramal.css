@@ -1410,43 +1410,88 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   }
 }
 
-/* ==== 11. O banner do servidor (peça isolada) ====
-   **O comportamento é o de hoje** (`banner-do-servidor.js`): com banner, a
-   faixa 3:1 fica atrás do nome e do ícone, e quem vê pode escondê-la nas
-   preferências; sem banner, nada muda de lugar. A posição está em estudo com
-   o dono (`banner-do-servidor-2026-12-11/`), e esta seção é a única que a
-   troca vai reescrever. Aqui a faixa ocupa a identidade do servidor no alto da
-   tela: a identidade ganha 300 px de largura (a coluna de canais da 2.0 tinha
-   264 a 316) e a altura de um terço dela, com o nome na faixa de cima e um
-   véu da cor do fundo por cima, para o nome ler nas duas aparências. */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor[data-banner] {
-  flex: 0 0 auto;
-  width: 300px;
-  max-width: 100%;
-  aspect-ratio: 3 / 1;
-  align-items: flex-start;
-  padding: 0 44px 0 12px;
+/* ==== 11. O banner do servidor: «Nome sobre a paisagem» (parte C) ====
+   Posição escolhida pelo Alexandre em 11/12: a variante `fundo` do estudo
+   `banner-do-servidor-2026-12-11/` (`desktop/index.html?v=fundo`,
+   `estudo.css`, `Decisao.md`). Só aparência: quem envia, guarda, valida e
+   serve o banner continua `banner-do-servidor.js`, e a marca `data-banner`
+   continua sendo dele (com banner e com o efeito dos outros ligado).
+
+   Com banner, a identidade do servidor no alto vira a paisagem: 36% da largura
+   do cabeçalho, a altura inteira dele (o cabeçalho não cresce: 0 px de
+   conversa a menos), a imagem em `cover` no ponto 55% da altura. O nome fica
+   sobre uma placa opaca só sob as letras, o mesmo par fixo do estudo nas duas
+   aparências e sob qualquer MOD (o azul-marinho e o branco do estudo, que aqui
+   são os tokens `--seele-ramal-claro-retorno` e `-retorno-texto`: 14,28:1). O ícone sai do
+   cabeçalho e identifica o servidor no trilho. A seta do menu fica no canto
+   direito da paisagem, com o painel dela.
+
+   Sem banner, a área da imagem some: ficam o ícone (ou a sigla) e o nome, na
+   altura de sempre. O nome comprido quebra em até duas linhas nos dois casos,
+   como no estudo, em vez de cortar em reticências. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca .canais-servidor-nome {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
 }
-/* A linha do nome fica na faixa de cima, na altura de sem banner (56 px). */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor[data-banner] > .canais-servidor-linha {
-  min-height: 56px;
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor[data-banner] {
+  align-self: stretch;
+  flex: 0 1 36%;
+  width: auto;
+  max-width: 36%;
+  min-height: 0;
+  aspect-ratio: auto;
+  /* 3 px em cima e embaixo, e não os 4 do estudo: o nome comprido em duas
+     linhas cabe nos 62 px da janela baixa sem crescer o cabeçalho. */
+  padding: 3px 52px 3px 12px;
+  overflow: hidden;
+  background-color: var(--seele-ramal-claro-retorno);
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor[data-banner] > .canais-servidor-banner {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  border-radius: 5px;
+  border-radius: 0;
   pointer-events: none;
   z-index: 0;
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor[data-banner] > .canais-servidor-banner::after {
-  background: linear-gradient(
-    to right,
-    color-mix(in srgb, var(--seele-ramal-fundo) 88%, transparent) 0%,
-    color-mix(in srgb, var(--seele-ramal-fundo) 72%, transparent) 70%,
-    var(--seele-ramal-fundo) 100%
-  );
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor[data-banner] > .canais-servidor-banner > img {
+  object-fit: cover;
+  object-position: center 55%;
 }
+/* A placa sob as letras dispensa o véu da faixa antiga. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor[data-banner] > .canais-servidor-banner::after { content: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor[data-banner] .canais-servidor-marca { display: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor[data-banner] .canais-servidor-nome {
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: var(--seele-ramal-claro-retorno);
+  color: var(--seele-ramal-claro-retorno-texto);
+  /* O estudo usa clamp(20px, 1.85vw, 28px): 23,7 px a 1280 e 26,6 a 1440.
+     Aqui em degraus, que o gerador do texto do sistema lê. */
+  font-size: 27px;
+  text-shadow: none;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+@media (max-width: 1360px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor[data-banner] .canais-servidor-nome { font-size: 24px; }
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor[data-banner] .canais-servidor-apoio {
+  width: fit-content;
+  max-width: 100%;
+  padding: 1px 7px;
+  border-radius: 2px;
+  background: var(--seele-ramal-claro-retorno);
+  color: var(--seele-ramal-claro-retorno-texto);
+  text-shadow: none;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor[data-banner] > #menu-servidor-abrir { padding-right: 8px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor[data-banner] > #menu-servidor-abrir:hover { background: transparent; }
 
 /* ==== 12. A vista da chamada (fatia 2) ====
    Pele, não lugar: a vista continua na coluna da conversa, onde
