@@ -494,6 +494,34 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   padding-left: 2px;
   font-size: 12px;
 }
+/* Muitos servidores: rola só a lista deles. Antes a trilha rolava inteira, e
+   com 12 servidores «Configurações» ficava fora da vista até rolar ao fim e
+   «Início» sumia ao rolar (`bancada/redimensionar-sem-rolagem.cjs`, pedido do
+   Alexandre de 11/12). «Início» e o pé ficam `sticky` no lugar de sempre (o
+   `top`/`bottom` 0 conta a partir do recuo da trilha). As sombras no tom da
+   trilha cobrem o recuo e os vãos, para o servidor que passa não aparecer por
+   trás. O separador de baixo de «Início» fica junto (50 px do botão e 4 de
+   margem). Sem rolagem, nada muda. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > #trilha-inicio {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  box-shadow: 0 -13px 0 var(--seele-ramal-trilho), 0 4px 0 var(--seele-ramal-trilho);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > .trilha-separador {
+  position: sticky;
+  top: 54px;
+  z-index: 2;
+  box-shadow: 0 4px 0 var(--seele-ramal-trilho);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > #trilha-inicio:not(:hover) { background-color: var(--seele-ramal-trilho); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > .ramal-trilha-pe {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--seele-ramal-trilho);
+  box-shadow: 0 18px 0 var(--seele-ramal-trilho);
+}
 
 /* ==== 5. O cabeçalho do servidor ==== */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca {
