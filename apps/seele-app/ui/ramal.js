@@ -1,0 +1,223 @@
+// SEELE — a moldura do Ramal na tela do servidor (2.0.7, desktop).
+//
+// A direção visual aprovada em 11/12/2026 (protótipo Ramal v5, em
+// `~/OpenBot/Shared/SEELE/portfolio-design-2026-12-11/desktop/`): a trilha à
+// esquerda, o servidor no alto, as salas de voz como ramais logo abaixo, a
+// faixa «Sua chamada» e, embaixo, os canais e a conversa.
+//
+// Como `composicao-0174.js`, este arquivo **reorganiza os controles que já
+// existem**, preservando ids, ouvintes e estado: ele muda onde cada peça mora
+// e não o que ela faz. Nenhuma chamada ao `invoke`, nenhum dado novo. As peças
+// que ainda não foram convertidas continuam onde estavam e com a folha delas.
+//
+// - O cabeçalho do servidor (`.canais-servidor`, com o menu e o banner) sobe
+//   para o alto da tela, e o «+» da trilha vai junto, com rótulo.
+// - As salas de voz (`.canais-cabeca-salas` e `#lista-voice_rooms`) saem da
+//   coluna de canais e viram a faixa de ramais.
+// - O painel da chamada (`#painel-chamada`) vira a faixa «Sua chamada», de
+//   largura inteira. Quando ele aparece e some continua com `painel-chamada.js`.
+// - O operador (perfil, microfone, fone e engrenagem) fica onde estava: é do
+//   núcleo. O pé da trilha ganha duas portas que usam o que já existe:
+//   Pessoas (`alternarPessoas`, só onde a lista é gaveta) e Configurações
+//   (aperta a engrenagem do operador).
+//
+// O banner do servidor **não muda de comportamento** (a posição está em estudo
+// com o dono): ele segue dentro do cabeçalho do servidor e a folha dele mora
+// numa seção isolada de `ramal.css`, para ser trocada sozinha.
+//
+// Só no app do computador: quando a ponte do navegador está no lugar do Tauri
+// (a página e o celular), nada muda. Sem a marca `data-moldura` em
+// `#tela-sessao` a tela é a de antes.
+
+"use strict";
+
+(() => {
+  const raiz = document.documentElement;
+  if (PONTE_NO_LUGAR_DO_TAURI) return;
+  // O app do celular também roda no Tauri: a casca dele (`celular-casca.js`,
+  // que carrega antes) publica o `CELULAR`, e lá a moldura é a do celular.
+  if (typeof CELULAR === "object" && CELULAR !== null) return;
+  const tela = document.getElementById("tela-sessao");
+  const paineis = tela?.querySelector(".paineis");
+  if (!paineis) return;
+  const F = FRASES_DO_RAMAL;
+  const porId = (id) => document.getElementById(id);
+
+  // ---- o tema: Claro ou Escuro, o da janela ----
+  //
+  // A janela do app é escura (`tauri.conf.json`), e o Escuro é o padrão. A
+  // escolha pessoal (Claro, Escuro, Igual ao sistema) é proposta do Ramal e
+  // espera decisão; até lá o tema acompanha a aparência que a janela reporta.
+  const janelaClara = matchMedia("(prefers-color-scheme: light)");
+  const aplicarTema = () => {
+    raiz.dataset.tema = janelaClara.matches ? "claro" : "escuro";
+  };
+  aplicarTema();
+  janelaClara.addEventListener("change", aplicarTema);
+  tela.dataset.moldura = "ramal";
+
+  /** Um elemento com classe e, se houver, texto (sempre por `textContent`). */
+  const novo = (tag, classe, texto) => {
+    const no = document.createElement(tag);
+    no.className = classe;
+    if (texto !== undefined) no.textContent = texto;
+    return no;
+  };
+  const rotulo = (texto) => novo("span", "ramal-rotulo", texto);
+
+  /** Um ícone de traço, do mesmo desenho dos do protótipo (24 × 24); `SVG` é o namespace de `glifos.js`. */
+  const icone = (caminho) => {
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("class", "ramal-icone");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    const traco = document.createElementNS(SVG, "path");
+    traco.setAttribute("d", caminho);
+    svg.append(traco);
+    return svg;
+  };
+
+  // ---- o cabeçalho do servidor ----
+  const cabeca = novo("header", "ramal-cabeca");
+  const servidor = paineis.querySelector(".canais-servidor");
+  const adicionar = porId("trilha-adicionar");
+  if (servidor) cabeca.append(servidor);
+  if (adicionar) {
+    adicionar.replaceChildren(icone("M12 4v16M4 12h16"), rotulo(F.adicionar));
+    cabeca.append(adicionar);
+  }
+
+  // ---- as salas de voz, como ramais ----
+  const voz = novo("section", "ramal-voz");
+  voz.setAttribute("aria-label", F.salasDeVoz);
+  const cabecaDasSalas = paineis.querySelector(".canais-cabeca-salas");
+  const salas = porId("lista-voice_rooms");
+  if (cabecaDasSalas) voz.append(cabecaDasSalas);
+  if (salas) voz.append(salas);
+
+  // ---- «Sua chamada» ----
+  const chamada = porId("painel-chamada");
+  if (chamada) chamada.prepend(novo("strong", "ramal-chamada-rotulo", F.suaChamada));
+
+  // A ordem no documento é a da leitura: trilha, servidor, salas, chamada, e
+  // só então os canais e a conversa (o Tab segue a mesma ordem da tela).
+  const trilha = paineis.querySelector(".trilha");
+  trilha?.after(cabeca, voz, ...(chamada ? [chamada] : []));
+
+  // ---- a trilha: rótulos e o pé ----
+  porId("trilha-inicio")?.append(rotulo(F.inicio));
+
+  const pe = novo("div", "ramal-trilha-pe");
+  const pessoas = novo("button", "ramal-trilha-pessoas");
+  pessoas.type = "button";
+  pessoas.setAttribute("aria-expanded", "false");
+  pessoas.setAttribute("aria-controls", "lista-roster");
+  pessoas.append(icone("M15 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0zM4 21v-3a8 8 0 0 1 16 0v3"), rotulo(F.pessoas));
+  pessoas.addEventListener("click", () => {
+    const aberta = tela.dataset.pessoas === "abertas";
+    if (typeof alternarPessoas === "function") alternarPessoas(!aberta);
+    if (aberta) pessoas.focus();
+  });
+  // O estado da gaveta é de `alternarPessoas` (`tela-sessao.js`); a porta só
+  // o repete, para o leitor de tela dizer aberta ou fechada.
+  new MutationObserver(() => {
+    pessoas.setAttribute("aria-expanded", tela.dataset.pessoas === "abertas" ? "true" : "false");
+  }).observe(tela, { attributes: true, attributeFilter: ["data-pessoas"] });
+  pe.append(pessoas);
+
+  // As configurações e o perfil continuam no operador, que é do núcleo (o MOD
+  // não o alcança, e a ordem dos botões dele é contrato: `painel-da-chamada`,
+  // `nucleo`). A trilha ganha uma porta para as mesmas configurações, que
+  // aperta o botão de lá: um só caminho até a tela.
+  const engrenagem = porId("botao-server-sessao");
+  if (engrenagem) {
+    const configuracoes = novo("button", "ramal-trilha-configuracoes");
+    configuracoes.type = "button";
+    configuracoes.append(
+      icone("M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"),
+      rotulo(F.configuracoes),
+    );
+    configuracoes.addEventListener("click", () => engrenagem.click());
+    pe.append(configuracoes);
+  }
+  trilha?.append(pe);
+
+  // ---- a busca do canal, com a palavra ----
+  porId("botao-buscar")?.append(rotulo(F.buscar));
+
+  // ---- o tema do servidor (MOD) sobre a moldura ----
+  //
+  // O tema de um MOD escreve as cores dele no estilo de `#tela-sessao`, nos
+  // tokens que a API conhece (`TEMA_DA_API`, `base.js`). A moldura lê os
+  // `--seele-ramal-*`, então cada cor que o tema escreveu é repetida, aqui, nos
+  // tokens do ramal que fazem o mesmo papel — o mesmo mapa do protótipo
+  // aprovado (`[data-estilo]` no `tokens.css` dele). Sem tema, nada é escrito e
+  // a moldura fica com a paleta pessoal; o tema sai, as cópias saem junto. Só
+  // cor: quem decide se o tema vale continua sendo `escreverOTemaDaSessao`.
+  const PAPEIS_DO_TEMA = Object.freeze({
+    // A coluna de canais fica sobre o fundo do tema, e não sobre o painel como
+    // no protótipo: a 2.0 garante que o tema chega atrás dos canais
+    // (`bancada/tema-do-servidor.cjs`).
+    fundo: ["fundo", "mapa", "selecao", "canal-fundo"],
+    painel: ["painel", "trilho", "pressionado", "campo"],
+    texto: ["texto", "trilho-texto"],
+    apagado: ["secundario", "forte", "trilho-secundario"],
+    acento: ["placa-texto", "selecao-texto", "marca-canal"],
+    borda: ["borda", "filete", "trilho-hover", "linha-ramo"],
+  });
+  /** A luminância relativa (WCAG) de um `#rrggbb`, que é o que a API aceita. */
+  const luminancia = (hex) => {
+    const canal = (i) => {
+      const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * canal(1) + 0.7152 * canal(3) + 0.0722 * canal(5);
+  };
+  let espelhando = false;
+  const espelharOTema = () => {
+    if (espelhando) return;
+    espelhando = true;
+    try {
+      for (const [chave, papeis] of Object.entries(PAPEIS_DO_TEMA)) {
+        const valor = tela.style.getPropertyValue(TEMA_DA_API[chave]).trim();
+        for (const papel of papeis) {
+          const token = `--seele-ramal-${papel}`;
+          if (valor && tela.style.getPropertyValue(token) !== valor) tela.style.setProperty(token, valor);
+          else if (!valor && tela.style.getPropertyValue(token)) tela.style.removeProperty(token);
+        }
+      }
+      // A claridade do pacote: o fundo dele, ou escuro quando ele não declara
+      // fundo (a API mede o tema contra o produto escuro). Sem tema, nada.
+      const comTema = Object.values(TEMA_DA_API).some((token) => tela.style.getPropertyValue(token).trim());
+      const fundo = tela.style.getPropertyValue(TEMA_DA_API.fundo).trim();
+      const avisos = !comTema ? null : fundo && luminancia(fundo) > 0.4 ? "claro" : "escuro";
+      if (avisos && tela.dataset.avisos !== avisos) tela.dataset.avisos = avisos;
+      else if (!avisos && tela.dataset.avisos) delete tela.dataset.avisos;
+    } finally {
+      espelhando = false;
+    }
+  };
+  espelharOTema();
+  new MutationObserver(espelharOTema).observe(tela, { attributes: true, attributeFilter: ["style"] });
+
+  // ---- a sala como ramal ----
+  //
+  // `vestirASalaComoItem` (`tela-sessao.js`) continua montando a linha: o botão
+  // inteiro entra na sala, ou volta à chamada. Aqui ele só ganha, dentro dele,
+  // o que o ramal mostra: «Você está aqui», quantas pessoas e o verbo, que é o
+  // começo do nome acessível que a linha já tem.
+  const vestirAntes = CASCA.vestirASala;
+  CASCA.vestirASala = (item, sala, snapshot) => {
+    vestirAntes(item, sala, snapshot);
+    const ir = item.querySelector("button[data-voice_room]");
+    if (!ir) return;
+    // O contador da sala continua o mesmo nó (`.voice_room-conta`), agora com
+    // a palavra: «2 pessoas», e não só «2».
+    const conta = ir.querySelector(".voice_room-conta") ?? novo("span", "voice_room-conta");
+    conta.classList.add("voice_room-lugares");
+    conta.textContent = F.lugares(sala.people.length);
+    if (sala.occupied_by_us) ir.append(novo("span", "voice_room-aqui-ramal", F.aqui));
+    ir.append(conta, novo("span", "voice_room-verbo", sala.occupied_by_us ? F.voltar : F.entrar));
+  };
+})();

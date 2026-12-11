@@ -6192,3 +6192,25 @@ const FRASES_DO_OUTRO_APARELHO = Object.freeze({
       ? `Você já está nesta chamada em outro aparelho (${aparelho}). Toque em «Entrar na sala» para trazê-la para cá.`
       : "Você já está nesta chamada em outro aparelho. Toque em «Entrar na sala» para trazê-la para cá.",
 });
+
+/**
+ * **A moldura do Ramal** (2.0.7, desktop; `ramal.js`). Os rótulos visíveis que
+ * a moldura acrescenta a controles que já existiam: cada um é a palavra que o
+ * nome acessível do controle já contém (o «Configurações» de «Abrir
+ * configurações», o «Buscar» de «Buscar neste canal»), para que quem fala com
+ * o computador diga o que vê. Na sala, o verbo é o do nome acessível que
+ * `vestirASalaComoItem` escreve («Entrar na sala…», «Voltar à chamada…»).
+ */
+const FRASES_DO_RAMAL = Object.freeze({
+  inicio: "Início",
+  pessoas: "Pessoas",
+  configuracoes: "Configurações",
+  adicionar: "Adicionar um servidor",
+  buscar: "Buscar",
+  suaChamada: "Sua chamada",
+  salasDeVoz: "Salas de voz",
+  aqui: "Você está aqui",
+  entrar: "Entrar",
+  voltar: "Voltar à chamada",
+  lugares: (quantas) => (quantas === 0 ? "Vazia" : quantas === 1 ? "1 pessoa" : `${quantas} pessoas`),
+});
