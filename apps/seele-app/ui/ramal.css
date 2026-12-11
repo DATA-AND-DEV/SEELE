@@ -1759,8 +1759,12 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
    Na janela mínima do app (720 × 480, `tauri.conf.json`) essa pilha deixava
    cerca de 0 px de conversa (`bancada/mesa-de-texto.cjs`). Abaixo de 640 px de
    altura a moldura inteira com a chamada deixa menos de 110 px de conversa
-   (duas mensagens), então daí para baixo as três faixas encolhem, sem tirar
-   nada da tela:
+   (duas mensagens). E de 641 a 680 px ela também não cabia: a coluna de canais
+   ficava com 162 px para o título, três canais e o operador (302 px), e uma
+   lista de três canais rolava (`bancada/redimensionar-sem-rolagem.cjs`, pedido
+   do Alexandre de 11/12). A 681 px a coluna tem 317 px e cabe. Então de 680 px
+   para baixo as três faixas encolhem, sem tirar nada da tela; 1280 × 720, a
+   menor medida do protótipo, fica com a moldura inteira:
    - o servidor fica com 44 px, nome a 20 px;
    - as salas viram uma faixa de 66 px com rolagem própria (o título e uma
      sala), e a sala em que se está vem primeiro;
@@ -1769,7 +1773,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
    - até 900 px de largura, a barra das gavetas fica com 41 px;
    - o campo de escrever encosta 4 px na conversa, e não 8.
    Assim cabe inteira uma mensagem com citação (94 px em `mesa-de-texto`). */
-@media (max-height: 640px) {
+@media (max-height: 680px) {
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] { --freq-cabeca-altura: 48px; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca { min-height: 44px; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor { min-height: 40px; }
