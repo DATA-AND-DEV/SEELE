@@ -185,6 +185,12 @@
     trilha.prepend(marca);
   }
 
+  // A coluna aberta pela porta «Pessoas» se chama «Pessoas», como a porta e a
+  // folha do protótipo (marco 3), e não «Membros», uma palavra para a mesma
+  // coisa (o celular já faz o mesmo, `celular-pessoas.js`).
+  const cartelaDePessoas = document.querySelector("#titulo-pessoas > span:first-child");
+  if (cartelaDePessoas) cartelaDePessoas.textContent = F.pessoas;
+
   const pe = novo("div", "ramal-trilha-pe");
   const pessoas = novo("button", "ramal-trilha-pessoas");
   pessoas.type = "button";
