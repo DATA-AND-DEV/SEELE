@@ -52,6 +52,10 @@ async function prepararASessao(pagina) {
       return nova;
     };
   }, retrato());
+  // Na moldura do Ramal (2.0.7, marco 2, decisão 6 do Leif) a coluna fixa
+  // dos membros sai da tela: o mesmo painel abre pela porta de Pessoas da
+  // trilha. Abre-se antes de ler; as afirmações são as mesmas.
+  if (await pagina.locator('#tela-sessao[data-moldura="ramal"]').count()) await pagina.click(".trilha .ramal-trilha-pessoas");
 }
 
 /** Uma página do produto com a ponte simulada, e os erros e recusas da CSP anotados. */

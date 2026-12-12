@@ -261,6 +261,10 @@ async function abrir(browser, url, r) {
       $("tela-sessao").hidden = false;
       desenhar(r);
     }, r);
+    // Na moldura do Ramal (2.0.7, marco 2, decisão 6 do Leif) a coluna fixa
+    // dos membros sai da tela: o mesmo painel abre pela porta de Pessoas da
+    // trilha. Abre-se antes de ler; as afirmações são as mesmas.
+    if (await page.locator('#tela-sessao[data-moldura="ramal"]').count()) await page.click(".trilha .ramal-trilha-pessoas");
     return { page, errors };
 }
 

@@ -161,6 +161,10 @@ function ponteDaOpcao() {
       $("tela-sessao").hidden = false;
       desenhar(r);
     }, cena);
+    // Na moldura do Ramal (2.0.7, marco 2, decisão 6 do Leif) a coluna fixa
+    // dos membros sai da tela: o mesmo painel abre pela porta de Pessoas da
+    // trilha. Abre-se antes de ler; as afirmações são as mesmas.
+    if (await page.locator('#tela-sessao[data-moldura="ramal"]').count()) await page.click(".trilha .ramal-trilha-pessoas");
     await page.waitForFunction(() => document.querySelectorAll("#lista-roster .pessoa-pela-ponte").length === 2);
     const marcas = await page.evaluate(() =>
       [...document.querySelectorAll("#lista-roster li.pessoa")].map((li) => ({

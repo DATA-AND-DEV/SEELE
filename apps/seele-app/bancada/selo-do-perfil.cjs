@@ -66,6 +66,10 @@ async function abrirASessao(page, aba) {
   await page.waitForFunction(() => typeof seloDe === 'function' && seloDe(2) !== null);
   await page.evaluate(() => desenhar(testTable.snapshot));
   await page.waitForTimeout(150);
+  // Na moldura do Ramal (2.0.7, marco 2, decisão 6 do Leif) a coluna fixa
+  // dos membros sai da tela: o mesmo painel abre pela porta de Pessoas da
+  // trilha. Abre-se antes de ler; as afirmações são as mesmas.
+  if (await page.locator('#tela-sessao[data-moldura="ramal"]:not([data-pessoas="abertas"])').count()) await page.click(".trilha .ramal-trilha-pessoas");
 }
 
 /** O que a lista de pessoas mostra de cada um. */

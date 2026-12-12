@@ -141,6 +141,10 @@ async function abrirSessao(navegador, { viewport, celular, extra = {} }) {
     desenhar(r);
   }, R);
   await aba.waitForTimeout(300);
+  // Na moldura do Ramal (2.0.7, marco 2, decisão 6 do Leif) a coluna fixa
+  // dos membros sai da tela: o mesmo painel abre pela porta de Pessoas da
+  // trilha. Abre-se antes de ler; as afirmações são as mesmas.
+  if (await aba.locator('#tela-sessao[data-moldura="ramal"]:not([data-pessoas="abertas"])').count()) await aba.click(".trilha .ramal-trilha-pessoas");
   return { aba, erros, servidor, R };
 }
 
