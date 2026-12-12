@@ -6221,10 +6221,12 @@ const FRASES_DO_RAMAL = Object.freeze({
   telaIndisponivel: "Tela indisponível",
   cameraFora: "Câmera: entre numa sala de voz para ligar",
   telaFora: "Compartilhar tela: entre numa sala de voz para compartilhar",
-  sairFora: "Sair da chamada: você não está numa sala de voz",
+  sairFora: "Sair da sala: você não está numa sala de voz",
   // As chaves de «Sua chamada» (marco 2): o nome e o estado escritos, como no
-  // protótipo. A saída diz «Sair da chamada», o nome do botão do núcleo, para a
-  // palavra à vista ser a que se fala.
+  // protótipo. A saída diz «Sair da sala», como no protótipo (marco 3); o nome
+  // acessível do botão do núcleo diz o mesmo na tela do servidor
+  // (`desenharORodapeDoOperador`). Na ligação pessoal continua «Sair da chamada».
+  sairDaSala: "Sair da sala",
   sairDaChamada: "Sair da chamada",
   microfone: "Microfone",
   som: "Som",

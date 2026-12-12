@@ -239,7 +239,7 @@ function desenharOPainelDaChamada(snapshot = retratoDoPainel) {
     for (const [id, nomeDoGlifo, rotulo, palavra] of [
       ["painel-chamada-camera", "camera", R.cameraFora, R.cameraIndisponivel],
       ["painel-chamada-tela", "tela", R.telaFora, R.telaIndisponivel],
-      ["painel-chamada-sair", "xis", R.sairFora, R.sairDaChamada],
+      ["painel-chamada-sair", "xis", R.sairFora, R.sairDaSala],
     ]) {
       const botao = $(id);
       porProprio(botao, nomeDoGlifo, rotulo, rotulo);
@@ -284,7 +284,9 @@ function desenharOPainelDaChamada(snapshot = retratoDoPainel) {
   } else {
     porProprio($("painel-chamada-camera"), "camera", F.cameraLa(origem.servidor), F.cameraLa(origem.servidor));
     porProprio($("painel-chamada-tela"), "tela", F.telaLa(origem.servidor), F.telaLa(origem.servidor));
-    porProprio($("painel-chamada-sair"), "xis", F.sair, F.sairDe(origem.sala, origem.servidor));
+    // Na moldura do Ramal a palavra é a do protótipo, «Sair da sala» (marco 3).
+    const sair = $("tela-sessao").dataset.moldura === "ramal" ? FRASES_DO_RAMAL.sairDaSala : F.sair;
+    porProprio($("painel-chamada-sair"), "xis", sair, F.sairDe(origem.sala, origem.servidor));
   }
 }
 

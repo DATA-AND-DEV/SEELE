@@ -129,8 +129,10 @@
     "painel-chamada-camera": (b) => [F.camera, indisponivel(b) ? F.indisponivel : "", false],
     "painel-chamada-tela": (b) => [F.compartilharTela, indisponivel(b) ? F.indisponivel : "", false],
     "operador-trocar-tela": () => [F.trocarTela, "", null],
-    "operador-sair": () => [F.sairDaChamada, "", null],
-    "painel-chamada-sair": () => [F.sairDaChamada, "", null],
+    // A palavra à vista é a do nome acessível que o núcleo escreveu («Sair da
+    // sala» na tela do servidor; «Sair da chamada» na ligação pessoal).
+    "operador-sair": (b) => [b.getAttribute("aria-label") === F.sairDaChamada ? F.sairDaChamada : F.sairDaSala, "", null],
+    "painel-chamada-sair": (b) => [b.getAttribute("aria-label") === F.sairDaChamada ? F.sairDaChamada : F.sairDaSala, "", null],
   };
   const marcarAChave = (botao, ler) => {
     const [palavra, situacao, ligado] = ler(botao);
@@ -143,7 +145,7 @@
     marcarAChave(botao, ler);
     new MutationObserver(() => marcarAChave(botao, ler)).observe(botao, {
       attributes: true,
-      attributeFilter: ["data-ativo", "data-estado", "data-modo", "aria-disabled", "data-ramal-indisponivel"],
+      attributeFilter: ["data-ativo", "data-estado", "data-modo", "aria-disabled", "aria-label", "data-ramal-indisponivel"],
     });
   }
 
