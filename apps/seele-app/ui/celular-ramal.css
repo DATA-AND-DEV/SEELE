@@ -823,6 +823,34 @@
   background: color-mix(in srgb, var(--seele-ramal-sair) 10%, var(--seele-ramal-painel));
 }
 
+/* Seu código (o app nativo o mostra; o navegador não): uma faixa como as
+   outras, entre Conectar e Amigos. */
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-dir > #boot-codigo {
+  order: 2;
+  margin: 0;
+  padding: 12px calc(16px + var(--cel-seguro-dir)) 16px calc(16px + var(--cel-seguro-esq));
+  border: 0;
+  border-top: 1px solid var(--seele-ramal-filete);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-dir > #boot-codigo > .rotulo:first-child {
+  display: block;
+  margin: 0 0 6px;
+  font-family: var(--seele-display);
+  font-size: calc(22px * var(--cel-escala));
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  line-height: 1.2;
+  text-transform: none;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-codigo :is(div, output, input, button) {
+  border-radius: 5px;
+}
+
 /* Amigos: os campos do v5. */
 :root[data-casca="celular"] #tela-boot#tela-boot #boot-amigos input {
   color: var(--seele-ramal-texto);
