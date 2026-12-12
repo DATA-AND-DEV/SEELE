@@ -1479,6 +1479,10 @@ def previa_recolhida(pg: Page) -> list[str]:
     falhas = []
     pg.evaluate(MOD_DE_PE)
     tema = TEMAS["papel"]
+    # A sessão abre na aba do servidor (2.0.7, fatia 1): o campo da mensagem
+    # está na CONVERSA, aberta antes como a pessoa abriria.
+    pg.evaluate("CELULAR.ajudante('abrirAba')('conversa')")
+    pg.wait_for_timeout(300)
     pg.evaluate("document.getElementById('campo-mensagem').focus()")
     pg.evaluate(DIALOGO_COM_PREVIA, tema)
     pg.wait_for_timeout(300)
@@ -1613,6 +1617,10 @@ def previa_do_tema(pg: Page) -> list[str]:
     frase = pg.evaluate("FRASES_DO_CELULAR.folhas.seloDaPrevia")
     foco = ("document.activeElement?.closest('.cel-selo-da-previa button, .dialogo-de-mod, #campo-mensagem')"
             "?.textContent.trim().slice(0, 40) ?? document.activeElement?.tagName")
+    # A sessão abre na aba do servidor (2.0.7, fatia 1): o campo da mensagem
+    # está na CONVERSA, aberta antes como a pessoa abriria.
+    pg.evaluate("CELULAR.ajudante('abrirAba')('conversa')")
+    pg.wait_for_timeout(300)
     pg.evaluate("document.getElementById('campo-mensagem').focus()")
     pg.evaluate(DIALOGO_COM_PREVIA, tema)
     pg.wait_for_timeout(300)
@@ -2302,14 +2310,15 @@ def faixa_de_voz(pg: Page) -> list[str]:
         }""", paineis)
         if estado["aba"] != aba or estado["atual"] != [aba]:
             falhas.append(f"o toque em {aba.upper()} deu data-aba={estado['aba']!r} e aria-current em {estado['atual']}")
-        # **A aba CANAIS é a gaveta do protótipo aprovado** (Interface 2.0): a
-        # conversa fica atrás, à vista e escurecida, mas inerte e coberta pelo
-        # véu, que a fecha. Fora da aba SERVIDOR, só o painel da aba.
-        esperado = ["servidor", "conversa"] if aba == "servidor" else [aba] if aba in paineis else []
+        # **A aba do servidor é a página inteira** (2.0.7, fatia 1, protótipo
+        # do celular aprovado em 11/12): a gaveta de 305 px sai, e com ela o
+        # véu e a conversa à vista atrás. A conversa continua inerte enquanto
+        # a aba é a do servidor. Fora dela, só o painel da aba.
+        esperado = [aba] if aba in paineis else []
         if estado["visiveis"] != esperado:
             falhas.append(f"na aba {aba.upper()}, os painéis visíveis são {estado['visiveis']}, e não {esperado}")
-        if aba == "servidor" and (not estado["conversaInerte"] or not estado["veu"]):
-            falhas.append(f"com a gaveta aberta, a conversa atrás não está inerte e coberta pelo véu: {estado}")
+        if aba == "servidor" and (not estado["conversaInerte"] or estado["veu"]):
+            falhas.append(f"na aba SERVIDOR, a conversa não está inerte ou o véu da gaveta antiga continua à vista: {estado}")
         if aba != "servidor" and estado["conversaInerte"]:
             falhas.append(f"na aba {aba.upper()}, a conversa ficou inerte depois de a gaveta fechar")
 
