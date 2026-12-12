@@ -2707,3 +2707,17 @@ body[data-cinema="sim"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal
   width: 100%;
   height: 100dvh;
 }
+
+/* ==== 26. A região `operador.barra` na folha «Seu perfil» (marco 3, decisão 3) ====
+   `ramal.js` leva `#operador-mods` para logo abaixo do título da folha do
+   perfil. A altura continua limitada (`tela-sessao.css`: 96 px, e o que passar
+   rola por dentro, com `contain: paint`): nada de um MOD cobre os campos nem o
+   SALVAR da folha. A folha fica fora de `#tela-sessao`; a marca é a classe. */
+#perfil .perfil-caixa > #operador-mods.ramal-perfil-mods {
+  flex: 0 0 auto;
+  margin: 12px 32px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--seele-ramal-borda, var(--seele-linha));
+  border-radius: 5px;
+}
+#perfil .perfil-caixa > #operador-mods.ramal-perfil-mods[hidden] { display: none; }

@@ -298,6 +298,43 @@
   }
   trilha?.append(pe);
 
+  // ---- a região `operador.barra`, na folha «Seu perfil» (decisão 3) ----
+  //
+  // No protótipo não há bloco do operador, e sem ele o que um MOD acrescenta
+  // à barra de quem está conectado (o ponto `operador.barra`) não aparecia em
+  // lugar nenhum. Vai para a folha que «Seu perfil» abre (`#perfil`), logo
+  // abaixo do título, como o celular a leva para logo abaixo de SEU PERFIL
+  // (`celular-ajustes.js`). O mesmo nó, e não uma cópia: quem a desenha a acha
+  // pelo id (`aplicarARegiao`, `CONTEINERES_DOS_PONTOS`), e o contrato do MOD
+  // não muda. A capa de quem usa já veste o cabeçalho dessa folha
+  // (`abrirPerfil`). As cores que um tema dá à região são escritas no
+  // `.operador` (`escreverAsRegioesDoTema`, `base.js`); aqui elas são
+  // repetidas na região, para o tema dela continuar valendo onde ela está.
+  const regiaoDoOperador = porId("operador-mods");
+  const cabecaDoPerfil = document.querySelector("#perfil .perfil-cabeca");
+  const blocoDoOperador = tela.querySelector(".operador");
+  if (regiaoDoOperador && cabecaDoPerfil) {
+    regiaoDoOperador.classList.add("ramal-perfil-mods");
+    cabecaDoPerfil.after(regiaoDoOperador);
+    if (blocoDoOperador) {
+      const copiadas = new Set();
+      const copiarAsCores = () => {
+        const agora = new Set();
+        for (const nome of blocoDoOperador.style) {
+          if (!nome.startsWith("--") && nome !== "color" && nome !== "background-color") continue;
+          agora.add(nome);
+          const valor = blocoDoOperador.style.getPropertyValue(nome);
+          if (regiaoDoOperador.style.getPropertyValue(nome) !== valor) regiaoDoOperador.style.setProperty(nome, valor);
+        }
+        for (const nome of copiadas) if (!agora.has(nome)) regiaoDoOperador.style.removeProperty(nome);
+        copiadas.clear();
+        for (const nome of agora) copiadas.add(nome);
+      };
+      copiarAsCores();
+      new MutationObserver(copiarAsCores).observe(blocoDoOperador, { attributes: true, attributeFilter: ["style"] });
+    }
+  }
+
   // ---- o bilhete da chamada, no alto à direita ----
   //
   // No protótipo, a chamada fica anotada no alto, à direita do servidor: o
