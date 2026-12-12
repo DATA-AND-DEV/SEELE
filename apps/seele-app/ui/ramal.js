@@ -532,8 +532,47 @@
     }
     const sala = typeof origemDoPainel === "undefined" ? null : origemDoPainel?.sala ?? "";
     if (sala !== null && nomeDaChamada.textContent !== sala) nomeDaChamada.textContent = sala;
+    pedirAMedida();
   };
+  // O palco do painel (marco 4, item 2; `ramal.css`, seção 27) fica com a
+  // altura que a fila de nomes deixa: a fila corre embaixo, quebra em quantas
+  // linhas os nomes pedirem, e o palco nunca desce de 120 px (com muita gente,
+  // a grade rola). Só lê medidas e escreve uma variável; quem vai ao palco é o
+  // núcleo que decide.
+  const gradeDaChamada = porId("chamada-grade");
+  let medindoOPalco = false;
+  const medirOPalco = () => {
+    medindoOPalco = false;
+    if (!gradeDaChamada) return;
+    if (!vistaDaChamada || vistaDaChamada.parentElement !== painelDaSala || vistaDaChamada.hidden) {
+      if (gradeDaChamada.style.getPropertyValue("--ramal-altura-do-palco")) gradeDaChamada.style.removeProperty("--ramal-altura-do-palco");
+      return;
+    }
+    let topo = Infinity;
+    let fundo = -Infinity;
+    for (const no of gradeDaChamada.children) {
+      if (!no.checkVisibility?.() || getComputedStyle(no).getPropertyValue("--ramal-no-palco").trim() === "1") continue;
+      const caixa = no.getBoundingClientRect();
+      topo = Math.min(topo, caixa.top);
+      fundo = Math.max(fundo, caixa.bottom);
+    }
+    const estilo = getComputedStyle(gradeDaChamada);
+    const fila = fundo > topo ? fundo - topo + (parseFloat(estilo.rowGap) || 0) : 0;
+    const livre = gradeDaChamada.clientHeight - (parseFloat(estilo.paddingTop) || 0) - (parseFloat(estilo.paddingBottom) || 0);
+    const altura = `${Math.max(120, Math.floor(livre - fila))}px`;
+    if (gradeDaChamada.style.getPropertyValue("--ramal-altura-do-palco") !== altura) gradeDaChamada.style.setProperty("--ramal-altura-do-palco", altura);
+  };
+  const pedirAMedida = () => {
+    if (medindoOPalco) return;
+    medindoOPalco = true;
+    requestAnimationFrame(medirOPalco);
+  };
+  if (gradeDaChamada) {
+    new ResizeObserver(pedirAMedida).observe(gradeDaChamada);
+    new MutationObserver(pedirAMedida).observe(gradeDaChamada, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "data-foco", "data-destacado", "data-video"] });
+  }
   porAVista();
+  pedirAMedida();
   espaco.addEventListener("change", porAVista);
   new MutationObserver(porAVista).observe(tela, { attributes: true, attributeFilter: ["data-vista"] });
   if (vistaDaChamada) new MutationObserver(porAVista).observe(vistaDaChamada, { attributes: true, attributeFilter: ["hidden"] });

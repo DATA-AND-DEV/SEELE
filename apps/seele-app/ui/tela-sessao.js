@@ -8053,10 +8053,28 @@ function escolherAsCapasAnimadas() {
   const quadros = [...document.querySelectorAll("[data-pessoa-da-capa]")];
   // **Com a janela oculta, nenhuma anima** (`capa.movimento-reduzido`; a
   // auditoria do `v6.json`, B8): o quadro parado, até ela voltar.
+  // À vista é dentro da janela **e** da caixa que rola em volta (a fila de
+  // nomes do painel do Ramal, 2.0.7, rola por dentro): a capa que a rolagem
+  // escondeu fica parada, como a de fora da janela.
+  const recortes = new Map();
+  const recorte = (quadro) => {
+    let r = { top: 0, left: 0, bottom: innerHeight, right: innerWidth };
+    for (let no = quadro.parentElement; no && no !== document.body; no = no.parentElement) {
+      if (!recortes.has(no)) {
+        const s = getComputedStyle(no);
+        const rola = s.display !== "contents" && (/(auto|scroll|hidden|clip)/.test(s.overflowY) || /(auto|scroll|hidden|clip)/.test(s.overflowX));
+        recortes.set(no, rola ? no.getBoundingClientRect() : null);
+      }
+      const c = recortes.get(no);
+      if (c) r = { top: Math.max(r.top, c.top), left: Math.max(r.left, c.left), bottom: Math.min(r.bottom, c.bottom), right: Math.min(r.right, c.right) };
+    }
+    return r;
+  };
   const naVista = document.hidden ? [] : quadros.filter((quadro) => {
     const caixa = quadro.getBoundingClientRect();
-    return caixa.width > 0 && caixa.height > 0 && caixa.bottom > 0 && caixa.top < innerHeight
-      && caixa.right > 0 && caixa.left < innerWidth
+    const r = caixa.width > 0 && caixa.height > 0 ? recorte(quadro) : null;
+    return Boolean(r) && caixa.bottom > r.top && caixa.top < r.bottom
+      && caixa.right > r.left && caixa.left < r.right
       && quadro.dataset.capaSempreParada !== "sim"
       && Boolean(quadro.dataset.pessoaDaCapa && capaDaPessoa(quadro.dataset.pessoaDaCapa));
   });

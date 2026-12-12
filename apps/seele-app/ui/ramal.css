@@ -2721,3 +2721,310 @@ body[data-cinema="sim"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal
   border-radius: 5px;
 }
 #perfil .perfil-caixa > #operador-mods.ramal-perfil-mods[hidden] { display: none; }
+
+/* ==== 27. Palco e fila de nomes no painel da sala (marco 4, item 2) ====
+   No painel da sala, a chamada aberta é a do protótipo: um palco e, embaixo,
+   a fila de nomes em pílulas (retrato, nome e estado), corrida como os
+   `ramo-pessoas` do protótipo. `arrumarAGrade` (`tela-chamada.js`) não faz a
+   conta da grade quando a vista mora no painel (a grade fica sem
+   `data-arranjo`, e `palco-da-chamada.css` não a desenha); o resto é desta
+   seção, e a altura do palco (o que a fila deixa) vem de `ramal.js`
+   (`--ramal-altura-do-palco`). Quem vai ao palco é o que o núcleo já decide:
+   a própria câmera em destaque (`data-foco="camera"`); senão, a imagem que se
+   assiste (`#palco-quadro`); senão, a própria câmera ligada. Sem imagem
+   nenhuma não há palco, como a sala sem transmissão do protótipo: só a fila.
+   A câmera de outra pessoa é o selo do cartão dela (`pintarSeloDaTransmissao`):
+   aqui ele cobre a pílula, que diz o estado («Câmera ligada», ou «Ao vivo»
+   enquanto o tipo não chegou), e o clique leva o vídeo ao palco pelo destaque
+   do núcleo. Na janela estreita e na ligação pessoal a grade é a de sempre. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade {
+  flex: 1 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  gap: 6px 14px;
+  width: auto;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  padding: 0 0 2px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  container-type: normal;
+  /* A fila corrida não alarga o painel: a largura é a da coluna. */
+  contain: inline-size;
+}
+/* Com o palco dos MODs à frente a grade some, como no núcleo
+   (`tela-chamada.css`, `[data-palco-de-mods]`). */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada[data-palco-de-mods] #chamada-grade#chamada-grade { display: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > * {
+  grid-column: auto;
+  grid-row: auto;
+  position: relative;
+  top: auto;
+  flex: 0 1 auto;
+  order: 0;
+}
+
+/* A pílula: retrato, nome e estado. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 30px;
+  max-height: none;
+  aspect-ratio: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: none;
+  box-shadow: none;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao[hidden] { display: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-cartao-abrir {
+  position: static;
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0 6px;
+  width: auto;
+  min-width: 0;
+  min-height: 30px;
+  padding: 2px 9px 2px 2px;
+  text-align: left;
+  border-radius: 16px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-avatar-caixa { position: relative; inset: auto; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 10px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-avatar-estados { right: -5px; bottom: -4px; gap: 1px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-estado-icone { width: 14px; height: 14px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-estado-icone .glifo { width: 9px; height: 9px; }
+/* As barras da conexão ficam na pílula, depois do estado, pequenas: a
+   faixa que o núcleo decidiu continua à vista. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-barras:not([hidden]) {
+  position: static;
+  inset: auto;
+  order: 9;
+  height: 11px;
+  gap: 2px;
+  margin: 0 0 0 2px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-barras i { width: 3px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-barras i:nth-child(1) { height: 4px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-barras i:nth-child(2) { height: 7px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-barras i:nth-child(3) { height: 11px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-cartao-nome {
+  position: static;
+  display: inline;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: left;
+  color: var(--seele-ramal-texto);
+  background: none;
+  border: 0;
+  border-radius: 0;
+  -webkit-line-clamp: none;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-cartao-estado {
+  position: static;
+  display: inline-block !important;
+  max-width: 100%;
+  margin: 0;
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--seele-ramal-secundario);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-cartao-estado:empty { display: none !important; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-cartao-estado::first-letter { text-transform: uppercase; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao[data-fala="sim"] .chamada-cartao-estado { color: var(--seele-ramal-falando); font-weight: 650; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao:is(:has(> .chamada-cartao-selo), [data-video]) .chamada-cartao-estado { color: var(--seele-ramal-transmitindo); font-weight: 650; }
+/* Sobre a capa de um MOD (`pessoa.capa`) o estado usa a cor do texto, e
+   não a de quem fala: a capa não tira o contraste (`capa.cjs`). */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao[data-pessoa-da-capa][data-pessoa-da-capa] .chamada-cartao-estado { color: var(--seele-ramal-texto); }
+
+/* A própria câmera na fila: o vídeo pequeno no lugar do retrato. Um clique
+   nele a põe no palco (o clique do núcleo na prévia). */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao[data-video] #quadro-minha-camera {
+  position: relative;
+  inset: auto;
+  z-index: 1;
+  flex: 0 0 auto;
+  width: 42px;
+  height: 24px;
+  margin-left: 2px;
+  border-radius: 4px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao[data-video] #quadro-minha-camera .chamada-quadro-camera-cabeca { display: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao[data-video] .chamada-avatar { display: none !important; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao[data-video] .chamada-avatar-caixa {
+  position: absolute;
+  top: auto;
+  bottom: 1px;
+  left: 38px;
+  z-index: 2;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao[data-video] .chamada-cartao-abrir { padding-left: 6px; }
+
+/* A câmera de outra pessoa: o selo cobre a pílula; o clique leva ao palco. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao > .chamada-cartao-selo {
+  position: absolute;
+  inset: -1px;
+  z-index: 3;
+  display: block;
+  max-width: none;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  font-size: 0;
+  color: transparent;
+  background: transparent;
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 16px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao > .chamada-cartao-selo::before { content: none; display: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao > .chamada-cartao-selo:hover { background: color-mix(in srgb, var(--seele-ramal-pressionado) 55%, transparent); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao > .chamada-cartao-selo:focus-visible { outline: 3px solid var(--seele-ramal-foco); outline-offset: 1px; }
+
+/* As outras telas da sala (as que não estão no palco): «Tela de Bia · Ver tela»,
+   como as ofertas do protótipo. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-quadro-outra {
+  display: flex;
+  height: auto;
+  min-height: 30px;
+  aspect-ratio: auto;
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 16px;
+  background: var(--seele-ramal-painel);
+  box-shadow: none;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-quadro-outra .chamada-quadro-outra-ver {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+  min-height: 30px;
+  padding: 2px 10px;
+  color: var(--seele-ramal-texto);
+  text-align: left;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-quadro-outra :is(.chamada-quadro-rotulo, .chamada-quadro-acao) {
+  position: static;
+  display: inline;
+  max-width: 100%;
+  min-height: 0;
+  padding: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+  color: inherit;
+  background: none;
+  border: 0;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-quadro-outra .chamada-quadro-acao { font-size: 11.5px; font-weight: 650; color: var(--seele-ramal-transmitindo); }
+
+/* A imagem assistida, fora do palco (a própria câmera está nele): um quadro
+   pequeno na fila; um clique a devolve ao palco. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade[data-foco="camera"] > #palco-quadro {
+  width: 54px;
+  height: 30px;
+  border-radius: 4px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade[data-foco="camera"] > #palco-quadro :is(.chamada-palco-cabeca, .chamada-palco-controles, #palco-quem, #palco-parada) { display: none; }
+
+/* O palco: a linha de cima inteira, com o fundo de filme do protótipo. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade[data-foco="camera"] > .chamada-cartao[data-destacado="sim"],
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade:not([data-foco="camera"]) > #palco-quadro:not([hidden]),
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade:not([data-foco="camera"]):not(:has(> #palco-quadro:not([hidden]))) > .chamada-cartao[data-video] {
+  --ramal-no-palco: 1;
+  order: -1;
+  flex: 0 0 100%;
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: var(--ramal-altura-do-palco, 160px);
+  min-height: 0;
+  max-height: none;
+  aspect-ratio: auto;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 5px;
+  background-color: var(--seele-ramal-filme);
+  box-shadow: inset 0 0 0 1px var(--seele-ramal-forte);
+}
+/* A imagem no fundo de filme do protótipo, nas duas aparências. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade :is(#palco-imagem, #camera-previa) { background: var(--seele-ramal-filme); }
+/* A própria câmera no palco: o vídeo inteiro e o nome embaixo, à esquerda. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade[data-foco="camera"] > .chamada-cartao[data-destacado="sim"] #quadro-minha-camera,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade:not([data-foco="camera"]):not(:has(> #palco-quadro:not([hidden]))) > .chamada-cartao[data-video] #quadro-minha-camera {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  margin: 0;
+  border-radius: inherit;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade[data-foco="camera"] > .chamada-cartao[data-destacado="sim"] #quadro-minha-camera .chamada-quadro-camera-cabeca,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade:not([data-foco="camera"]):not(:has(> #palco-quadro:not([hidden]))) > .chamada-cartao[data-video] #quadro-minha-camera .chamada-quadro-camera-cabeca { display: flex; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade[data-foco="camera"] > .chamada-cartao[data-destacado="sim"] .chamada-cartao-abrir,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade:not([data-foco="camera"]):not(:has(> #palco-quadro:not([hidden]))) > .chamada-cartao[data-video] .chamada-cartao-abrir {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border-radius: inherit;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade[data-foco="camera"] > .chamada-cartao[data-destacado="sim"] .chamada-cartao-nome,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade:not([data-foco="camera"]):not(:has(> #palco-quadro:not([hidden]))) > .chamada-cartao[data-video] .chamada-cartao-nome {
+  position: absolute;
+  z-index: 2;
+  left: 8px;
+  bottom: 6px;
+  display: block;
+  max-width: calc(100% - 16px);
+  padding: 1px 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--seele-ramal-filme-texto);
+  background: var(--seele-ramal-filme);
+  border-radius: 4px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade[data-foco="camera"] > .chamada-cartao[data-destacado="sim"] .chamada-cartao-estado,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade:not([data-foco="camera"]):not(:has(> #palco-quadro:not([hidden]))) > .chamada-cartao[data-video] .chamada-cartao-estado { display: none !important; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade[data-foco="camera"] > .chamada-cartao[data-destacado="sim"] .chamada-avatar-caixa,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade:not([data-foco="camera"]):not(:has(> #palco-quadro:not([hidden]))) > .chamada-cartao[data-video] .chamada-avatar-caixa { top: 8px; left: 8px; bottom: auto; }
+

@@ -562,7 +562,10 @@ function arrumarAGrade() {
   const grade = $("chamada-grade");
   if (!grade) return;
   const vista = $("vista-chamada");
-  const fora = naCascaDoCelular() || naVistaPessoal() || !vista || vista.hidden;
+  // No painel da sala do Ramal (2.0.7, marco 4) o desenho é o do protótipo,
+  // palco e fila de nomes (`ramal.css`, seção 27), sem conta de grade.
+  const noPainelDoRamal = Boolean(vista?.parentElement?.classList.contains("ramal-sala"));
+  const fora = naCascaDoCelular() || naVistaPessoal() || !vista || vista.hidden || noPainelDoRamal;
   if (fora) {
     if ("arranjo" in grade.dataset) delete grade.dataset.arranjo;
     return;
