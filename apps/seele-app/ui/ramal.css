@@ -3267,3 +3267,14 @@ body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .ramal-perfil-previa
     grid-column: 1 / -1;
   }
 }
+
+/* ==== 32. A tela cheia esconde o resto do Ramal também (marco 5, item 2) ====
+   A tela cheia marca o que fica fora da imagem (`data-fora-do-cinema`,
+   `palco-imagem.js`) e `tela-chamada.css` o tira com `display: none
+   !important`. As regras do Ramal que põem a trilha e as colunas de volta
+   (`display: flex !important`, com três ids) venciam: a trilha e os canais
+   continuavam ali, por trás da imagem, e o Tab passava por 17 controles
+   invisíveis antes de chegar a «Sair da tela cheia». Aqui a tela cheia vence. */
+body[data-cinema="sim"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] [data-fora-do-cinema="sim"][data-fora-do-cinema="sim"][data-fora-do-cinema="sim"] {
+  display: none !important;
+}
