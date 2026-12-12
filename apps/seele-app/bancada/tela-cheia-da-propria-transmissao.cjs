@@ -125,8 +125,10 @@ const MINHA = { tela: 7, de: EU, e_minha: true, espectadores: 0, parada: null, p
         await page.waitForTimeout(150);
         assert.equal((await estado()).cinema, null, `${motor}: o SAIR DA TELA CHEIA não saiu`);
 
-        // E pelo botão do palco, o mesmo caminho.
-        await page.locator("#palco-cheia").click();
+        // E pelo botão do palco, o mesmo caminho. No painel da sala do Ramal
+        // (2.0.7, marco 4) a Tela cheia é uma só, a do cabeçalho do painel.
+        const noPainel = await page.evaluate(() => Boolean($("vista-chamada").parentElement?.classList.contains("ramal-sala")));
+        await page.locator(noPainel ? ".ramal-sala-tela-cheia" : "#palco-cheia").click();
         await page.waitForTimeout(150);
         await page.evaluate(() => atualizarChamada());
         await page.waitForTimeout(500);

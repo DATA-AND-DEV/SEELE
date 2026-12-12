@@ -44,6 +44,16 @@
 //     outra pessoa no palco é o cartão dela (o da grade sai, o rótulo é o
 //     nome); e os botões por cima do vídeo só aparecem com o ponteiro em cima.
 //
+// **No painel da sala do Ramal** (2.0.7, marco 4, decisão do Leif: «o
+// protótipo manda») a chamada aberta é um palco e, embaixo, a fila de nomes em
+// pílulas. Só ali, as afirmações de 16:9, de tamanhos iguais, de ocupação e da
+// faixa ao lado do palco dão lugar às do palco e da fila (`oPalcoDoRamal`,
+// `aFilaDoRamal`); o «Ver todos na sala» do quadro não existe ali (a imagem é
+// sempre o palco: desfaz-se pelo Escape), e o TELA CHEIA é o do cabeçalho do
+// painel, o único. O que elas protegem continua: ninguém some, o nome
+// inteiro, a tela assistida com os controles, a imagem inteira (contain), a
+// tela cheia cobrindo a janela. Na janela estreita (1024) tudo é como antes.
+//
 // Em Chromium (o navegador e o WebView2 do Windows) e em WebKit (o WKWebView do
 // macOS). Com `SEELE_PREVIEW_DIR`, grava as capturas em 1440 e 1024.
 //
@@ -235,6 +245,59 @@ const quadrosVisiveis = (pagina) => pagina.evaluate(() => [...$("chamada-grade")
     return { id: no.id || no.className, x: b.x, y: b.y, w: b.width, h: b.height };
   }));
 
+/** Se a chamada mora no painel da sala do Ramal (a janela larga). */
+const noPainelDoRamal = (pagina) => pagina.evaluate(() => Boolean($("vista-chamada").parentElement?.classList.contains("ramal-sala")));
+
+/**
+ * **O palco do painel do Ramal**: o que está no palco tem a largura da grade,
+ * fica no alto, com pelo menos 120 px de altura, mostra a imagem inteira
+ * (`contain`), e a fila está embaixo dele, dentro do painel.
+ */
+async function oPalcoDoRamal(pagina, motor, largura, oque) {
+  const m = await pagina.evaluate(() => {
+    const grade = $("chamada-grade");
+    const g = grade.getBoundingClientRect();
+    const vistos = [...grade.children].filter((no) => no.checkVisibility());
+    const palco = vistos.find((no) => no.getBoundingClientRect().width >= g.width - 2);
+    const p = palco?.getBoundingClientRect();
+    const imagem = palco?.querySelector("#palco-imagem:not([hidden]), #camera-previa");
+    return {
+      palco: palco ? palco.id || (palco.querySelector("#quadro-minha-camera") ? "cartao-com-camera" : palco.className) : null,
+      w: p?.width ?? 0, h: p?.height ?? 0, topo: p ? p.top - g.top : null, fundo: p?.bottom ?? 0,
+      grade: { x: g.x, w: g.width },
+      ajuste: imagem ? getComputedStyle(imagem).objectFit : null,
+      naFila: vistos.filter((no) => no !== palco).map((no) => { const b = no.getBoundingClientRect(); return { y: b.y, x: b.x, r: b.right }; }),
+    };
+  });
+  assert.ok(m.palco, `${motor} ${largura}: ${oque} não está no palco do painel: ${JSON.stringify(m)}`);
+  assert.ok(m.topo !== null && m.topo <= 1 && m.h >= 119, `${motor} ${largura}: o palco do painel não está no alto, ou ficou baixo: ${JSON.stringify(m)}`);
+  assert.equal(m.ajuste, "contain", `${motor} ${largura}: ${oque} no palco não mostra a imagem inteira`);
+  assert.ok(m.naFila.every((f) => f.y >= m.fundo - 1 && f.x >= m.grade.x - 1 && f.r <= m.grade.x + m.grade.w + 1),
+    `${motor} ${largura}: a fila não está embaixo do palco, dentro do painel: ${JSON.stringify(m)}`);
+  return m;
+}
+
+/** **A fila do painel do Ramal**: cada um dentro do painel, com o nome inteiro. */
+async function aFilaDoRamal(pagina, motor, largura) {
+  const f = await pagina.evaluate(() => {
+    const g = $("chamada-grade").getBoundingClientRect();
+    return [...$("chamada-grade").children]
+      .filter((no) => no.checkVisibility() && no.getBoundingClientRect().width < g.width - 2)
+      .map((no) => {
+        const b = no.getBoundingClientRect();
+        const nome = no.querySelector(".chamada-cartao-nome") ?? no.querySelector(".chamada-quadro-rotulo");
+        return {
+          quem: nome?.textContent ?? no.id,
+          cabe: nome ? nome.scrollWidth <= nome.clientWidth + 1 && nome.getBoundingClientRect().right <= b.right + 1 : true,
+          dentro: b.left >= g.left - 1 && b.right <= g.right + 1,
+        };
+      });
+  });
+  assert.ok(f.length > 0, `${motor} ${largura}: a fila está vazia`);
+  assert.ok(f.every((q) => q.cabe), `${motor} ${largura}: na fila, nome cortado: ${JSON.stringify(f.filter((q) => !q.cabe))}`);
+  assert.ok(f.every((q) => q.dentro), `${motor} ${largura}: na fila, alguém fora do painel: ${JSON.stringify(f.filter((q) => !q.dentro))}`);
+}
+
 async function capturar(pagina, nome) {
   if (!CAPTURAS) return;
   await pagina.screenshot({ path: path.join(CAPTURAS, `${nome}.png`) });
@@ -250,7 +313,9 @@ async function aGradeUsaOEspaco(navegador, servidor, motor) {
       const rolagem = await pagina.evaluate(() => $("chamada-grade").scrollHeight);
       const quadros = await quadrosVisiveis(pagina);
       const arranjo = await pagina.evaluate(() => $("chamada-grade").dataset.arranjo ?? null);
-      assert.equal(arranjo, "grade", `${motor} ${largura} ${n}p: a grade não está no arranjo calculado`);
+      const ramal = await noPainelDoRamal(pagina);
+      // No painel do Ramal o desenho é o do protótipo, sem a conta da grade.
+      assert.equal(arranjo, ramal ? null : "grade", `${motor} ${largura} ${n}p: a grade não está no arranjo calculado`);
       // Um quadro por pessoa: a própria câmera é o vídeo do cartão de quem usa.
       const esperados = n;
       if (opcoes.camera) {
@@ -258,6 +323,22 @@ async function aGradeUsaOEspaco(navegador, servidor, motor) {
         assert.ok(dentro, `${motor} ${largura} ${n}p: a própria câmera não está no cartão de quem usa`);
       }
       assert.equal(quadros.length, esperados, `${motor} ${largura} ${n}p: ${quadros.length} quadros, esperava ${esperados}`);
+      if (ramal) {
+        // Ninguém some: cada um dentro do painel, ao alcance da rolagem.
+        for (const q of quadros) {
+          assert.ok(q.x >= grade.x - 1 && q.x + q.w <= grade.x + grade.w + 1, `${motor} ${largura} ${n}p: quadro fora da grade na largura`);
+          assert.ok(q.y >= grade.y - 1 && q.y + q.h <= grade.y + Math.max(grade.h, rolagem) + 1, `${motor} ${largura} ${n}p: quadro fora do alcance da grade: ${JSON.stringify({ q, grade, rolagem })}`);
+        }
+        // A própria câmera é o palco; sem imagem nenhuma, não há palco (a
+        // sala sem transmissão do protótipo): só a fila.
+        if (opcoes.camera) await oPalcoDoRamal(pagina, motor, largura, `a própria câmera (${n}p)`);
+        else assert.ok(quadros.every((q) => q.w < grade.w - 2), `${motor} ${largura} ${n}p: um palco sem imagem: ${JSON.stringify(quadros)}`);
+        if (quadros.length > (opcoes.camera ? 1 : 0)) await aFilaDoRamal(pagina, motor, largura);
+        await capturar(pagina, `grade-${n}p-${largura}-${motor}`);
+        assert.deepEqual(erros, []);
+        await contexto.close();
+        continue;
+      }
       const [a] = quadros;
       let area = 0;
       for (const q of quadros) {
@@ -375,15 +456,25 @@ async function oPalco(navegador, servidor, motor) {
 
     // A tela de Bia entrou no palco sozinha.
     let e = await estado();
-    // A faixa ao lado ou embaixo: a que deixar o palco maior (`arrumarOPalco`).
-    assert.ok(["palco", "palco-embaixo"].includes(e.arranjo), `${motor} ${largura}: o arranjo do palco: ${e.arranjo}`);
+    const ramal = await noPainelDoRamal(pagina);
+    const naGrade = ramal ? null : "grade";
+    // A faixa ao lado ou embaixo: a que deixar o palco maior (`arrumarOPalco`);
+    // no painel do Ramal, o palco e a fila, sem a conta.
+    if (ramal) assert.equal(e.arranjo, null, `${motor} ${largura}: o arranjo do palco no painel: ${e.arranjo}`);
+    else assert.ok(["palco", "palco-embaixo"].includes(e.arranjo), `${motor} ${largura}: o arranjo do palco: ${e.arranjo}`);
     assert.deepEqual([e.foco, e.destacado, e.botao], ["tela", ["palco-quadro"], "Ver todos na sala"],
       `${motor} ${largura}: a tela que começou não entrou no palco: ${JSON.stringify(e)}`);
     const grade = await caixa(pagina, "#chamada-grade");
     const palco = await caixa(pagina, "#palco-quadro");
     const naFaixa = await caixa(pagina, "#chamada-grade > .chamada-cartao");
-    await oPalcoTomaAProporcao(pagina, motor, largura, 1280 / 720, "a tela de Bia");
-    await aFaixa(pagina, motor, largura);
+    if (ramal) {
+      const m = await oPalcoDoRamal(pagina, motor, largura, "a tela de Bia");
+      assert.equal(m.palco, "palco-quadro", `${motor} ${largura}: a tela de Bia não é o palco do painel`);
+      await aFilaDoRamal(pagina, motor, largura);
+    } else {
+      await oPalcoTomaAProporcao(pagina, motor, largura, 1280 / 720, "a tela de Bia");
+      await aFaixa(pagina, motor, largura);
+    }
     await aBandejaNumaLinha(pagina, motor, largura);
     // A câmera de Ravi, que ninguém assiste e cujo tipo não chegou, mora num
     // selo no cartão dele: nenhum quadro vazio ao lado (Ravi aparece uma vez).
@@ -395,15 +486,19 @@ async function oPalco(navegador, servidor, motor) {
     assert.deepEqual(ravi, { quadrosVazios: 0, selo: "Ao vivo · assistir" }, `${motor} ${largura}: a transmissão de Ravi fora do cartão dele: ${JSON.stringify(ravi)}`);
     const foraDoPalco = e.arranjo === "palco" ? naFaixa.x >= palco.x + palco.w - 1 : naFaixa.y >= palco.y + palco.h - 1;
     assert.ok(foraDoPalco && naFaixa.w < palco.w / 2, `${motor} ${largura}: os outros não foram para a faixa (${e.arranjo}): ${JSON.stringify({ palco, naFaixa })}`);
-    assert.ok(Math.abs(naFaixa.w / naFaixa.h - 16 / 9) < 0.05, `${motor} ${largura}: o quadro da faixa esticou: ${JSON.stringify(naFaixa)}`);
+    if (!ramal) assert.ok(Math.abs(naFaixa.w / naFaixa.h - 16 / 9) < 0.05, `${motor} ${largura}: o quadro da faixa esticou: ${JSON.stringify(naFaixa)}`);
     await capturar(pagina, `palco-tela-entrou-sozinha-${largura}-${motor}`);
 
     // «Ver todos na sala» desfaz, e ela não volta sozinha a cada redesenho.
-    await pagina.locator("#palco-foco").click();
+    // No painel do Ramal o quadro não tem esse botão (a imagem é sempre o
+    // palco): o destaque se desfaz pelo Escape, e a chamada continua aberta.
+    if (ramal) await pagina.keyboard.press("Escape");
+    else await pagina.locator("#palco-foco").click();
     await pagina.evaluate(async () => { for (let i = 0; i < 4; i += 1) await atualizarChamada(); });
     await pagina.waitForTimeout(300);
     e = await estado();
-    assert.deepEqual([e.foco, e.arranjo], [null, "grade"], `${motor} ${largura}: «Ver todos na sala» não desfez, ou a tela voltou sozinha`);
+    assert.deepEqual([e.foco, e.arranjo], [null, naGrade], `${motor} ${largura}: «Ver todos na sala» não desfez, ou a tela voltou sozinha`);
+    if (ramal) assert.equal(e.chamadaAberta, true, `${motor} ${largura}: o Escape fechou a chamada`);
     await capturar(pagina, `palco-desfeito-grade-${largura}-${motor}`);
 
     // Clicar na própria câmera a põe no palco.
@@ -414,13 +509,18 @@ async function oPalco(navegador, servidor, motor) {
     const camera = await caixa(pagina, "#quadro-minha-camera");
     assert.ok(camera.w > grade.w * 0.6, `${motor} ${largura}: a câmera em destaque não cresceu: ${JSON.stringify(camera)}`);
     const daCamera = await pagina.evaluate(() => $("camera-previa").videoWidth / $("camera-previa").videoHeight);
-    await oPalcoTomaAProporcao(pagina, motor, largura, daCamera, "a própria câmera");
-    await aFaixa(pagina, motor, largura);
+    if (ramal) {
+      await oPalcoDoRamal(pagina, motor, largura, "a própria câmera");
+      await aFilaDoRamal(pagina, motor, largura);
+    } else {
+      await oPalcoTomaAProporcao(pagina, motor, largura, daCamera, "a própria câmera");
+      await aFaixa(pagina, motor, largura);
+    }
     await capturar(pagina, `palco-camera-${largura}-${motor}`);
     // O Escape também devolve a câmera à grade; e um clique a destaca de novo.
     await pagina.keyboard.press("Escape");
     e = await estado();
-    assert.deepEqual([e.foco, e.arranjo, e.chamadaAberta], [null, "grade", true], `${motor} ${largura}: o Escape não tirou a câmera do palco: ${JSON.stringify(e)}`);
+    assert.deepEqual([e.foco, e.arranjo, e.chamadaAberta], [null, naGrade, true], `${motor} ${largura}: o Escape não tirou a câmera do palco: ${JSON.stringify(e)}`);
     await pagina.locator("#camera-previa").click();
     await esperarFoco("camera");
 
@@ -433,7 +533,7 @@ async function oPalco(navegador, servidor, motor) {
     // Escape volta à grade, e a chamada continua aberta.
     await pagina.keyboard.press("Escape");
     e = await estado();
-    assert.deepEqual([e.foco, e.arranjo, e.chamadaAberta], [null, "grade", true], `${motor} ${largura}: o Escape não voltou à grade, ou fechou a chamada`);
+    assert.deepEqual([e.foco, e.arranjo, e.chamadaAberta], [null, naGrade, true], `${motor} ${largura}: o Escape não voltou à grade, ou fechou a chamada`);
 
     // A câmera de Ravi (não assistida): clicar troca a imagem e a põe no palco.
     await pagina.evaluate(() => { chamadas.length = 0; });
@@ -462,8 +562,13 @@ async function oPalco(navegador, servidor, motor) {
     const raviNaGrade = await pagina.evaluate(() => [...document.querySelectorAll("#chamada-grade > .chamada-cartao")]
       .filter((c) => c.checkVisibility() && c.querySelector(".chamada-cartao-nome").textContent === "Ravi").length);
     assert.equal(raviNaGrade, 0, `${motor} ${largura}: Ravi aparece no palco e na faixa`);
-    await oPalcoTomaAProporcao(pagina, motor, largura, 1280 / 720, "a câmera de Ravi");
-    await aFaixa(pagina, motor, largura);
+    if (ramal) {
+      await oPalcoDoRamal(pagina, motor, largura, "a câmera de Ravi");
+      await aFilaDoRamal(pagina, motor, largura);
+    } else {
+      await oPalcoTomaAProporcao(pagina, motor, largura, 1280 / 720, "a câmera de Ravi");
+      await aFaixa(pagina, motor, largura);
+    }
     // Os botões por cima do vídeo: só com o ponteiro em cima (ou o foco).
     await pagina.mouse.move(2, 2);
     await pagina.waitForTimeout(250);
@@ -603,6 +708,23 @@ async function oPalcoComMuitaGente(navegador, servidor, motor) {
   for (const largura of [1440, 1024]) {
     const { pagina, contexto, erros } = await abrir(navegador, servidor, motor, { n: 9, camera: true, tela: true }, { largura, altura: largura === 1440 ? 900 : 720 });
     const e = await pagina.evaluate(() => ({ foco: $("chamada-grade").dataset.foco ?? null, arranjo: $("chamada-grade").dataset.arranjo ?? null }));
+    if (await noPainelDoRamal(pagina)) {
+      // No painel do Ramal: a tela de Bia no palco e as nove pessoas na fila,
+      // todas ao alcance da rolagem do painel (ninguém some).
+      assert.deepEqual(e, { foco: "tela", arranjo: null }, `${motor} ${largura}: com nove pessoas, o palco do painel: ${JSON.stringify(e)}`);
+      await oPalcoDoRamal(pagina, motor, largura, "a tela de Bia, com nove pessoas");
+      await aFilaDoRamal(pagina, motor, largura);
+      const alcance = await pagina.evaluate(() => {
+        const grade = $("chamada-grade"); const g = grade.getBoundingClientRect();
+        const cartoes = [...grade.children].filter((no) => no.matches(".chamada-cartao") && no.checkVisibility());
+        return { cartoes: cartoes.length, fora: cartoes.filter((no) => no.getBoundingClientRect().bottom > g.top + grade.scrollHeight + 1).length };
+      });
+      assert.deepEqual(alcance, { cartoes: 9, fora: 0 }, `${motor} ${largura}: com nove pessoas, alguém some da fila: ${JSON.stringify(alcance)}`);
+      await capturar(pagina, `palco-nove-pessoas-${largura}-${motor}`);
+      assert.deepEqual(erros, []);
+      await contexto.close();
+      continue;
+    }
     assert.deepEqual(e, { foco: "tela", arranjo: "palco" }, `${motor} ${largura}: com nove pessoas a faixa não foi para o lado: ${JSON.stringify(e)}`);
     await oPalcoTomaAProporcao(pagina, motor, largura, 1280 / 720, "a tela de Bia, com nove pessoas");
     await aFaixa(pagina, motor, largura);
@@ -629,8 +751,17 @@ async function aTelaCheia(navegador, servidor, motor, navegadorDeVerdade) {
   };
 
   // O TELA CHEIA do quadro em destaque (a tela de Bia entrou no palco sozinha).
+  // No painel do Ramal, o único «Tela cheia» à vista é o do cabeçalho dele, e
+  // é ele que se aperta.
   assert.equal(await pagina.evaluate(() => $("chamada-grade").dataset.foco), "tela");
-  await pagina.locator("#palco-cheia").click();
+  if (await noPainelDoRamal(pagina)) {
+    const telasCheias = await pagina.evaluate(() => [...document.querySelectorAll("button")]
+      .filter((b) => b.checkVisibility() && /tela cheia/i.test(b.textContent)).map((b) => b.id || b.className));
+    assert.deepEqual(telasCheias, ["ramal-sala-tela-cheia"], `${motor} ${onde}: mais de um «Tela cheia» à vista: ${JSON.stringify(telasCheias)}`);
+    await pagina.locator(".ramal-sala-tela-cheia").click();
+  } else {
+    await pagina.locator("#palco-cheia").click();
+  }
   await pagina.waitForFunction(() => document.body.dataset.cinema === "sim");
   await pagina.waitForTimeout(400);
   assert.ok(await cobre("palco-imagem"), `${motor} ${onde}: a tela de Bia não cobriu a janela`);

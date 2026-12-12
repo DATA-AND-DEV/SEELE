@@ -39,14 +39,18 @@ const engines = require('./playwright.cjs');
           assert.ok(Math.abs(b.x) < 1 && Math.abs(b.y) < 1 && Math.abs(b.w - b.vw) < 2 && Math.abs(b.h - b.vh) < 2, JSON.stringify(b));
           assert.equal(b.fit, 'contain');
         };
-        await page.locator('#palco-cheia').click();
+        // No painel da sala do Ramal (2.0.7, marco 4) a Tela cheia é uma só, a
+        // do cabeçalho do painel.
+        const telaCheia = await page.evaluate(() => Boolean($('vista-chamada').parentElement?.classList.contains('ramal-sala')))
+          ? '.ramal-sala-tela-cheia' : '#palco-cheia';
+        await page.locator(telaCheia).click();
         await page.waitForFunction(() => document.body.dataset.cinemaModo);
         if (engine === 'chromium') assert(await page.evaluate(() => !!document.fullscreenElement), 'API real entrou');
         fills(await bounds('#palco-imagem'));
         await page.locator('#palco-sair-desktop').click();
         await page.waitForFunction(() => !document.body.dataset.cinema);
         assert.equal(await page.locator('#palco-imagem').isVisible(), true);
-        await page.locator('#palco-cheia').click();
+        await page.locator(telaCheia).click();
         await page.waitForFunction(() => document.body.dataset.cinemaModo);
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.body.dataset.cinema);

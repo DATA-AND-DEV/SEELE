@@ -506,10 +506,21 @@ const engines = require('./playwright.cjs');
       await new Promise(ok => setTimeout(ok, 600));
       // Quem fala agora é a última da grade **à vista**: depois das seis
       // primeiras na ordem, e só a fala a põe entre as que animam.
-      const aVista = [...document.querySelectorAll('.chamada-cartao[data-com-capa]')].filter(e => {
+      // À vista é dentro da janela e da caixa que rola em volta da grade: no
+      // painel da sala do Ramal (2.0.7, marco 4) a fila rola por dentro, mais
+      // baixa que a janela.
+      const rolante = (() => {
+        for (let n = document.querySelector('.chamada-cartao')?.parentElement; n; n = n.parentElement) {
+          if (/(auto|scroll)/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight) return n;
+        }
+        return null;
+      })();
+      const aVistaAgora = e => {
         const c = e.getBoundingClientRect();
-        return c.width > 0 && c.height > 0 && c.bottom > 0 && c.top < innerHeight;
-      });
+        const caixa = rolante && rolante.contains(e) ? rolante.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+        return c.width > 0 && c.height > 0 && c.bottom > Math.max(0, caixa.top) && c.top < Math.min(innerHeight, caixa.bottom);
+      };
+      const aVista = [...document.querySelectorAll('.chamada-cartao[data-com-capa]')].filter(aVistaAgora);
       const quemFala = sala.people.find(p => String(p.id) === aVista.at(-1)?.dataset.pessoaDaCapa);
       quemFala.speaking = true;
       desenharChamada(r);
@@ -518,10 +529,7 @@ const engines = require('./playwright.cjs');
       desenharChamada(r);
       await new Promise(ok => setTimeout(ok, 300));
       const capas = [...document.querySelectorAll('[data-com-capa]')];
-      const visiveis = capas.filter(e => {
-        const c = e.getBoundingClientRect();
-        return c.width > 0 && c.height > 0 && c.bottom > 0 && c.top < innerHeight;
-      });
+      const visiveis = capas.filter(aVistaAgora);
       const usaOriginal = e => e.querySelector(':scope > .capa-camada')?.style.backgroundImage.includes(daCapa);
       const ultima = document.querySelector(`.chamada-cartao[data-pessoa-da-capa="${quemFala.id}"]`);
       const resultado = {
@@ -535,17 +543,11 @@ const engines = require('./playwright.cjs');
       // vista; a auditoria do v6, tabela 6): sem rolar, as de fora ficavam no
       // fim da ordem, e o caso passava sem o filtro da caixa. Rolada, as
       // primeiras saem da vista — e continuam paradas.
-      const rolante = (() => {
-        for (let n = document.querySelector('.chamada-cartao')?.parentElement; n; n = n.parentElement) {
-          if (/(auto|scroll)/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight) return n;
-        }
-        return null;
-      })();
       if (rolante) {
         rolante.scrollTop = rolante.scrollHeight;
         redesenharCapas();
         await new Promise(ok => setTimeout(ok, 300));
-        const vista = capas.filter(e => { const c = e.getBoundingClientRect(); return c.width > 0 && c.height > 0 && c.bottom > 0 && c.top < innerHeight; });
+        const vista = capas.filter(aVistaAgora);
         resultado.rolada = {
           primeiraFora: !vista.includes(capas.find(e => e.classList.contains('chamada-cartao'))),
           animadasFora: capas.filter(e => !vista.includes(e) && usaOriginal(e)).length,

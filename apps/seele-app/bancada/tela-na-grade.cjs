@@ -21,6 +21,12 @@
 //    (o visualizador do protótipo, `celular-tela`).
 // 5. Sem transmissão, nenhum quadro de tela.
 //
+// **No painel da sala do Ramal** (2.0.7, marco 4; a janela de 1440 × 900 desta
+// bancada) o desenho é o do protótipo: a tela é o palco, com a largura do
+// painel, no alto, e as pessoas são a fila de nomes embaixo dele. Lá se mede
+// isso no lugar do «tamanho de um cartão»; o «Ampliar» é o do cabeçalho do
+// painel, e o «Ver tela» do quadro não aparece (o palco já é o destaque).
+//
 // Rodar:  node apps/seele-app/bancada/tela-na-grade.cjs
 
 const assert = require('node:assert/strict');
@@ -103,6 +109,8 @@ const caixa = (pagina, seletor) => pagina.locator(seletor).first().evaluate((no)
   return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) };
 });
 
+const noPainelDoRamal = (pagina) => pagina.evaluate(() => Boolean($('vista-chamada').parentElement?.classList.contains('ramal-sala')));
+
 /** 1 e 5: o quadro da tela, do tamanho dos cartões, primeiro na grade. */
 async function quadroDoTamanhoDosCartoes(navegador, servidor, casca) {
   for (const n of [1, 2, 4, 9]) {
@@ -125,8 +133,22 @@ async function quadroDoTamanhoDosCartoes(navegador, servidor, casca) {
       assert.equal(visto.quem, 'Tela de Bia', `${n}p: o rótulo do quadro não é o do protótipo`);
       const tela = await caixa(pagina, '#palco-quadro');
       const cartao = await caixa(pagina, '#chamada-grade > .chamada-cartao');
-      assert.ok(Math.abs(tela.w - cartao.w) <= 1 && Math.abs(tela.h - cartao.h) <= 1,
-        `${casca ?? 'app'} ${n}p: a tela não tem o tamanho de um cartão: ${JSON.stringify({ tela, cartao })}`);
+      if (await noPainelDoRamal(pagina)) {
+        // No painel do Ramal a tela é o palco, e as pessoas, a fila embaixo.
+        const grade = await caixa(pagina, '#chamada-grade');
+        assert.ok(tela.w >= grade.w - 2 && tela.y <= grade.y + 1 && tela.h >= 119,
+          `${casca ?? 'app'} ${n}p: no painel do Ramal a tela não é o palco: ${JSON.stringify({ tela, grade })}`);
+        const fila = await pagina.evaluate(() => [...document.querySelectorAll('#chamada-grade > .chamada-cartao')].map((c) => {
+          const b = c.getBoundingClientRect();
+          const nome = c.querySelector('.chamada-cartao-nome');
+          return { y: b.y, cabe: nome.scrollWidth <= nome.clientWidth + 1 && nome.getBoundingClientRect().right <= b.right + 1 };
+        }));
+        assert.ok(fila.every((c) => c.y >= tela.y + tela.h - 1 && c.cabe),
+          `${casca ?? 'app'} ${n}p: a fila não está embaixo do palco, ou um nome não cabe: ${JSON.stringify({ tela, fila })}`);
+      } else {
+        assert.ok(Math.abs(tela.w - cartao.w) <= 1 && Math.abs(tela.h - cartao.h) <= 1,
+          `${casca ?? 'app'} ${n}p: a tela não tem o tamanho de um cartão: ${JSON.stringify({ tela, cartao })}`);
+      }
       assert.ok(tela.y <= cartao.y, `${n}p: a tela não vem antes das pessoas`);
     }
     assert.deepEqual(erros, []);
@@ -145,8 +167,31 @@ async function ampliarEVoltar(navegador, servidor) {
   }));
   assert.deepEqual(await estado(), { foco: null, botao: 'Ver tela', pressionado: 'false', chamadaAberta: true });
   const antes = await caixa(pagina, '#palco-quadro');
+  // No painel do Ramal, ampliar é o «Ampliar» do cabeçalho do painel, e o
+  // «Ver tela» do quadro não aparece: o palco já é o destaque.
+  const ramal = await noPainelDoRamal(pagina);
+  const verTela = async () => {
+    if (!ramal) return pagina.locator('#palco-foco').click();
+    await pagina.locator('#palco-imagem').click();
+    await pagina.waitForTimeout(400);
+  };
+  if (ramal) {
+    assert.equal(await pagina.locator('#palco-foco').isVisible(), false, 'no painel do Ramal o «Ver tela» do quadro apareceu');
+    await pagina.locator('.ramal-sala-ampliar').click();
+    await pagina.waitForTimeout(200);
+    const ampliada = await caixa(pagina, '#palco-quadro');
+    assert.ok(ampliada.w > antes.w * 1.4 && ampliada.h > antes.h * 1.4, `o «Ampliar» do painel não cresceu a tela: ${JSON.stringify({ antes, ampliada })}`);
+    const naFila = await caixa(pagina, '#chamada-grade > .chamada-cartao');
+    assert.ok(naFila.y >= ampliada.y + ampliada.h - 1, `ampliado, a fila não ficou embaixo do palco: ${JSON.stringify({ ampliada, naFila })}`);
+    await pagina.locator('.ramal-sala-ampliar').click();
+    await pagina.waitForTimeout(200);
+    const devolta = await caixa(pagina, '#palco-quadro');
+    assert.ok(Math.abs(devolta.w - antes.w) <= 1 && Math.abs(devolta.h - antes.h) <= 1, `«Restaurar tamanho» não voltou: ${JSON.stringify({ antes, devolta })}`);
+    assert.equal((await estado()).chamadaAberta, true, 'ampliar o painel fechou a chamada');
+  }
 
   // «Ver tela»: o quadro cresce, e os outros vão para a faixa à direita.
+  if (!ramal) {
   await pagina.locator('#palco-foco').click();
   assert.deepEqual(await estado(), { foco: 'tela', botao: 'Ver todos na sala', pressionado: 'true', chamadaAberta: true });
   const ampliada = await caixa(pagina, '#palco-quadro');
@@ -164,6 +209,7 @@ async function ampliarEVoltar(navegador, servidor) {
   // «Ver todos na sala» volta.
   await pagina.locator('#palco-foco').click();
   assert.equal((await estado()).foco, null, '«Ver todos na sala» não voltou à grade');
+  }
 
   // Clique na imagem amplia; outro clique volta.
   await pagina.locator('#palco-imagem').click();
@@ -174,7 +220,7 @@ async function ampliarEVoltar(navegador, servidor) {
   assert.equal((await estado()).foco, null, 'o segundo clique na imagem não voltou à grade');
 
   // Escape volta à grade, e a chamada continua aberta.
-  await pagina.locator('#palco-foco').click();
+  await verTela();
   await pagina.keyboard.press('Escape');
   assert.deepEqual(await estado(), { foco: null, botao: 'Ver tela', pressionado: 'false', chamadaAberta: true },
     'o Escape não voltou à grade, ou fechou a chamada');
@@ -189,7 +235,7 @@ async function ampliarEVoltar(navegador, servidor) {
   assert.equal((await estado()).chamadaAberta, true, 'sair da tela cheia fechou a chamada');
 
   // A transmissão acaba com o quadro ampliado: a grade volta sozinha.
-  await pagina.locator('#palco-foco').click();
+  await verTela();
   await pagina.evaluate(async () => {
     testTable.snapshot = { ...testTable.snapshot, tela: null, transmissoes: [] };
     await atualizarChamada();
@@ -226,6 +272,11 @@ async function duasTelas(navegador, servidor, celular) {
     assert.ok(b.y >= a.y + a.h, `no celular o quadro da segunda tela passou por cima do palco: ${JSON.stringify({ a, b })}`);
     const cartao = await caixa(pagina, '#chamada-grade > .chamada-cartao');
     assert.ok(cartao.y >= b.y + b.h, `no celular o cartão passou por cima da segunda tela: ${JSON.stringify({ b, cartao })}`);
+  } else if (await noPainelDoRamal(pagina)) {
+    // No painel do Ramal a de Bia é o palco, e a de Lia, uma pílula da fila
+    // embaixo dele, com o rótulo e o «Ver tela» à vista.
+    assert.ok(b.y >= a.y + a.h - 1 && b.w < a.w, `no painel do Ramal a segunda tela não está na fila embaixo do palco: ${JSON.stringify({ a, b })}`);
+    assert.equal(await pagina.locator('.chamada-quadro-outra .chamada-quadro-rotulo').isVisible(), true, 'no painel do Ramal o rótulo da segunda tela não aparece');
   } else {
     assert.ok(Math.abs(a.w - b.w) <= 1 && Math.abs(a.h - b.h) <= 1, `as duas telas não têm o mesmo tamanho: ${JSON.stringify({ a, b })}`);
   }
