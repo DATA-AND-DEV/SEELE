@@ -100,8 +100,11 @@
 
   let aberta = null;
 
-  function abrirFolha(tipo, { voltar = null } = {}) {
-    const antes = aberta ? aberta.antes : document.activeElement;
+  function abrirFolha(tipo, { voltar = null, origem = null } = {}) {
+    // O foco volta a quem abriu: o toque no WebKit não foca o botão, e por isso
+    // quem abre se diz (`origem`); sem ela, o que tinha o foco.
+    const focado = document.activeElement !== document.body ? document.activeElement : null;
+    const antes = aberta ? aberta.antes : (origem ?? focado);
     if (aberta) fecharFolha({ trocando: true });
     const [escopo, titulo] = CABECAS[tipo]();
     escopoDaFolha.textContent = escopo;
@@ -313,7 +316,7 @@
     class: "cel-lugar",
     type: "button",
     "aria-label": PALAVRAS.amigos,
-    onclick: () => abrirFolha("amigos"),
+    onclick: (evento) => abrirFolha("amigos", { origem: evento.currentTarget }),
   }, CELULAR.icone("pessoas"), h("span", { text: PALAVRAS.amigos }));
   const avatarNoTrilho = h("span", { class: "cel-lugar-avatar", "aria-hidden": "true" });
   const lugarVoce = h("button", {
@@ -321,7 +324,7 @@
     class: "cel-lugar",
     type: "button",
     "aria-label": PALAVRAS.voceRotulo,
-    onclick: () => abrirFolha("voce"),
+    onclick: (evento) => abrirFolha("voce", { origem: evento.currentTarget }),
   }, avatarNoTrilho, h("span", { text: PALAVRAS.voce }));
   const trilho = h("nav", { id: "cel-trilho", class: "cel-trilho", "aria-label": PALAVRAS.lugares },
     lugarDoInicio, lugaresDosServidores, lugarNovo, h("span", { class: "cel-lugar-respiro" }), lugarAmigos, lugarVoce);
@@ -428,7 +431,7 @@
   const faixaHospedar = h("section", { class: "cel-inicio-faixa cel-inicio-hospedar", "aria-labelledby": "cel-inicio-hospedar-titulo" },
     h("h2", { id: "cel-inicio-hospedar-titulo", text: PALAVRAS.hospedar }),
     h("p", { class: "cel-inicio-explica", text: PALAVRAS.hospedarExplica }),
-    linhaSeta("servidor", PALAVRAS.comoHospedar, PALAVRAS.comoHospedarSub, () => abrirFolha("hospedar")));
+    linhaSeta("servidor", PALAVRAS.comoHospedar, PALAVRAS.comoHospedarSub, (evento) => abrirFolha("hospedar", { origem: evento.currentTarget })));
 
   /**
    * As linhas de servidor dizem o que o protótipo diz: a aberta, «Sessão
@@ -529,6 +532,8 @@
   }
   desenharTrilho();
 
-  CELULAR.registrar("abrirLugar", (tipo) => (tipo === "novo" ? abrirNovo() : abrirFolha(tipo)));
+  CELULAR.registrar("abrirLugar", (tipo) => (tipo === "novo"
+    ? abrirNovo(lugarNovo)
+    : abrirFolha(tipo, { origem: { amigos: lugarAmigos, voce: lugarVoce }[tipo] ?? null })));
   CELULAR.registrar("fecharLugar", () => fecharFolha());
 })();
