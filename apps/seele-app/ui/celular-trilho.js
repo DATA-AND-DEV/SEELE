@@ -1,0 +1,525 @@
+// SEELE — o trilho de lugares e o Início do protótipo (2.0.7, marco 2).
+//
+// Decisão do Alexandre de 11/12/2026: «o protótipo manda». O protótipo é
+// `portfolio-design-2026-12-11/celular/` (`app.js`, `renderTrilho` e
+// `renderInicio`; `folhas.js`, `novo`, `hospedar`, `amigos` e `voce`).
+//
+// **O trilho** fica no alto do Início e da sessão, no lugar da faixa escura de
+// cima: Início, um lugar por servidor aberto, Novo, e, do outro lado, Amigos e
+// Você. É só navegação sobre o que já existe:
+//
+// - os servidores abertos são as sessões que a página já mantém
+//   (`sessoesNaTela`, `camada-sessoes.js`, contrato E3: várias sessões vivas
+//   ao mesmo tempo, a voz numa só);
+// - ir a um servidor é o `verSessao` de sempre, e voltar ao Início é o
+//   `irParaAEntradaSemSair`, que não sai de servidor nenhum;
+// - Novo é a janela «Adicionar um servidor» de sempre (`#entrar-mais`:
+//   convite, prévia, entrar), vestida de folha;
+// - Amigos e Você são folhas com os nós de sempre (o código, os amigos, o
+//   perfil, os ajustes, a conta, a ajuda).
+//
+// Nenhum `invoke` (G5) e nenhuma frase escrita aqui (P10): as palavras vêm de
+// `FRASES_DO_CELULAR.trilho` e das frases de sempre.
+
+"use strict";
+
+(() => {
+  if (document.documentElement.dataset.casca !== "celular") return;
+
+  const { h } = CELULAR;
+  const PALAVRAS = FRASES_DO_CELULAR.trilho;
+  const AJUSTES = FRASES_DO_CELULAR.ajustes;
+  const doDesktop = (id) => document.getElementById(id);
+  const boot = doDesktop("tela-boot");
+  const sessao = doDesktop("tela-sessao");
+
+  const naSessao = () => !sessao.hidden;
+  const telaAVista = () => [...document.querySelectorAll("section.tela")].find((tela) => !tela.hidden) ?? null;
+  const sessoesAbertasAgora = () => (typeof sessoesAbertas === "function" ? sessoesAbertas() : []);
+  const sessaoDaVista = () => sessoesAbertasAgora().find((s) => s.na_vista) ?? null;
+
+  /** Uma linha do protótipo (`.linha`): ícone, título e apoio, e a seta. */
+  function linhaSeta(icone, titulo, sub, fazer) {
+    return h("button", { class: "cel-linha", type: "button", onclick: fazer },
+      CELULAR.icone(icone, { classe: "cel-icone cel-linha-icone" }),
+      h("span", { class: "cel-linha-texto" },
+        h("b", { text: titulo }),
+        sub ? h("small", { text: sub }) : null),
+      CELULAR.icone("seta", { classe: "cel-icone cel-linha-seta" }));
+  }
+
+  // ------------------------------------------------------------- as folhas
+  //
+  // A regra única do protótipo (`folhas.js`): a folha sobe do pé; no alto, o
+  // escopo pequeno, o título e FECHAR à direita; ‹ volta um nível quando ela
+  // veio de outra. O véu, o Esc e o voltar do aparelho fecham. Cada folha tem
+  // o próprio corpo, que nunca sai da página: os nós emprestados (o código e
+  // os amigos) continuam achados pelo id quando ela está fechada.
+
+  const escopoDaFolha = h("small", { class: "cel-lugar-escopo" });
+  const tituloDaFolha = h("h2", { id: "cel-lugar-titulo", class: "cel-lugar-titulo", tabindex: "-1" });
+  const voltarDaFolha = h("button", { class: "cel-lugar-voltar", type: "button", "aria-label": PALAVRAS.voltar, hidden: true },
+    CELULAR.icone("voltar"));
+  const fecharDaFolha = h("button", { class: "cel-lugar-fechar", type: "button", onclick: () => fecharFolha() },
+    CELULAR.icone("fechar"), PALAVRAS.fechar);
+  const folha = h("section", {
+    id: "cel-lugar-folha",
+    class: "cel-lugar-folha",
+    role: "dialog",
+    "aria-modal": "true",
+    "aria-labelledby": "cel-lugar-titulo",
+  }, h("header", { class: "cel-lugar-cabeca" },
+    voltarDaFolha,
+    h("div", { class: "cel-lugar-titulos" }, escopoDaFolha, tituloDaFolha),
+    fecharDaFolha));
+  const veu = h("button", { class: "cel-lugar-veu", type: "button", tabindex: "-1", "aria-label": PALAVRAS.fechar, onclick: () => fecharFolha() });
+  const camada = h("div", { id: "cel-lugar-camada", class: "cel-lugar-camada", hidden: true }, veu, folha);
+  document.body.append(camada);
+
+  /** O corpo e o pé de cada folha, montados uma vez. */
+  const corpos = {};
+  const pes = {};
+  function corpoDa(tipo, ...filhos) {
+    corpos[tipo] = h("div", { class: "cel-lugar-corpo", dataset: { lugar: tipo }, hidden: true }, ...filhos);
+    folha.append(corpos[tipo]);
+    return corpos[tipo];
+  }
+  function peDa(tipo, ...filhos) {
+    pes[tipo] = h("div", { class: "cel-lugar-pe", dataset: { lugar: tipo }, hidden: true }, ...filhos);
+    folha.append(pes[tipo]);
+    return pes[tipo];
+  }
+
+  /** O título e o escopo de cada folha, lidos ao abrir. */
+  const CABECAS = {
+    hospedar: () => [PALAVRAS.hospedar, AJUSTES.foraDoCelular],
+    amigos: () => [PALAVRAS.amigosEscopo, PALAVRAS.amigos],
+    voce: () => [PALAVRAS.voce, nomeDaPessoa() || PALAVRAS.voce],
+  };
+  const ALTAS = new Set(["amigos"]);
+
+  let aberta = null;
+
+  function abrirFolha(tipo, { voltar = null } = {}) {
+    const antes = aberta ? aberta.antes : document.activeElement;
+    if (aberta) fecharFolha({ trocando: true });
+    const [escopo, titulo] = CABECAS[tipo]();
+    escopoDaFolha.textContent = escopo;
+    tituloDaFolha.textContent = titulo;
+    for (const [nome, corpo] of Object.entries(corpos)) corpo.hidden = nome !== tipo;
+    for (const [nome, pe] of Object.entries(pes)) pe.hidden = nome !== tipo;
+    folha.dataset.lugar = tipo;
+    folha.classList.toggle("cel-lugar-alta", ALTAS.has(tipo));
+    voltarDaFolha.hidden = !voltar;
+    voltarDaFolha.onclick = voltar ? () => { fecharFolha({ trocando: true }); voltar(); } : null;
+    if (tipo === "voce") desenharVoce();
+    const tela = telaAVista();
+    const pusInerte = Boolean(tela) && !tela.inert;
+    if (pusInerte) tela.inert = true;
+    camada.hidden = false;
+    aberta = { tipo, antes, tela, pusInerte, sairDoVoltar: null };
+    aberta.sairDoVoltar = CELULAR.ajudante("empilhar")(() => {
+      if (aberta) aberta.sairDoVoltar = null;
+      fecharFolha();
+    });
+    tituloDaFolha.focus();
+    desenharTrilho();
+  }
+
+  /** Fecha a folha; `trocando`, quando outra (ou outra camada) toma o lugar dela. */
+  function fecharFolha({ trocando = false } = {}) {
+    if (!aberta) return;
+    const { antes, tela, pusInerte, sairDoVoltar } = aberta;
+    aberta = null;
+    camada.hidden = true;
+    if (pusInerte && tela) tela.inert = false;
+    sairDoVoltar?.();
+    if (!trocando && antes?.isConnected) antes.focus();
+    desenharTrilho();
+  }
+
+  // O Esc é da folha, e para nela, como o das folhas de `celular-folhas.js`.
+  window.addEventListener("keydown", (evento) => {
+    if (!aberta || evento.key !== "Escape") return;
+    evento.stopPropagation();
+    evento.preventDefault();
+    fecharFolha();
+  }, true);
+
+  // HOSPEDAR · «O que o celular não faz», com os passos no computador. As
+  // frases dos grupos são as de sempre (`gruposFora`), que já dizem o certo
+  // para cada aparelho; os passos são os do protótipo.
+  {
+    const grupos = AJUSTES.gruposFora(document.documentElement.dataset.nativo, globalThis.CELULAR_NATIVO?.podeMostrarTela === true);
+    const nos = [];
+    grupos.forEach(([grupo, itens], indice) => {
+      nos.push(h("h3", { text: grupo }));
+      for (const [nome, frase] of Object.values(itens)) nos.push(h("p", {}, h("b", { text: `${nome}.` }), ` ${frase}`));
+      if (indice === 0) nos.push(h("ol", { class: "cel-lugar-passos" }, PALAVRAS.passos.map((passo) => h("li", { text: passo }))));
+    });
+    corpoDa("hospedar", ...nos);
+    peDa("hospedar", h("a", { class: "botao-fantasma cel-lugar-baixar", href: PAGINA_DO_APP, target: "_blank", rel: "noopener", text: AJUSTES.baixar }));
+  }
+
+  // AMIGOS · o código e os amigos de sempre (`#boot-codigo`, `#boot-amigos`,
+  // `camada-sala.js`), que saem do corpo do Início. Mudam de lugar depois de o
+  // `composicao-0174.js` montar o Início (ele roda depois desta casca).
+  const corpoDosAmigos = corpoDa("amigos");
+
+  // VOCÊ · a pessoa no alto e quatro linhas: o perfil, os ajustes, a conta e a
+  // ajuda, cada uma pelo caminho de sempre.
+  const nomeNaFolha = h("b");
+  const avatarNaFolha = h("span", { class: "cel-lugar-avatar cel-lugar-avatar-grande", "aria-hidden": "true" });
+  const ir = (fazer) => () => {
+    fecharFolha({ trocando: true });
+    fazer();
+  };
+  corpoDa("voce",
+    h("div", { class: "cel-linha cel-linha-pessoa" }, avatarNaFolha, h("span", { class: "cel-linha-texto" }, nomeNaFolha)),
+    linhaSeta("pessoa", PALAVRAS.seuPerfil, PALAVRAS.seuPerfilSub, ir(() => doDesktop("boot-perfil")?.click())),
+    linhaSeta("ajustes", PALAVRAS.ajustes, PALAVRAS.ajustesSub, ir(() => {
+      if (naSessao()) CELULAR.ajudante("abrirAba")("ajustes");
+      else doDesktop("botao-server")?.click();
+    })),
+    linhaSeta("servidor", PALAVRAS.conta, PALAVRAS.contaSub, ir(() => CELULAR.ajudante("abrirConta")?.())),
+    linhaSeta("ajuda", PALAVRAS.sobreEAjuda, PALAVRAS.sobreEAjudaSub, ir(() => {
+      if (typeof abrirAjuda === "function") abrirAjuda();
+    })));
+
+  function nomeDaPessoa() {
+    const nome = doDesktop("boot-perfil-nome")?.textContent.trim() ?? "";
+    return nome === "—" ? "" : nome;
+  }
+
+  /** A inicial (ou a foto) da pessoa, a do botão do perfil do Início. */
+  function copiaDoRetrato(alvo) {
+    const original = doDesktop("boot-perfil-inicial");
+    if (!original) return;
+    const copia = original.cloneNode(true);
+    copia.removeAttribute("id");
+    for (const no of copia.querySelectorAll("[id]")) no.removeAttribute("id");
+    alvo.replaceChildren(...copia.childNodes);
+    alvo.style.cssText = original.style.cssText;
+    const cor = doDesktop("boot-perfil")?.style.getPropertyValue("--entrada-contorno-cor");
+    if (cor) alvo.style.setProperty("--cel-cor-da-pessoa", cor);
+    if (original.dataset.comRetrato) alvo.dataset.comRetrato = original.dataset.comRetrato;
+    else delete alvo.dataset.comRetrato;
+  }
+
+  function desenharVoce() {
+    nomeNaFolha.textContent = nomeDaPessoa() || PALAVRAS.voce;
+    copiaDoRetrato(avatarNaFolha);
+  }
+
+  // ------------------------------------------------- Novo: o `+` de sempre
+  //
+  // A janela «Adicionar um servidor» (`#entrar-mais`, `camada-servidores.js`)
+  // já faz o que a folha «Novo servidor» do protótipo faz: colar, conferir
+  // (a prévia, sem discar) e entrar. No celular ela abre direto no convite,
+  // vestida de folha (`celular-ramal.css` § 12), com as palavras do protótipo.
+
+  const maisUm = doDesktop("entrar-mais");
+  function abrirNovo(origem = document.activeElement) {
+    if (aberta) fecharFolha({ trocando: true });
+    if (typeof abrirEntrarEmMaisUm !== "function" || !maisUm) return;
+    abrirEntrarEmMaisUm(origem);
+    mostrarPasso("convite");
+  }
+
+  if (maisUm) {
+    doDesktop("entrar-mais-rotulo").textContent = PALAVRAS.conviteRotulo;
+    doDesktop("adicionar-dica").textContent = PALAVRAS.conviteDica;
+    const conferir = doDesktop("entrar-mais-entrar");
+    conferir.textContent = PALAVRAS.conferirConvite;
+    doDesktop("adicionar-fechar").replaceChildren(CELULAR.icone("fechar"), PALAVRAS.fechar);
+    const criar = h("div", { class: "cel-novo-criar" },
+      h("h3", { text: PALAVRAS.criarUmServidorSeu }),
+      h("p", { text: PALAVRAS.criarNota }),
+      linhaSeta("servidor", PALAVRAS.comoCriarNoComputador, null, () => {
+        fecharEntrarEmMaisUm(false);
+        abrirFolha("hospedar", { voltar: () => abrirNovo(doDesktop("cel-lugar-novo")) });
+      }));
+    doDesktop("adicionar-previa").after(criar);
+
+    // O título e o ENTRAR da prévia com as palavras do protótipo: a janela os
+    // reescreve a cada passo, e a casca escreve por cima, depois dela.
+    const vestirOPasso = () => {
+      const passo = maisUm.dataset.passo;
+      const novo = passo === "convite" || passo === "previa";
+      porOEscondido(criar, !novo);
+      if (!novo) return;
+      porOTexto(doDesktop("entrar-mais-titulo"), PALAVRAS.novoServidor);
+      porOTexto(doDesktop("adicionar-sub"), FRASES_DE_ADICIONAR.titulo);
+      const entrar = doDesktop("adicionar-previa-entrar");
+      if (passo === "previa" && entrar.textContent === FRASES_DE_ADICIONAR.entrar) {
+        entrar.textContent = PALAVRAS.entrarEm(doDesktop("adicionar-previa-nome").textContent);
+      }
+    };
+    new MutationObserver(vestirOPasso).observe(maisUm, { attributes: true, attributeFilter: ["data-passo"] });
+    vestirOPasso();
+
+    // O voltar do aparelho fecha a folha, como as outras.
+    let sairDoVoltar = null;
+    new MutationObserver(() => {
+      if (!maisUm.hidden && !sairDoVoltar) {
+        sairDoVoltar = CELULAR.ajudante("empilhar")(() => {
+          sairDoVoltar = null;
+          fecharEntrarEmMaisUm();
+        });
+      } else if (maisUm.hidden && sairDoVoltar) {
+        const sair = sairDoVoltar;
+        sairDoVoltar = null;
+        sair();
+      }
+    }).observe(maisUm, { attributes: true, attributeFilter: ["hidden"] });
+  }
+
+  // ------------------------------------------------------------- o trilho
+
+  const lugarDoInicio = h("button", {
+    id: "cel-lugar-inicio",
+    class: "cel-lugar",
+    type: "button",
+    "aria-label": PALAVRAS.inicio,
+    onclick: () => {
+      if (aberta) fecharFolha({ trocando: true });
+      if (naSessao()) {
+        irParaAEntradaSemSair();
+        return;
+      }
+      boot.scrollTo({ top: 0 });
+      boot.querySelector(".inicio-introducao h1")?.focus?.();
+    },
+  }, h("img", { class: "cel-lugar-chama", src: "marca-simbolo.svg", alt: "" }), h("span", { text: PALAVRAS.inicio }));
+  const lugaresDosServidores = h("span", { class: "cel-lugar-grupo" });
+  const lugarNovo = h("button", {
+    id: "cel-lugar-novo",
+    class: "cel-lugar",
+    type: "button",
+    "aria-label": PALAVRAS.novoServidor,
+    onclick: (evento) => abrirNovo(evento.currentTarget),
+  }, CELULAR.icone("mais"), h("span", { text: PALAVRAS.novo }));
+  const lugarAmigos = h("button", {
+    id: "cel-lugar-amigos",
+    class: "cel-lugar",
+    type: "button",
+    "aria-label": PALAVRAS.amigos,
+    onclick: () => abrirFolha("amigos"),
+  }, CELULAR.icone("pessoas"), h("span", { text: PALAVRAS.amigos }));
+  const avatarNoTrilho = h("span", { class: "cel-lugar-avatar", "aria-hidden": "true" });
+  const lugarVoce = h("button", {
+    id: "cel-lugar-voce",
+    class: "cel-lugar",
+    type: "button",
+    "aria-label": PALAVRAS.voceRotulo,
+    onclick: () => abrirFolha("voce"),
+  }, avatarNoTrilho, h("span", { text: PALAVRAS.voce }));
+  const trilho = h("nav", { id: "cel-trilho", class: "cel-trilho", "aria-label": PALAVRAS.lugares },
+    lugarDoInicio, lugaresDosServidores, lugarNovo, h("span", { class: "cel-lugar-respiro" }), lugarAmigos, lugarVoce);
+
+  /** O nome curto do lugar: a primeira palavra, como o `curto` do protótipo. */
+  const curto = (nome) => (nome.trim().split(/\s+/)[0] ?? nome);
+
+  /**
+   * A imagem do servidor: a da sessão, quando ela já esteve na vista; senão a
+   * que a lista de servidores guardou dele (a mesma da linha do Início).
+   */
+  function iconeDoLugar(s) {
+    const daSessao = typeof iconeDaSessao === "function" ? iconeDaSessao(s.carimbo) : null;
+    if (daSessao) return daSessao;
+    // A imagem que a linha do Início já leu (o ícone animado chega por `invoke`
+    // à parte e fica só nela): a mesma fonte, sem pedir de novo.
+    const ladrilho = document.querySelector(`#boot-servidores .servidor-linha[data-sessao="${s.carimbo.sessao}"] .servidor-sigla`);
+    const daLinha = ladrilho && typeof FONTES_QUE_SE_MEXEM !== "undefined" ? FONTES_QUE_SE_MEXEM.get(ladrilho)?.uri : null;
+    if (daLinha) return daLinha;
+    if (typeof conhecidosDaEntrada === "undefined" || !Array.isArray(conhecidosDaEntrada) || typeof uriDeIcone !== "function") return null;
+    const conhecido = conhecidosDaEntrada.find((c) => sessaoDoConhecido(c, [s]));
+    if (!conhecido?.icone) return null;
+    if (typeof conhecido.icone !== "object") return uriDeIcone(conhecido.icone);
+    if (!iconesLidos.has(conhecido.icone)) iconesLidos.set(conhecido.icone, uriDeIcone(conhecido.icone));
+    return iconesLidos.get(conhecido.icone);
+  }
+  /** A imagem de cada lista lida, convertida uma vez (o trilho redesenha a cada 2 s). */
+  const iconesLidos = new WeakMap();
+
+  /** Um lugar de servidor: a placa (ícone ou sigla), o nome curto e as marcas. */
+  function lugarDoServidor(s, atual) {
+    const id = s.carimbo.sessao;
+    const nome = typeof nomeDaSessao === "function" ? nomeDaSessao(s) : (s.nome ?? "");
+    const icone = iconeDoLugar(s);
+    const placa = h("span", { class: "cel-lugar-placa", "aria-hidden": "true" });
+    if (icone) {
+      // Parada quando a pessoa pede menos movimento, como na linha do Início.
+      const imagem = h("img", { alt: "" });
+      placa.append(imagem);
+      if (typeof porImagemQueSeMexe === "function") porImagemQueSeMexe(imagem, icone);
+      else imagem.src = icone;
+    }
+    // Duas letras, como a placa da linha do Início (`siglaDoConhecido`).
+    else placa.textContent = [...(s.nome ? sigla(s.nome) : siglaDoAlvo(s.endereco ?? ""))].slice(0, 2).join("");
+    const comVoz = Boolean(s.foco_de_voz && s.na_sala_de_voz);
+    const novidade = !atual && !s.na_vista && ((s.nao_lidas ?? 0) > 0 || Boolean(s.mudou));
+    const botao = h("button", {
+      class: "cel-lugar cel-lugar-servidor",
+      type: "button",
+      dataset: { sessao: String(id) },
+      "aria-label": FRASES_DAS_SESSOES.placa({
+        nome: s.nome, endereco: s.endereco, enlace: s.enlace, naoLidas: s.nao_lidas ?? 0,
+        voz: s.foco_de_voz, aqui: s.onde && s.onde !== "Outro", naVista: s.na_vista, sala: s.na_sala_de_voz,
+      }),
+      onclick: () => irAoServidor(id),
+    }, placa, h("span", { text: curto(nome) }),
+    novidade && !comVoz ? h("span", { class: "cel-ponto-novo", "aria-hidden": "true" }) : null,
+    comVoz ? h("span", { class: "cel-ponto-voz", "aria-hidden": "true" }, CELULAR.icone("fone")) : null);
+    if (atual) botao.setAttribute("aria-current", "page");
+    return botao;
+  }
+
+  function irAoServidor(id) {
+    if (aberta) fecharFolha({ trocando: true });
+    if (naSessao() && vistaDaJanela.sessao === id) {
+      CELULAR.ajudante("abrirAba")("servidor");
+      return;
+    }
+    verSessao(id)
+      .then(() => { if (naSessao() && vistaDaJanela.sessao === id) CELULAR.ajudante("abrirAba")("servidor"); })
+      .catch((falha) => console.warn("trilho", falha));
+  }
+
+  let desenhoDoTrilho = "";
+  function desenharTrilho() {
+    // O trilho mora no alto da tela à vista: o Início ou a sessão.
+    const casa = naSessao() ? sessao : boot;
+    if (casa.firstElementChild !== trilho) casa.prepend(trilho);
+    const abertas = sessoesAbertasAgora();
+    const lugar = aberta?.tipo ?? (naSessao() ? "servidor" : "inicio");
+    const daVista = naSessao() ? vistaDaJanela.sessao : null;
+    // Só o que mudou: as sessões são relidas a cada 2 s.
+    const chave = JSON.stringify([lugar, daVista, abertas.map((s) => [s.carimbo.sessao, s.nome, s.endereco, s.enlace, s.nao_lidas, s.mudou, s.foco_de_voz, s.na_sala_de_voz, s.na_vista,
+      iconeDoLugar(s)])]);
+    if (chave !== desenhoDoTrilho) {
+      desenhoDoTrilho = chave;
+      lugaresDosServidores.replaceChildren(...abertas.map((s) => lugarDoServidor(s, lugar === "servidor" && s.carimbo.sessao === daVista)));
+      for (const [botao, nome] of [[lugarDoInicio, "inicio"], [lugarNovo, "novo"], [lugarAmigos, "amigos"], [lugarVoce, "voce"]]) {
+        if (lugar === nome) botao.setAttribute("aria-current", "page");
+        else botao.removeAttribute("aria-current");
+      }
+      trilho.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
+    // Amigos só onde há agenda: o app nativo (o navegador não tem sala pessoal).
+    const temAgenda = [doDesktop("boot-amigos"), doDesktop("boot-codigo")].some((no) => no && !no.hidden);
+    porOEscondido(lugarAmigos, !temAgenda);
+  }
+
+  // ------------------------------------------------- o Início do protótipo
+
+  const faixaNovo = h("section", { class: "cel-inicio-faixa cel-inicio-novo", "aria-labelledby": "cel-inicio-novo-titulo" },
+    h("h2", { id: "cel-inicio-novo-titulo", text: PALAVRAS.novoServidor }),
+    linhaSeta("entrar", PALAVRAS.entrarPorConvite, PALAVRAS.entrarPorConviteSub, (evento) => abrirNovo(evento.currentTarget)));
+  const faixaHospedar = h("section", { class: "cel-inicio-faixa cel-inicio-hospedar", "aria-labelledby": "cel-inicio-hospedar-titulo" },
+    h("h2", { id: "cel-inicio-hospedar-titulo", text: PALAVRAS.hospedar }),
+    h("p", { class: "cel-inicio-explica", text: PALAVRAS.hospedarExplica }),
+    linhaSeta("servidor", PALAVRAS.comoHospedar, PALAVRAS.comoHospedarSub, () => abrirFolha("hospedar")));
+
+  /**
+   * As linhas de servidor dizem o que o protótipo diz: a aberta, «Sessão
+   * aberta» (ou «Sua chamada · sala») e «Ver ›», sem o Remover; as outras, o
+   * que se sabe delas e o Remover. As linhas são as de `camada-servidores.js`;
+   * a casca só acrescenta a marca.
+   */
+  function vestirAsLinhas() {
+    const lista = doDesktop("boot-servidores-lista");
+    if (!lista) return;
+    const abertas = sessoesAbertasAgora();
+    for (const linha of lista.querySelectorAll(".servidor-linha")) {
+      const id = Number(linha.dataset.sessao);
+      const s = linha.dataset.sessao ? abertas.find((x) => x.carimbo.sessao === id) : null;
+      let estado = linha.querySelector(".cel-servidor-estado");
+      let ver = linha.querySelector(".cel-servidor-ver");
+      if (!linha.dataset.sessao) {
+        estado?.remove();
+        ver?.remove();
+        continue;
+      }
+      if (!estado) {
+        estado = h("small", { class: "cel-servidor-estado" });
+        linha.querySelector(".servidor-texto")?.append(estado);
+      }
+      if (!ver) {
+        ver = h("span", { class: "cel-servidor-ver", "aria-hidden": "true" }, PALAVRAS.ver, CELULAR.icone("seta"));
+        linha.append(ver);
+      }
+      const sala = s?.foco_de_voz ? s.na_sala_de_voz : null;
+      porOTexto(estado, sala ? PALAVRAS.suaChamada(sala) : PALAVRAS.sessaoAberta);
+      porODado(estado, "voz", sala ? "sim" : "");
+    }
+  }
+
+  function montarOInicio() {
+    const esquerda = boot.querySelector(".boot-esq");
+    const servidores = doDesktop("boot-servidores");
+    if (!esquerda || !servidores) return;
+    porOTexto(doDesktop("boot-servidores-titulo"), PALAVRAS.servidoresAbertos);
+    servidores.after(faixaNovo, faixaHospedar);
+    // O desfecho de uma entrada (`composicao-0174.js`) morava sob o campo do
+    // CONECTAR, que sai do corpo: fica sob a lista, onde a linha tocada está.
+    const desfecho = boot.querySelector(".inicio-desfecho");
+    const lista = doDesktop("boot-servidores-lista");
+    if (desfecho && lista && desfecho.closest(".inicio-conectar")) lista.after(desfecho);
+    // O código e os amigos vão para a folha Amigos (os mesmos nós).
+    for (const id of ["boot-codigo", "boot-amigos", "boot-sala-estado"]) {
+      const no = doDesktop(id);
+      if (no) corpoDosAmigos.append(no);
+    }
+    // O formulário com as palavras do protótipo: o título dele e os dois rótulos
+    // (o nome acessível de cada campo acompanha o que se lê).
+    const formulario = doDesktop("boot-amigos-form");
+    if (formulario) {
+      formulario.before(h("h3", { class: "cel-amigos-adicionar", text: PALAVRAS.adicionarAosAmigos }));
+      const rotulos = formulario.querySelectorAll(".boot-amigos-campo-rotulo");
+      const campos = [doDesktop("boot-amigo-codigo"), doDesktop("boot-amigo-nome")];
+      [PALAVRAS.codigoDaPessoa, PALAVRAS.nomeNaAgenda].forEach((texto, i) => {
+        if (rotulos[i]) rotulos[i].textContent = texto;
+        campos[i]?.setAttribute("aria-label", texto);
+      });
+    }
+    new MutationObserver(vestirAsLinhas).observe(lista, { childList: true });
+    vestirAsLinhas();
+    for (const id of ["boot-amigos", "boot-codigo"]) {
+      const no = doDesktop(id);
+      if (no) new MutationObserver(desenharTrilho).observe(no, { attributes: true, attributeFilter: ["hidden"] });
+    }
+    // O retrato do Você acompanha o do perfil do Início.
+    const retrato = doDesktop("boot-perfil-inicial");
+    const perfil = doDesktop("boot-perfil");
+    const pintar = () => {
+      copiaDoRetrato(avatarNoTrilho);
+      if (aberta?.tipo === "voce") {
+        desenharVoce();
+        tituloDaFolha.textContent = nomeDaPessoa() || PALAVRAS.voce;
+      }
+    };
+    for (const no of [retrato, perfil, doDesktop("boot-perfil-nome")]) {
+      if (no) new MutationObserver(pintar).observe(no, { attributes: true, childList: true, subtree: true, characterData: true });
+    }
+    pintar();
+    desenharTrilho();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", montarOInicio, { once: true });
+  else montarOInicio();
+
+  // O trilho troca de casa e de lugar com a tela e com as sessões.
+  for (const tela of [boot, sessao]) {
+    new MutationObserver(desenharTrilho).observe(tela, { attributes: true, attributeFilter: ["hidden"] });
+  }
+  if (typeof aoMudaremAsSessoes !== "undefined") {
+    aoMudaremAsSessoes.push(() => {
+      desenharTrilho();
+      vestirAsLinhas();
+    });
+  }
+  desenharTrilho();
+
+  CELULAR.registrar("abrirLugar", (tipo) => (tipo === "novo" ? abrirNovo() : abrirFolha(tipo)));
+  CELULAR.registrar("fecharLugar", () => fecharFolha());
+})();

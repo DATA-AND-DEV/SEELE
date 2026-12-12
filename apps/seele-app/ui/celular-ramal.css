@@ -716,6 +716,9 @@
   grid-template-columns: 44px minmax(0, 1fr);
   align-items: center;
   gap: 4px 12px;
+  /* A altura mínima de botão do celular é `!important` (`celular-base.css`,
+     `--cel-alvo`): a linha a muda pelo próprio token. */
+  --cel-alvo: 64px;
   min-height: 64px;
   width: 100%;
   margin: 0;
@@ -981,4 +984,775 @@
   align-self: stretch;
   width: 100%;
   justify-content: center;
+}
+
+/* ==== 12. O trilho de lugares e o Início do protótipo (2.0.7, marco 2) ====
+   Decisão do Alexandre (11/12): «o protótipo manda». O trilho
+   (`celular-trilho.js`) é o `.trilho` do protótipo (`celular.css`, «Trilho»):
+   Início, os servidores abertos, Novo e, do outro lado, Amigos e Você, no
+   escuro do trilho nas duas aparências. Ele toma o lugar da faixa de cima do
+   Início (`.boot-topo`) e da trilha deitada da sessão. O Início fica como o
+   `renderInicio` do protótipo: «Servidores abertos», «Novo servidor» e
+   «Hospedar»; Conectar, o código e os amigos saem do corpo (Novo e Amigos são
+   folhas). As medidas são as do protótipo; a letra escala com o sistema
+   (`--cel-escala`). */
+
+/* -- o trilho -- */
+:root[data-casca="celular"] .cel-trilho {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  gap: 10px;
+  margin: 0;
+  padding: 4px calc(8px + var(--cel-seguro-dir)) 6px calc(8px + var(--cel-seguro-esq));
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  background: var(--seele-ramal-trilho);
+  color: var(--seele-ramal-trilho-texto);
+}
+:root[data-casca="celular"] .cel-trilho::-webkit-scrollbar {
+  display: none;
+}
+:root[data-casca="celular"] .cel-trilho > .cel-lugar-grupo {
+  display: contents;
+}
+:root[data-casca="celular"] .cel-trilho .cel-lugar {
+  position: relative;
+  flex: 1 0 auto;
+  min-width: 46px;
+  max-width: max(72px, 6em);
+  --cel-alvo: 52px;
+  min-height: 52px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  margin: 0;
+  padding: 4px 2px;
+  font-family: var(--seele-ui);
+  font-size: calc(12px * var(--cel-escala));
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  box-shadow: none;
+}
+:root[data-casca="celular"] .cel-trilho .cel-lugar[hidden] {
+  display: none;
+}
+:root[data-casca="celular"] .cel-trilho .cel-lugar > span:not([class]) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-casca="celular"] .cel-trilho .cel-lugar:active,
+:root[data-casca="celular"] .cel-trilho .cel-lugar[aria-current="page"] {
+  background: var(--seele-ramal-trilho-hover);
+}
+:root[data-casca="celular"] .cel-trilho .cel-lugar[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--seele-ramal-acao);
+}
+:root[data-casca="celular"] .cel-trilho .cel-lugar:focus-visible {
+  outline: 3px solid var(--seele-ramal-trilho-texto);
+  outline-offset: -3px;
+}
+:root[data-casca="celular"] .cel-trilho .cel-lugar > .cel-icone {
+  width: 22px;
+  height: 22px;
+}
+:root[data-casca="celular"] .cel-trilho .cel-lugar-chama {
+  width: 30px;
+  height: 30px;
+}
+:root[data-casca="celular"] .cel-trilho .cel-lugar-placa {
+  width: 30px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--seele-ramal-trilho-secundario);
+  border-radius: 4px;
+  font: 700 12px/1 var(--seele-mono);
+  letter-spacing: 0.02em;
+}
+:root[data-casca="celular"] .cel-trilho .cel-lugar-placa img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+:root[data-casca="celular"] .cel-lugar-avatar {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--seele-ramal-avatar-fundo);
+  color: var(--seele-ramal-avatar-texto);
+  font: 700 10px/1 var(--seele-ui);
+}
+:root[data-casca="celular"] .cel-trilho .cel-lugar-avatar {
+  box-shadow: 0 0 0 1px var(--seele-ramal-trilho-secundario);
+}
+:root[data-casca="celular"] .cel-lugar-avatar > :is(img, span) {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+:root[data-casca="celular"] .cel-trilho .cel-lugar-respiro {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-left: -10px;
+}
+:root[data-casca="celular"] .cel-trilho .cel-ponto-voz {
+  position: absolute;
+  top: 4px;
+  right: 10px;
+  width: 12px;
+  height: 12px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--seele-ramal-conectada-fundo);
+  color: var(--seele-ramal-conectada);
+  box-shadow: 0 0 0 2px var(--seele-ramal-trilho);
+}
+:root[data-casca="celular"] .cel-trilho .cel-ponto-voz > .cel-icone {
+  width: 10px;
+  height: 10px;
+  stroke-width: 2.6;
+}
+:root[data-casca="celular"] .cel-trilho .cel-ponto-novo {
+  position: absolute;
+  top: 6px;
+  right: 12px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--seele-ramal-acao);
+  box-shadow: 0 0 0 2px var(--seele-ramal-trilho);
+}
+
+/* -- o trilho no Início: no alto, parado ao rolar, abaixo da barra do sistema
+   (o `::before` da tela, § 10, reserva a barra no app nativo). A faixa de
+   cima de antes sai: a marca, o perfil, a conta e os ajustes moram no
+   trilho (Início e Você). -- */
+:root[data-casca="celular"] #tela-boot#tela-boot > .cel-trilho {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  order: 0;
+}
+:root[data-casca="celular"][data-nativo] #tela-boot#tela-boot > .cel-trilho {
+  top: var(--cel-seguro-topo);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot:has(.cel-entrada:not([data-inicio])) > .cel-trilho,
+:root[data-casca="celular"] #tela-boot#tela-boot > .boot-topo {
+  display: none;
+}
+
+/* -- o trilho na sessão: acima de tudo, e o selo da conexão logo abaixo dele
+   (o selo é do núcleo e fica à vista em toda aba). A trilha deitada do
+   desktop sai. Com o teclado aberto, o trilho sai como as abas. -- */
+:root[data-casca="celular"] #tela-sessao#tela-sessao > .cel-trilho {
+  order: -4;
+  padding-top: calc(4px + var(--cel-seguro-topo));
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao:not([data-teclado]):has(> .cel-trilho) > .cel-topo {
+  padding-top: 6px;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-teclado] > .cel-trilho,
+:root[data-casca="celular"] #tela-sessao#tela-sessao .paineis > .trilha {
+  display: none;
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  :root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada]:has(#palco[data-transmitindo="sim"]) > .cel-trilho {
+    display: none;
+  }
+}
+/* O que se prende abaixo do topo (avisos, folhas altas) desce a altura do trilho. */
+:root[data-casca="celular"]:has(#tela-sessao:not([hidden]):not([data-teclado]) > .cel-trilho) {
+  --cel-topo: 118px;
+}
+
+/* -- o Início: as três faixas do protótipo -- */
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-esq > .inicio-conectar,
+:root[data-casca="celular"] #tela-boot#tela-boot .inicio-introducao + .boas-vindas {
+  display: none;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-esq > .cel-inicio-faixa {
+  order: 2;
+  margin: 0;
+  padding: 12px calc(16px + var(--cel-seguro-dir)) 12px calc(16px + var(--cel-seguro-esq));
+  border-top: 1px solid var(--seele-ramal-borda);
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-esq > .cel-inicio-hospedar {
+  order: 3;
+}
+/* Sem a lista (o app ainda lendo os servidores), a primeira faixa leva o azul. */
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-esq:not(:has(> #boot-servidores:not([hidden]))) > .cel-inicio-novo {
+  border-top: 2px solid var(--seele-ramal-marca-canal);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-esq > .cel-inicio-faixa > h2 {
+  margin: 0 0 6px;
+  font-family: var(--seele-display);
+  font-size: calc(22px * var(--cel-escala));
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  line-height: 1.2;
+  text-transform: none;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot .cel-inicio-explica {
+  margin: 0;
+  font-size: calc(14px * var(--cel-escala));
+  line-height: 1.4;
+  color: var(--seele-ramal-secundario);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-esq > #boot-servidores {
+  gap: 0;
+  padding-bottom: 12px;
+}
+/* O filete entre as faixas é o `--line` do protótipo (a borda). */
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-esq > #boot-servidores .servidores-lista > li:last-child {
+  border-bottom: 1px solid var(--seele-ramal-filete);
+}
+
+/* -- as linhas do protótipo (`.linha`): ícone azul, título e apoio, seta -- */
+:root[data-casca="celular"] .cel-linha {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  --cel-alvo: 52px;
+  min-height: 52px;
+  margin: 0;
+  padding: 6px 4px;
+  font-family: var(--seele-ui);
+  text-align: left;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--seele-ramal-texto);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--seele-ramal-filete);
+  border-radius: 0;
+  box-shadow: none;
+}
+:root[data-casca="celular"] button.cel-linha:active {
+  background: var(--seele-ramal-selecao);
+}
+:root[data-casca="celular"] .cel-linha:focus-visible {
+  outline: 3px solid var(--seele-ramal-foco);
+  outline-offset: -3px;
+}
+:root[data-casca="celular"] .cel-linha > .cel-linha-icone {
+  width: 22px;
+  height: 22px;
+  color: var(--seele-ramal-marca-canal);
+}
+:root[data-casca="celular"] .cel-linha > .cel-linha-texto {
+  flex: 1;
+  min-width: 0;
+}
+:root[data-casca="celular"] .cel-linha b {
+  display: block;
+  font-size: calc(16px * var(--cel-escala));
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+:root[data-casca="celular"] .cel-linha small {
+  display: block;
+  font-size: calc(12px * var(--cel-escala));
+  line-height: 1.35;
+  color: var(--seele-ramal-secundario);
+}
+:root[data-casca="celular"] .cel-linha > .cel-linha-seta {
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  color: var(--seele-ramal-secundario);
+}
+
+/* -- as linhas de servidor: a aberta diz «Sessão aberta» e «Ver ›», e vem
+   primeiro; o Remover fica nas outras. -- */
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidores-lista {
+  display: flex;
+  flex-direction: column;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidores-lista > li:has(> .servidor-linha[data-sessao]) {
+  order: -1;
+  grid-template-columns: minmax(0, 1fr);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores li:has(> .servidor-linha[data-sessao]) > .servidor-esquecer,
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-linha[data-sessao] .servidor-sub {
+  display: none;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-linha[data-sessao] {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .cel-servidor-estado {
+  display: block;
+  font-size: calc(12px * var(--cel-escala));
+  line-height: 1.35;
+  color: var(--seele-ramal-secundario);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .cel-servidor-estado[data-voz="sim"] {
+  font-weight: 700;
+  color: var(--seele-ramal-conectada);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .cel-servidor-ver {
+  grid-column: 3;
+  display: inline-flex;
+  align-items: center;
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 650;
+  color: var(--seele-ramal-selecao-texto);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .cel-servidor-ver > .cel-icone {
+  width: 18px;
+  height: 18px;
+}
+
+/* -- o botão principal do protótipo: escuro no Claro, menta no Escuro
+   (`--rv-retorno`). Os principais de hoje leem o acento pelos mesmos tokens;
+   aqui eles leem o retorno. Fora da sessão com tema de MOD, que fica como era. -- */
+:root[data-casca="celular"] :is(.botao, .botao-auth, .nomear-confirmar, .amigo-ligar, .cel-entrada-acao):not(#tela-sessao:not([data-cel-moldura]) *) {
+  --seele-laranja-nerv: var(--seele-ramal-retorno);
+  --seele-laranja-hover: var(--seele-ramal-retorno);
+  --seele-tinta-no-acento: var(--seele-ramal-retorno-texto);
+}
+
+/* -- as folhas dos lugares (Hospedar, Amigos, Você): a `.folha` do protótipo -- */
+:root[data-casca="celular"] .cel-lugar-camada {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+:root[data-casca="celular"] .cel-lugar-camada[hidden] {
+  display: none;
+}
+:root[data-casca="celular"] .cel-lugar-veu {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  background: var(--seele-ramal-veu);
+  border: 0;
+  border-radius: 0;
+}
+:root[data-casca="celular"] .cel-lugar-folha {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: calc(100% - var(--cel-seguro-topo) - 12px);
+  padding: 0 var(--cel-seguro-dir) var(--cel-seguro-pe) var(--cel-seguro-esq);
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-painel);
+  border-radius: 14px 14px 0 0;
+  box-shadow: 0 -8px 30px var(--seele-ramal-sombra);
+  font-family: var(--seele-ui);
+}
+:root[data-casca="celular"] .cel-lugar-folha.cel-lugar-alta {
+  height: calc(100% - var(--cel-seguro-topo) - 12px);
+}
+:root[data-casca="celular"] .cel-lugar-cabeca {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid var(--seele-ramal-borda);
+}
+:root[data-casca="celular"] .cel-lugar-titulos {
+  flex: 1;
+  min-width: 0;
+  padding-top: 6px;
+}
+:root[data-casca="celular"] .cel-lugar-escopo {
+  display: block;
+  font-size: calc(12px * var(--cel-escala));
+  color: var(--seele-ramal-secundario);
+}
+:root[data-casca="celular"] .cel-lugar-titulo {
+  margin: 0;
+  font-family: var(--seele-display);
+  font-size: calc(22px * var(--cel-escala));
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+  text-transform: none;
+  overflow-wrap: anywhere;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] .cel-lugar-titulo:focus {
+  outline: none;
+}
+:root[data-casca="celular"] :is(.cel-lugar-fechar, .cel-lugar-voltar, #entrar-mais #adicionar-fechar) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: var(--cel-alvo);
+  min-height: var(--cel-alvo);
+  margin: 0;
+  padding: 0 12px;
+  font-family: var(--seele-ui);
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--seele-ramal-texto);
+  background: transparent;
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 5px;
+}
+:root[data-casca="celular"] .cel-lugar-voltar {
+  padding: 0;
+  justify-content: center;
+  border: 0;
+}
+:root[data-casca="celular"] .cel-lugar-voltar[hidden] {
+  display: none;
+}
+:root[data-casca="celular"] :is(.cel-lugar-fechar, #entrar-mais #adicionar-fechar) > .cel-icone {
+  width: 18px;
+  height: 18px;
+}
+:root[data-casca="celular"] .cel-lugar-corpo {
+  grid-row: 2;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px 16px;
+}
+:root[data-casca="celular"] .cel-lugar-pe {
+  grid-row: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 16px 10px;
+  border-top: 1px solid var(--seele-ramal-borda);
+}
+:root[data-casca="celular"] :is(.cel-lugar-corpo, .cel-lugar-pe)[hidden] {
+  display: none;
+}
+:root[data-casca="celular"] .cel-lugar-pe > * {
+  flex: 1 1 8rem;
+}
+:root[data-casca="celular"] .cel-lugar-corpo h3,
+:root[data-casca="celular"] .cel-lugar-corpo :is(#boot-codigo, #boot-amigos) > .rotulo:first-child {
+  display: block;
+  margin: 14px 0 6px;
+  font-family: var(--seele-ui);
+  font-size: calc(16px * var(--cel-escala));
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] .cel-lugar-corpo > h3:first-child,
+:root[data-casca="celular"] .cel-lugar-corpo > :first-child > .rotulo:first-child {
+  margin-top: 0;
+}
+:root[data-casca="celular"] .cel-lugar-corpo p {
+  margin: 4px 0 8px;
+  font-size: calc(14px * var(--cel-escala));
+  line-height: 1.4;
+  color: var(--seele-ramal-secundario);
+}
+:root[data-casca="celular"] .cel-lugar-corpo p > b {
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] .cel-lugar-passos {
+  margin: 4px 0 8px;
+  padding-left: 22px;
+  font-size: calc(14px * var(--cel-escala));
+  line-height: 1.45;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] .cel-lugar-passos > li + li {
+  margin-top: 4px;
+}
+:root[data-casca="celular"] .cel-lugar-pe > .cel-lugar-baixar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--cel-alvo);
+  margin: 0;
+  padding: 0 14px;
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 700;
+  text-decoration: none;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-painel);
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 5px;
+}
+:root[data-casca="celular"] .cel-linha.cel-linha-pessoa {
+  min-height: 64px;
+}
+:root[data-casca="celular"] .cel-lugar-avatar.cel-lugar-avatar-grande {
+  width: 40px;
+  height: 40px;
+  font-size: 15px;
+}
+
+/* -- Amigos: o código e os amigos de sempre, na folha -- */
+:root[data-casca="celular"] .cel-lugar-corpo :is(#boot-codigo, #boot-amigos) {
+  margin: 0 0 8px;
+  padding: 0;
+  color: var(--seele-ramal-texto);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+:root[data-casca="celular"] .cel-lugar-corpo :is(#boot-codigo, #boot-amigos)[hidden] {
+  display: none;
+}
+:root[data-casca="celular"] .cel-lugar-corpo #boot-codigo .perfil-sala-codigo {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+:root[data-casca="celular"] .cel-lugar-corpo #boot-codigo-valor {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--cel-alvo);
+  padding: 10px 12px;
+  font: calc(15px * var(--cel-escala))/1.4 var(--seele-mono);
+  letter-spacing: 0.04em;
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-fundo);
+  border: 1px dashed var(--seele-ramal-forte);
+  border-radius: 5px;
+}
+:root[data-casca="celular"] .cel-lugar-corpo :is(#boot-codigo, #boot-amigos) input:not(#boot-codigo-valor) {
+  min-height: var(--cel-alvo);
+  padding: 8px 12px;
+  font-size: calc(16px * var(--cel-escala));
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-fundo);
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 5px;
+}
+:root[data-casca="celular"] .cel-lugar-corpo :is(#boot-codigo, #boot-amigos) :is(button, .botao-fantasma) {
+  min-height: var(--cel-alvo);
+  border-radius: 5px;
+  font-weight: 700;
+}
+:root[data-casca="celular"] .cel-lugar-corpo #boot-amigos .boot-amigos-campo-rotulo,
+:root[data-casca="celular"] .cel-lugar-corpo .nota {
+  color: var(--seele-ramal-secundario);
+}
+
+/* -- Novo: a janela «Adicionar um servidor» de sempre, vestida de folha -- */
+:root[data-casca="celular"] #entrar-mais#entrar-mais {
+  align-items: stretch;
+  justify-content: flex-end;
+  flex-direction: column;
+  padding: 0;
+  border-bottom-width: 0;
+}
+:root[data-casca="celular"] #entrar-mais#entrar-mais::before {
+  background: var(--seele-ramal-veu);
+  opacity: 1;
+}
+:root[data-casca="celular"] #entrar-mais .adicionar-caixa.adicionar-caixa {
+  position: relative;
+  width: 100%;
+  max-width: none;
+  max-height: calc(100% - 12px);
+  margin: 0;
+  padding: 0 var(--cel-seguro-dir) var(--cel-seguro-pe) var(--cel-seguro-esq);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-painel);
+  border: 0;
+  border-radius: 14px 14px 0 0;
+  box-shadow: 0 -8px 30px var(--seele-ramal-sombra);
+}
+:root[data-casca="celular"] #entrar-mais .adicionar-cabeca {
+  position: sticky;
+  top: 0;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  background: var(--seele-ramal-painel);
+  border-bottom: 1px solid var(--seele-ramal-borda);
+}
+:root[data-casca="celular"] #entrar-mais .adicionar-cabeca-texto {
+  display: flex;
+  flex-direction: column-reverse;
+  padding-top: 6px;
+}
+:root[data-casca="celular"] #entrar-mais .adicionar-titulo.adicionar-titulo {
+  font-size: calc(22px * var(--cel-escala));
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #entrar-mais .adicionar-sub {
+  margin: 0;
+  font-size: calc(12px * var(--cel-escala));
+  color: var(--seele-ramal-secundario);
+}
+:root[data-casca="celular"] #entrar-mais:is([data-passo="convite"], [data-passo="previa"]) #adicionar-voltar,
+:root[data-casca="celular"] #entrar-mais #entrar-mais-cancelar {
+  display: none;
+}
+/* A conferência fica sob o campo, como no protótipo: com a prévia à vista, o
+   campo continua (para colar outro). */
+:root[data-casca="celular"] #entrar-mais[data-passo="previa"] #entrar-mais-forma[hidden] {
+  display: flex;
+}
+:root[data-casca="celular"] #entrar-mais .adicionar-corpo.adicionar-corpo {
+  flex: 0 0 auto;
+  overflow: visible;
+  gap: 4px;
+  padding: 12px 16px 4px;
+}
+:root[data-casca="celular"] #entrar-mais #entrar-mais-rotulo {
+  margin: 0 0 4px;
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 400;
+  color: var(--seele-ramal-secundario);
+}
+:root[data-casca="celular"] #entrar-mais #entrar-mais-forma input {
+  min-height: var(--cel-alvo);
+  padding: 8px 12px;
+  font-family: var(--seele-mono);
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-fundo);
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 5px;
+}
+:root[data-casca="celular"] #entrar-mais .adicionar-dica {
+  margin: 4px 0 8px;
+  font-size: calc(14px * var(--cel-escala));
+  color: var(--seele-ramal-secundario);
+}
+:root[data-casca="celular"] #entrar-mais .entrar-mais-saidas {
+  margin: 0;
+}
+:root[data-casca="celular"] #entrar-mais #entrar-mais-entrar {
+  flex: 1 1 100%;
+  width: 100%;
+  min-height: var(--cel-alvo);
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 700;
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-painel);
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 5px;
+}
+:root[data-casca="celular"] #entrar-mais .adicionar-previa-cartao {
+  gap: 12px;
+  padding: 6px 4px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--seele-ramal-filete);
+  border-radius: 0;
+}
+:root[data-casca="celular"] #entrar-mais .adicionar-previa-marca {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-size: 12px;
+}
+:root[data-casca="celular"] #entrar-mais .adicionar-previa-texto strong {
+  font-size: calc(16px * var(--cel-escala));
+  font-weight: 650;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #entrar-mais :is(.adicionar-previa-texto span, #adicionar-previa-fatos > li) {
+  font-size: calc(12px * var(--cel-escala));
+  color: var(--seele-ramal-secundario);
+}
+:root[data-casca="celular"] #entrar-mais #adicionar-previa .adicionar-acoes {
+  position: sticky;
+  bottom: 0;
+  margin: 8px -16px 0;
+  padding: 8px 16px 10px;
+  background: var(--seele-ramal-painel);
+  border-top: 1px solid var(--seele-ramal-borda);
+}
+:root[data-casca="celular"] #entrar-mais #adicionar-previa-entrar {
+  flex: 1 1 100%;
+  width: 100%;
+  min-height: var(--cel-alvo);
+  border-radius: 5px;
+  font-weight: 700;
+}
+:root[data-casca="celular"] #entrar-mais .cel-novo-criar {
+  padding: 4px 16px 16px;
+}
+:root[data-casca="celular"] #entrar-mais .cel-novo-criar[hidden] {
+  display: none;
+}
+:root[data-casca="celular"] #entrar-mais .cel-novo-criar > h3 {
+  margin: 14px 0 6px;
+  font-size: calc(16px * var(--cel-escala));
+  font-weight: 700;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #entrar-mais .cel-novo-criar > p {
+  margin: 4px 0 8px;
+  font-size: calc(14px * var(--cel-escala));
+  color: var(--seele-ramal-secundario);
+}
+
+/* O estado vazio da janela não ocupa lugar; a sessão na vista, com o trilho,
+   é dita por ele (o lugar marcado), e a linha «N abertas» do topo sai. */
+:root[data-casca="celular"] #entrar-mais #entrar-mais-estado:empty,
+:root[data-casca="celular"] #tela-sessao#tela-sessao:has(> .cel-trilho) .cel-sessao-na-vista {
+  display: none;
+}
+:root[data-casca="celular"] #entrar-mais #adicionar-fechar.adicionar-icone {
+  width: auto;
+  height: auto;
+  margin: 0;
+}
+:root[data-casca="celular"] .cel-lugar-corpo #boot-amigos-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+:root[data-casca="celular"] .cel-lugar-corpo #boot-amigos-form > .boot-amigos-campo {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+}
+:root[data-casca="celular"] .cel-lugar-corpo #boot-amigos-form > button {
+  justify-self: stretch;
+  margin-top: 12px;
+}
+:root[data-casca="celular"] .cel-lugar-corpo #boot-codigo .perfil-sala-codigo {
+  flex-direction: column;
+}
+:root[data-casca="celular"] .cel-lugar-corpo #boot-codigo .perfil-sala-codigo > button {
+  align-self: stretch;
 }
