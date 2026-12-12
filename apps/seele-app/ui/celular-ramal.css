@@ -767,3 +767,123 @@
   color: var(--seele-ramal-secundario);
 }
 
+/* ==== 11. A entrada, a espera e o fim (fatia A) ====
+   Os estados `convite`, `entrando`, `entrada-espera`, `entrada-recusada` e
+   `fim` do protótipo: página lisa, sem cartão, título de 26 em peso 650,
+   botões de canto 5 e a barra de cima no escuro do trilho, como o Início. As
+   frases, os botões e a ordem são os de hoje. */
+
+/* A barra de cima da entrada (convite, espera, recusa): a Chama com o nome
+   SEELE no trilho, que no Claro também é escuro (o nome da marca é claro). */
+:root[data-casca="celular"] #tela-boot .cel-entrada .cel-entrada-marca {
+  background: var(--seele-ramal-trilho);
+  color: var(--seele-ramal-trilho-texto);
+  border-bottom: 0;
+  box-shadow: inset 0 -3px var(--seele-ramal-acao);
+}
+:root[data-casca="celular"] #tela-boot .cel-entrada .cel-entrada-marca .cel-entrada-voltar {
+  color: var(--seele-ramal-trilho-texto);
+}
+:root[data-casca="celular"] #tela-boot .cel-entrada .cel-entrada-marca :focus-visible {
+  outline: 3px solid var(--seele-ramal-trilho-texto);
+  outline-offset: 2px;
+}
+
+/* Sem cartão: o conteúdo é a página. */
+:root[data-casca="celular"] #tela-boot .cel-entrada .cel-entrada-cartao {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+:root[data-casca="celular"] #tela-boot .cel-entrada .cel-entrada-titulo,
+:root[data-casca="celular"] #tela-boot .cel-entrada[data-tipo="entrar-em"] .cel-entrada-titulo {
+  font-family: var(--seele-display);
+  font-size: calc(26px * var(--cel-escala));
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+  color: var(--seele-ramal-texto);
+}
+/* A espera: a faixa da seleção, de canto 5, e não o cartão azul arredondado. */
+:root[data-casca="celular"] #tela-boot .cel-entrada .cel-entrada-espera {
+  background: var(--seele-ramal-selecao);
+  border: 0;
+  border-left: 3px solid var(--seele-ramal-marca-canal);
+  border-radius: 5px;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #tela-boot .cel-entrada .cel-entrada-aviso,
+:root[data-casca="celular"] #tela-boot .cel-entrada .cel-entrada-caixa,
+:root[data-casca="celular"] #tela-boot .cel-entrada .cel-entrada-fora {
+  border-radius: 5px;
+}
+:root[data-casca="celular"] #tela-boot .cel-entrada .cel-entrada-campo-texto {
+  background: var(--seele-ramal-campo);
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 5px;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] :is(#tela-boot .cel-entrada, #tela-auth, #tela-fim) :is(.botao, .botao-fantasma) {
+  border-radius: 5px;
+  font-weight: 700;
+}
+
+/* A entrada do app (`#tela-auth`): lisa, sem a moldura de cartão. */
+:root[data-casca="celular"] #tela-auth#tela-auth {
+  background: var(--seele-ramal-fundo);
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #tela-auth#tela-auth :is(.auth-entrada, .auth-aperto, .auth-server) {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+:root[data-casca="celular"] #tela-auth#tela-auth .auth-aperto {
+  border-top: 1px solid var(--seele-ramal-filete);
+}
+:root[data-casca="celular"] #tela-auth#tela-auth .auth-titulo {
+  font-family: var(--seele-display);
+  font-size: calc(26px * var(--cel-escala));
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #tela-auth#tela-auth .auth-titulo :is(.auth-eyebrow, span) {
+  font: inherit;
+  letter-spacing: inherit;
+}
+:root[data-casca="celular"] #tela-auth#tela-auth :is(input, .auth-valor) {
+  border-radius: 5px;
+}
+
+/* O fim: no meio, a Chama, o título de 26 e os botões na largura. */
+:root[data-casca="celular"] #tela-fim#tela-fim {
+  background: var(--seele-ramal-fundo);
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #tela-fim#tela-fim > .boot {
+  align-items: center;
+  text-align: center;
+}
+:root[data-casca="celular"] #tela-fim#tela-fim .cel-fim-simbolo {
+  margin-inline: auto;
+}
+:root[data-casca="celular"] #tela-fim#tela-fim .fim-titulo {
+  font-family: var(--seele-display);
+  font-size: calc(26px * var(--cel-escala));
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #tela-fim#tela-fim .fim-motivo {
+  color: var(--seele-ramal-secundario);
+}
+:root[data-casca="celular"] #tela-fim#tela-fim #botao-voltar {
+  align-self: stretch;
+  width: 100%;
+  justify-content: center;
+}
