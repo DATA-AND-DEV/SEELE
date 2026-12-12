@@ -449,7 +449,9 @@
   --seele-tinta-no-acento: var(--seele-ramal-painel);
   --seele-vermelho-alerta: var(--seele-ramal-sair);
   --seele-vermelho-claro: var(--seele-ramal-sair);
-  --seele-vermelho-fraco: color-mix(in srgb, var(--seele-ramal-sair) 14%, var(--seele-ramal-painel));
+  /* O sair a 14% sobre o painel, já resolvido (sem `color-mix`): é fundo de
+     peça do núcleo, que a bancada lê em `rgb()`. */
+  --seele-vermelho-fraco: #3E3736;
   --seele-fosforo: var(--seele-ramal-falando);
   --seele-fosforo-fraco: var(--seele-ramal-conectada-fundo);
   --seele-padrao-azul: var(--seele-ramal-foco);
@@ -471,7 +473,72 @@
   color-scheme: dark;
 }
 :root[data-casca="celular"][data-tema="claro"] {
+  --seele-vermelho-fraco: #F0E3E2;
   color-scheme: light;
+}
+/* O núcleo (MUDO, SOM, SAIR) nas placas do Ramal, como no computador
+   (`ramal.css` § 1): o vidro opaco é o painel, o aceso é o pressionado, e o
+   perigo tem o painel com a borda do sair. Cores sólidas, sem `color-mix`. */
+:root[data-casca="celular"] {
+  --nucleo-vidro: var(--seele-ramal-painel);
+  --nucleo-vidro-aceso: var(--seele-ramal-pressionado);
+  --nucleo-perigo-fundo: var(--seele-ramal-painel);
+  --nucleo-perigo-borda: var(--seele-ramal-sair);
+}
+/* **Com o tema de um MOD, a sessão fica como era.** O tema escreve só seis
+   tokens no estilo de `#tela-sessao`; os outros (o vidro, o campo, a seleção,
+   os apelidos …) voltam aqui aos valores de antes da fatia A, porque foi com
+   eles que cada tema foi medido. Sem tema, `celular-ramal.js` põe
+   `data-cel-moldura="ramal"` e a sessão lê o v5 da raiz. Os apelidos levam o
+   valor, e não o `var()`, como herdavam da raiz antes. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao:not([data-cel-moldura]) {
+  --seele-negro-absoluto: #17181E;
+  --seele-negro-painel: #202127;
+  --seele-linha: #2F3039;
+  --seele-linha-forte: #44454F;
+  --seele-osso: #F1F0F4;
+  --seele-osso-apagado: #B4B3BF;
+  --seele-rotulo-painel: #A09FAD;
+  --seele-rotulo-claro: #B9B8C4;
+  --seele-laranja-nerv: #F47732;
+  --seele-laranja-fraco: #3A2A25;
+  --seele-laranja-claro: #FFB284;
+  --seele-laranja-hover: #FFA070;
+  --seele-laranja-carga: #2E211D;
+  --seele-tinta-no-acento: #21160F;
+  --seele-vermelho-alerta: #FF6B6B;
+  --seele-vermelho-claro: #FFC9C9;
+  --seele-vermelho-fraco: #3B2427;
+  --seele-fosforo: #7DD9A8;
+  --seele-fosforo-fraco: #1E3329;
+  --seele-padrao-azul: #5AA7EE;
+  --seele-azul-fraco: #213040;
+  --seele-azul-claro: #A9CFF5;
+  --seele-violeta: #B4A7FF;
+  --seele-violeta-fraco: #2A2740;
+  --seele-vidro: rgba(255, 255, 255, 0.03);
+  --seele-vidro-borda: rgba(255, 255, 255, 0.07);
+  --seele-controle: rgba(255, 255, 255, 0.05);
+  --seele-controle-borda: rgba(255, 255, 255, 0.12);
+  --seele-controle-hover: rgba(255, 255, 255, 0.09);
+  --seele-campo: rgba(0, 0, 0, 0.18);
+  --seele-campo-borda: rgba(255, 255, 255, 0.13);
+  --seele-veu: rgba(12, 12, 18, 0.66);
+  --seele-sombra-menu: 0 12px 32px rgba(0, 0, 0, 0.4);
+  --seele-selected: #2A2B33;
+  --seele-bg: #17181E;
+  --seele-surface: #202127;
+  --seele-text: #F1F0F4;
+  --seele-text-secondary: #B4B3BF;
+  --seele-text-muted: #A09FAD;
+  --seele-border: #2F3039;
+  --seele-control-border: #44454F;
+  --seele-accent: #F47732;
+  --seele-alert: #FF6B6B;
+  --seele-sync-nominal: #7DD9A8;
+  --seele-sync-degradado: #F47732;
+  --seele-sync-critico: #FF6B6B;
+  color-scheme: dark;
 }
 
 /* ==== 10. O Início: a primeira tela (fatia A) ====
