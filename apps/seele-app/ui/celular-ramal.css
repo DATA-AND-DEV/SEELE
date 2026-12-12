@@ -2057,7 +2057,10 @@
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz > .voz-controles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(max(96px, calc(92px * var(--cel-escala))), 1fr));
+  /* Três por fileira, como o `renderControles` do protótipo; com o texto
+     grande, menos. Cada fileira com a altura do mais alto. */
+  grid-template-columns: repeat(auto-fit, minmax(max(30%, calc(92px * var(--cel-escala))), 1fr));
+  align-items: stretch;
   gap: 6px;
   padding: 0;
   background: none;
@@ -2068,8 +2071,10 @@
   justify-items: center;
   align-content: center;
   gap: 2px;
+  align-self: stretch;
   min-width: 0;
   min-height: 60px;
+  margin: 0;
   padding: 4px 2px;
   border: 1px solid var(--nucleo-controle-borda);
   border-radius: 4px;
