@@ -2276,6 +2276,54 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > .ramal-marca { padding-bottom: 5px; }
 }
 
+/* ==== 20. As salas (marco 2, item 5) ====
+   «Salas de voz 3 salas»; cada sala numa linha de 31 px: a seta que mostra
+   quem está, o nome, «Você está aqui», quantas pessoas em texto e o verbo do
+   protótipo («Ver sala» com o fone, «Conectar» com a seta laranja). Quem está
+   fica fechado, como no protótipo, até a seta abrir. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz .painel-titulo { font-size: 18px; line-height: 25px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-salas-conta {
+  margin-left: 5px;
+  font-family: var(--seele-codigo);
+  font-weight: 400;
+  font-size: 10px;
+  letter-spacing: 0;
+  color: var(--seele-ramal-secundario);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms .ramal-sala-seta {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 30px;
+  margin: 0 0 0 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--seele-ramal-texto);
+  cursor: pointer;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms .ramal-sala-seta:hover { background: var(--seele-ramal-pressionado); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms .ramal-sala-seta:focus-visible { outline: 3px solid var(--seele-ramal-foco); outline-offset: -3px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms .ramal-sala-seta > .ramal-icone { width: 14px; height: 14px; stroke-width: 2.2; transition: transform 0.12s; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms .ramal-sala-seta[aria-expanded="true"] > .ramal-icone { transform: rotate(90deg); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms button.voice_room-entrar { padding-left: 4px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms button.voice_room-entrar > svg { display: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms > li.voice_room[data-ramal-aberta="nao"] .voice_room-dentro { display: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms .voice_room-dentro { padding-left: 37px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms .voice_room-lugares {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms li.aberto .voice_room-verbo > .ramal-icone {
+  width: 14px;
+  height: 14px;
+  color: var(--seele-ramal-conectada);
+}
+
 /* ==== 21. O painel da sala, ao lado das salas (marco 2, item 4) ====
    Com espaço (de 1201 px de largura e 681 de altura para cima), as salas
    dividem a faixa com o painel da sala, como no protótipo: 40% da largura,

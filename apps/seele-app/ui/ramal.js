@@ -517,6 +517,55 @@
     conta.classList.add("voice_room-lugares");
     conta.textContent = F.lugares(sala.people.length);
     if (sala.occupied_by_us) ir.append(novo("span", "voice_room-aqui-ramal", F.aqui));
-    ir.append(conta, novo("span", "voice_room-verbo", sala.occupied_by_us ? F.voltar : F.entrar));
+    // O verbo do protótipo: «Ver sala» (com o fone) na sala em que se está,
+    // «Conectar» nas outras. O nome acessível da linha continua o do produto
+    // («Voltar à chamada em…», «Entrar na sala…»).
+    const verbo = novo("span", "voice_room-verbo", sala.occupied_by_us ? F.verSala : F.conectar);
+    if (sala.occupied_by_us) verbo.prepend(icone(FONE));
+    ir.append(conta, verbo);
+    // A seta à esquerda abre e fecha quem está na sala, que o retrato já traz
+    // (`.voice_room-dentro`): fechada, como no protótipo. É só mostrar o que já
+    // está na tela; espiar a sala sem entrar (ouvir, ver a tela) não existe.
+    const cabecaDaLinha = item.querySelector(".canal-cabeca");
+    const dentro = item.querySelector(".voice_room-dentro");
+    if (cabecaDaLinha && dentro) {
+      const chave = String(sala.id);
+      dentro.id ||= `ramal-quem-esta-${chave}`;
+      let seta = cabecaDaLinha.querySelector(":scope > .ramal-sala-seta");
+      if (!seta) {
+        seta = novo("button", "ramal-sala-seta");
+        seta.type = "button";
+        seta.append(icone("m9 6 6 6-6 6"));
+        seta.addEventListener("click", () => {
+          const aberta = !salasAbertas.has(seta.dataset.sala);
+          if (aberta) salasAbertas.add(seta.dataset.sala);
+          else salasAbertas.delete(seta.dataset.sala);
+          marcarAberta(seta.closest("li"), seta, aberta);
+        });
+        cabecaDaLinha.prepend(seta);
+      }
+      seta.dataset.sala = chave;
+      seta.setAttribute("aria-controls", dentro.id);
+      seta.setAttribute("aria-label", F.quemEsta(sala.name));
+      marcarAberta(item, seta, salasAbertas.has(chave));
+    }
   };
+  const salasAbertas = new Set();
+  const marcarAberta = (item, seta, aberta) => {
+    if (!item) return;
+    const marca = aberta ? "sim" : "nao";
+    if (item.dataset.ramalAberta !== marca) item.dataset.ramalAberta = marca;
+    if (seta.getAttribute("aria-expanded") !== String(aberta)) seta.setAttribute("aria-expanded", String(aberta));
+  };
+
+  // «Salas de voz 3 salas»: o contador ao lado do título.
+  const tituloDasSalas = cabecaDasSalas?.querySelector(".painel-titulo");
+  const contaDasSalas = novo("small", "ramal-salas-conta");
+  tituloDasSalas?.append(contaDasSalas);
+  CASCA.depoisDeDesenhar.push((snapshot) => {
+    const quantas = Array.isArray(snapshot?.voice_rooms) ? snapshot.voice_rooms.length : 0;
+    const texto = F.salas(quantas);
+    if (contaDasSalas.textContent !== texto) contaDasSalas.textContent = texto;
+  });
+
 })();
