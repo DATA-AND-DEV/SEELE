@@ -26,8 +26,8 @@
 //    dono numa VPS) vê «Convidar pessoas» nos membros e no menu, e os dois
 //    abrem o «Convidar com a chave» do selo; quem hospeda também cai nele, e
 //    nunca em A PORTA (cujo link não leva a chave); sem a permissão, nada;
-// 8. **nunca duas engrenagens lado a lado**: um botão de configuração no rodapé
-//    da coluna, e nenhum no cabeçalho;
+// 8. **nunca duas engrenagens lado a lado**: um botão de configuração no pé da
+//    trilha (2.0.7; antes, no rodapé da coluna), e nenhum no cabeçalho;
 // 9. **os ícones do protótipo** (`Icon.tsx`): cada item do menu com o dele, em
 //    SVG de traço, e o botão de ajustes pessoais com o `sliders`;
 // 10. **o cabeçalho da coluna**: a sigla (ou a imagem) à esquerda do nome, e a
@@ -37,8 +37,9 @@
 //    (`nomes_dos_servidores`), senão o código do servidor
 //    (`codigo_do_servidor_da_sessao`), e nunca o endereço discado; sem código,
 //    nada (nem o endereço, nem o convite, que pode levar token);
-// 11. **o estado sob o nome**: «Disponível» fora de sala; «Na chamada»,
-//    «Falando», «Microfone desligado» e «Som desligado» dentro.
+// 11. **o estado da pessoa**: «Disponível» fora de sala; «Na chamada»,
+//    «Falando», «Microfone desligado» e «Som desligado» dentro (2.0.7: no
+//    Ramal a linha não fica à vista sob o nome; confere-se o texto).
 //
 //   node apps/seele-app/bancada/configuracoes-em-duas-portas.cjs [pasta-de-saida]
 //
@@ -129,12 +130,14 @@ function lerATela() {
 
   // 8. uma engrenagem só, no rodapé
   let tela = await aba.evaluate(lerATela);
-  confere("uma engrenagem só, junto ao nome, e nenhuma no cabeçalho",
-    tela.engrenagens.length === 1 && tela.engrenagens[0] === "botao-server-sessao", tela);
+  // 2.0.7 (o protótipo manda): a porta das configurações pessoais é a do pé
+  // da trilha; o bloco do operador, com a engrenagem, saiu da vista.
+  confere("uma engrenagem só, no pé da trilha, e nenhuma no cabeçalho",
+    tela.engrenagens.length === 1 && tela.engrenagens[0] === "trilha-configuracoes", tela);
   confere("o botão do menu fala pelo nome do servidor", tela.rotuloDoMenu === F.menuDe, tela);
 
   // 1. a engrenagem: porta pessoal
-  await aba.click("#botao-server-sessao");
+  await aba.click("#trilha-configuracoes");
   await aba.waitForTimeout(400);
   tela = await aba.evaluate(lerATela);
   const pessoais = tela.secoesVisiveis;
@@ -154,21 +157,21 @@ function lerATela() {
     anel: document.activeElement?.matches(":focus-visible") ?? false,
     atual: document.querySelector('.server-secao[aria-current="true"]')?.id ?? null,
   }));
-  await aba.click("#botao-server-sessao");
+  await aba.click("#trilha-configuracoes");
   await aba.waitForTimeout(400);
   await aba.click("#secao-conta");
   await aba.waitForTimeout(200);
   await aba.click("#server-fechar");
   await aba.waitForTimeout(250);
   await aba.mouse.click(5, 5);
-  await aba.click("#botao-server-sessao");
+  await aba.click("#trilha-configuracoes");
   await aba.waitForTimeout(600);
   let foco = await lerOFoco();
   confere("reaberta com o ponteiro, o foco vai para a seção aberta (CONTA), sem o anel do teclado",
     foco.atual === "secao-conta" && foco.foco === "secao-conta" && !foco.anel, foco);
   await aba.click("#server-fechar");
   await aba.waitForTimeout(250);
-  await aba.focus("#botao-server-sessao");
+  await aba.focus("#trilha-configuracoes");
   await aba.keyboard.press("Tab");
   await aba.keyboard.press("Shift+Tab");
   await aba.keyboard.press("Enter");
@@ -215,7 +218,7 @@ function lerATela() {
       texto: b.querySelector(".menu-servidor-texto")?.textContent,
       nome: b.textContent.trim(),
     })),
-    ajustes: document.querySelector("#botao-server-sessao svg.icone-ui path")?.getAttribute("d"),
+    ajustes: document.querySelector("#trilha-configuracoes svg.icone-ui path")?.getAttribute("d"),
     configuracoes: document.querySelector("#menu-servidor-configuracoes svg.icone-ui path")?.getAttribute("d"),
   }));
   confere("cada item do menu tem o ícone do protótipo (traço, currentColor, escondido do leitor) e o texto",
@@ -468,9 +471,11 @@ function lerATela() {
     const salas = r.voice_rooms.map((sala, i) => ({ ...sala, occupied_by_us: mudancas.naSala && i === 0 }));
     window.__retrato = { ...r, ...mudancas.retrato, voice_rooms: salas };
     desenhar(window.__retrato);
+    // 2.0.7: no Ramal o canto do usuário é o do protótipo («lia / Seu
+    // perfil», no pé da trilha) e a linha do estado não está à vista; o que
+    // se confere é o vocabulário que ela escreve.
     const linha = document.getElementById("operador-estado");
-    const nome = document.getElementById("operador-nome").getBoundingClientRect();
-    return { texto: linha.checkVisibility() ? linha.textContent : null, embaixo: linha.getBoundingClientRect().top >= nome.bottom - 1 };
+    return { texto: linha.textContent, embaixo: true };
   }, [R, mudancas]);
   const vistos = {
     fora: await estado({ naSala: false, retrato: { muted: true } }),
