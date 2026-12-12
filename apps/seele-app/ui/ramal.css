@@ -3028,3 +3028,10 @@ body[data-cinema="sim"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade[data-foco="camera"] > .chamada-cartao[data-destacado="sim"] .chamada-avatar-caixa,
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade:not([data-foco="camera"]):not(:has(> #palco-quadro:not([hidden]))) > .chamada-cartao[data-video] .chamada-avatar-caixa { top: 8px; left: 8px; bottom: auto; }
 
+/* ==== 28. Um «Tela cheia» só no painel da sala (marco 4, item 3) ====
+   O do cabeçalho do painel (`ramal.js`). O do quadro da tela (`#palco-cheia`)
+   e o da própria câmera saem da vista no painel (e do foco: `display: none`);
+   continuam no documento, e o do cabeçalho os aperta. O «Ver todos na sala»
+   do quadro sai junto: no painel a imagem assistida é sempre o palco. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada :is(#palco-cheia, #quadro-minha-camera-cheia, #palco-foco) { display: none !important; }
+

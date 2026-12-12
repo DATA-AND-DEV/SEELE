@@ -464,8 +464,9 @@
   // `data-ramal-ampliada` (`ramal.css`, seção 25), e sai sozinha quando a
   // chamada deixa o painel (recolhida, fora da sala, janela estreita).
   //
-  // «Tela cheia» é o TELA CHEIA do palco (`#palco-cheia`, `palco-imagem.js`):
-  // aparece quando ele aparece, isto é, com uma imagem no palco, e o aperta.
+  // «Tela cheia» é a única do painel (marco 4: o TELA CHEIA do palco e o da
+  // própria câmera ficam escondidos aqui, `ramal.css`, seção 28): aparece com
+  // uma imagem no palco e aperta o botão do núcleo que leva a ela.
   const ampliar = novo("button", "ramal-sala-ampliar", F.ampliar);
   ampliar.type = "button";
   ampliar.setAttribute("aria-pressed", "false");
@@ -487,13 +488,31 @@
   const telaCheia = novo("button", "ramal-sala-tela-cheia");
   telaCheia.type = "button";
   telaCheia.append(icone("M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"), document.createTextNode(F.telaCheia));
-  telaCheia.addEventListener("click", () => palcoCheio?.click());
+  // No painel ele é o único (marco 4, item 3; `ramal.css`, seção 28): aperta
+  // o TELA CHEIA de quem está no palco, a imagem assistida ou a própria
+  // câmera (`#quadro-minha-camera-cheia`, `camera.js`).
+  const cheiaDaCamera = porId("quadro-minha-camera-cheia");
+  const alvoDaTelaCheia = () => {
+    const grade = porId("chamada-grade");
+    const quadro = porId("palco-quadro");
+    const camera = porId("quadro-minha-camera");
+    const comCamera = Boolean(camera && !camera.hidden && camera.closest(".chamada-cartao"));
+    const comImagem = Boolean(palcoCheio && !palcoCheio.hidden && quadro && !quadro.hidden);
+    if (comCamera && (grade?.dataset.foco === "camera" || !comImagem)) return cheiaDaCamera;
+    return comImagem ? palcoCheio : null;
+  };
+  telaCheia.addEventListener("click", () => alvoDaTelaCheia()?.click());
   const porATelaCheia = () => {
-    const some = !palcoCheio || palcoCheio.hidden;
+    const some = !alvoDaTelaCheia();
     if (telaCheia.hidden !== some) telaCheia.hidden = some;
   };
   porATelaCheia();
-  if (palcoCheio) new MutationObserver(porATelaCheia).observe(palcoCheio, { attributes: true, attributeFilter: ["hidden"] });
+  const olharATelaCheia = new MutationObserver(porATelaCheia);
+  for (const [id, atributos] of [["palco-cheia", ["hidden"]], ["palco-quadro", ["hidden"]], ["quadro-minha-camera", ["hidden"]], ["chamada-grade", ["data-foco"]]]) {
+    const no = porId(id);
+    if (no) olharATelaCheia.observe(no, { attributes: true, attributeFilter: atributos });
+  }
+  CASCA.depoisDeDesenhar.push(porATelaCheia);
   cabecaDaChamada.append(tituloDaChamada, recolher, ampliar, telaCheia);
   painelDaSala.append(cabecaDaChamada);
   // Abrir Pessoas pela trilha devolve o tamanho: a coluna mora na fileira da
