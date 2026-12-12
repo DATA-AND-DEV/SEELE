@@ -2469,6 +2469,51 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-enviar:disabled { background: var(--seele-ramal-inativo-fundo); color: var(--seele-ramal-inativo); }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz .painel-titulo { display: flex; align-items: baseline; justify-content: flex-start; }
 
+/* ==== 23. Pessoas pela trilha (marco 2, item 7) ====
+   A coluna fixa «Membros» sai desta tela, como no protótipo: Pessoas abre
+   pela trilha, com o painel que já existe, por cima da conversa, à direita,
+   em qualquer largura. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-pessoas { display: none !important; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-pessoas="abertas"] .paineis > .painel-pessoas {
+  display: flex !important;
+  position: absolute !important;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  left: auto;
+  z-index: 5;
+  width: min(320px, 100%);
+  /* Na linha da conversa: o alto da gaveta cai na mesma linha do alto do
+     canal e da coluna de canais, e a faixa da voz (as salas e o painel da
+     sala) fica à vista. */
+  grid-area: linha !important;
+  border-left: 1px solid var(--seele-ramal-borda);
+  box-shadow: -12px 0 36px var(--seele-ramal-sombra);
+}
+@media (min-width: 1241px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis,
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-pessoas-recolhidas="sim"] .paineis {
+    grid-template-columns: 108px 180px minmax(0, 1fr) auto !important;
+    grid-template-areas:
+      "trilha cabeca cabeca cabeca"
+      "trilha voz voz voz"
+      "trilha chamada chamada chamada"
+      "trilha canais linha painelmod" !important;
+  }
+}
+@media (min-width: 1201px) and (min-height: 681px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis,
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-pessoas-recolhidas="sim"] .paineis {
+    grid-template-columns: 108px 180px minmax(0, 1fr) minmax(0, 40%) auto !important;
+    grid-template-areas:
+      "trilha cabeca cabeca cabeca cabeca"
+      "trilha voz voz sala sala"
+      "trilha chamada chamada chamada chamada"
+      "trilha canais linha linha painelmod" !important;
+  }
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > :is(.compor-enviar, .compor-anexar) { align-self: center; }
+
 /* ==== 24. A chamada aberta no painel da sala (marco 2, item 4) ====
    `ramal.js` põe `#vista-chamada` no painel ao lado das salas quando há
    espaço: o cabeçalho do protótipo («● Conectada à voz», a sala e
@@ -2566,4 +2611,13 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > .ramal-trilha-perfil { margin-top: 4px; padding-top: 4px; padding-bottom: 4px; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe .ramal-trilha-avatar { width: 30px; height: 30px; font-size: 13px; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe .ramal-trilha-seu-perfil { display: none; }
+}
+/* Na gaveta, o «recolher» do painel continua: recolhida, a gaveta vira a
+   faixa de 72 px com um retrato por pessoa, como a coluna de antes. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-pessoas="abertas"][data-pessoas-recolhidas="sim"] .paineis > .painel-pessoas {
+  width: 72px;
+  background-image: linear-gradient(var(--seele-ramal-filete), var(--seele-ramal-filete));
+  background-repeat: no-repeat;
+  background-size: 100% 1px;
+  background-position: 0 calc(var(--freq-cabeca-altura, 72px) - 1px);
 }
