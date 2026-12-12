@@ -15,6 +15,7 @@
 //   - LISTA CURTA: 1 servidor no trilho, 3 canais, 3 salas (duas ocupadas),
 //     4 membros;
 //   - LISTA LONGA: 12 servidores, 30 canais, 12 salas, 40 membros.
+// Nas duas o servidor tem os perfis oficiais, e a coluna mostra «Perfis».
 //
 // Regras (o aceite do Leif, 11/12):
 //   1. o documento e o corpo nunca rolam, em nenhum eixo;
@@ -79,6 +80,11 @@ function cena({ lista, chamada, banner }) {
     server: "Oficina Aurora", nickname: "lia", me: 1, voice_rooms: salas, presentes: pessoas,
     channels: CANAIS.slice(0, longa ? 30 : 3).map((name, i) => ({ id: i + 1, name, open: i === 1 })),
     muted: true, fora_do_ar_revision: 1, carimbo: { sessao: 1, geracao: 1 },
+    // Um servidor de verdade tem os perfis oficiais (desde a 0.19): a entrada
+    // «Perfis» fica na coluna, abaixo dos canais. Sem ela a coluna da cena
+    // tinha uma linha a menos que a do app, e a rolagem de 480 e 500 px de
+    // altura só apareceu no app nativo.
+    perfis_revision: 1,
   });
   if (banner) r.banner_do_servidor = { hash: "5b".repeat(32), tipo: "image/svg+xml", tamanho: BANNER_SVG.length };
   const agora = Math.floor(Date.now() / 1000);
