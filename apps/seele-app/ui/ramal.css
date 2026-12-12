@@ -35,9 +35,12 @@
    As Configurações (`#tela-server`, seção 13) moram fora de `#tela-sessao` e
    leem os mesmos apelidos: o segundo seletor dá a elas esta paleta enquanto a
    moldura estiver no app. Elas não recebem o tema de um MOD (ele é escrito no
-   estilo de `#tela-sessao`): são deste aparelho, na aparência pessoal. */
+   estilo de `#tela-sessao`): são deste aparelho, na aparência pessoal. A folha
+   «Seu perfil» (`#perfil`, também fora da sessão) lê a mesma paleta desde o
+   marco 4 (seção 29). */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"],
-:root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server {
+:root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server,
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil {
   --seele-negro-absoluto: var(--seele-ramal-fundo);
   --seele-negro-painel: var(--seele-ramal-painel);
   --seele-linha: var(--seele-ramal-filete);
@@ -114,7 +117,8 @@
 /* No Claro pessoal, os sinais do núcleo são os do Claro: nomes por tema, que
    nem o espelho do MOD nem `data-avisos` reescrevem. */
 :root[data-tema="claro"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"],
-:root[data-tema="claro"]:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server {
+:root[data-tema="claro"]:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server,
+:root[data-tema="claro"]:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil {
   --nucleo-fundo: var(--seele-ramal-claro-fundo);
   --nucleo-painel: var(--seele-ramal-claro-painel);
   --nucleo-texto: var(--seele-ramal-claro-texto);
@@ -3035,3 +3039,145 @@ body[data-cinema="sim"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal
    do quadro sai junto: no painel a imagem assistida é sempre o palco. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada :is(#palco-cheia, #quadro-minha-camera-cheia, #palco-foco) { display: none !important; }
 
+/* ==== 29. A folha «Seu perfil» como a «Editar meu perfil» do protótipo (marco 4, item 4) ====
+   Só o vestido, nas duas aparências (a paleta vem da seção 1): folha clara
+   de borda fina e canto de 8 px; o nome do servidor pequeno sobre o título
+   «Editar meu perfil» (`ramal.js`), com o filete embaixo; rótulos e campos
+   do protótipo (campos de 38 px, canto de 4 px); o rodapé na faixa do mapa,
+   com o SALVAR primeiro e escuro. Com perfis no servidor (`data-oficial`), a
+   prévia do cartão vai para a coluna da direita, como a «Prévia» do
+   protótipo, e a folha fica com a largura dele. Os campos, o SALVAR, o
+   CANCELAR e a região de MOD (seção 26) são os de antes. Na janela estreita
+   (até 899 px) é uma coluna só, como antes. */
+/* O véu: a sessão continua à vista por baixo, como no protótipo (a paleta
+   da seção 1 deixaria o véu da cor do fundo). */
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil { background: color-mix(in srgb, var(--seele-ramal-trilho) 42%, transparent); }
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-caixa {
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-painel);
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 8px;
+  box-shadow: 0 18px 48px color-mix(in srgb, var(--seele-ramal-sombra, #000) 45%, transparent);
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-cabeca {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 2px;
+  min-height: 0;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--seele-ramal-borda);
+  border-radius: 8px 8px 0 0;
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .ramal-perfil-servidor {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--seele-ramal-secundario);
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .ramal-perfil-servidor[hidden] { display: none; }
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-cabeca .nomear-titulo {
+  flex: 0 0 auto;
+  margin: 0;
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.04em;
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-cabeca:not([data-com-capa]) .nomear-titulo { color: var(--seele-ramal-texto); }
+/* Sobre a capa de quem usa, o nome do servidor ganha a placa do título
+   (`camada-nomear.css`, D-capa-1): o contraste é o de sem capa. */
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-cabeca[data-com-capa] .ramal-perfil-servidor { padding: 0 4px; background-color: var(--seele-negro-painel); }
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(.rotulo, legend, .perfil-bloco-rotulo, .perfil-imagem-rotulo) {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--seele-ramal-texto);
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(.perfil-rotulo-nota, .nota, .perfil-bloco-formato) { color: var(--seele-ramal-secundario); }
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea) {
+  min-height: 38px;
+  padding: 6px 10px;
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-painel);
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 4px;
+  box-shadow: none;
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil textarea { min-height: 64px; }
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(input, textarea):focus-visible { outline: 3px solid var(--seele-ramal-foco); outline-offset: 1px; }
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(.botao-fantasma, .botao.primario, .perfil-bloco-imagem button) {
+  min-height: 38px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-painel);
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 5px;
+  box-shadow: none;
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(.botao-fantasma, .botao.primario, .perfil-bloco-imagem button):hover:not(:disabled) { background: var(--seele-ramal-pressionado); }
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(.botao-fantasma, .botao.primario, .perfil-bloco-imagem button):focus-visible { outline: 3px solid var(--seele-ramal-foco); outline-offset: 2px; }
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil #perfil-salvar {
+  order: -1;
+  color: var(--seele-ramal-painel);
+  background: var(--seele-ramal-texto);
+  border-color: var(--seele-ramal-texto);
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil #perfil-salvar:hover:not(:disabled) { background: color-mix(in srgb, var(--seele-ramal-texto) 85%, var(--seele-ramal-painel)); }
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-bloco-imagem {
+  background: var(--seele-ramal-painel);
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 5px;
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-fim {
+  background: var(--seele-ramal-mapa);
+  border-top: 1px solid var(--seele-ramal-borda);
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-fim-linha { justify-content: flex-start; }
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-fim-pergunta { color: var(--seele-ramal-texto); }
+:root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil #perfil-previa-cartao { background: var(--seele-ramal-painel); }
+/* Na janela baixa (até 600 px, a mínima é 720 × 480) o cabeçalho e os
+   campos encolhem, para o primeiro campo caber acima do rodapé fixo. */
+@media (max-height: 600px) {
+  :root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-cabeca { padding: 10px 20px 8px; }
+  :root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-cabeca .nomear-titulo { font-size: 21px; }
+  :root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"])) { min-height: 32px; padding: 4px 10px; }
+  :root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(.botao-fantasma, .botao.primario, .perfil-bloco-imagem button) { min-height: 32px; }
+}
+@media (min-width: 900px) {
+  :root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"] .perfil-caixa { width: min(840px, calc(100vw - 48px)); max-width: none; }
+  :root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) .perfil-painel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+    column-gap: 24px;
+    row-gap: 0;
+    align-items: start;
+  }
+  :root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) .perfil-painel > * { grid-column: 1; }
+  :root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) .perfil-cartao-eu > :not(.perfil-fim):not(#perfil-previa-cartao) {
+    grid-column: 1;
+    margin-bottom: 16px;
+  }
+  :root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) #perfil-previa-cartao {
+    grid-column: 2;
+    grid-row: 1 / span 12;
+    position: sticky;
+    top: 0;
+    align-self: start;
+    flex-direction: column;
+    padding: 0;
+  }
+  /* Na coluna da esquerda, a foto e a capa uma embaixo da outra. */
+  :root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) .perfil-imagens { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  :root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) #perfil-previa-cartao::before {
+    content: "Prévia";
+    display: block;
+    margin-bottom: 6px;
+    font-size: 13px;
+    color: var(--seele-ramal-secundario);
+  }
+  :root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) #perfil-previa-cartao > .perfil-cartao { max-width: none; width: 100%; }
+  :root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) .perfil-fim { grid-column: 1 / -1; }
+}

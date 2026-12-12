@@ -6269,4 +6269,7 @@ const FRASES_DO_RAMAL = Object.freeze({
   ampliar: "Ampliar",
   restaurarTamanho: "Restaurar tamanho",
   telaCheia: "Tela cheia",
+  // A folha «Seu perfil», com o título do protótipo (marco 4): «Editar meu
+  // perfil». A pergunta do nome continua com o título dela.
+  editarMeuPerfil: "Editar meu perfil",
 });

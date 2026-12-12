@@ -335,6 +335,33 @@
     }
   }
 
+  // ---- a folha «Seu perfil» como a «Editar meu perfil» do protótipo (marco 4) ----
+  //
+  // Só o vestido (`ramal.css`, seção 29): o título do protótipo e, dentro de
+  // um servidor, o nome dele em cima, pequeno. Os campos, o SALVAR e o
+  // CANCELAR são os de sempre (`abrirPerfil`, `perfis.js`); o título volta a
+  // ser escrito por `abrirPerfil` a cada abertura, e a pergunta do nome, que
+  // tem o título dela, fica como está.
+  const caixaDoPerfil = porId("perfil");
+  const tituloDoPerfil = porId("perfil-titulo");
+  if (caixaDoPerfil && tituloDoPerfil) {
+    const servidorDoPerfil = novo("small", "ramal-perfil-servidor");
+    servidorDoPerfil.setAttribute("aria-hidden", "true");
+    servidorDoPerfil.hidden = true;
+    tituloDoPerfil.before(servidorDoPerfil);
+    const vestirAFolhaDoPerfil = () => {
+      if (caixaDoPerfil.hidden) return;
+      if (tituloDoPerfil.textContent === "Seu perfil") tituloDoPerfil.textContent = F.editarMeuPerfil;
+      const servidor = !tela.hidden && tituloDoPerfil.textContent === F.editarMeuPerfil
+        ? (porId("canais-servidor-nome")?.textContent.trim() ?? "")
+        : "";
+      if (servidorDoPerfil.textContent !== servidor) servidorDoPerfil.textContent = servidor;
+      if (servidorDoPerfil.hidden !== !servidor) servidorDoPerfil.hidden = !servidor;
+    };
+    new MutationObserver(vestirAFolhaDoPerfil).observe(caixaDoPerfil, { attributes: true, attributeFilter: ["hidden"] });
+    new MutationObserver(vestirAFolhaDoPerfil).observe(tituloDoPerfil, { childList: true, characterData: true, subtree: true });
+  }
+
   // ---- o bilhete da chamada, no alto à direita ----
   //
   // No protótipo, a chamada fica anotada no alto, à direita do servidor: o
