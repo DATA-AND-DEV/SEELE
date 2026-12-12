@@ -1358,7 +1358,9 @@ MUDO_ALCANCAVEL = """() => { const b = document.getElementById('voz-mudo').getBo
 
 def queda(pg: Page) -> list[str]:
     """A queda (spec §2.5; specs/07). **Na design-celular ela voltou a ser uma
-    faixa no alto** (b9c3425b, D12), logo abaixo do topo e na largura inteira:
+    faixa no alto** (b9c3425b, D12), logo abaixo do topo e na largura inteira;
+    **na 2.0.7 (fatia E) ela desce e fica presa em cima da faixa de voz**, como
+    no protótipo (`queda`), ainda abaixo do topo e na largura inteira:
     o título e a frase de que a conversa continua, sem a conta regressiva, o
     enlace e as tentativas (quem perdeu o sinal quer saber se volta, e não ver
     um cronômetro). A faixa não pega o toque: a conversa embaixo continua ao
@@ -1376,7 +1378,7 @@ def queda(pg: Page) -> list[str]:
         const topo = document.querySelector('.cel-topo')?.getBoundingClientRect();
         const meio = [innerWidth / 2, b.top + b.height / 2];
         return { visivel: camada.checkVisibility(), caixa: [Math.round(b.top), Math.round(b.width)],
-                 abaixoDoTopo: !!topo && b.top >= topo.bottom - 1 && b.bottom < innerHeight / 3,
+                 emCimaDaFaixa: !!topo && b.top >= topo.bottom - 1 && Math.abs(b.bottom - voz.top) <= 1,
                  pegaOToque: !!document.elementFromPoint(...meio)?.closest('#bateria'),
                  frase: aVista('.bateria-frase'),
                  conta: aVista('#bateria-conta'), tentativas: aVista('#bateria-tentativas'), titulo: aVista('.bateria-nome'),
@@ -1385,8 +1387,8 @@ def queda(pg: Page) -> list[str]:
                      document.querySelector('.voz-celular .voz-sala-quem'), document.querySelector('.voz-celular')),
                  vaza: document.documentElement.scrollWidth > innerWidth }; }""")
     largura = pg.evaluate("innerWidth")
-    if not v["visivel"] or not v["abaixoDoTopo"] or v["caixa"][1] < largura - 1:
-        falhas.append(f"a queda não é a faixa no alto, abaixo do topo, em largura cheia: {v['caixa']} numa tela de {largura}")
+    if not v["visivel"] or not v["emCimaDaFaixa"] or v["caixa"][1] < largura - 1:
+        falhas.append(f"a queda não é a faixa presa em cima da faixa de voz, em largura cheia: {v['caixa']} numa tela de {largura}")
     for parte in ("titulo", "frase"):
         if not v[parte]:
             falhas.append(f"com a queda, {parte} não fica à vista acima da faixa de voz")
@@ -2977,7 +2979,9 @@ def chamada(pg: Page) -> list[str]:
 
     # **Cada tela é um quadro da grade** (protótipo aprovado da 2.0; pedido do
     # dono em 03/12/2026): com duas transmissões e uma na imagem, a outra é um
-    # quadro com o nome de quem compartilha e o VER TELA, nas duas colunas. A
+    # quadro com o nome de quem compartilha e o VER TELA. **Na 2.0.7 (fatia E)**
+    # a grade tem três colunas, como o protótipo (`renderTela`): a outra tela é
+    # um ladrilho de uma coluna em «Trocar de tela». A
     # fileira de escolha continua no DOM (é ela que volta quando não se vê
     # nenhuma, com o PARAR DE VER), mas some enquanto há imagem.
     palco = pg.evaluate("""(() => {
@@ -2985,9 +2989,10 @@ def chamada(pg: Page) -> list[str]:
         const outra = document.querySelector('#chamada-grade > .chamada-quadro-outra');
         return { escolha: [...document.querySelectorAll('#palco-escolha button')].map((b) => [b.textContent.trim(), alto(b)]),
                  outra: outra ? [outra.querySelector('.chamada-quadro-rotulo').textContent.trim(), alto(outra.querySelector('.chamada-quadro-acao')),
-                                 Math.round(outra.getBoundingClientRect().width), Math.round(document.getElementById('palco-quadro').getBoundingClientRect().width)] : null,
+                                 Math.round(outra.getBoundingClientRect().width),
+                                 Math.round((document.getElementById('palco-quadro').getBoundingClientRect().width - 2 * parseFloat(getComputedStyle(document.getElementById('chamada-grade')).columnGap)) / 3)] : null,
                  quem: document.getElementById('palco-quem').textContent.trim(),
-                 controles: ['#palco-mudo', '#palco-volume', '#palco-parar-de-assistir'].map((s) => [s, alto(document.querySelector(s))]),
+                 controles: ['#cel-som-da-tela', '#palco-parar-de-assistir'].map((s) => [s, alto(document.querySelector(s))]),
                  colunas: getComputedStyle(document.getElementById('chamada-grade')).gridTemplateColumns.split(' ').length };
     })()""")
     if len(palco["escolha"]) != 3 or "Parar de ver" not in palco["escolha"][-1][0]:
@@ -3007,12 +3012,25 @@ def chamada(pg: Page) -> list[str]:
         if alto is None or alto < 44:
             falhas.append(f"o VER TELA do quadro da outra tela tem {alto} de altura, e não 44")
         if abs(largura - do_palco) > 1:
-            falhas.append(f"o quadro da outra tela não tem a largura do palco: {largura} × {do_palco}")
+            falhas.append(f"o quadro da outra tela não tem a largura de uma coluna da grade: {largura} × {do_palco}")
     for seletor, alto in palco["controles"]:
         if alto is None or alto < 44:
             falhas.append(f"{seletor} no palco tem {alto} de altura, e não 44")
-    if palco["colunas"] != 2:
-        falhas.append(f"a grade da CHAMADA tem {palco['colunas']} colunas, e não 2")
+    # O SILENCIAR e o volume do palco (fatia E, o protótipo `somTela`) estão na
+    # folha «Som da tela», aberta pelo botão do palco; lá, com 44 ou mais.
+    if not tocar(pg, "#cel-som-da-tela"):
+        falhas.append("não há «Som da tela» à vista no palco")
+    else:
+        pg.wait_for_timeout(150)
+        na_folha = pg.evaluate("""['#cel-som-da-tela-silenciar', '#cel-som-da-tela-volume'].map((s) => { const e = document.querySelector(s);
+            return [s, e && e.checkVisibility() ? Math.round(e.getBoundingClientRect().height) : null]; })""")
+        for seletor, alto in na_folha:
+            if alto is None or alto < 44:
+                falhas.append(f"{seletor} na folha «Som da tela» tem {alto} de altura, e não 44")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(150)
+    if palco["colunas"] != 3:
+        falhas.append(f"a grade da CHAMADA tem {palco['colunas']} colunas, e não 3")
 
     if not tocar(pg, "#chamada-grade > li[data-pessoa='juli']"):
         falhas.append("não há cartão de juli à vista na grade")
