@@ -459,17 +459,52 @@
   // **«Recolher» no alto da chamada aberta** (o protótipo, `renderChamada`):
   // a barra do pé dá lugar aos controles, e quem recolhe é este, como o
   // voltar do aparelho.
-  vistaDaChamada.prepend(h("button", {
+  // **A chamada aberta do protótipo** (2.0.7, fatia E; `renderChamada`): na
+  // mesma fileira do «Recolher», à direita, o «Tela cheia» quando há imagem.
+  // Ele aperta o TELA CHEIA do palco (`#palco-cheia`), com a palavra dele e a
+  // mesma regra de quando aparece; o do palco sai de vista (`celular-ramal.css`
+  // § 16).
+  const cheiaDoPalco = doDesktop("palco-cheia");
+  const palco = doDesktop("palco");
+  const palavraDaCheia = h("span", {});
+  const cheia = h("button", {
+    id: "cel-chamada-cheia",
+    class: "cel-chamada-cheia",
+    type: "button",
+    hidden: true,
+    onclick: () => cheiaDoPalco?.click(),
+  }, CELULAR.icone("cheia"), palavraDaCheia);
+  const desenharACheia = () => {
+    porOTexto(palavraDaCheia, cheiaDoPalco?.textContent.trim() ?? "");
+    porOEscondido(cheia, !cheiaDoPalco || cheiaDoPalco.hidden || palco?.dataset.transmitindo !== "sim");
+  };
+  if (cheiaDoPalco) new MutationObserver(desenharACheia).observe(cheiaDoPalco, { attributes: true, attributeFilter: ["hidden"], childList: true, characterData: true, subtree: true });
+  if (palco) new MutationObserver(desenharACheia).observe(palco, { attributes: true, attributeFilter: ["data-transmitindo"] });
+  vistaDaChamada.prepend(h("div", { class: "cel-chamada-alto" }, h("button", {
     id: "cel-chamada-recolher",
     class: "cel-chamada-recolher",
     type: "button",
     onclick: () => fecharChamada(),
-  }, CELULAR.icone("baixo"), PALAVRAS.recolher));
+  }, CELULAR.icone("baixo"), PALAVRAS.recolher), cheia));
+  desenharACheia();
+  // Acima do nome da sala, o estado do enlace do desktop (`#chamada-enlace`,
+  // «Conectado») e o servidor; embaixo, quantos participam e o que se
+  // transmite (o protótipo: «4 participantes · bruna transmite»).
+  const servidorDaChamada = h("span", { class: "cel-chamada-servidor" });
+  const ondeDaChamada = h("p", { class: "cel-chamada-onde" });
+  const enlace = doDesktop("chamada-enlace");
+  if (enlace) ondeDaChamada.append(enlace);
+  ondeDaChamada.append(servidorDaChamada);
+  barraDaChamada.before(ondeDaChamada);
   const quantosNaChamada = h("span", { class: "cel-chamada-conta" });
   const estadoDaChamada = h("p", { class: "cel-chamada-estado" }, quantosNaChamada);
-  const enlace = doDesktop("chamada-enlace");
-  if (enlace) estadoDaChamada.append(enlace);
   barraDaChamada.after(estadoDaChamada);
+  // Os títulos da grade («Trocar de tela» e «Na sala») vêm do CSS: a grade é
+  // do desktop e é repovoada a cada quadro (`desenharCartoes`), e um nó a
+  // mais dentro dela sairia na volta seguinte.
+  vistaDaChamada.style.setProperty("--cel-titulo-na-sala", JSON.stringify(PALAVRAS.naSalaTitulo));
+  vistaDaChamada.style.setProperty("--cel-titulo-trocar", JSON.stringify(PALAVRAS.trocarDeTela));
+
   const vistaAberta = () => !vistaDaChamada.hidden;
   let nomeDaSala = "";
   function desenharChamada() {
@@ -513,7 +548,14 @@
   CASCA.depoisDeDesenhar.push((snapshot) => {
     const aqui = (snapshot.voice_rooms ?? []).find((s) => s.occupied_by_us);
     nomeDaSala = aqui?.name ?? "";
-    porOTexto(quantosNaChamada, aqui ? PALAVRAS.naChamada(aqui.people.length) : "");
+    // «4 participantes · bruna transmite» (ou «3 telas», ou «sem transmissão»).
+    const telas = aqui ? (snapshot.transmissoes ?? []) : [];
+    const deQuem = telas.length === 1 ? aqui.people.find((p) => p.id === telas[0].de)?.nickname : null;
+    const transmissao = deQuem ? PALAVRAS.transmite(deQuem)
+      : telas.length > 1 ? PALAVRAS.telas(telas.length) : telas.length === 0 ? PALAVRAS.semTransmissao : "";
+    porOTexto(quantosNaChamada, aqui ? PALAVRAS.detalhe([PALAVRAS.participantes(aqui.people.length), transmissao]) : "");
+    porOTexto(servidorDaChamada, snapshot.server ?? "");
+    desenharACheia();
     desenharChamada();
   });
 

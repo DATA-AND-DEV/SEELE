@@ -2156,27 +2156,23 @@
 :root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz :is(#voz-compartilhar, #voz-tela) { order: 5; }
 
 /* «Recolher», como o `.botao-voltar` do protótipo. Só existe aberta. */
-:root[data-casca="celular"] #vista-chamada > #cel-chamada-recolher {
+:root[data-casca="celular"] #vista-chamada > .cel-chamada-alto > #cel-chamada-recolher {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  /* Uma faixa de largura cheia com o fundo do v5: sob o tema de um MOD, a
-     palavra continuava no azul do v5 sobre o fundo do tema (1,7:1, «papel»). */
-  align-self: stretch;
   justify-content: flex-start;
   min-height: 44px;
   margin: 0;
   padding: 0 12px 0 8px;
   border: 0;
-  border-bottom: 1px solid var(--seele-ramal-borda);
   border-radius: 0;
-  background: var(--seele-ramal-fundo);
+  background: transparent;
   color: var(--seele-ramal-selecao-texto);
   font: inherit;
   font-size: calc(15px * var(--cel-escala));
   font-weight: 700;
 }
-:root[data-casca="celular"] #vista-chamada > #cel-chamada-recolher > .cel-icone {
+:root[data-casca="celular"] #vista-chamada > .cel-chamada-alto > #cel-chamada-recolher > .cel-icone {
   width: 18px;
   height: 18px;
 }
@@ -2856,6 +2852,13 @@
   outline: 3px solid var(--seele-foco, var(--cel-b-marca-canal));
   outline-offset: 1px;
 }
+/* **Um contorno de foco só**: o da caixa, que tem o canto do campo. O anel
+   geral do campo (`base.css`, 3 px a 2 px do `textarea`) começava 10 px para
+   dentro da caixa e desenhava um segundo contorno desalinhado (foto 04 do
+   simulador, fatia C). */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #form-mensagem #campo-mensagem:focus-visible {
+  outline: none;
+}
 :root[data-casca="celular"] #tela-sessao#tela-sessao #form-mensagem #campo-mensagem {
   padding: 10px 0;
   color: var(--cel-b-texto);
@@ -2883,13 +2886,6 @@
   border: 0;
 }
 
-/* **Um contorno de foco só**: o da caixa, que tem o canto do campo. O anel
-   geral do campo (`base.css`, 3 px a 2 px do `textarea`) começava 10 px para
-   dentro da caixa e desenhava um segundo contorno desalinhado (foto 04 do
-   simulador, fatia C). */
-:root[data-casca="celular"] #tela-sessao#tela-sessao #form-mensagem #campo-mensagem:focus-visible {
-  outline: none;
-}
 /* -- Servidor › Salas e canais: o nome e as duas ações de cada um -- */
 :root[data-casca="celular"] .cel-lugar-corpo .cel-gestao {
   margin: 0 0 8px;
@@ -3162,3 +3158,366 @@
 :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #form-busca > #busca-fechar::first-letter {
   text-transform: uppercase;
 }
+
+/* ==== 16. A chamada aberta do protótipo (2.0.7, fatia E) ====
+   `app.js`, `renderChamada`, `renderTela` e `renderParticipantes`;
+   `celular.css`, `.chamada-*`, `.tela-*` e `.pessoas-sala`. Só a roupa e a
+   disposição do que o desktop já desenha na CHAMADA (`tela-chamada.js`,
+   `palco-imagem.js`): o alto com «Recolher» e «Tela cheia», o nome da sala
+   grande com o enlace e o servidor em cima, a tela com «Som da tela» e
+   «Parar de assistir» embaixo, as outras telas em «Trocar de tela» e as
+   pessoas em linhas do ramal em «Na sala». As cores são as do Ramal v5 (como
+   os controles da § 13): a chamada não veste o tema do MOD. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada {
+  background: var(--seele-ramal-mapa);
+  color: var(--seele-ramal-texto);
+}
+/* O alto: «Recolher» à esquerda e «Tela cheia» à direita, numa fileira. */
+:root[data-casca="celular"] #vista-chamada > .cel-chamada-alto {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 52px;
+  padding: 4px calc(8px + var(--cel-seguro-dir)) 0 calc(0px + var(--cel-seguro-esq));
+  box-sizing: border-box;
+}
+:root[data-casca="celular"] #vista-chamada > .cel-chamada-alto > .cel-chamada-cheia {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--cel-alvo);
+  margin: 0;
+  padding: 0 12px;
+  font-family: var(--seele-ui);
+  font-size: calc(15px * var(--cel-escala));
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-painel);
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 4px;
+}
+:root[data-casca="celular"] #vista-chamada > .cel-chamada-alto > .cel-chamada-cheia[hidden] {
+  display: none;
+}
+:root[data-casca="celular"] #vista-chamada > .cel-chamada-alto > .cel-chamada-cheia > .cel-icone {
+  width: 18px;
+  height: 18px;
+  color: var(--seele-ramal-selecao-texto);
+}
+/* O TELA CHEIA do palco sai de vista: quem o aperta é o do alto. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco-cheia {
+  display: none;
+}
+
+/* «● Conectado · Oficina Aurora», acima do nome da sala. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada .cel-chamada-onde {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  margin: 0;
+  padding: 10px calc(16px + var(--cel-seguro-dir)) 0 calc(16px + var(--cel-seguro-esq));
+  font-family: var(--seele-ui);
+  font-size: calc(13px * var(--cel-escala));
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--seele-ramal-conectada);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada .cel-chamada-onde > .chamada-enlace {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: normal;
+  color: inherit;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada .cel-chamada-onde .chamada-enlace-marca {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada .cel-chamada-onde > .cel-chamada-servidor:not(:empty)::before {
+  content: "·";
+  margin-right: 6px;
+}
+/* O nome da sala, grande, sem o alto-falante. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada .vista-chamada-barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 0;
+  padding: 2px calc(16px + var(--cel-seguro-dir)) 0 calc(16px + var(--cel-seguro-esq));
+  background: none;
+  border: 0;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada .vista-chamada-barra > .cel-chamada-icone,
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada .vista-chamada-barra > .espaco {
+  display: none;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada .chamada-nome {
+  flex: 1 1 12ch;
+  min-width: 0;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-family: var(--seele-display);
+  font-size: calc(28px * var(--cel-escala));
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  color: var(--seele-ramal-texto);
+}
+/* «4 participantes · bruna transmite», e o filete que fecha o alto. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada .cel-chamada-estado {
+  display: block;
+  margin: 0;
+  padding: 4px calc(16px + var(--cel-seguro-dir)) 12px calc(16px + var(--cel-seguro-esq));
+  font-family: var(--seele-ui);
+  font-size: calc(14px * var(--cel-escala));
+  color: var(--seele-ramal-secundario);
+  border-bottom: 1px solid var(--seele-ramal-borda);
+}
+
+/* Da grade às outras telas, só em pé: deitada, a CHAMADA continua a da § de
+   baixo em `celular-sessao.css` (o palco toma o espaço acima da faixa). */
+@media (orientation: portrait), (min-height: 501px) {
+  /* A grade em três colunas: a tela na largura inteira, «Trocar de tela» com
+     as outras lado a lado, e «Na sala» com uma pessoa por linha. Os títulos
+     são o `::after` e o `::before` da grade, com as palavras do `frases.js`
+     (`celular-voz.js` as põe nas variáveis), na ordem da grade. */
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 12px calc(16px + var(--cel-seguro-dir)) 16px calc(16px + var(--cel-seguro-esq));
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade > * {
+    order: 4;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade > #palco-quadro {
+    order: 0;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade > .chamada-quadro-outra {
+    order: 2;
+    grid-column: auto;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade::after,
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade::before {
+    grid-column: 1 / -1;
+    margin-top: 4px;
+    font-family: var(--seele-ui);
+    font-size: calc(15px * var(--cel-escala));
+    font-weight: 750;
+    color: var(--seele-ramal-texto);
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade::after {
+    content: none;
+    order: 1;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade:has(> .chamada-quadro-outra:not([hidden]))::after {
+    content: var(--cel-titulo-trocar);
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade:has(> .chamada-cartao)::before {
+    content: var(--cel-titulo-na-sala);
+    order: 3;
+  }
+
+  /* Cada pessoa, uma linha do ramal: o traço que desce pela esquerda, o
+     retrato pequeno (com o anel de quem fala), o nome e o estado embaixo. */
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade > .chamada-cartao {
+    grid-column: 1 / -1;
+    position: relative;
+    display: block;
+    margin: -8px 0 0;
+    padding: 0 0 0 22px;
+    overflow: visible;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade > .chamada-cartao::before {
+    content: "";
+    position: absolute;
+    left: 4px;
+    top: 0;
+    bottom: 0;
+    border-left: 1px solid var(--seele-ramal-linha-ramo);
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade > .chamada-cartao:last-child::before {
+    bottom: 50%;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade > .chamada-cartao::after {
+    content: "";
+    position: absolute;
+    left: 4px;
+    top: 50%;
+    width: 12px;
+    border-top: 1px solid var(--seele-ramal-linha-ramo);
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade .chamada-cartao-abrir {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-items: center;
+    place-items: center start;
+    align-content: center;
+    column-gap: 10px;
+    row-gap: 0;
+    width: 100%;
+    min-height: 52px;
+    padding: 4px 0;
+    color: var(--seele-ramal-texto);
+    background: none;
+    border: 0;
+    border-radius: 0;
+    text-align: left;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade .chamada-avatar-caixa {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    position: relative;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade .chamada-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    font-size: calc(11px * var(--cel-escala));
+    font-weight: 750;
+    color: var(--seele-ramal-avatar-texto);
+    background: var(--seele-ramal-avatar-fundo);
+    box-shadow: none;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade .chamada-cartao[data-fala="sim"] .chamada-avatar {
+    box-shadow: 0 0 0 2px var(--seele-ramal-mapa), 0 0 0 4px var(--seele-ramal-falando);
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade .chamada-avatar-estados {
+    position: absolute;
+    right: -6px;
+    bottom: -6px;
+    transform: scale(0.6);
+    transform-origin: bottom right;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade .chamada-cartao-nome {
+    grid-column: 2;
+    grid-row: 1;
+    position: static;
+    max-width: 100%;
+    overflow: hidden;
+    font-family: var(--seele-ui);
+    font-size: calc(15px * var(--cel-escala));
+    font-weight: 700;
+    line-height: 1.25;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--seele-ramal-texto);
+    background: none;
+    text-shadow: none;
+  }
+  /* O estado que o desktop escreve embaixo do nome («falando», «microfone
+     silenciado», «compartilhando a tela»), à vista aqui como no protótipo. */
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade .chamada-cartao-estado {
+    grid-column: 2;
+    grid-row: 2;
+    display: block;
+    font-family: var(--seele-ui);
+    font-size: calc(12px * var(--cel-escala));
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--seele-ramal-secundario);
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade .chamada-cartao-estado:empty {
+    display: none;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade .chamada-cartao-estado::first-letter {
+    text-transform: uppercase;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade .chamada-cartao[data-fala="sim"] .chamada-cartao-estado {
+    color: var(--seele-ramal-falando);
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade .chamada-cartao-abrir:has(.chamada-cartao-estado:empty) .chamada-cartao-nome {
+    grid-row: 1 / 3;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade .chamada-barras {
+    grid-column: 3;
+    grid-row: 1 / 3;
+    position: static;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade > .chamada-cartao > .chamada-cartao-selo {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    min-height: var(--cel-alvo);
+    padding: 0 12px;
+    font-family: var(--seele-ui);
+    font-size: calc(13px * var(--cel-escala));
+    font-weight: 700;
+    color: var(--seele-ramal-transmitindo);
+    background: var(--seele-ramal-tela-fundo);
+    border: 1px solid var(--seele-ramal-borda);
+    border-radius: 4px;
+  }
+
+  /* As outras telas da sala: um ladrilho com de quem é e o «Ver tela». */
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade > .chamada-quadro-outra .chamada-quadro-outra-ver {
+    display: grid;
+    align-content: start;
+    justify-items: start;
+    gap: 4px;
+    width: 100%;
+    aspect-ratio: auto;
+    min-height: 0;
+    padding: 8px;
+    color: var(--seele-ramal-texto);
+    background: var(--seele-ramal-painel);
+    border: 1px solid var(--seele-ramal-borda);
+    border-radius: 4px;
+    box-shadow: none;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade > .chamada-quadro-outra .chamada-quadro-rotulo {
+    position: static;
+    max-width: 100%;
+    min-height: 0;
+    padding: 0;
+    font-size: calc(14px * var(--cel-escala));
+    font-weight: 750;
+    line-height: 1.25;
+    color: var(--seele-ramal-texto);
+    background: none;
+    border: 0;
+    border-radius: 0;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade > .chamada-quadro-outra .chamada-quadro-acao {
+    justify-content: center;
+    width: 100%;
+    box-sizing: border-box;
+    min-height: var(--cel-alvo);
+    padding: 0 8px;
+    font-size: calc(13px * var(--cel-escala));
+    font-weight: 700;
+    color: var(--seele-ramal-selecao-texto);
+    background: var(--seele-ramal-selecao);
+    border: 0;
+    border-radius: 4px;
+  }
+  /* Com a capa de um MOD, o estado embaixo do nome fica na cor do nome:
+     o verde de quem fala não chega a 4,5:1 sobre uma capa preta. */
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade .chamada-cartao[data-com-capa="sim"] .chamada-cartao-estado {
+    color: var(--seele-ramal-texto);
+  }
+}
+

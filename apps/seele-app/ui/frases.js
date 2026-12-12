@@ -4198,6 +4198,18 @@ const FRASES_DO_CELULAR = Object.freeze({
     compartilharSoNoComputador: "Compartilhar a tela só pelo computador.",
     sairDaSalaCurto: "Sair da sala",
     controlesDaChamada: "Sua chamada",
+    // **A chamada aberta do protótipo** (2.0.7, fatia E; `app.js`,
+    // `renderChamada`, e `folhas.js`, `somTela`): a linha de quantos e do que
+    // se transmite, os títulos «Na sala» e «Trocar de tela», e a folha do som
+    // da tela, que aperta o Silenciar e o volume do palco de sempre.
+    participantes: (n) => (n === 1 ? "1 participante" : `${n} participantes`),
+    semTransmissao: "sem transmissão",
+    naSalaTitulo: "Na sala",
+    trocarDeTela: "Trocar de tela",
+    somDaTela: "Som da tela",
+    silenciarATela: "Silenciar a tela",
+    volumeDaTela: "Volume da tela",
+    somDaTelaNota: "Só o som da transmissão. A voz das pessoas não muda.",
   }),
   servidor: Object.freeze({
     // O selo do topo (núcleo de confiança): o nome do servidor com o ponto da
