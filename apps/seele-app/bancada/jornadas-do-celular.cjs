@@ -174,8 +174,11 @@ const CENAS = [
   // 2. Conta.
   { nome: "j2-inicio", jornada: 2, web: true, passos: comServidores,
     confere: `
-      const entrar = $("#cel-entrar-conta");
-      exige(vis(entrar) && texto(entrar) === "Entrar", "o início não tem «Entrar» no alto");
+      // **A conta mora em «Você»** (marco 2 da 2.0.7, «o protótipo manda»): o
+      // trilho tem «Você», e a folha dele tem a linha «Conta».
+      const voce = $("#cel-lugar-voce");
+      exige(vis(voce) && voce.getBoundingClientRect().height >= 44, "o início não tem «Você» no trilho, com 44");
+      exige(!!$('.cel-lugar-corpo[data-lugar="voce"] [data-linha="conta"]'), "a folha «Você» não tem a linha «Conta»");
       const servidores = $("#boot-servidores"), amigos = $("#boot-amigos");
       if (vis(servidores) && vis(amigos)) exige(servidores.getBoundingClientRect().top < amigos.getBoundingClientRect().top, "os amigos vêm antes dos servidores");
       for (const nome of document.querySelectorAll("#boot-servidores-lista .servidor-nome")) exige(nome.scrollWidth <= nome.clientWidth + 1 && nome.scrollHeight <= nome.clientHeight + 1, "o nome do servidor está cortado: " + texto(nome));
@@ -192,43 +195,44 @@ const CENAS = [
   { nome: "j2-inicio-app-com-conta", jornada: 2, nativo: "ios", inicio: true, contaDoApp: { entrou: true },
     confere: `
       const b = $("#cel-entrar-conta");
-      exige(vis(b) && texto(b) === "Conta" && b.dataset.conta === "dentro", "com a conta do app aberta, o alto do início não diz «Conta»: «" + texto(b) + "» (" + b?.dataset.conta + ")");` },
+      // O botão de sempre continua dizendo o estado (é ele que a linha «Conta»
+      // de «Você» aperta); desde o marco 2 ele não fica à vista no alto.
+      exige(b && b.textContent.trim() === "Conta" && b.dataset.conta === "dentro", "com a conta do app aberta, o botão da conta não diz «Conta»: «" + b?.textContent.trim() + "» (" + b?.dataset.conta + ")");` },
   { nome: "j2-inicio-app-lendo", jornada: 2, nativo: "ios", inicio: true, contaDoApp: { entrou: true, atraso: 60000 },
     confere: `
       const b = $("#cel-entrar-conta");
-      exige(b && b.dataset.conta === "lendo" && !vis(b), "com a conta ainda sendo lida, o alto do início já diz «" + texto(b) + "»");
-      exige(b && b.getBoundingClientRect().width > 0, "lendo a conta, o botão não guarda o lugar dele");` },
+      exige(b && b.dataset.conta === "lendo" && !vis(b), "com a conta ainda sendo lida, o alto do início já diz «" + texto(b) + "»");` },
   { nome: "j2-inicio-app-sem-conta", jornada: 2, nativo: "ios", inicio: true, contaDoApp: { entrou: false },
     confere: `
       const b = $("#cel-entrar-conta");
-      exige(vis(b) && texto(b) === "Entrar" && b.dataset.conta === "fora", "sem a conta do app, o alto do início não diz «Entrar»: «" + texto(b) + "»");` },
+      exige(b && b.textContent.trim() === "Entrar" && b.dataset.conta === "fora", "sem a conta do app, o botão da conta não diz «Entrar»: «" + b?.textContent.trim() + "»");` },
   { nome: "j2-volta-da-conta-app", jornada: 2, conta: true, nativo: "ios", inicio: true, contaDoApp: { entrou: true }, espera: 600,
-    passos: `$$clica("#cel-entrar-conta"); await espera(700);
+    passos: `$$clica("#cel-lugar-voce"); await espera(300); $$clica('.cel-lugar-corpo[data-lugar="voce"] [data-linha="conta"]'); await espera(700);
       window.__contaAberta = !document.getElementById("conta-aberta").hidden && !document.getElementById("painel-conta").hidden;
       $$clica(".cel-ajustes-voltar"); await espera(300); $$clica(".cel-ajustes-ao-inicio");`,
     confere: `
       exige(window.__contaAberta === true, "«Conta» no início não abriu a conta aberta");
       const b = $("#cel-entrar-conta");
-      exige($("#tela-server").hidden && vis(b) && texto(b) === "Conta", "de volta da conta ao início, o alto não diz «Conta»: «" + texto(b) + "»");` },
+      exige($("#tela-server").hidden && vis($("#cel-lugar-voce")) && b && b.textContent.trim() === "Conta", "de volta da conta ao início, o início não está à vista com a conta dentro: «" + b?.textContent.trim() + "»");` },
   { nome: "j2-sair-da-conta-app", jornada: 2, conta: true, nativo: "ios", inicio: true, contaDoApp: { entrou: true }, espera: 600,
-    passos: `$$clica("#cel-entrar-conta"); await espera(700); $$clica("#conta-sair"); await espera(500);
+    passos: `$$clica("#cel-lugar-voce"); await espera(300); $$clica('.cel-lugar-corpo[data-lugar="voce"] [data-linha="conta"]'); await espera(700); $$clica("#conta-sair"); await espera(500);
       $$clica(".cel-ajustes-voltar"); await espera(300); $$clica(".cel-ajustes-ao-inicio");`,
     confere: `
       const b = $("#cel-entrar-conta");
       exige(window.__contaDoApp?.entrou === false, "a cena não saiu da conta (o «Sair» não chegou ao duble)");
-      exige($("#tela-server").hidden && vis(b) && texto(b) === "Entrar" && b.dataset.conta === "fora", "depois de sair da conta, o alto do início não volta a «Entrar»: «" + texto(b) + "»");` },
+      exige($("#tela-server").hidden && vis($("#cel-lugar-voce")) && b && b.textContent.trim() === "Entrar" && b.dataset.conta === "fora", "depois de sair da conta, o botão da conta não volta a «Entrar»: «" + b?.textContent.trim() + "»");` },
   // **O «‹ Ajustes» de CONTA fora da barra do sistema** (relato do dono,
   // 2.0.7, iPhone 16 Pro Max: 62 pt no alto e 34 no pé). Aberta pelo início, a
   // camada é a tela inteira; dentro do servidor, mora abaixo do topo dela, e o
   // recuo não pode valer duas vezes. Cada «voltar» à vista, abaixo da barra,
   // com 44 × 44 e o toque no meio dele caindo nele.
   { nome: "j2-conta-do-inicio-margens", jornada: 2, conta: true, nativo: "ios", inicio: true, contaDoApp: { entrou: false }, espera: 600,
-    passos: MARGENS_DO_16_PRO_MAX + `$$clica("#cel-entrar-conta"); await espera(700);`,
+    passos: MARGENS_DO_16_PRO_MAX + `$$clica("#cel-lugar-voce"); await espera(300); $$clica('.cel-lugar-corpo[data-lugar="voce"] [data-linha="conta"]'); await espera(700);`,
     confere: VOLTAR_LIVRE(".cel-ajustes-voltar", 62) + `
       const titulo = [...document.querySelectorAll("#tela-server .server-titulo")].find(vis);
       exige(titulo && titulo.getBoundingClientRect().top >= 62, "o título da seção fica debaixo da barra do sistema");` },
   { nome: "j2-ajustes-do-inicio-margens", jornada: 2, nativo: "ios", inicio: true, contaDoApp: { entrou: false }, espera: 600,
-    passos: MARGENS_DO_16_PRO_MAX + `$$clica("#botao-server"); await espera(500);`,
+    passos: MARGENS_DO_16_PRO_MAX + `$$clica("#cel-lugar-voce"); await espera(300); $$clica('.cel-lugar-corpo[data-lugar="voce"] [data-linha="ajustes"]'); await espera(500);`,
     confere: VOLTAR_LIVRE(".cel-ajustes-ao-inicio", 62) },
   { nome: "j2-conta-no-servidor-margens", jornada: 2, conta: true, nativo: "ios", contaDoApp: { entrou: true }, resposta: { messages: CONVERSA }, espera: 900,
     passos: MARGENS_DO_16_PRO_MAX + `await espera(200); CELULAR.ajudante('abrirConta')();`,
@@ -367,12 +371,11 @@ const MUTANTES = {
   display: block;`, so: "j8-fim" },
   "margens-so-env": { arquivo: "celular-base.css", de: "--cel-seguro-topo: max(env(safe-area-inset-top, 0px), var(--nativo-seguro-topo, 0px));", para: "--cel-seguro-topo: env(safe-area-inset-top, 0px);", so: "j8-margens-do-app" },
   "recusado-sem-caminho": { arquivo: "celular-entrada.js", de: "return PALAVRAS.desfechos.recusadoSemFrase;", para: "return PALAVRAS.desfechos.recusado;", so: "j1-recusado" },
-  "sem-entrar-no-inicio": { arquivo: "celular-ajustes.js", de: `document.getElementById("botao-server").before(entrarNaConta);`, para: "void entrarNaConta;", so: "j2-inicio" },
+  "sem-voce-no-trilho": { arquivo: "celular-trilho.js", de: "lugarDoInicio, lugaresDosServidores, lugarNovo, h(\"span\", { class: \"cel-lugar-respiro\" }), lugarAmigos, lugarVoce);", para: "lugarDoInicio, lugaresDosServidores, lugarNovo, h(\"span\", { class: \"cel-lugar-respiro\" }), lugarAmigos);", so: "j2-inicio" },
   // O defeito do iPhone da 2.0.7: o app lia a conta da página, e não a dele.
   "conta-da-pagina-no-app": { arquivo: "celular-ajustes.js", de: `const lerNoApp = globalThis.CELULAR_NATIVO?.contaAberta;`, para: "const lerNoApp = null;", so: "j2-inicio-app-com-conta" },
-  "entrar-enquanto-le": { arquivo: "celular-sessao.css", de: `.cel-entrar-conta[data-conta="lendo"] {
-  visibility: hidden;`, para: `.cel-entrar-conta[data-conta="lendo"] {
-  visibility: visible;`, so: "j2-inicio-app-lendo" },
+  // («entrar-enquanto-le» saiu no marco 2 da 2.0.7: o botão da conta não fica
+  // mais à vista no alto do início, e não há o que piscar enquanto ela é lida.)
   "conta-nao-rele-ao-sair": { arquivo: "celular-ajustes.js", de: `document.addEventListener("seele:servidores-da-conta", desenharEntrarNaConta);`, para: "", so: "j2-sair-da-conta-app" },
   "ajustes-sem-recuo": { arquivo: "celular-sessao.css", de: "padding: max(0px, calc(var(--cel-seguro-topo) - var(--cel-ajustes-topo, 0px))) 0 max(0px, calc(var(--cel-seguro-pe) - var(--cel-ajustes-pe, 0px)));", para: "padding: 0;", so: "j2-conta-do-inicio-margens" },
   "recuo-dobrado": { arquivo: "celular-sessao.css", de: "padding: max(0px, calc(var(--cel-seguro-topo) - var(--cel-ajustes-topo, 0px))) 0 max(0px, calc(var(--cel-seguro-pe) - var(--cel-ajustes-pe, 0px)));", para: "padding: var(--cel-seguro-topo) 0 0;", so: "j2-conta-no-servidor-margens" },

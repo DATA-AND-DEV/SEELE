@@ -791,8 +791,7 @@ def engrenagem_do_inicio(pg: Page) -> list[str]:
     if not exigir_toque(pg, "#cel-lugar-voce", falhas):
         return falhas
     pg.wait_for_timeout(300)
-    ajustes = pg.evaluate("FRASES_DO_CELULAR.trilho.ajustes")
-    if not exigir_toque(pg, f'.cel-lugar-corpo[data-lugar="voce"] button.cel-linha:has-text("{ajustes}")', falhas):
+    if not exigir_toque(pg, '.cel-lugar-corpo[data-lugar="voce"] [data-linha="ajustes"]', falhas):
         return falhas
     pg.wait_for_timeout(300)
     camada = pg.evaluate("""() => {
