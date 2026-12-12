@@ -3210,6 +3210,12 @@ body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .ramal-perfil-previa
     height: min(550px, calc(100dvh - 48px));
     max-height: calc(100dvh - 48px);
   }
+  /* Com «Ligações diretas» e a agenda (que o protótipo não põe nesta folha:
+     a agenda dele mora em «Amigos»), a folha cresce até a janela, como era,
+     e o RECEBER LIGAÇÕES fica à vista sem rolar dentro dela. */
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-caixa:has(#perfil-sala:not([hidden])) {
+    height: auto;
+  }
   body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-corpo { display: flex; flex-direction: column; }
   /* Dezesseis linhas para os campos (são no máximo doze), uma que estica e a
      do rodapé: o rodapé fica no pé da folha mesmo com poucos campos. */
