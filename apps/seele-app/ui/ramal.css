@@ -3268,6 +3268,26 @@ body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .ramal-perfil-previa
   }
 }
 
+/* ==== 31. O palco do painel mais perto do protótipo (marco 5, item 5) ====
+   A 1280 × 720 o palco media 498 × 133, e o do protótipo 486 × 200. O painel
+   não cresce (a conversa embaixo perderia linhas); o que sobra vem da linha
+   «3 na chamada · Conectado», que ocupava 46 px para dois textos de 19 e 24
+   (era uma grade, e o enlace trazia uma margem de 18 px de cima): numa linha
+   só, ela mede 28, e o palco ganha 18. As pílulas da fila ficam como estavam:
+   mais justas (26 px, como as do protótipo), 53 pessoas cabiam sem rolar a
+   1400 × 900, e a bancada da capa, que mede o filtro das capas com a fila
+   rolada, perdia o caso. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada .vista-chamada-barra {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: auto;
+  min-height: 0;
+  padding: 0 0 4px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada .vista-chamada-barra .chamada-situacao { order: 0; flex: 1 1 auto; min-width: 0; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada .vista-chamada-barra .chamada-enlace { order: 1; flex: 0 0 auto; margin: 0; }
+
 /* ==== 32. A tela cheia esconde o resto do Ramal também (marco 5, item 2) ====
    A tela cheia marca o que fica fora da imagem (`data-fora-do-cinema`,
    `palco-imagem.js`) e `tela-chamada.css` o tira com `display: none
