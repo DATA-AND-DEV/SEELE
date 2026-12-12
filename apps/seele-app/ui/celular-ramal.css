@@ -1870,7 +1870,10 @@
   --nucleo-controle: var(--seele-ramal-painel);
   --nucleo-controle-texto: var(--seele-ramal-texto);
   --nucleo-controle-sub: var(--seele-ramal-secundario);
-  --nucleo-controle-borda: var(--seele-ramal-borda);
+  /* A borda dos controles a 3:1 com o fundo (WCAG 1.4.11; o núcleo da
+     bancada): a «forte» do v5, e não o filete, que ficava a 1,9:1. */
+  --nucleo-controle-borda: var(--seele-ramal-forte);
+  --nucleo-barra-borda: color-mix(in srgb, var(--seele-ramal-retorno-texto) 70%, var(--seele-ramal-retorno));
   --nucleo-controle-aceso: var(--seele-ramal-trilho);
   --nucleo-controle-aceso-texto: var(--seele-ramal-trilho-texto);
   --nucleo-controle-aceso-sub: var(--seele-ramal-trilho-secundario);
@@ -1996,7 +1999,7 @@
   align-content: center;
   gap: 1px;
   padding: 4px;
-  border: 0;
+  border: 1px solid var(--nucleo-barra-borda);
   border-radius: 4px;
   background: transparent;
   color: var(--nucleo-barra-texto);
@@ -2150,13 +2153,17 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  align-self: flex-start;
+  /* Uma faixa de largura cheia com o fundo do v5: sob o tema de um MOD, a
+     palavra continuava no azul do v5 sobre o fundo do tema (1,7:1, «papel»). */
+  align-self: stretch;
+  justify-content: flex-start;
   min-height: 44px;
   margin: 0;
   padding: 0 12px 0 8px;
   border: 0;
-  border-radius: 4px;
-  background: none;
+  border-bottom: 1px solid var(--seele-ramal-borda);
+  border-radius: 0;
+  background: var(--seele-ramal-fundo);
   color: var(--seele-ramal-selecao-texto);
   font: inherit;
   font-size: calc(15px * var(--cel-escala));
@@ -2479,4 +2486,15 @@
 /* A folha «Servidor»: «Sair do servidor» no vermelho da saída. */
 :root[data-casca="celular"] .cel-lugar-corpo .cel-linha.cel-linha-perigo :is(b, .cel-linha-icone) {
   color: var(--seele-ramal-sair);
+}
+
+/* As iniciais do cartão da chamada, desenhadas do `data-iniciais-do-avatar`
+   (o texto sai do quadrado: `celular-voz.js`); com retrato, nada. */
+:root[data-casca="celular"] #vista-chamada .chamada-avatar[data-iniciais-do-avatar]:not([data-com-retrato])::before {
+  content: attr(data-iniciais-do-avatar);
+}
+
+/* Com a chamada aberta, o «Recolher» dela é o voltar: o ‹ do alto sai. */
+:root[data-casca="celular"] #tela-sessao[data-chamada] .cel-topo .cel-topo-voltar {
+  display: none;
 }
