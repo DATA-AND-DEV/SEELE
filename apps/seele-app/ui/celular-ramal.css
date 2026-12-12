@@ -1837,3 +1837,19 @@
   display: none;
 }
 
+/* **A letra do protótipo** (`ramal-v5/design/tokens.css`: `--face: "Avenir
+   Next", …`; `--mono: ui-monospace, Menlo, …`). O iPhone já traz as duas no
+   sistema: nada é embarcado (as faces de `fontes.css` continuam as mesmas, e
+   o computador não lê esta regra). Onde o sistema não tem Avenir Next (o
+   Android, o navegador de outro sistema), a pilha cai na Inter de sempre. */
+:root[data-casca="celular"] {
+  --seele-pilha-sans: "Avenir Next", "Inter", "Helvetica Neue", Arial, sans-serif;
+  --seele-display: "Avenir Next", "Inter Tight", "Inter", "Helvetica Neue", Arial, sans-serif;
+  --seele-pilha-mono: ui-monospace, Menlo, "JetBrains Mono", monospace;
+}
+/* A sigla das placas (o «CO» da linha, o «RD» do trilho) é mono no protótipo
+   (`.sigla`, `.trilho .placa`: `var(--mono)`). */
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-sigla,
+:root[data-casca="celular"] .cel-trilho .cel-lugar-placa[data-sigla]::before {
+  font-family: var(--seele-codigo);
+}
