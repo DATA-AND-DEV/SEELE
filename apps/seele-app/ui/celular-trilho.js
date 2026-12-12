@@ -720,4 +720,36 @@
       abrirFolha(tipo, { origem });
     });
   }
+
+  // SERVIDOR · a folha da ferramenta «Servidor» (2.0.7, fatia B; protótipo,
+  // `folhas.js`, `servidor`): os itens do menu do servidor de sempre
+  // (`menu-servidor.js`), com a mesma regra de quem vê cada um e o mesmo fazer.
+  {
+    const ICONE_DO_ITEM = {
+      "menu-servidor-configuracoes": "ajustes",
+      "menu-servidor-convidar": "convidar",
+      "menu-servidor-pedidos": "pessoa",
+      "menu-servidor-cargos": "pessoa",
+      "menu-servidor-moderacao": "servidor",
+      "menu-servidor-banidos": "fechar",
+      "menu-servidor-mods": "mod",
+      "menu-servidor-meus": "servidor",
+      "menu-servidor-sair": "sair",
+    };
+    const corpoDoServidor = corpoDa("servidor");
+    CABECAS.servidor = () => [FRASES_DO_CELULAR.servidor.servidor, doDesktop("barra-servidor-nome")?.textContent.trim() ?? ""];
+    const montarAFolhaDoServidor = () => {
+      const itens = typeof ITENS_DO_MENU_DO_SERVIDOR === "undefined" ? [] : ITENS_DO_MENU_DO_SERVIDOR.filter((item) => item.mostra());
+      corpoDoServidor.replaceChildren(...itens.map((item) => {
+        const linha = linhaSeta(ICONE_DO_ITEM[item.id] ?? "seta", item.texto(), null, ir(() => item.fazer()));
+        linha.dataset.item = item.id;
+        if (item.id === "menu-servidor-sair") linha.classList.add("cel-linha-perigo");
+        return linha;
+      }));
+    };
+    CELULAR.registrar("abrirFolhaDoServidor", (origem) => {
+      montarAFolhaDoServidor();
+      abrirFolha("servidor", { origem });
+    });
+  }
 })();

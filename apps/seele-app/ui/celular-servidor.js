@@ -49,6 +49,26 @@
   }
   new MutationObserver(desenharTopo).observe(sessao, { attributes: true, attributeFilter: ["data-aba"] });
 
+  // **O voltar ao servidor** (2.0.7, fatia B): sem as abas de baixo, a tela do
+  // servidor é a raiz da sessão, e a conversa, as pessoas e os ajustes abrem
+  // por cima dela, com o ‹ no alto, ao lado do selo (o «‹ Oficina» do
+  // protótipo). O voltar do aparelho faz o mesmo (`celular-voz.js`).
+  const voltarAoServidor = h("button", {
+    id: "cel-voltar-ao-servidor",
+    class: "cel-topo-voltar",
+    type: "button",
+    hidden: true,
+    onclick: () => CELULAR.ajudante("abrirAba")("servidor"),
+  }, CELULAR.icone("voltar"));
+  topo.querySelector(".cel-topo-sobre").prepend(voltarAoServidor);
+  function desenharOVoltar() {
+    porOEscondido(voltarAoServidor, (sessao.dataset.aba ?? "servidor") === "servidor");
+    const rotulo = PALAVRAS.voltarAo(nomeDoDesktop.textContent.trim());
+    if (voltarAoServidor.getAttribute("aria-label") !== rotulo) voltarAoServidor.setAttribute("aria-label", rotulo);
+  }
+  new MutationObserver(desenharOVoltar).observe(sessao, { attributes: true, attributeFilter: ["data-aba"] });
+  desenharOVoltar();
+
   // ------------------------------------------------------------ a gaveta
   //
   // A aba CANAIS é a gaveta do protótipo (`main.tsx`, `.ss-channels` a 720 px):
@@ -56,6 +76,48 @@
   // escurecida atrás e inerte. O X no alto e o toque no véu voltam à CONVERSA.
   // Ela para acima da faixa de voz e das abas: o MUDO, o SAIR e AJUSTES
   // continuam ao alcance com ela aberta (spec, §6 e §7).
+
+  // ------------------------------------------------ as ferramentas
+  //
+  // Sob o nome do servidor, as quatro do protótipo (`renderMapa`,
+  // `.ferramentas`), cada uma por um caminho que já existe: PESSOAS abre a
+  // lista de sempre; CONVIDAR é o item do menu do servidor (com a mesma regra
+  // de quem o vê); MODS abre a seção dos MODs em Ajustes; SERVIDOR, a folha com
+  // os itens do menu do servidor (`celular-trilho.js`).
+  const itemDoMenu = (id) => (typeof ITENS_DO_MENU_DO_SERVIDOR === "undefined" ? null
+    : ITENS_DO_MENU_DO_SERVIDOR.find((item) => item.id === id) ?? null);
+  const ferramenta = (id, icone, palavra, fazer, extra = {}) => h("button", {
+    id,
+    class: "cel-ferramenta",
+    type: "button",
+    onclick: fazer,
+    ...extra,
+  }, CELULAR.icone(icone, { classe: "cel-icone" }), h("span", { text: palavra }));
+  const ferramentaPessoas = ferramenta("cel-ferramenta-pessoas", "pessoa", PALAVRAS.pessoas,
+    () => CELULAR.ajudante("abrirAba")("pessoas"));
+  const ferramentaConvidar = ferramenta("cel-ferramenta-convidar", "convidar", PALAVRAS.convidar,
+    () => itemDoMenu("menu-servidor-convidar")?.fazer());
+  const ferramentaMods = ferramenta("cel-ferramenta-mods", "mod", PALAVRAS.mods, () => {
+    CELULAR.ajudante("abrirAba")("ajustes");
+    // A camada dos ajustes abre pelo observador da aba, numa microtarefa.
+    setTimeout(() => doDesktop("secao-mods")?.click(), 0);
+  });
+  const ferramentaServidor = ferramenta("cel-ferramenta-servidor", "ajustes", PALAVRAS.servidor,
+    (evento) => CELULAR.ajudante("abrirFolhaDoServidor")?.(evento.currentTarget),
+    { "aria-label": PALAVRAS.configuracoesDoServidor });
+  const ferramentas = h("div", { class: "cel-ferramentas", role: "group", "aria-label": PALAVRAS.ferramentas },
+    ferramentaPessoas, ferramentaConvidar, ferramentaMods, ferramentaServidor);
+  doDesktop("painel-canais").querySelector(".canais-servidor")?.after(ferramentas);
+  function desenharAsFerramentas() {
+    const convidar = itemDoMenu("menu-servidor-convidar");
+    porOEscondido(ferramentaConvidar, !(convidar && convidar.mostra()));
+    const secaoMods = doDesktop("secao-mods");
+    porOEscondido(ferramentaMods, !secaoMods || secaoMods.hidden || Boolean(secaoMods.closest("li")?.hidden));
+  }
+
+  // «Salas de voz · 3 salas»: a contagem do protótipo, ao lado do título.
+  const contaDasSalas = h("span", { class: "cel-salas-conta" });
+  sessao.querySelector(".canais-cabeca-salas .painel-titulo")?.append(contaDasSalas);
 
   const paineis = sessao.querySelector(".paineis");
   const conversa = paineis.querySelector(".painel-linha");
@@ -183,39 +245,100 @@
       if (pessoa.speaking && !pessoa.muted) linha.querySelector(".voice_room-pessoa-marca")?.classList.add("cel-marca-fala");
     });
 
-    if (sala.occupied_by_us) cabeca.append(marca("cel-marca-aqui", PALAVRAS.aqui));
-    if (sala.password_required) cabeca.append(marca("cel-marca-senha", glifo("chave"), ` ${PALAVRAS.comSenha}`));
-    // LOTADA é dito, e o ENTRAR continua: quem recusa é o servidor, como no
-    // desktop, e a lista pode estar um quadro atrás.
-    if (!sala.occupied_by_us && sala.people.length >= sala.limit) {
-      cabeca.append(marca("cel-marca-cheia", PALAVRAS.lotada));
+    // **A sala do protótipo** (2.0.7, fatia B; `renderRamal` e `renderRamo`):
+    // uma linha com a seta da espiada, o nome e quantos há, e a ação à
+    // direita — «Conectar» fora dela, «Ver sala» dentro. A ação é o ENTRAR do
+    // desktop (`button[data-voice_room]`), o mesmo nó de sempre, com a palavra
+    // do protótipo. A espiada abre embaixo quem está na sala (a lista do
+    // desktop), o «Conectar mudo» e, para quem administra as salas, renomear e
+    // apagar. Espiar de verdade (ouvir antes de entrar) é função nova e fica
+    // fora: a espiada mostra só o que o quadro já traz.
+    const id = sala.id;
+    const aqui = sala.occupied_by_us;
+    const quantos = sala.people.length;
+    const cheia = !aqui && quantos >= sala.limit;
+    const aberta = espiadas.has(id);
+    const dentro = item.querySelector(".voice_room-dentro");
+    const entrar = item.querySelector("button[data-voice_room]");
+    const renomear = cabeca.querySelector("button.voice_room-nome");
+    const apagar = cabeca.querySelector(".voice_room-apagar");
+    item.classList.toggle("cel-espiada", aberta);
+
+    const ocupa = h("span", { class: "cel-ramal-ocupa" },
+      aqui ? marca("cel-marca-aqui", PALAVRAS.aqui) : null,
+      h("span", { class: cheia ? "cel-ramal-cheia" : "cel-ramal-lugares", text: cheia ? PALAVRAS.cheiaCom(quantos, sala.limit) : PALAVRAS.lugares(quantos) }),
+      sala.password_required ? h("span", { class: "cel-ramal-senha", text: PALAVRAS.comSenha }) : null);
+    const corpo = h("button", {
+      class: "cel-ramal-corpo",
+      type: "button",
+      "aria-expanded": String(aberta),
+      "aria-controls": `cel-ramo-${id}`,
+      // O ouvinte é o do quadro em que o botão nasceu: só o id.
+      onclick: (evento) => alternarAEspiada(id, evento.currentTarget),
+    }, CELULAR.icone("seta", { classe: "cel-icone cel-ramal-seta" }),
+    h("span", { class: "cel-ramal-nome", text: sala.name }), ocupa);
+
+    const linha = h("div", { class: "cel-ramal-linha" }, corpo);
+    if (entrar) {
+      entrar.classList.add("cel-ramal-acao");
+      if (aqui) {
+        entrar.setAttribute("aria-label", PALAVRAS.verSalaDe(sala.name));
+        entrar.replaceChildren(CELULAR.icone("fone", { classe: "cel-icone" }), PALAVRAS.verSala);
+      } else {
+        entrar.setAttribute("aria-label", PALAVRAS.conectarA(sala.name));
+        entrar.replaceChildren(h("span", { class: "cel-seta-entrar" }, CELULAR.icone("entrar", { classe: "cel-icone" })), PALAVRAS.conectar);
+      }
+      linha.append(entrar);
     }
 
-    // **ENTRAR NA CHAMADA escrito**, e o MUDO ao lado dele com a palavra
-    // (design-celular, D10): o toque na linha continua entrando, mas ninguém
-    // adivinhava isso. O MUDO: fora de sala não há faixa de voz, e o áudio só
-    // abre ao entrar (D-52); sem ele, quem quer chegar calado entra com o
-    // microfone aberto e corre para o MUDO.
-    const entrar = item.querySelector("button[data-voice_room]");
-    if (!sala.occupied_by_us && entrar) {
-      const fileira = h("div", { class: "cel-sala-entrar" });
-      entrar.replaceWith(fileira);
-      // O ouvinte é o do quadro em que o botão nasceu, e ele atravessa os
-      // outros: por isso só o id, que é a chave da linha. O rótulo, com o nome
-      // de agora, a reconciliação atualiza.
-      const id = sala.id;
-      fileira.append(entrar, h("button", {
-        class: "botao cel-entrar-chamada",
-        type: "button",
-        "aria-label": PALAVRAS.entrarNaChamadaDe(sala.name),
-        onclick: () => doDesktop("lista-voice_rooms").querySelector(`button[data-voice_room="${id}"]`)?.click(),
-      }, PALAVRAS.entrarNaChamada), h("button", {
+    const acoes = h("div", { class: "cel-ramo-acoes" });
+    // **Conectar mudo**: o MUDO antes da entrada (design-celular, D10), na
+    // espiada, como no protótipo. Fora de sala não há faixa de voz, e o áudio
+    // só abre ao entrar (D-52).
+    if (!aqui) {
+      acoes.append(h("button", {
         class: "botao-fantasma cel-entrar-mudo",
         type: "button",
-        "aria-label": PALAVRAS.entrarMudo(sala.name),
+        "aria-label": PALAVRAS.conectarMudoA(sala.name),
         onclick: () => entrarMudo(id),
-      }, CELULAR.icone("microfone", { cortado: true }), h("span", { class: "cel-entrar-mudo-palavra" }, PALAVRAS.mudo)));
+      }, CELULAR.icone("microfone", { cortado: true }), h("span", { class: "cel-entrar-mudo-palavra" }, PALAVRAS.conectarMudo)));
     }
+    // Renomear é o nome-botão do desktop (para quem administra as salas), com
+    // a palavra no lugar do nome: o nome acessível «Renomear …» continua.
+    if (renomear) {
+      renomear.classList.add("cel-ramo-renomear");
+      renomear.replaceChildren(PALAVRAS.renomear);
+      acoes.append(renomear);
+    }
+    if (apagar) acoes.append(apagar);
+
+    const ramo = h("div", {
+      id: `cel-ramo-${id}`,
+      class: "cel-ramo",
+      role: "group",
+      "aria-label": aqui ? PALAVRAS.naSala(sala.name) : PALAVRAS.espiando(sala.name),
+      hidden: !aberta,
+    }, h("p", { class: "cel-ramo-titulo" },
+      h("span", { text: aqui ? PALAVRAS.naSala(sala.name) : PALAVRAS.espiando(sala.name) }),
+      h("small", { text: PALAVRAS.lugaresDe(quantos, sala.limit) })),
+    dentro, acoes.childNodes.length ? acoes : null);
+
+    // A cabeça do desktop sai da vista (o nome, a ocupação e as marcas estão
+    // na linha nova); ela fica no item, que a reconciliação casa por feitio.
+    cabeca.hidden = true;
+    cabeca.after(linha, ramo);
+  }
+
+  // As salas espiadas, pelo id: a espiada atravessa os quadros.
+  const espiadas = new Set();
+  function alternarAEspiada(id, botao) {
+    const aberta = !espiadas.has(id);
+    if (aberta) espiadas.add(id);
+    else espiadas.delete(id);
+    botao.setAttribute("aria-expanded", String(aberta));
+    botao.closest(".voice_room")?.classList.toggle("cel-espiada", aberta);
+    const ramo = document.getElementById(`cel-ramo-${id}`);
+    if (ramo) porOEscondido(ramo, !aberta);
   }
 
   // ------------------------------------------------- os canais de texto
@@ -243,6 +366,8 @@
       quandoMudo = null;
     }
     desenharGaveta();
+    desenharAsFerramentas();
+    porOTexto(contaDasSalas, PALAVRAS.salas(snapshot.voice_rooms?.length ?? 0));
   });
 
   // O título dos canais é o do protótipo («Canais de texto»): a palavra do

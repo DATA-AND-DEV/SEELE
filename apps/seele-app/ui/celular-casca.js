@@ -64,6 +64,9 @@
     cima: [["path", { d: "m6 15 6-6 6 6" }]],
     camera: [["rect", { x: 3, y: 7, width: 13, height: 10, rx: 2 }], ["path", { d: "m16 11 5-3v8l-5-3" }]],
     semSom: [["path", { d: "M4 9.5h3l5-4v13l-5-4H4z" }], ["path", { d: "m16 9.5 5 5M21 9.5l-5 5" }]],
+    // Os das ferramentas do servidor (2.0.7, fatia B).
+    convidar: [["circle", { cx: 10, cy: 8, r: 3.2 }], ["path", { d: "M4 20c.9-3.4 3.2-5.2 6-5.2 1.3 0 2.5.4 3.5 1.1M18 13v6M15 16h6" }]],
+    mod: [["path", { d: "M12 3 20 7.5v9L12 21l-8-4.5v-9z" }], ["path", { d: "M4 7.5 12 12l8-4.5M12 12v9" }]],
   };
   /** Um ícone do protótipo; `cortado` põe a barra de «desligado» por cima. */
   function icone(nome, { classe = "cel-icone", cortado = false } = {}) {
@@ -89,11 +92,12 @@
     icone,
     registrar: (nome, fn) => ajudantes.set(nome, fn),
     ajudante: (nome) => ajudantes.get(nome),
-    // O que um diálogo modal de MOD não deixa inerte (spec, §7): a faixa de voz
-    // e as abas, com o MUDO, o SAIR e AJUSTES, que é o caminho para desligar um
-    // MOD. O foco do teclado continua preso no diálogo. Quem pergunta é a pilha
-    // de inércia do `mods-superficies.js` (F3), que não lê a marca.
-    acordadosNoModal: () => [...document.querySelectorAll("#tela-sessao > .voz-celular, #tela-sessao > .cel-abas")],
+    // O que um diálogo modal de MOD não deixa inerte (spec, §7): a faixa de voz,
+    // com o MUDO, o SOM e o SAIR, e o caminho para AJUSTES, que desliga um MOD —
+    // sem as abas de baixo (2.0.7, fatia B), o trilho e a folha de Você. O foco
+    // do teclado continua preso no diálogo. Quem pergunta é a pilha de inércia
+    // do `mods-superficies.js` (F3), que não lê a marca.
+    acordadosNoModal: () => [...document.querySelectorAll("#tela-sessao > .voz-celular, #cel-trilho, #cel-lugar-camada")],
     // As regiões de MOD que esta casca tem (rascunho da API 6, §11; decidido em
     // 09/10). O `status.barra` não: o rodapé da telemetria do desktop sai da
     // casca, e a fileira da CHAMADA tem a altura das abas e as quatro medidas.

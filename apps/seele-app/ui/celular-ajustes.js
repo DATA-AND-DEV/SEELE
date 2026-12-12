@@ -87,9 +87,10 @@
   }).observe(camada, { attributes: true, attributeFilter: ["hidden", "data-porta"] });
 
   // A tela fechada por outro caminho (o Escape do desktop) devolve a pessoa à
-  // conversa, e não a uma aba vazia.
+  // tela do servidor, a raiz da sessão sem as abas (2.0.7, fatia B), e não a
+  // uma aba vazia.
   new MutationObserver(() => {
-    if (camada.hidden && sessao.dataset.aba === "ajustes") CELULAR.ajudante("abrirAba")("conversa");
+    if (camada.hidden && sessao.dataset.aba === "ajustes") CELULAR.ajudante("abrirAba")("servidor");
   }).observe(camada, { attributes: true, attributeFilter: ["hidden"] });
 
   // **Aberta pela engrenagem do início**, a camada não tem a aba que a fecha:

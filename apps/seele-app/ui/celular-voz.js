@@ -59,6 +59,30 @@
     }
   }
 
+  // **Sem as abas de baixo** (2.0.7, fatia B; o protótipo não as tem). A tela
+  // do servidor é a raiz da sessão, e cada outro destino tem o seu caminho: a
+  // CONVERSA pelo canal, PESSOAS pela ferramenta «Pessoas», AJUSTES por Você ›
+  // Ajustes e pela folha «Servidor». As abas continuam no documento, escondidas,
+  // com o estado (`data-aba`) que o resto da casca lê. Fora da tela do servidor,
+  // o voltar do aparelho volta a ela, como o ‹ do alto (`celular-servidor.js`).
+  abas.hidden = true;
+  let sairDoVoltarDaAba = null;
+  function acompanharOVoltar() {
+    const fora = !sessao.hidden && (sessao.dataset.aba ?? "servidor") !== "servidor";
+    if (fora && !sairDoVoltarDaAba) {
+      sairDoVoltarDaAba = CELULAR.ajudante("empilhar")(() => {
+        sairDoVoltarDaAba = null;
+        if (sessao.hasAttribute("data-chamada")) fecharChamada();
+        abrirAba("servidor");
+      });
+    } else if (!fora && sairDoVoltarDaAba) {
+      const sair = sairDoVoltarDaAba;
+      sairDoVoltarDaAba = null;
+      sair();
+    }
+  }
+  new MutationObserver(acompanharOVoltar).observe(sessao, { attributes: true, attributeFilter: ["data-aba", "hidden"] });
+
   // ------------------------------------------------------- a faixa de voz
 
   // **A barra compacta do protótipo** (`Call.tsx`, `CallPanel` com `mobile`):
