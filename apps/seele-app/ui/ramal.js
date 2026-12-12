@@ -128,10 +128,14 @@
   }).observe(tela, { attributes: true, attributeFilter: ["data-pessoas"] });
   pe.append(pessoas);
 
-  // As configurações e o perfil continuam no operador, que é do núcleo (o MOD
-  // não o alcança, e a ordem dos botões dele é contrato: `painel-da-chamada`,
-  // `nucleo`). A trilha ganha uma porta para as mesmas configurações, que
-  // aperta o botão de lá: um só caminho até a tela.
+  // **O bloco do operador sai da coluna de canais** (pedido do Alexandre,
+  // 11/12: o protótipo manda). No protótipo aprovado o canto do usuário é só o
+  // perfil, no pé da trilha; microfone, som e «Sair da sala» moram só na faixa
+  // «Sua chamada» (`painel-chamada.js` sobe para lá os botões de verdade, que
+  // são do núcleo), e as configurações só na trilha. O operador continua no
+  // documento, escondido pela folha (`ramal.css`, seção 8), porque os botões
+  // dele são os de verdade: as portas daqui os apertam, um só caminho até cada
+  // tela. Na ligação pessoal ele volta a ser a barra daquela vista.
   const engrenagem = porId("botao-server-sessao");
   if (engrenagem) {
     const configuracoes = novo("button", "ramal-trilha-configuracoes");
@@ -143,7 +147,48 @@
     configuracoes.addEventListener("click", () => engrenagem.click());
     pe.append(configuracoes);
   }
+
+  // O perfil no pé da trilha: o avatar e o nome de quem usa, e «Seu perfil».
+  // Abre o mesmo editor que o cartão do operador abria (`camada-nomear.js`),
+  // apertando-o. O avatar e o nome são cópias do cartão, refeitas quando ele
+  // muda; nada aqui lê dado próprio.
+  const quem = porId("operador-quem");
+  if (quem) {
+    const perfil = novo("button", "ramal-trilha-perfil");
+    perfil.type = "button";
+    const avatar = novo("span", "ramal-trilha-avatar");
+    avatar.setAttribute("aria-hidden", "true");
+    const nome = novo("span", "ramal-rotulo ramal-trilha-nome");
+    perfil.append(avatar, nome, novo("span", "ramal-trilha-seu-perfil", F.seuPerfil));
+    const copiarOCartao = () => {
+      const inicial = porId("operador-inicial");
+      avatar.replaceChildren(...(inicial ? [...inicial.childNodes].map((no) => no.cloneNode(true)) : []));
+      if (inicial?.style.cssText !== undefined && avatar.style.cssText !== inicial.style.cssText) avatar.style.cssText = inicial.style.cssText;
+      const texto = (porId("operador-nome")?.textContent ?? "").trim();
+      if (nome.textContent !== texto) nome.textContent = texto;
+      const rotuloDoBotao = F.abrirPerfil(texto || F.seuPerfil);
+      if (perfil.getAttribute("aria-label") !== rotuloDoBotao) perfil.setAttribute("aria-label", rotuloDoBotao);
+    };
+    copiarOCartao();
+    new MutationObserver(copiarOCartao).observe(quem, { subtree: true, childList: true, characterData: true, attributes: true });
+    perfil.addEventListener("click", () => quem.click());
+    pe.append(perfil);
+  }
   trilha?.append(pe);
+
+  // ---- o bilhete da chamada, no alto à direita ----
+  //
+  // No protótipo, a sala da chamada e o «Voltar à chamada» ficam no alto, à
+  // direita do servidor, e a faixa «Sua chamada» termina no «Sair da sala».
+  // O nome da sala (que leva de volta) e a qualidade da conexão saem da faixa
+  // para cá; quem os escreve e esconde continua sendo `painel-chamada.js`.
+  const bilhete = novo("div", "ramal-bilhete");
+  const qualidade = porId("painel-chamada-qualidade");
+  const salaDaChamada = porId("painel-chamada-sala");
+  if (qualidade && salaDaChamada) {
+    bilhete.append(qualidade, salaDaChamada);
+    cabeca.append(bilhete);
+  }
 
   // ---- a busca do canal, com a palavra ----
   porId("botao-buscar")?.append(rotulo(F.buscar));

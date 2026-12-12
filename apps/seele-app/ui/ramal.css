@@ -1845,3 +1845,146 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > #painel-chamada:not([hidden]) { padding: 0 14px; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles > button::after { content: none; }
 }
+
+/* ==== 16. O canto do usuário e a saída, como no protótipo ====
+   Pedido do Alexandre, 11/12: «o negócio de usuário ali no canto está
+   basicamente replicando a mesma coisa que tem na barra do meio. Tem como
+   sair por baixo e pelo meio, não faz sentido». No protótipo aprovado
+   (`chamada-recolhida`, `poucas-fora-da-voz`, `sala-conectada`):
+   - não há bloco do operador na coluna de canais: o perfil fica no pé da
+     trilha (`ramal.js`), as configurações só na trilha;
+   - microfone, som, câmera e tela só na faixa «Sua chamada», que fica à vista
+     também na grade e fora de uma sala; «Sair da sala» só na ponta direita
+     dela;
+   - a grade da chamada não tem barra própria de controles.
+   Os botões de verdade continuam sendo os do núcleo (`painel-chamada.js` os
+   sobe para a faixa); o operador fica no documento, escondido. Na ligação
+   pessoal (`data-vista="ligacao"`) a fileira do operador é a barra daquela
+   vista, e nada disto vale. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) .paineis > .painel-canais .operador { display: none; }
+/* Os avisos do operador não somem com ele: «Você ficou para trás;
+   reconectando…», a sala cheia ou recusada, a câmera e a tela que falharam.
+   Quando há um, o pé da coluna mostra só ele (sem perfil, sem botões). */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) .paineis > .painel-canais .operador:has(> :is(#sessao-ficou-para-tras, #sala-estado, #camera-estado, #tela-estado):not([hidden]):not(:empty)) { display: flex; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) .paineis > .painel-canais .operador > :not(#sessao-ficou-para-tras, #sala-estado, #camera-estado, #tela-estado) { display: none; }
+/* O «no ar» foi com o microfone para a faixa: fora da vista, só para o leitor
+   de tela, como era no operador (`tela-sessao.css`). */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada > #voz-estado {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) #vista-chamada #chamada-controles#chamada-controles { display: none; }
+
+/* A faixa: os controles ocupam a largura, e o sair vai para a ponta direita. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* A ordem é a do documento (microfone, som, câmera, tela); os botões que vêm
+   do operador traziam a `order` da grade de lá. O sair fecha a fileira. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles > * { order: 0; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles > :is(#operador-sair, #painel-chamada-sair) { order: 1; margin-left: auto; }
+/* Fora de uma sala: câmera, tela e sair à vista e apagados, com «Indisponível»
+   ao lado do ícone, como no protótipo. O nome acessível diz o porquê. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles > button[data-ramal-indisponivel] {
+  border-color: var(--seele-ramal-borda);
+  background: var(--seele-ramal-inativo-fundo);
+  color: var(--seele-ramal-inativo);
+  cursor: default;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles > button[data-ramal-indisponivel]::after { content: attr(data-ramal-indisponivel); }
+/* Em janela de até 1366 px a câmera e a tela ficam só com o ícone (seção 7),
+   também apagadas. */
+@media (max-width: 1366px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles > button[data-ramal-indisponivel]:is([id$="camera"], [id$="tela"])::after { content: none; }
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles > button[data-ramal-indisponivel]:hover { background: var(--seele-ramal-inativo-fundo); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles > #painel-chamada-sair[data-ramal-indisponivel] {
+  border-color: var(--seele-ramal-borda);
+  color: var(--seele-ramal-inativo);
+  background: var(--seele-ramal-inativo-fundo);
+}
+
+/* O bilhete no alto à direita: a qualidade e a sala, que leva de volta. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .ramal-bilhete {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete > #painel-chamada-sala { margin-left: 0; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete > [hidden] { display: none; }
+
+/* O perfil no pé da trilha: o avatar de 40 px, o nome e «Seu perfil». */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > .ramal-trilha-perfil {
+  gap: 2px;
+  min-height: 0;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-avatar {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 2px;
+  overflow: hidden;
+  border-radius: 50%;
+  background-color: var(--seele-ramal-avatar-fundo);
+  background-size: cover;
+  background-position: center;
+  color: var(--seele-ramal-avatar-texto);
+  font-family: var(--seele-mono);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 1;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-avatar > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-nome {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+  font-size: 13px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-seu-perfil {
+  font-size: 11px;
+  color: var(--seele-ramal-trilho-secundario);
+}
+/* O microfone e o som na faixa são os do núcleo: leem os `--nucleo-*`, que o
+   tema de um MOD não alcança (`bancada/nucleo.cjs`), como o «Sair da sala». As
+   cópias que eles substituem liam a paleta do Ramal, que o tema espelha. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles > :is(#botao-mudo, #botao-surdo) {
+  border-color: var(--nucleo-borda);
+  background: var(--nucleo-painel);
+  color: var(--nucleo-texto);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles > :is(#botao-mudo, #botao-surdo):hover,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles > :is(#botao-mudo, #botao-surdo):is([data-ativo="sim"], [aria-pressed="true"]) {
+  background: var(--nucleo-vidro-aceso);
+  color: var(--nucleo-texto);
+}
+/* Em janela estreita o bilhete cede primeiro: a qualidade fica só com o ponto
+   (o nome acessível e o `title` continuam dizendo «Conexão boa»), e a sala
+   encolhe com reticências; o nome do servidor fica inteiro. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .ramal-bilhete { flex-shrink: 100; }
+@media (max-width: 1040px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete > #painel-chamada-qualidade {
+    gap: 0;
+    font-size: 0;
+  }
+}

@@ -1206,3 +1206,9 @@
 @media (max-height: 680px) {
   :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz .painel-titulo { font-size: max(12px, calc(16px * var(--cel-escala))); }
 }
+:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-avatar { font-size: max(12px, calc(16px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-nome { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-seu-perfil { font-size: max(12px, calc(11px * var(--cel-escala))); }
+@media (max-width: 1040px) {
+  :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete > #painel-chamada-qualidade { font-size: 0; }
+}

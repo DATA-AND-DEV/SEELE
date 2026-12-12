@@ -60,6 +60,55 @@ const ABRIGADOS_NO_PAINEL = ["operador-camera", "operador-vista", "operador-troc
 const ORDEM_DA_FILEIRA = ["operador-sair", "operador-trocar-tela", "operador-vista", "operador-camera"];
 const COPIAS_DOS_ABRIGADOS = ["painel-chamada-camera", "painel-chamada-tela", "painel-chamada-sair"];
 
+/**
+ * **Na moldura do Ramal (2.0.7) a faixa é o único lugar do microfone e do som.**
+ * No protótipo aprovado não há bloco do operador: o perfil fica no pé da
+ * trilha, e microfone, som e «Sair da sala» só na faixa «Sua chamada», que
+ * fica à vista também na grade da chamada e fora de uma sala (com os controles
+ * da sala apagados). Pedido do Alexandre, 11/12: «o negócio de usuário ali no
+ * canto está basicamente replicando a mesma coisa que tem na barra do meio».
+ * Então, ali, os botões de verdade do microfone e do som (os do núcleo, que o
+ * MOD não alcança) sobem para a faixa, como o SAIR já subia, e as cópias saem.
+ * Fora do Ramal (a página, o celular) nada disso vale.
+ */
+const ABRIGADOS_DO_RAMAL = ["botao-mudo", "botao-surdo", "voz-estado"];
+const COPIAS_DO_RAMAL = ["painel-chamada-mudo", "painel-chamada-surdo"];
+/** Onde cada um morava no operador, para voltar ao mesmo lugar. */
+const LUGAR_NO_OPERADOR = new Map();
+
+function naMolduraDoRamal() {
+  return $("tela-sessao")?.dataset.moldura === "ramal";
+}
+
+function abrigarOMicrofoneEOSom(abrigar) {
+  const painel = $("painel-chamada");
+  const controles = $("painel-chamada-controles");
+  const mudo = $("botao-mudo");
+  if (!painel || !controles || !mudo) return;
+  const aqui = abrigar && painel.getClientRects().length > 0;
+  if (aqui === (mudo.parentElement === controles)) return;
+  const focado = document.activeElement;
+  const [, surdo, noAr] = ABRIGADOS_DO_RAMAL.map((id) => $(id));
+  if (aqui) {
+    for (const no of [mudo, surdo, noAr]) {
+      if (no && !LUGAR_NO_OPERADOR.has(no)) LUGAR_NO_OPERADOR.set(no, { pai: no.parentElement, depois: no.nextSibling });
+    }
+    controles.prepend(mudo, surdo);
+    // O «no ar» (`role="status"`) continua anunciando a troca ao leitor de
+    // tela; fora da vista, como já era no operador.
+    if (noAr) painel.append(noAr);
+  } else {
+    for (const no of [noAr, surdo, mudo]) {
+      const lugar = no && LUGAR_NO_OPERADOR.get(no);
+      if (!lugar) continue;
+      const depois = lugar.depois && lugar.depois.parentElement === lugar.pai ? lugar.depois : null;
+      lugar.pai.insertBefore(no, depois);
+    }
+  }
+  for (const id of COPIAS_DO_RAMAL) porOEscondido($(id), aqui);
+  if (focado && focado !== document.activeElement && focado.isConnected) focado.focus({ preventScroll: true });
+}
+
 function abrigarNoPainel(abrigar) {
   const controles = $("painel-chamada-controles");
   const fileira = document.querySelector("#tela-sessao .operador-fileira");
@@ -129,8 +178,11 @@ function porProprio(botao, nomeDoGlifo, rotulo, dica) {
 function origemDaChamada(snapshot) {
   const sala = snapshot?.voice_rooms?.find((c) => c.occupied_by_us) ?? null;
   const pessoal = typeof naVistaPessoal === "function" && naVistaPessoal();
+  // No Ramal a faixa fica também com a grade à vista: a grade deixa de ter
+  // controles próprios (`ramal.css`), e o «Sair da sala» é um só.
+  const ramal = naMolduraDoRamal();
   if (sala) {
-    if (!$("vista-chamada").hidden || pessoal) return null;
+    if ((!$("vista-chamada").hidden && !ramal) || pessoal) return null;
     const aviso = snapshot.qualidade?.aviso ?? null;
     const caiu = Boolean(snapshot.link) && snapshot.link !== "Online";
     return {
@@ -144,7 +196,10 @@ function origemDaChamada(snapshot) {
   // A chamada noutro servidor (`camada-sessoes.js`): o painel é o único lugar
   // que diz onde a voz está — a linha «Sua voz está em…» saiu na 2.0.
   const comAVoz = typeof chamadaEmOutraSessao === "function" ? chamadaEmOutraSessao() : null;
-  if (!comAVoz) return null;
+  // Fora de uma sala, o Ramal mostra a faixa com o microfone e o som (que já
+  // valem antes de entrar) e a câmera, a tela e o «Sair da sala» apagados,
+  // como o protótipo (`poucas-fora-da-voz`). Na ligação pessoal, não.
+  if (!comAVoz) return ramal && snapshot && !pessoal ? { tipo: "fora" } : null;
   return {
     tipo: "outra",
     sessao: comAVoz,
@@ -164,9 +219,45 @@ function desenharOPainelDaChamada(snapshot = retratoDoPainel) {
   origemDoPainel = origem;
   porOEscondido(painel, !origem);
   abrigarNoPainel(origem?.tipo === "aqui");
+  abrigarOMicrofoneEOSom(Boolean(origem) && naMolduraDoRamal());
   porODado(painel, "origem", origem?.tipo ?? "");
-  if (!origem) return;
+  // No Ramal a qualidade e a sala moram no alto (`ramal.js`), fora do painel:
+  // somem com ele por aqui.
+  if (!origem) {
+    porOEscondido($("painel-chamada-qualidade"), true);
+    porOEscondido($("painel-chamada-sala"), true);
+    return;
+  }
   const F = FRASES_DO_PAINEL_DA_CHAMADA;
+
+  if (origem.tipo === "fora") {
+    // Sem sala: nem qualidade nem nome de sala; a câmera, a tela e o sair à
+    // vista e apagados, com o porquê no nome e no `title`.
+    porOEscondido($("painel-chamada-qualidade"), true);
+    porOEscondido($("painel-chamada-sala"), true);
+    const R = FRASES_DO_RAMAL;
+    for (const [id, nomeDoGlifo, rotulo, palavra] of [
+      ["painel-chamada-camera", "camera", R.cameraFora, R.cameraIndisponivel],
+      ["painel-chamada-tela", "tela", R.telaFora, R.telaIndisponivel],
+      ["painel-chamada-sair", "xis", R.sairFora, R.sairDaSala],
+    ]) {
+      const botao = $(id);
+      porProprio(botao, nomeDoGlifo, rotulo, rotulo);
+      porOAtributo(botao, "aria-disabled", "true");
+      porODado(botao, "ramalIndisponivel", palavra);
+    }
+    return;
+  }
+  for (const id of ["painel-chamada-camera", "painel-chamada-tela", "painel-chamada-sair"]) {
+    const botao = $(id);
+    if (!("ramalIndisponivel" in botao.dataset)) continue;
+    // Saindo do «fora»: o apagado era daqui; o espelho e o `porProprio` abaixo
+    // escrevem o estado de agora.
+    delete botao.dataset.ramalIndisponivel;
+    botao.removeAttribute("aria-disabled");
+  }
+  porOEscondido($("painel-chamada-qualidade"), false);
+  porOEscondido($("painel-chamada-sala"), false);
 
   const qualidade = $("painel-chamada-qualidade");
   porOTexto(qualidade, F.qualidade[origem.qualidade]);
@@ -179,7 +270,12 @@ function desenharOPainelDaChamada(snapshot = retratoDoPainel) {
   porOAtributo(voltar, "aria-label", F.voltar(origem.sala, origem.servidor));
   porOTitulo(voltar, F.voltar(origem.sala, origem.servidor));
 
-  for (const [copia, original] of ESPELHOS_DO_PAINEL) espelhar($(copia), $(original));
+  // No Ramal os de verdade estão na faixa (`abrigarOMicrofoneEOSom`): as cópias ficam escondidas.
+  const microfoneNaFaixa = $("botao-mudo")?.parentElement === $("painel-chamada-controles");
+  for (const [copia, original] of ESPELHOS_DO_PAINEL) {
+    if (microfoneNaFaixa) porOEscondido($(copia), true);
+    else espelhar($(copia), $(original));
+  }
   if (origem.tipo === "aqui" && $("operador-sair").parentElement === $("painel-chamada-controles")) {
     // Os originais estão no painel (`abrigarNoPainel`): as cópias saem.
     for (const id of COPIAS_DOS_ABRIGADOS) porOEscondido($(id), true);
@@ -214,7 +310,8 @@ for (const [copia, original] of ESPELHOS_DO_PAINEL) {
 for (const [copia, original] of ESPELHOS_DA_SALA_AQUI) {
   $(copia).addEventListener("click", () => {
     const origem = origemDoPainel;
-    if (!origem) return;
+    // Fora de uma sala eles estão apagados (`aria-disabled`): não fazem nada.
+    if (!origem || origem.tipo === "fora") return;
     if (origem.tipo === "aqui") {
       $(original).click();
       return;

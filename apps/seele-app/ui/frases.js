@@ -6213,4 +6213,14 @@ const FRASES_DO_RAMAL = Object.freeze({
   entrar: "Entrar",
   voltar: "Voltar à chamada",
   lugares: (quantas) => (quantas === 0 ? "Vazia" : quantas === 1 ? "1 pessoa" : `${quantas} pessoas`),
+  // O perfil no pé da trilha (o canto do usuário do protótipo).
+  seuPerfil: "Seu perfil",
+  abrirPerfil: (nome) => `${nome}: abrir seu perfil`,
+  // «Sua chamada» fora de uma sala: os controles da sala ficam à vista e apagados.
+  cameraIndisponivel: "Câmera indisponível",
+  telaIndisponivel: "Tela indisponível",
+  sairDaSala: "Sair da sala",
+  cameraFora: "Câmera: entre numa sala de voz para ligar",
+  telaFora: "Compartilhar tela: entre numa sala de voz para compartilhar",
+  sairFora: "Sair da sala: você não está numa sala de voz",
 });
