@@ -250,11 +250,13 @@ const CENAS = [
       exige($(".cel-ajustes-lista li:first-child #secao-conta, .cel-ajustes-lista > li:first-child .server-secao#secao-conta") !== null, "a conta não é a primeira dos ajustes");` },
 
   // 3. Voz enquanto joga.
-  { nome: "j3-canais", jornada: 3, retrato: { voice_rooms: [{ id: 1, name: "Sala principal", limit: 8, password_required: false, occupied_by_us: false, channel: 1, people: [], sync: null }, { id: 2, name: "Squad", limit: 4, password_required: false, occupied_by_us: false, channel: 2, people: [{ id: 2, nickname: "Lia", speaking: true, muted: false }] }] }, passos: `CELULAR.ajudante('abrirAba')('servidor');`,
+  { nome: "j3-canais", jornada: 3, retrato: { voice_rooms: [{ id: 1, name: "Sala principal", limit: 8, password_required: false, occupied_by_us: false, channel: 1, people: [], sync: null }, { id: 2, name: "Squad", limit: 4, password_required: false, occupied_by_us: false, channel: 2, people: [{ id: 2, nickname: "Lia", speaking: true, muted: false }] }] }, passos: `CELULAR.ajudante('abrirAba')('servidor'); await new Promise(r=>setTimeout(r,200)); document.querySelector("#lista-voice_rooms .cel-ramal-corpo")?.click();`,
     confere: `
-      const entrar = [...document.querySelectorAll(".cel-entrar-chamada")].filter(vis);
-      exige(entrar.length >= 1 && /Entrar na chamada/.test(texto(entrar[0])), "a sala de voz não diz «Entrar na chamada» escrito");
-      exige([...document.querySelectorAll(".cel-entrar-mudo")].some((b) => vis(b) && /Mudo/.test(texto(b))), "falta «Mudo» escrito ao lado de entrar");` },
+      // A tela do servidor do protótipo (2.0.7, fatia B): cada sala diz «Conectar»
+      // escrito, e o «Conectar mudo» está a um toque, na espiada da sala.
+      const salas = [...document.querySelectorAll("#lista-voice_rooms > li")];
+      exige(salas.length >= 2 && salas.every((li) => { const b = li.querySelector("button[data-voice_room]"); return vis(b) && /Conectar/.test(texto(b)) && b.getBoundingClientRect().height >= 44; }), "uma sala de voz não diz «Conectar» escrito, num alvo de 44");
+      exige([...document.querySelectorAll(".cel-entrar-mudo")].some((b) => vis(b) && /Conectar mudo/.test(texto(b)) && b.getBoundingClientRect().height >= 44), "falta «Conectar mudo» escrito a um toque, na espiada da sala");` },
   // A barra «Sua chamada» (2.0.7, marco 3): recolhida, só o MUDO à vista, e a
   // seta abre os outros controles num toque; o SAIR mora num lugar só, a
   // chamada aberta. Os controles com a palavra são conferidos com ela aberta.
@@ -269,10 +271,10 @@ const CENAS = [
       for (const id of ["voz-mudo", "voz-surdo", "voz-sair"]) exige(vis($("#" + id)) && texto($("#" + id + " .voz-palavra")).length > 0, "o controle " + id + " não tem a palavra à vista");
       exige(!vis($("#voz-tela")), "a TELA aparece sem o app nativo poder mostrar a tela");` },
   { nome: "j3-permissao", jornada: 3, retrato: { voice_rooms: [{ id: 1, name: "Sala principal", limit: 8, password_required: false, occupied_by_us: false, channel: 1, people: [], sync: null }] },
-    passos: nativo(false, "pergunta") + `CELULAR.ajudante('abrirAba')('servidor'); await new Promise(r=>setTimeout(r,300)); document.querySelector('.cel-entrar-chamada')?.click();`, espera: 600,
+    passos: nativo(false, "pergunta") + `CELULAR.ajudante('abrirAba')('servidor'); await new Promise(r=>setTimeout(r,300)); document.querySelector('#lista-voice_rooms button[data-voice_room][data-dentro="nao"]')?.click();`, espera: 600,
     confere: `exige(vis($("#cel-folha-microfone")) && /pedir o microfone/.test(texto($("#cel-folha-microfone"))), "a primeira sala não explica o microfone antes do pedido do sistema");` },
   { nome: "j3-negado", jornada: 3, retrato: { voice_rooms: [{ id: 1, name: "Sala principal", limit: 8, password_required: false, occupied_by_us: false, channel: 1, people: [], sync: null }] },
-    passos: nativo(false, "negada") + `CELULAR.ajudante('abrirAba')('servidor'); await new Promise(r=>setTimeout(r,300)); document.querySelector('.cel-entrar-chamada')?.click();`, espera: 600,
+    passos: nativo(false, "negada") + `CELULAR.ajudante('abrirAba')('servidor'); await new Promise(r=>setTimeout(r,300)); document.querySelector('#lista-voice_rooms button[data-voice_room][data-dentro="nao"]')?.click();`, espera: 600,
     confere: `
       const folha = $("#cel-folha-microfone");
       exige(vis(folha) && /Abrir ajustes do celular/.test(texto(folha)) && /Entrar só ouvindo/.test(texto(folha)), "o microfone bloqueado não oferece os ajustes do celular e entrar só ouvindo");` },
@@ -359,7 +361,13 @@ const CENAS = [
       const deitado = innerWidth > innerHeight, alto = deitado ? 28.2 : 51.8, esq = deitado ? 51.8 : 0;
       const topo = [...document.querySelectorAll("#tela-sessao .cel-topo > *, #tela-sessao .linha-barra")].filter(vis);
       exige(topo.length && topo.every((e) => e.getBoundingClientRect().top >= alto - 0.5), "o alto da tela fica embaixo da barra de status do Android");
-      const abas = $(".cel-abas"); exige(vis(abas) && innerHeight - abas.getBoundingClientRect().bottom >= 0 && [...abas.querySelectorAll("button, a")].every((b) => b.getBoundingClientRect().bottom <= innerHeight - 24 + 0.5), "as abas ficam embaixo da barra de navegação do Android");
+      // Sem as abas de baixo (2.0.7, fatia B), o pé da sessão é a barra «Sua
+      // chamada», ou a coluna quando não há chamada: nada tocável embaixo da
+      // barra de navegação do Android.
+      const voz = $("#tela-sessao > .voz-celular");
+      const conteudo = (e) => e.getBoundingClientRect().bottom - parseFloat(getComputedStyle(e).paddingBottom);
+      const pe = vis(voz) ? [...voz.querySelectorAll("button")].filter(vis) : [$("#tela-sessao .paineis")];
+      exige(pe.length && pe.every((e) => (vis(voz) ? e.getBoundingClientRect().bottom : conteudo(e)) <= innerHeight - 24 + 0.5), "o pé da sessão fica embaixo da barra de navegação do Android");
       exige([...document.querySelectorAll("#tela-sessao button")].filter(vis).every((b) => b.getBoundingClientRect().left >= esq - 0.5), "deitado, um botão fica embaixo do recorte da câmera");` },
 ];
 
