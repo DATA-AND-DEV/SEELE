@@ -2755,6 +2755,17 @@
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagem.mensagem-chamou :is(.corpo, .mensagem-autor, .mensagem-hora, .mensagem-chamou-marca) {
   color: var(--cel-b-selecao-texto);
 }
+/* A hora não encosta no filete azul. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagem.mensagem-chamou .mensagem-cabeca > .mensagem-hora {
+  left: 7px;
+}
+/* O canal vazio: a frase de hoje no secundário, com ar embaixo do alto. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens > .mensagens-vazio {
+  padding: 24px 4px 0;
+  font-size: calc(15px * var(--cel-escala));
+  line-height: 1.45;
+  color: var(--cel-b-secundario);
+}
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagem-chamou-marca {
   padding: 0;
   background: none;
@@ -3054,6 +3065,11 @@
   color: var(--cel-b-texto);
   background: none;
   border: 0;
+}
+/* «Cancelar» com maiúscula, como o «Fechar» da busca (a palavra é a do
+   desktop, uma só, e o `capitalize` só sobe a primeira letra dela). */
+:root[data-casca="celular"] #tela-sessao#tela-sessao .compor-modo-cancelar {
+  text-transform: capitalize;
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #form-mensagem:has(> .compor-modo:not([hidden])) {
   border-top: 0;
