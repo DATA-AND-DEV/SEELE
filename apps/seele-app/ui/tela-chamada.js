@@ -777,6 +777,28 @@ function pintarSeloDaTransmissao(cartao, pessoa, transmissao) {
   porOAtributo(selo, "aria-label", palavras.ver(quem));
 }
 
+/**
+ * **As transmissões que não estão no palco**, para a grade oferecer cada uma.
+ *
+ * É `telasForaDaImagem` (`palco-imagem.js`), com uma diferença no computador
+ * quando ninguém escolheu nada nesta janela (`telaQuerida` sem valor): quem
+ * diz o que está no palco é o retrato do núcleo (`snapshot.tela`, a mesma
+ * transmissão que o rótulo do palco nomeia), e não a última abertura que
+ * chegou. Sem isso, a abertura de outra transmissão (a câmera de alguém) que
+ * chegava enquanto o retrato ainda dizia a tela de outra pessoa tirava o selo
+ * do cartão: o palco dizia «Tela de bruna», a pílula dizia «Câmera ligada», e
+ * não havia como pôr a câmera no palco (revisão da Hild, 2.0.7, marco 5). A
+ * troca continua a do núcleo (`trocarDeTransmissao`).
+ */
+function telasForaDoPalco(snapshot) {
+  if (typeof telasForaDaImagem !== "function") return [];
+  const nadaEscolhido = typeof telaQuerida === "undefined" || telaQuerida === undefined;
+  const doRetrato = snapshot?.tela && !snapshot.tela.e_minha ? snapshot.tela.tela : null;
+  if (!nadaEscolhido || doRetrato === null || naCascaDoCelular()) return telasForaDaImagem(snapshot);
+  const lista = Array.isArray(snapshot?.transmissoes) ? snapshot.transmissoes : [];
+  return lista.filter((transmissao) => !transmissao.e_minha && transmissao.tela !== doRetrato);
+}
+
 /** Os quadros das outras telas, por número da transmissão: repintados, e não refeitos. */
 const quadrosDasOutrasTelas = new Map();
 
@@ -794,7 +816,7 @@ const quadrosDasOutrasTelas = new Map();
  */
 function quadrosDasTelas(snapshot, voice_room) {
   const palco = $("palco-quadro");
-  const fora = typeof telasForaDaImagem === "function" ? telasForaDaImagem(snapshot) : [];
+  const fora = telasForaDoPalco(snapshot);
   const F = FRASES_DA_TELA_NA_GRADE;
   const vistos = new Set();
   // **Só a tela é um quadro a mais** (um cartão por pessoa): a transmissão de

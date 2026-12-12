@@ -586,10 +586,29 @@
   // a grade rola). Só lê medidas e escreve uma variável; quem vai ao palco é o
   // núcleo que decide.
   const gradeDaChamada = porId("chamada-grade");
+  // **Uma parada por pílula** (marco 5, item 1): no painel, a pílula de quem
+  // transmite e não está no palco é coberta pelo selo do núcleo
+  // (`pintarSeloDaTransmissao`), e o clique em qualquer ponto dela leva a
+  // transmissão ao palco. O teclado faz o mesmo: o Tab para no selo (o nome
+  // dele diz «Ver a câmera de caio»), e o Enter é o clique. O botão da ficha,
+  // por baixo, sai do Tab só enquanto o selo o cobre; a ficha continua na
+  // coluna Pessoas. Fora do painel nada muda.
+  const umaParadaPorPilula = (noPainel) => {
+    for (const cartao of gradeDaChamada.querySelectorAll(":scope > .chamada-cartao")) {
+      const abrir = cartao.querySelector(":scope > .chamada-cartao-abrir");
+      if (!abrir) continue;
+      const coberto = noPainel && Boolean(cartao.querySelector(":scope > .chamada-cartao-selo"));
+      if (coberto && abrir.getAttribute("tabindex") !== "-1") abrir.setAttribute("tabindex", "-1");
+      else if (!coberto && abrir.dataset.ramalSemTab !== undefined) abrir.removeAttribute("tabindex");
+      if (coberto) abrir.dataset.ramalSemTab = "";
+      else delete abrir.dataset.ramalSemTab;
+    }
+  };
   let medindoOPalco = false;
   const medirOPalco = () => {
     medindoOPalco = false;
     if (!gradeDaChamada) return;
+    umaParadaPorPilula(Boolean(vistaDaChamada && vistaDaChamada.parentElement === painelDaSala && !vistaDaChamada.hidden));
     if (!vistaDaChamada || vistaDaChamada.parentElement !== painelDaSala || vistaDaChamada.hidden) {
       if (gradeDaChamada.style.getPropertyValue("--ramal-altura-do-palco")) gradeDaChamada.style.removeProperty("--ramal-altura-do-palco");
       return;
