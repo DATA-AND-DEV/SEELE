@@ -255,7 +255,16 @@ const CENAS = [
       const entrar = [...document.querySelectorAll(".cel-entrar-chamada")].filter(vis);
       exige(entrar.length >= 1 && /Entrar na chamada/.test(texto(entrar[0])), "a sala de voz não diz «Entrar na chamada» escrito");
       exige([...document.querySelectorAll(".cel-entrar-mudo")].some((b) => vis(b) && /Mudo/.test(texto(b))), "falta «Mudo» escrito ao lado de entrar");` },
-  { nome: "j3-doca", jornada: 3, resposta: { messages: CONVERSA },
+  // A barra «Sua chamada» (2.0.7, marco 3): recolhida, só o MUDO à vista, e a
+  // seta abre os outros controles num toque; o SAIR mora num lugar só, a
+  // chamada aberta. Os controles com a palavra são conferidos com ela aberta.
+  { nome: "j3-barra", jornada: 3, resposta: { messages: CONVERSA },
+    confere: `
+      exige(vis($("#voz-mudo")) && texto($("#voz-mudo .voz-palavra")).length > 0, "o MUDO não fica à vista, com a palavra, na barra recolhida");
+      const abre = $("#voz .voz-sala"); exige(vis(abre) && abre.getBoundingClientRect().height >= 44, "a barra recolhida não abre os controles num toque de 44");
+      exige(!vis($("#voz-sair")), "o SAIR aparece também na barra recolhida: ele mora só na chamada aberta");` },
+  { nome: "j3-doca", jornada: 3, resposta: { messages: CONVERSA }, espera: 400,
+    passos: `document.querySelector("#voz .voz-sala").click();`,
     confere: `
       for (const id of ["voz-mudo", "voz-surdo", "voz-sair"]) exige(vis($("#" + id)) && texto($("#" + id + " .voz-palavra")).length > 0, "o controle " + id + " não tem a palavra à vista");
       exige(!vis($("#voz-tela")), "a TELA aparece sem o app nativo poder mostrar a tela");` },
@@ -304,7 +313,7 @@ const CENAS = [
 
   // 5. Tela (só no nativo que pode).
   { nome: "j5-tela-no-nativo", jornada: 5, resposta: { messages: CONVERSA }, espera: 400,
-    passos: nativo(true) + `document.getElementById("operador-vista").hidden = false; CASCA.depoisDeDesenhar.forEach((f) => f(desenhado));`,
+    passos: nativo(true) + `document.getElementById("operador-vista").hidden = false; CASCA.depoisDeDesenhar.forEach((f) => f(desenhado)); document.querySelector("#voz .voz-sala").click();`,
     confere: `exige(vis($("#voz-tela")), "o app nativo que pode mostrar a tela não tem o botão TELA");` },
 
   // 6. Ajustes, perfil e aparência.

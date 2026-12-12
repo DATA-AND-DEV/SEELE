@@ -478,7 +478,10 @@ NUCLEO = r"""
   const out = {};
   for (const id of ["voz-mudo", "voz-surdo", "voz-sair", "cel-selo-seguro", "cel-aba-ajustes", "cel-linha-mods"]) {
     const el = document.getElementById(id);
-    if (!el || el.closest("[hidden]")) continue;
+    // O que não está na tela não tem borda contra nada: com a barra «Sua
+    // chamada» recolhida (2.0.7, marco 3), o SOM e o SAIR só existem na chamada
+    // aberta, e é lá (caso `chamada`) que o núcleo deles é medido.
+    if (!el || el.closest("[hidden]") || !el.checkVisibility()) continue;
     const s = getComputedStyle(el);
     let em = el.parentElement;
     while (em && /rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(em).backgroundColor)) em = em.parentElement;
@@ -1849,9 +1852,10 @@ def exigir_toque(pg: Page, seletor: str, falhas: list[str]) -> bool:
 
 def ir_para_aba(pg: Page, aba: str, falhas: list[str]) -> bool:
     """Vai à aba como uma pessoa iria: com a CHAMADA aberta, as abas estão
-    escondidas, e primeiro se recolhe a CHAMADA pela faixa."""
+    escondidas, e primeiro se recolhe a CHAMADA pelo «Recolher» do alto dela
+    (a barra «Sua chamada» dá lugar aos controles: 2.0.7, marco 3)."""
     if pg.evaluate("document.getElementById('tela-sessao').hasAttribute('data-chamada')"):
-        if not exigir_toque(pg, "#voz .voz-sala", falhas):
+        if not exigir_toque(pg, "#cel-chamada-recolher", falhas):
             return False
         pg.wait_for_timeout(200)
     return exigir_toque(pg, f"#cel-aba-{aba}", falhas)
@@ -2383,11 +2387,22 @@ def faixa_de_voz(pg: Page) -> list[str]:
                 falhas.append(f"o #aviso-audio não fica logo acima da faixa, dentro da tela: {visto}")
     pg.evaluate("SEELE_QUADRO.abertura_do_audio = 'aberto'")
 
+    # **A barra «Sua chamada»** (2.0.7, marco 3; protótipo `renderBarra`):
+    # recolhida, só o MUDO à vista; a seta abre os outros controles num toque,
+    # e o SAIR mora só ali.
+    recolhida = pg.evaluate("""(() => { const v = (id) => !!document.getElementById(id)?.checkVisibility();
+        return { mudo: v('voz-mudo'), surdo: v('voz-surdo'), sair: v('voz-sair') }; })()""")
+    if recolhida != {"mudo": True, "surdo": False, "sair": False}:
+        falhas.append(f"a barra recolhida não mostra só o MUDO: {recolhida}")
     pg.evaluate("window.__SEELE_CHAMADAS.length = 0")
+    exigir_toque(pg, "#voz .voz-sala", falhas)
+    pg.wait_for_timeout(200)
     exigir_toque(pg, "#voz-sair", falhas)
     pg.wait_for_timeout(300)
     if "leave_voice_room" not in pg.evaluate("window.__SEELE_CHAMADAS"):
         falhas.append("o toque no SAIR não chamou leave_voice_room")
+    if pg.evaluate("document.getElementById('tela-sessao').hasAttribute('data-chamada')"):
+        exigir_toque(pg, "#cel-chamada-recolher", falhas)
 
     pg.evaluate("SEELE_QUADRO.voice_rooms.forEach((s) => { s.occupied_by_us = false; })")
     esperar_quadro(pg)
@@ -2869,17 +2884,22 @@ def chamada(pg: Page) -> list[str]:
             falhas.append(f"a CHAMADA não cobre a sessão entre o topo e a faixa: {v}, topo {t}, faixa {z}")
     # **A fileira da telemetria saiu na 0.18** (`5dfe9c59`, de propósito: a
     # sessão do celular não tem mais o rodapé dela). As abas saem, e a faixa
-    # desce ao pé: o MUDO fica na mesma coluna e com o mesmo tamanho, e a faixa
-    # fica acima da barra de gestos (que as medidas do aparelho conferem).
-    if visto["mudo"] is None or mudo_antes is None or visto["mudo"][0] != mudo_antes[0] or visto["mudo"][2:] != mudo_antes[2:]:
-        falhas.append(f"o MUDO mudou de coluna ou de tamanho com a CHAMADA: {mudo_antes} → {visto['mudo']}")
+    # desce ao pé, acima da barra de gestos (que as medidas do aparelho
+    # conferem). **A barra «Sua chamada»** (2.0.7, marco 3): aberta, ela dá
+    # lugar à grade dos controles do protótipo, e o MUDO, o SOM e o SAIR
+    # ficam à vista nela, com 44 ou mais.
+    controles = pg.evaluate("""(() => ['voz-mudo', 'voz-surdo', 'voz-sair'].map((id) => { const e = document.getElementById(id);
+        const r = e?.getBoundingClientRect(); return !!e && e.checkVisibility() && r.width >= 44 && r.height >= 44; }))()""")
+    if mudo_antes is None or controles != [True, True, True]:
+        falhas.append(f"o MUDO, o SOM e o SAIR não ficam à vista, com 44, na CHAMADA aberta: antes {mudo_antes}, agora {controles}")
     if visto["abas"] is not None:
         falhas.append(f"com a CHAMADA aberta, as abas continuam à vista: {visto['abas']}")
     z = visto["voz"]
     if z is None or (abas_antes and z[1] + z[3] > abas_antes[1] + abas_antes[3]):
         falhas.append(f"a faixa desceu além do pé das abas: faixa {z}, abas {abas_antes}")
-    if "Minimizar" not in visto["sala"]:
-        falhas.append(f"na CHAMADA, a faixa diz «{visto['sala']}», e não Minimizar")
+    recolher = pg.evaluate("(() => { const b = document.getElementById('cel-chamada-recolher'); return b && b.checkVisibility() && b.getBoundingClientRect().height >= 44 ? b.textContent.trim() : null; })()")
+    if recolher != "Recolher":
+        falhas.append(f"na CHAMADA, o alto não diz «Recolher» num alvo de 44: {recolher!r}")
 
     # **Cada tela é um quadro da grade** (protótipo aprovado da 2.0; pedido do
     # dono em 03/12/2026): com duas transmissões e uma na imagem, a outra é um
@@ -2926,7 +2946,7 @@ def chamada(pg: Page) -> list[str]:
         falhas.append("o toque no cartão de juli não abriu a folha dela")
     pg.keyboard.press("Escape")
 
-    tocar(pg, "#voz .voz-sala")
+    tocar(pg, "#cel-chamada-recolher")
     esperar_quadro(pg)
     fechada = pg.evaluate("[document.getElementById('vista-chamada').hidden, document.getElementById('tela-sessao').hasAttribute('data-chamada')]")
     if fechada != [True, False]:
@@ -3519,6 +3539,10 @@ def modal_deixa_a_faixa(pg: Page, nome: str, seletor: str) -> list[str]:
     SAIR recebe o toque; o Tab fica dentro da superfície. O SAIR não é
     apertado: sair da sala tiraria a faixa das superfícies seguintes."""
     falhas = []
+    # A barra «Sua chamada» recolhida (2.0.7, marco 3) abre num toque, e o SOM
+    # e o SAIR ficam nela, acordados.
+    tocar(pg, "#voz .voz-sala")
+    pg.wait_for_timeout(200)
     estado = pg.evaluate("""() => { const centro = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); };
         return { faixa: !document.querySelector('.voz-celular').closest('[inert]'), abas: !document.querySelector('.cel-abas').closest('[inert]'),
                  conversa: !!document.getElementById('lista-mensagens').closest('[inert]'),
@@ -3554,6 +3578,12 @@ def modal_deixa_a_faixa(pg: Page, nome: str, seletor: str) -> list[str]:
             fora.append(pg.evaluate("document.activeElement?.id || document.activeElement?.className || document.activeElement?.tagName"))
     if fora:
         falhas.append(f"com {nome} na tela, o Tab sai da superfície: {fora}")
+    # O voltar do aparelho recolhe a chamada aberta acima (o «Recolher» dela
+    # mora na vista da chamada, que o modal deixa inerte).
+    pg.evaluate("history.back()")
+    pg.wait_for_timeout(300)
+    if pg.evaluate("document.getElementById('tela-sessao').hasAttribute('data-chamada')"):
+        falhas.append(f"com {nome} na tela, o voltar do aparelho não recolhe a chamada aberta")
     tocar(pg, "#cel-aba-ajustes")
     pg.wait_for_timeout(300)
     if pg.evaluate("document.getElementById('tela-sessao').dataset.aba") != "ajustes":
