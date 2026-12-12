@@ -30,7 +30,7 @@
 //      chega à vista;
 //   5. lista longa: cada lista rola só dentro dela, chega ao último item, e o
 //      que é fixo da área (Início e o pé do trilho, o título «Canais de texto»
-//      e o operador, o título «Salas de voz», o título de Membros) continua à
+//      e, até a 2.0.7, o operador; o título «Salas de voz», o título de Membros) continua à
 //      vista com a lista no fim e no começo;
 //   6. na moldura compacta o nome do servidor, os controles da chamada
 //      (microfone, som, sair) e o campo de escrever ficam à vista, inteiros e
@@ -149,7 +149,10 @@ function medir() {
     caixas: { trilho: caixa(".trilha"), canais: caixa(".painel-canais"), salas: caixa(".ramal-voz"), membros: caixa(".painel-pessoas"), conversa: caixa("#lista-mensagens"), chamada: caixa("#painel-chamada") },
     inteiros: Object.fromEntries([
       ["#tela-sessao .ramal-cabeca .canais-servidor-nome", "#menu-servidor-abrir"],
-      ["#painel-chamada-mudo"], ["#painel-chamada-surdo"],
+      // O microfone e o som de verdade (do núcleo) moram na faixa «Sua
+      // chamada», em chamada e fora dela (2.0.7: o protótipo manda, e o bloco
+      // do operador saiu da coluna de canais).
+      ["#painel-chamada-controles #botao-mudo"], ["#painel-chamada-controles #botao-surdo"],
       // O × do operador vai para a faixa «Sua chamada» quando há chamada.
       ["#painel-chamada-controles #operador-sair"],
       ["#campo-mensagem"],
@@ -164,7 +167,9 @@ function aoFim() {
   const dentro = (el, caixa) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= caixa.top - 1 && r.bottom <= caixa.bottom + 1 && r.top >= -0.5 && r.bottom <= innerHeight + 0.5; };
   const LISTAS = [
     ["trilho", ".trilha", "#trilha-sessoes > li", ["#trilha-inicio", ".ramal-trilha-pe > button:not([hidden]):last-child"]],
-    ["canais", ".painel-canais", "#lista-linhas > li", [".canais-rolagem > .canais-cabeca", ".painel-canais .operador"]],
+    // O pé da coluna era o operador; no protótipo a coluna termina nos canais
+    // (o perfil está no pé da trilha, cobrado acima).
+    ["canais", ".painel-canais", "#lista-linhas > li", [".canais-rolagem > .canais-cabeca"]],
     ["salas", ".ramal-voz", "#lista-voice_rooms > li", [".ramal-voz .canais-cabeca"]],
     ["membros", ".painel-pessoas", "#lista-roster li", ["#titulo-pessoas"]],
   ];
@@ -279,7 +284,7 @@ function retratoDaTela() {
             for (const f of await page.evaluate(aoFim)) falhas.push(`${onde}: ${f}`);
             if (m.compacta) for (const [s, f] of Object.entries(m.inteiros)) {
               if (!f) continue;
-              if (!chamada && s.startsWith("#painel-chamada")) continue;
+              if (!chamada && s === "#painel-chamada-controles #operador-sair") continue;
               falhas.push(`${onde}: compacta: ${f}`);
             }
             // As gavetas: até 900 px os canais, até 1240 px Membros; abrem, a
