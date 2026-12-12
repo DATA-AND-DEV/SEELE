@@ -351,7 +351,9 @@
     "aria-label": PALAVRAS.voceRotulo,
     onclick: (evento) => abrirFolha("voce", { origem: evento.currentTarget }),
   }, avatarNoTrilho, h("span", { text: PALAVRAS.voce }));
-  const trilho = h("nav", { id: "cel-trilho", class: "cel-trilho", "aria-label": PALAVRAS.lugares },
+  // O trilho rola de lado de propósito (com texto grande, os lugares passam
+  // da largura): a marca é a mesma da trilha do desktop (celular-servidor.js).
+  const trilho = h("nav", { id: "cel-trilho", class: "cel-trilho", "aria-label": PALAVRAS.lugares, "data-rola-de-lado": true },
     lugarDoInicio, lugaresDosServidores, lugarNovo, h("span", { class: "cel-lugar-respiro" }), lugarAmigos, lugarVoce);
 
   /** O nome curto do lugar: a primeira palavra, como o `curto` do protótipo. */
