@@ -129,7 +129,8 @@ function lerOPainel() {
   };
   const F = await aba.evaluate(() => ({
     q: FRASES_DO_PAINEL_DA_CHAMADA.qualidade,
-    sair: FRASES_DO_PAINEL_DA_CHAMADA.sair,
+    // Na moldura do Ramal (2.0.7, marco 3) a saída diz «Sair da sala», como no protótipo.
+    sair: document.getElementById("tela-sessao").dataset.moldura === "ramal" ? FRASES_DO_RAMAL.sairDaSala : FRASES_DO_PAINEL_DA_CHAMADA.sair,
     sairDe: FRASES_DO_PAINEL_DA_CHAMADA.sairDe("Sala do fundo", "Oficina da Lia"),
   }));
   const chamadas = (cmd) => aba.evaluate((cmd) => window.__chamadas.filter((c) => c.cmd === cmd), cmd);
