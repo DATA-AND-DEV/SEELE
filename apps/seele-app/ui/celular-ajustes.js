@@ -133,6 +133,10 @@
     }
   }).observe(camada, { attributes: true, attributeFilter: ["data-cel-pagina", "hidden"] });
 
+  // Você › Ajustes, o caminho de AJUSTES sem as abas de baixo (2.0.7, fatia
+  // B), também abre na raiz, como o toque de novo na aba abria.
+  CELULAR.registrar("ajustesNaRaiz", () => camada.setAttribute("data-cel-pagina", "lista"));
+
   // Tocar de novo na aba AJUSTES volta à raiz. Na captura, o ouvinte vê a aba
   // de antes do toque; o da troca de aba, no mesmo botão, vem depois.
   document.getElementById("cel-aba-ajustes").addEventListener("click", () => {

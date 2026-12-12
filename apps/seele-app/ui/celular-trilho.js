@@ -189,7 +189,10 @@
     h("div", { class: "cel-linha cel-linha-pessoa" }, avatarNaFolha, h("span", { class: "cel-linha-texto" }, nomeNaFolha)),
     marcada("perfil", linhaSeta("pessoa", PALAVRAS.seuPerfil, PALAVRAS.seuPerfilSub, ir(() => doDesktop("boot-perfil")?.click()))),
     marcada("ajustes", linhaSeta("ajustes", PALAVRAS.ajustes, PALAVRAS.ajustesSub, ir(() => {
-      if (naSessao()) CELULAR.ajudante("abrirAba")("ajustes");
+      if (naSessao()) {
+        CELULAR.ajudante("abrirAba")("ajustes");
+        CELULAR.ajudante("ajustesNaRaiz")?.();
+      }
       else doDesktop("botao-server")?.click();
     }))),
     // No Início, o botão da conta de sempre (`#cel-entrar-conta`, que sabe se

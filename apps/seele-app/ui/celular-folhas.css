@@ -326,8 +326,15 @@
    atrás para desfocar. */
 :root[data-casca="celular"] #tela-sessao .camada-de-mod[data-modal="sim"] {
   backdrop-filter: none;
+  /* **Abaixo do trilho** (2.0.7, fatia B): sem as abas de baixo, o caminho
+     de AJUSTES (Você › Ajustes) mora no trilho, que o modal deixa acordado e
+     fora do véu (`CELULAR.acordadosNoModal`); o diálogo começa embaixo dele,
+     pelo recorte que o `mods-superficies.js` mede, e não por baixo do furo. */
+  padding-top: var(--recorte-cima, 0px);
 }
 :root[data-casca="celular"] #tela-sessao .camada-de-mod[data-modal="sim"] > .dialogo-de-mod {
+  /* A área segura de cima já fica acima do trilho. */
+  padding-top: max(0px, var(--cel-seguro-topo) - var(--recorte-cima, 0px));
   min-height: 0;
   border: 0;
   border-radius: 0;

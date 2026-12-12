@@ -1873,7 +1873,9 @@
   /* A borda dos controles a 3:1 com o fundo (WCAG 1.4.11; o núcleo da
      bancada): a «forte» do v5, e não o filete, que ficava a 1,9:1. */
   --nucleo-controle-borda: var(--seele-ramal-forte);
-  --nucleo-barra-borda: color-mix(in srgb, var(--seele-ramal-retorno-texto) 70%, var(--seele-ramal-retorno));
+  /* O filete do v5 contra a barra: 6,9:1 no Claro (sobre o azul) e 5,4:1 no
+     Escuro (sobre o verde). Uma cor cheia, e não um `color-mix()`. */
+  --nucleo-barra-borda: var(--seele-ramal-borda);
   --nucleo-controle-aceso: var(--seele-ramal-trilho);
   --nucleo-controle-aceso-texto: var(--seele-ramal-trilho-texto);
   --nucleo-controle-aceso-sub: var(--seele-ramal-trilho-secundario);
@@ -2215,6 +2217,36 @@
    documento, escondidas): a tela do servidor é a raiz da sessão, e a
    conversa, as pessoas e os ajustes abrem sobre ela com o ‹ no alto. */
 
+/* As cores desta seção seguem a moldura, como as do cabeçalho (§ 3): o Ramal
+   v5 sem tema de MOD (`data-cel-moldura="ramal"`), e os tokens do tema
+   (`TEMA_DA_API`) com ele. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao {
+  --cel-b-texto: var(--seele-osso);
+  --cel-b-secundario: var(--seele-rotulo-painel);
+  --cel-b-painel: var(--seele-negro-painel);
+  --cel-b-borda: var(--seele-linha);
+  --cel-b-forte: var(--seele-rotulo-painel);
+  --cel-b-pressionado: color-mix(in srgb, var(--seele-osso) 12%, var(--seele-negro-painel));
+  --cel-b-marca-canal: var(--seele-laranja-nerv);
+  --cel-b-alerta: var(--seele-osso);
+  --cel-b-acao: var(--seele-laranja-nerv);
+  --cel-b-acao-texto: var(--seele-negro-absoluto);
+  --cel-b-linha-ramo: var(--seele-linha);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-cel-moldura="ramal"] {
+  --cel-b-acao: var(--seele-ramal-acao);
+  --cel-b-acao-texto: var(--seele-ramal-acao-texto);
+  --cel-b-alerta: var(--seele-ramal-alerta);
+  --cel-b-borda: var(--seele-ramal-borda);
+  --cel-b-forte: var(--seele-ramal-forte);
+  --cel-b-linha-ramo: var(--seele-ramal-linha-ramo);
+  --cel-b-marca-canal: var(--seele-ramal-marca-canal);
+  --cel-b-painel: var(--seele-ramal-painel);
+  --cel-b-pressionado: var(--seele-ramal-pressionado);
+  --cel-b-secundario: var(--seele-ramal-secundario);
+  --cel-b-texto: var(--seele-ramal-texto);
+}
+
 /* O pé da sessão sem as abas: a barra «Sua chamada» desce até a borda e leva
    a área segura de baixo; sem chamada, a coluna termina acima dela. */
 :root[data-casca="celular"] #tela-sessao#tela-sessao:not([data-chamada]) > #voz {
@@ -2236,14 +2268,14 @@
   border: 0;
   border-radius: 4px;
   background: none;
-  color: var(--seele-ramal-texto);
+  color: var(--cel-b-texto);
 }
 :root[data-casca="celular"] #tela-sessao .cel-topo .cel-topo-voltar .cel-icone {
   width: 22px;
   height: 22px;
 }
 :root[data-casca="celular"] #tela-sessao .cel-topo .cel-topo-voltar:active {
-  background: var(--seele-ramal-pressionado);
+  background: var(--cel-b-pressionado);
 }
 
 /* As ferramentas sob o nome: quatro quadrados com o ícone em cima. */
@@ -2253,8 +2285,8 @@
   grid-template-columns: repeat(auto-fit, minmax(max(72px, 6em), 1fr));
   gap: 6px;
   padding: 10px calc(12px + var(--cel-seguro-dir)) 12px calc(12px + var(--cel-seguro-esq));
-  background: var(--seele-ramal-painel);
-  border-bottom: 1px solid var(--seele-ramal-borda);
+  background: var(--cel-b-painel);
+  border-bottom: 1px solid var(--cel-b-borda);
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao .painel-canais .cel-ferramenta {
   display: flex;
@@ -2266,10 +2298,10 @@
   min-height: 52px;
   margin: 0;
   padding: 4px;
-  border: 1px solid var(--seele-ramal-borda);
+  border: 1px solid var(--cel-b-borda);
   border-radius: 4px;
-  background: var(--seele-ramal-painel);
-  color: var(--seele-ramal-texto);
+  background: var(--cel-b-painel);
+  color: var(--cel-b-texto);
   font-family: var(--seele-ui);
   font-size: calc(12px * var(--cel-escala));
   font-weight: 650;
@@ -2280,10 +2312,20 @@
 :root[data-casca="celular"] #tela-sessao#tela-sessao .painel-canais .cel-ferramenta .cel-icone {
   width: 20px;
   height: 20px;
-  color: var(--seele-ramal-marca-canal);
+  color: var(--cel-b-marca-canal);
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao .painel-canais .cel-ferramenta:active {
-  background: var(--seele-ramal-pressionado);
+  background: var(--cel-b-pressionado);
+}
+
+/* Num tablet, cada ferramenta vai até 160 px, como as abas de baixo que elas
+   substituem: o grupo não se estica pela tela inteira. Só na tela larga: com
+   um teto definido, o `auto-fit` conta as colunas por ele, e no celular a
+   fileira quebraria antes da hora. */
+@media (min-width: 700px) {
+  :root[data-casca="celular"] #tela-sessao#tela-sessao .painel-canais > .cel-ferramentas {
+    grid-template-columns: repeat(auto-fill, minmax(max(72px, 6em), 160px));
+  }
 }
 
 /* O seu cartão no pé sai: o MUDO e o SOM estão na barra «Sua chamada», o seu
@@ -2300,7 +2342,7 @@
   font-size: calc(12px * var(--cel-escala));
   font-weight: 500;
   letter-spacing: 0;
-  color: var(--seele-ramal-secundario);
+  color: var(--cel-b-secundario);
   align-self: center;
 }
 
@@ -2327,22 +2369,22 @@
   border: 0;
   border-radius: 0;
   background: none;
-  color: var(--seele-ramal-texto);
+  color: var(--cel-b-texto);
   font-family: var(--seele-ui);
   text-align: left;
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-voice_rooms .cel-ramal-corpo:active {
-  background: var(--seele-ramal-pressionado);
+  background: var(--cel-b-pressionado);
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-voice_rooms .cel-ramal-seta {
   width: 18px;
   height: 18px;
-  color: var(--seele-ramal-secundario);
+  color: var(--cel-b-secundario);
   transition: transform 0.15s ease;
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-voice_rooms .cel-ramal-corpo[aria-expanded="true"] .cel-ramal-seta {
   transform: rotate(90deg);
-  color: var(--seele-ramal-texto);
+  color: var(--cel-b-texto);
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-voice_rooms .cel-ramal-nome {
   font-size: calc(16px * var(--cel-escala));
@@ -2357,13 +2399,13 @@
   align-items: center;
   gap: 2px 8px;
   font-size: calc(12px * var(--cel-escala));
-  color: var(--seele-ramal-secundario);
+  color: var(--cel-b-secundario);
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-voice_rooms .cel-ramal-ocupa .cel-marca-aqui {
   font-size: inherit;
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-voice_rooms .cel-ramal-cheia {
-  color: var(--seele-ramal-alerta);
+  color: var(--cel-b-alerta);
   font-weight: 650;
 }
 /* «Conectar» e «Ver sala»: o ENTRAR do desktop, com a moldura forte. */
@@ -2381,10 +2423,10 @@
   margin: 0 4px 0 0;
   padding: 0 10px 0 8px;
   overflow: visible;
-  border: 1px solid var(--seele-ramal-forte);
+  border: 1px solid var(--cel-b-forte);
   border-radius: 4px;
-  background: var(--seele-ramal-painel);
-  color: var(--seele-ramal-texto);
+  background: var(--cel-b-painel);
+  color: var(--cel-b-texto);
   font-family: var(--seele-ui);
   font-size: calc(14px * var(--cel-escala));
   font-weight: 700;
@@ -2394,7 +2436,7 @@
   opacity: 1;
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-voice_rooms .voice_room-entrar.cel-ramal-acao:active {
-  background: var(--seele-ramal-pressionado);
+  background: var(--cel-b-pressionado);
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-voice_rooms .voice_room-entrar.cel-ramal-acao > .cel-icone {
   width: 18px;
@@ -2406,8 +2448,8 @@
   width: 22px;
   height: 22px;
   border-radius: 3px;
-  background: var(--seele-ramal-acao);
-  color: var(--seele-ramal-acao-texto);
+  background: var(--cel-b-acao);
+  color: var(--cel-b-acao-texto);
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-voice_rooms .cel-seta-entrar .cel-icone {
   width: 16px;
@@ -2419,7 +2461,7 @@
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-voice_rooms .cel-ramo {
   margin: 0 8px 10px 14px;
   padding: 6px 4px 6px 14px;
-  border-left: 2px dashed var(--seele-ramal-linha-ramo);
+  border-left: 2px dashed var(--cel-b-linha-ramo);
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-voice_rooms .cel-ramo-titulo {
   display: flex;
@@ -2429,13 +2471,13 @@
   margin: 0;
   font-size: calc(14px * var(--cel-escala));
   font-weight: 700;
-  color: var(--seele-ramal-texto);
+  color: var(--cel-b-texto);
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-voice_rooms .cel-ramo-titulo small {
   font-size: calc(12px * var(--cel-escala));
   font-weight: 500;
   white-space: nowrap;
-  color: var(--seele-ramal-secundario);
+  color: var(--cel-b-secundario);
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-voice_rooms .cel-ramo > .voice_room-dentro {
   margin: 6px 0 0;
@@ -2461,10 +2503,10 @@
   min-height: var(--cel-alvo);
   margin: 0;
   padding: 0 12px;
-  border: 1px solid var(--seele-ramal-borda);
+  border: 1px solid var(--cel-b-borda);
   border-radius: 4px;
-  background: var(--seele-ramal-painel);
-  color: var(--seele-ramal-texto);
+  background: var(--cel-b-painel);
+  color: var(--cel-b-texto);
   font-family: var(--seele-ui);
   font-size: calc(14px * var(--cel-escala));
   font-weight: 650;
@@ -2473,10 +2515,10 @@
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-voice_rooms .cel-ramo-acoes > .voice_room-apagar {
   padding: 0;
-  color: var(--seele-ramal-secundario);
+  color: var(--cel-b-secundario);
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-voice_rooms .cel-ramo-acoes > :is(.cel-entrar-mudo, .cel-ramo-renomear, .voice_room-apagar):active {
-  background: var(--seele-ramal-pressionado);
+  background: var(--cel-b-pressionado);
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-voice_rooms .cel-ramo-acoes .cel-entrar-mudo-palavra {
   font-size: inherit;
