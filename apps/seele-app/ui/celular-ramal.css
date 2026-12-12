@@ -1821,3 +1821,19 @@
     padding-top: calc(var(--cel-seguro-topo) + 8px);
   }
 }
+
+/* A linha de um servidor fechado diz o que o protótipo diz («sem imagem ·
+   visto há 2 dias», `.cel-servidor-sobre`), no lugar do «há 2 d». */
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-linha:has(.cel-servidor-sobre:not(:empty)) .servidor-sub {
+  display: none;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .cel-servidor-sobre {
+  display: block;
+  font-size: max(12px, calc(12px * var(--cel-escala)));
+  line-height: 1.35;
+  color: var(--seele-ramal-secundario);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .cel-servidor-sobre:empty {
+  display: none;
+}
+

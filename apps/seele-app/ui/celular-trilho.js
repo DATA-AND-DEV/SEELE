@@ -471,6 +471,32 @@
     linhaSeta("servidor", PALAVRAS.comoHospedar, PALAVRAS.comoHospedarSub, (evento) => abrirFolha("hospedar", { origem: evento.currentTarget })));
 
   /**
+   * **O que se sabe de um servidor fechado**, na frase do protótipo («Da sua
+   * conta · sem imagem · visto há 2 dias»), só com o que é verdade: «Da sua
+   * conta» quando a linha veio da conta (da VPS dela, ou a chave da conta no
+   * navegador); «sem imagem» quando o ladrilho ficou na sigla; e a última
+   * visita por extenso, do `visto_em` que a lista guarda.
+   */
+  function sobreOServidor(linha) {
+    const partes = [];
+    if ("daVps" in linha.dataset || linha.dataset.chaveDaConta) partes.push(PALAVRAS.daSuaConta);
+    if (linha.querySelector(".servidor-sigla") && !linha.querySelector(".servidor-sigla[data-com-imagem]")) partes.push(PALAVRAS.semImagem);
+    const conhecido = (typeof conhecidosDaEntrada !== "undefined" && Array.isArray(conhecidosDaEntrada) ? conhecidosDaEntrada : [])
+      .find((c) => c.alvo === linha.dataset.alvo);
+    const visto = vistoPorExtenso(conhecido?.visto_em);
+    if (visto) partes.push(visto);
+    return PALAVRAS.sobreOServidor(partes);
+  }
+  function vistoPorExtenso(segundos) {
+    if (!segundos) return "";
+    const passou = Math.max(0, Math.floor(Date.now() / 1000) - segundos);
+    if (passou < 60) return PALAVRAS.vistoHa(0, "agora");
+    if (passou < 3600) return PALAVRAS.vistoHa(Math.floor(passou / 60), "minuto");
+    if (passou < 86_400) return PALAVRAS.vistoHa(Math.floor(passou / 3600), "hora");
+    return PALAVRAS.vistoHa(Math.floor(passou / 86_400), "dia");
+  }
+
+  /**
    * As linhas de servidor dizem o que o protótipo diz: a aberta, «Sessão
    * aberta» (ou «Sua chamada · sala») e «Ver ›», sem o Remover; as outras, o
    * que se sabe delas e o Remover. As linhas são as de `camada-servidores.js`;
@@ -488,8 +514,15 @@
       if (!linha.dataset.sessao) {
         estado?.remove();
         ver?.remove();
+        let sobre = linha.querySelector(".cel-servidor-sobre");
+        if (!sobre) {
+          sobre = h("small", { class: "cel-servidor-sobre" });
+          linha.querySelector(".servidor-texto")?.append(sobre);
+        }
+        porOTexto(sobre, sobreOServidor(linha));
         continue;
       }
+      linha.querySelector(".cel-servidor-sobre")?.remove();
       if (!estado) {
         estado = h("small", { class: "cel-servidor-estado" });
         linha.querySelector(".servidor-texto")?.append(estado);
@@ -533,6 +566,8 @@
       });
     }
     new MutationObserver(vestirAsLinhas).observe(lista, { childList: true });
+    // A imagem do ladrilho chega depois da linha («sem imagem» sai quando ela chega).
+    new MutationObserver(vestirAsLinhas).observe(lista, { subtree: true, attributes: true, attributeFilter: ["data-com-imagem"] });
     vestirAsLinhas();
     for (const id of ["boot-amigos", "boot-codigo"]) {
       const no = doDesktop(id);

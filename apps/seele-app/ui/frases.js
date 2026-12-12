@@ -4053,6 +4053,16 @@ const FRASES_DO_CELULAR = Object.freeze({
     servidoresAbertos: "Servidores abertos",
     sessaoAberta: "Sessão aberta",
     suaChamada: (sala) => `Sua chamada · ${sala}`,
+    // A linha de um servidor fechado, como a do protótipo («Da sua conta · sem
+    // imagem · visto há 2 dias»): cada parte só quando é verdade.
+    daSuaConta: "Da sua conta",
+    semImagem: "sem imagem",
+    vistoHa: (n, unidade) => {
+      if (unidade === "agora") return "visto agora há pouco";
+      const nomes = { dia: ["dia", "dias"], hora: ["hora", "horas"], minuto: ["minuto", "minutos"] }[unidade];
+      return `visto há ${n} ${n === 1 ? nomes[0] : nomes[1]}`;
+    },
+    sobreOServidor: (partes) => partes.join(" · "),
     ver: "Ver",
     entrarPorConvite: "Entrar por convite",
     entrarPorConviteSub: "Código, endereço ou link",
