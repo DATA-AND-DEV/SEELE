@@ -505,6 +505,21 @@
   vistaDaChamada.style.setProperty("--cel-titulo-na-sala", JSON.stringify(PALAVRAS.naSalaTitulo));
   vistaDaChamada.style.setProperty("--cel-titulo-trocar", JSON.stringify(PALAVRAS.trocarDeTela));
 
+  // **O som da tela numa folha** (o protótipo, `folhas.js`, `somTela`): no
+  // lugar do Silenciar e do volume soltos no palco, um «Som da tela» ao lado
+  // do «Parar de assistir», que abre a folha com os dois
+  // (`celular-trilho.js`, que aperta os do palco).
+  const controlesDoPalco = doDesktop("palco-controles");
+  if (controlesDoPalco) {
+    controlesDoPalco.prepend(h("button", {
+      id: "cel-som-da-tela",
+      class: "chamada-palco-acao cel-som-da-tela",
+      type: "button",
+      "aria-haspopup": "dialog",
+      onclick: (evento) => CELULAR.ajudante("abrirFolhaDaChamada")?.("som-da-tela", evento.currentTarget),
+    }, CELULAR.icone("altofalante"), PALAVRAS.somDaTela));
+  }
+
   const vistaAberta = () => !vistaDaChamada.hidden;
   let nomeDaSala = "";
   function desenharChamada() {

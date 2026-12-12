@@ -3521,3 +3521,253 @@
   }
 }
 
+/* A tela de quem transmite (em pé; deitada continua a da § de baixo em
+   `celular-sessao.css`): a imagem de canto 6, de quem é e quantos assistem
+   numa ficha no pé dela, e embaixo «Som da tela» e «Parar de assistir». */
+@media (orientation: portrait), (min-height: 501px) {
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco,
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #chamada-grade > #palco-quadro {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    background: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco[data-transmitindo="sim"] .chamada-palco-corpo {
+    position: relative;
+    overflow: hidden;
+    background: var(--seele-ramal-filme);
+    border-radius: 6px;
+  }
+  /* Antes do primeiro quadro chegar, o lugar da imagem já fica reservado
+     (16:9), e as fichas não caem em cima de «Som da tela». */
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco[data-transmitindo="sim"] .chamada-palco-corpo {
+    min-height: 0;
+    aspect-ratio: 16 / 9;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco[data-transmitindo="sim"] #palco-quem {
+    top: auto;
+    bottom: 10px;
+    left: 10px;
+    max-width: calc(100% - 20px);
+    color: var(--seele-ramal-filme-texto);
+    background: var(--seele-ramal-filme);
+    border: 0;
+    border-radius: 4px;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco[data-transmitindo="sim"] #palco-razao {
+    top: 10px;
+    left: 10px;
+    color: var(--seele-ramal-filme-texto);
+    background: var(--seele-ramal-filme);
+    border: 0;
+    border-radius: 4px;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco-controles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 8px 0 0;
+    border: 0;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco-controles[hidden] {
+    display: none;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco-controles :is(#palco-mudo, .chamada-palco-volume) {
+    display: none;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco-controles .chamada-palco-acao {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: var(--cel-alvo);
+    padding: 0 10px;
+    font-family: var(--seele-ui);
+    font-size: calc(15px * var(--cel-escala));
+    font-weight: 700;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--seele-ramal-texto);
+    background: var(--seele-ramal-painel);
+    border: 1px solid var(--seele-ramal-borda);
+    border-radius: 4px;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco-controles .chamada-palco-acao > .cel-icone {
+    width: 18px;
+    height: 18px;
+    color: var(--seele-ramal-selecao-texto);
+  }
+  /* Sem imagem (parou de assistir, ou ainda não escolheu): o título do palco
+     como texto, a frase embaixo e as telas da sala para escolher. */
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco:not([data-transmitindo="sim"]) #palco-titulo {
+    position: static;
+    min-height: 0;
+    margin: 0 0 2px;
+    padding: 0;
+    font-size: calc(15px * var(--cel-escala));
+    font-weight: 750;
+    color: var(--seele-ramal-texto);
+    background: none;
+    border: 0;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco:not([data-transmitindo="sim"]) #palco-quem {
+    margin: 0;
+    font-family: var(--seele-ui);
+    font-size: calc(14px * var(--cel-escala));
+    color: var(--seele-ramal-secundario);
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco-escolha {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 8px 0 0;
+    border: 0;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco-escolha[hidden],
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco[data-transmitindo="sim"] #palco-escolha {
+    display: none;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco-escolha button {
+    min-width: 0;
+    min-height: var(--cel-alvo);
+    padding: 4px 8px;
+    overflow-wrap: anywhere;
+    font-family: var(--seele-ui);
+    font-size: calc(14px * var(--cel-escala));
+    font-weight: 700;
+    color: var(--seele-ramal-texto);
+    background: var(--seele-ramal-painel);
+    border: 1px solid var(--seele-ramal-borda);
+    border-radius: 4px;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco-escolha button[aria-pressed="true"] {
+    color: var(--seele-ramal-selecao-texto);
+    background: var(--seele-ramal-selecao);
+    border-color: var(--seele-ramal-selecao-texto);
+  }
+}
+
+/* Deitada, o palco é o de antes, com o Silenciar e o volume soltos: o «Som da
+   tela» só aparece em pé. */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-chamada #palco-controles > #cel-som-da-tela {
+    display: none;
+  }
+}
+
+/* A folha «Som da tela» (`celular-trilho.js`): silenciar numa linha, o volume
+   com o número ao lado, e a nota. */
+:root[data-casca="celular"] .cel-lugar-corpo .cel-som-da-tela-silenciar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  font-size: calc(16px * var(--cel-escala));
+  color: var(--seele-ramal-texto);
+  border-bottom: 1px solid var(--seele-ramal-borda);
+}
+/* O quadrado de 26 do protótipo, num alvo de 44 (o desenho é o fundo). */
+:root[data-casca="celular"] .cel-lugar-corpo .cel-som-da-tela-silenciar > input {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: 0;
+  background:
+    linear-gradient(var(--seele-ramal-painel), var(--seele-ramal-painel)) center / 22px 22px no-repeat,
+    linear-gradient(var(--seele-ramal-forte), var(--seele-ramal-forte)) center / 26px 26px no-repeat;
+}
+:root[data-casca="celular"] .cel-lugar-corpo .cel-som-da-tela-silenciar > input:checked {
+  background: linear-gradient(var(--seele-ramal-selecao-texto), var(--seele-ramal-selecao-texto)) center / 26px 26px no-repeat;
+}
+:root[data-casca="celular"] .cel-lugar-corpo .cel-som-da-tela-volume {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+}
+:root[data-casca="celular"] .cel-lugar-corpo .cel-som-da-tela-volume > input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--cel-alvo);
+  accent-color: var(--seele-ramal-selecao-texto);
+}
+:root[data-casca="celular"] .cel-lugar-corpo .cel-som-da-tela-numero {
+  min-width: 4.5ch;
+  text-align: right;
+  font-family: var(--seele-mono);
+  font-size: calc(13px * var(--cel-escala));
+  color: var(--seele-ramal-texto);
+}
+
+/* A tela cheia (`celular-cinema.js`): o fundo do filme do v5, de quem é a
+   tela e o selo «Ao vivo» numa linha, e «Sair da tela cheia» com a palavra à
+   vista, embaixo dela, à direita. */
+:root[data-casca="celular"] body[data-cinema="sim"],
+:root[data-casca="celular"] body[data-cinema="sim"] #palco-imagem {
+  background: var(--seele-ramal-filme);
+}
+:root[data-casca="celular"] .palco-cabeca-da-cheia {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding-right: calc(16px + var(--cel-seguro-dir));
+  background: var(--seele-ramal-filme);
+  border-bottom: 0;
+}
+:root[data-casca="celular"] .palco-cabeca-da-cheia-quem {
+  font-family: var(--seele-ui);
+  font-size: calc(16px * var(--cel-escala));
+  font-weight: 750;
+  color: var(--seele-ramal-filme-texto);
+}
+:root[data-casca="celular"] .palco-cabeca-da-cheia-ao-vivo {
+  padding: 1px 6px;
+  font-size: calc(12px * var(--cel-escala));
+  font-weight: 750;
+  color: var(--seele-ramal-filme-texto);
+  background: none;
+  border: 1px solid var(--seele-ramal-filme-texto);
+  border-radius: 3px;
+}
+:root[data-casca="celular"] .palco-cabeca-da-cheia-ao-vivo::before {
+  display: none;
+}
+@media (orientation: portrait) {
+  :root[data-casca="celular"] body .palco-sair-da-cheia {
+    top: calc(56px + var(--cel-seguro-topo));
+    width: auto;
+    height: auto;
+    padding: 0 14px 0 38px;
+    overflow: visible;
+    font-family: var(--seele-ui);
+    font-size: calc(15px * var(--cel-escala));
+    font-weight: 700;
+    color: var(--seele-ramal-filme-texto);
+    background: none;
+    border: 1px solid color-mix(in srgb, var(--seele-ramal-filme-texto) 55%, transparent);
+    border-radius: 4px;
+  }
+  :root[data-casca="celular"] body .palco-sair-da-cheia::before,
+  :root[data-casca="celular"] body .palco-sair-da-cheia::after {
+    left: 22px;
+    width: 14px;
+    margin-left: -7px;
+  }
+}
+:root[data-casca="celular"] .palco-dica-girar {
+  font-family: var(--seele-ui);
+  font-size: calc(14px * var(--cel-escala));
+  color: var(--seele-ramal-filme-texto);
+  opacity: 1;
+}
+

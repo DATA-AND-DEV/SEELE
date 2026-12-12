@@ -718,7 +718,47 @@
     const marcarModo = (modo) => escolhas.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.modo === modo)));
     corpoDa("modos", h("div", { class: "cel-modos", role: "group", "aria-label": VOZ.modosDoMicrofone }, ...escolhas),
       h("p", { class: "cel-inicio-explica", text: VOZ.modosNota }));
+    // **Som da tela** (2.0.7, fatia E; `folhas.js`, `somTela`): o Silenciar
+    // e o volume do palco de sempre (`#palco-mudo`, `#palco-volume`), que
+    // continuam no documento e fazem o que faziam; esta folha só os aperta e
+    // acompanha. O escopo é de quem é a tela, nas palavras do palco.
+    const mudoDoPalco = doDesktop("palco-mudo");
+    const volumeDoPalco = doDesktop("palco-volume");
+    const silenciar = h("input", {
+      id: "cel-som-da-tela-silenciar",
+      type: "checkbox",
+      onchange: () => {
+        if (silenciar.checked !== (mudoDoPalco?.getAttribute("aria-pressed") === "true")) mudoDoPalco?.click();
+      },
+    });
+    const numeroDoVolume = h("output", { class: "cel-som-da-tela-numero", for: "cel-som-da-tela-volume" });
+    const volume = h("input", {
+      id: "cel-som-da-tela-volume",
+      type: "range",
+      min: "0",
+      max: "200",
+      step: "5",
+      "aria-label": VOZ.volumeDaTela,
+      oninput: () => {
+        if (!volumeDoPalco) return;
+        volumeDoPalco.value = volume.value;
+        volumeDoPalco.dispatchEvent(new Event("input", { bubbles: true }));
+        numeroDoVolume.textContent = `${volume.value}%`;
+      },
+    });
+    const acompanharOSom = () => {
+      silenciar.checked = mudoDoPalco?.getAttribute("aria-pressed") === "true";
+      volume.value = volumeDoPalco?.value ?? "100";
+      numeroDoVolume.textContent = `${volume.value}%`;
+    };
+    if (mudoDoPalco) new MutationObserver(acompanharOSom).observe(mudoDoPalco, { attributes: true, attributeFilter: ["aria-pressed"] });
+    corpoDa("som-da-tela",
+      h("label", { class: "cel-som-da-tela-silenciar" }, h("span", { text: VOZ.silenciarATela }), silenciar),
+      h("div", { class: "cel-som-da-tela-volume" }, volume, numeroDoVolume),
+      h("p", { class: "cel-inicio-explica", text: VOZ.somDaTelaNota }));
+    CABECAS["som-da-tela"] = () => [doDesktop("palco-quem")?.textContent.trim() || VOZ.suaChamada, VOZ.somDaTela];
     CELULAR.registrar("abrirFolhaDaChamada", (tipo, origem) => {
+      if (tipo === "som-da-tela") acompanharOSom();
       if (tipo === "modos") marcarModo(doDesktop("voz-mudo")?.dataset.modo === "segurar" ? "PushToTalk" : "VoiceActivated");
       abrirFolha(tipo, { origem });
     });
