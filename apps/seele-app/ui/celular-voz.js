@@ -244,6 +244,15 @@
 
   sessao.append(faixa, abas);
   abrirAba("conversa");
+  // Quanto a barra ocupa no pé: o aviso que passa fica logo acima dela na
+  // tela do servidor (`celular-ramal.css` § 16, como o protótipo).
+  const medirOPe = () => {
+    const pe = faixa.hidden ? 0 : Math.round(sessao.getBoundingClientRect().bottom - faixa.getBoundingClientRect().top);
+    if (pe > 0) sessao.style.setProperty("--cel-pe-da-barra", `${pe}px`);
+    else sessao.style.removeProperty("--cel-pe-da-barra");
+  };
+  if (typeof ResizeObserver === "function") new ResizeObserver(medirOPe).observe(faixa);
+  new MutationObserver(medirOPe).observe(faixa, { attributes: true, attributeFilter: ["hidden"] });
 
   // ------------------------------------------------- SEGURAR PARA FALAR
   //
@@ -520,6 +529,12 @@
     }, CELULAR.icone("altofalante"), PALAVRAS.somDaTela));
   }
 
+  // **A queda no pé, presa em cima da barra** (o protótipo, `queda`): a faixa
+  // do desktop (`#bateria`) entra na coluna da sessão logo antes da barra «Sua
+  // chamada», como a do microfone cortado, e empurra a conversa em vez de
+  // cobrir o campo de escrever.
+  const queda = doDesktop("bateria");
+  if (queda) faixa.before(queda);
   const vistaAberta = () => !vistaDaChamada.hidden;
   let nomeDaSala = "";
   function desenharChamada() {

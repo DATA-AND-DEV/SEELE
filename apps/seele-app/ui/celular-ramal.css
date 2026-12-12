@@ -3771,3 +3771,58 @@
   opacity: 1;
 }
 
+/* Os avisos da chamada (o protótipo, `queda` e `microfone-cortado`): uma
+   faixa no vermelho do alerta presa em cima da barra «Sua chamada», que
+   empurra a conversa (o campo de escrever continua à vista). A queda é a do
+   desktop (`#bateria`), que `celular-voz.js` põe na coluna antes da barra. */
+:root[data-casca="celular"] #tela-sessao > #bateria.camada-bateria {
+  position: static;
+  order: 2;
+  flex: 0 0 auto;
+  z-index: auto;
+}
+:root[data-casca="celular"] #tela-sessao > #bateria.camada-bateria[hidden] {
+  display: none;
+}
+:root[data-casca="celular"] #tela-sessao > #bateria .bateria-caixa,
+:root[data-casca="celular"] #tela-sessao#tela-sessao > .cel-mic-cortado {
+  padding: 8px calc(16px + var(--cel-seguro-dir)) 8px calc(16px + var(--cel-seguro-esq));
+  color: var(--seele-ramal-painel);
+  background: var(--seele-ramal-alerta);
+  border: 0;
+}
+:root[data-casca="celular"] #tela-sessao > #bateria .bateria-caixa::before {
+  display: none;
+}
+:root[data-casca="celular"] #tela-sessao > #bateria :is(.bateria-nome, .bateria-frase) {
+  grid-column: 1 / -1;
+  color: var(--seele-ramal-painel);
+}
+:root[data-casca="celular"] #tela-sessao > #bateria .bateria-frase {
+  font-weight: 600;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao > .cel-mic-cortado > .cel-icone {
+  color: var(--seele-ramal-painel);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao > .cel-mic-cortado .cel-mic-cortado-textos > strong {
+  font-weight: 750;
+}
+
+/* O aviso que passa («Você continuou em Sala de estar»): a faixa escura do
+   retorno. Na tela do servidor ele fica no pé, logo acima da barra, como no
+   protótipo; na conversa continua no alto, onde não cobre o campo. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao > .cel-aviso-passa {
+  width: min(calc(100vw - 24px), 420px);
+  box-sizing: border-box;
+  padding: 12px 14px;
+  font-size: calc(15px * var(--cel-escala));
+  font-weight: 500;
+  color: var(--seele-ramal-retorno-texto);
+  background: var(--seele-ramal-retorno);
+  border: 0;
+  border-radius: 4px;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-aba="servidor"] > .cel-aviso-passa {
+  top: auto;
+  bottom: calc(var(--cel-pe-da-barra, var(--cel-seguro-pe)) + 10px);
+}
