@@ -24,10 +24,10 @@
   if (document.documentElement.dataset.casca !== "celular") return;
 
   const raiz = document.documentElement;
-  const sessao = document.getElementById("tela-sessao");
-  if (!sessao) return;
 
   // ---------------------------------------------------------- a aparência
+  // Vale para todas as telas do celular (fatia A): `celular-ramal.css` § 9
+  // troca os tokens antigos pelos do v5 na raiz.
   const aparelhoClaro = matchMedia("(prefers-color-scheme: light)");
   const aplicarAparencia = () => {
     const tema = aparelhoClaro.matches ? "claro" : "escuro";
@@ -35,6 +35,9 @@
   };
   aplicarAparencia();
   aparelhoClaro.addEventListener("change", aplicarAparencia);
+
+  const sessao = document.getElementById("tela-sessao");
+  if (!sessao) return;
 
   // ----------------------------------------------------------- a moldura
   const tokensDoTema = Object.values(TEMA_DA_API);

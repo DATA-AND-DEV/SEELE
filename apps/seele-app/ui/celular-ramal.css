@@ -416,3 +416,61 @@
   background: var(--seele-ramal-painel);
   color: var(--seele-ramal-texto);
 }
+
+/* ==== 9. A paleta do v5 em todas as telas do celular (2.0.7, fatia A) ====
+   Os tokens antigos passam a ler os `--seele-ramal-*` na raiz, só na casca do
+   celular: o Início, a entrada, a conta, o fim, a sessão e as folhas trocam
+   juntos, em Claro e Escuro (a do aparelho, em `data-tema`). A tabela é a
+   mesma do Ramal do computador (`ramal.css` § 1, `0f1ec1ec`), para as duas
+   frentes darem as mesmas cores ao mesmo token; a diferença é o lugar: lá
+   `#tela-sessao`, aqui a raiz. Os apelidos (`--seele-bg`, `--nucleo-*` …) são
+   declarados na própria raiz a partir destes, e por isso acompanham sem ser
+   repetidos.
+
+   O tema de um MOD continua por cima: a `TEMA_DA_API` escreve os mesmos tokens
+   no estilo de `#tela-sessao`, que vence a raiz. O computador não tem
+   `data-casca` e não lê nada disto. */
+:root[data-casca="celular"] {
+  --seele-negro-absoluto: var(--seele-ramal-fundo);
+  --seele-negro-painel: var(--seele-ramal-painel);
+  --seele-linha: var(--seele-ramal-filete);
+  --seele-linha-forte: var(--seele-ramal-borda);
+  --seele-osso: var(--seele-ramal-texto);
+  --seele-osso-apagado: var(--seele-ramal-secundario);
+  --seele-rotulo-painel: var(--seele-ramal-secundario);
+  --seele-rotulo-claro: var(--seele-ramal-secundario);
+  /* O acento é o da marca do canal (seleção e destaque), como no computador;
+     o laranja de ação fica para a Chama e para o filete do lugar aberto. */
+  --seele-laranja-nerv: var(--seele-ramal-marca-canal);
+  --seele-laranja-fraco: var(--seele-ramal-selecao);
+  --seele-laranja-claro: var(--seele-ramal-selecao-texto);
+  --seele-laranja-hover: var(--seele-ramal-foco);
+  --seele-laranja-carga: var(--seele-ramal-selecao);
+  --seele-tinta-no-acento: var(--seele-ramal-painel);
+  --seele-vermelho-alerta: var(--seele-ramal-sair);
+  --seele-vermelho-claro: var(--seele-ramal-sair);
+  --seele-vermelho-fraco: color-mix(in srgb, var(--seele-ramal-sair) 14%, var(--seele-ramal-painel));
+  --seele-fosforo: var(--seele-ramal-falando);
+  --seele-fosforo-fraco: var(--seele-ramal-conectada-fundo);
+  --seele-padrao-azul: var(--seele-ramal-foco);
+  --seele-azul-fraco: var(--seele-ramal-selecao);
+  --seele-azul-claro: var(--seele-ramal-selecao-texto);
+  --seele-violeta: var(--seele-ramal-transmitindo);
+  --seele-violeta-fraco: var(--seele-ramal-tela-fundo);
+  --seele-vidro: var(--seele-ramal-painel);
+  --seele-vidro-borda: var(--seele-ramal-filete);
+  --seele-controle: var(--seele-ramal-painel);
+  --seele-controle-borda: var(--seele-ramal-borda);
+  --seele-controle-hover: var(--seele-ramal-pressionado);
+  --seele-campo: var(--seele-ramal-campo);
+  --seele-campo-borda: var(--seele-ramal-borda);
+  --seele-veu: var(--seele-ramal-veu);
+  --seele-sombra-menu: 0 12px 32px var(--seele-ramal-sombra);
+  --seele-selected: var(--seele-ramal-selecao);
+  --seele-sync-degradado: var(--seele-ramal-alerta);
+  color-scheme: dark;
+}
+:root[data-casca="celular"][data-tema="claro"] {
+  color-scheme: light;
+}
+
