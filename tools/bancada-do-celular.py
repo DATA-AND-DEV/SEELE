@@ -703,10 +703,28 @@ def entrada(pg: Page) -> list[str]:
         return { caixa: v('#tela-boot > .boot-caixa'), campo: v('#tela-boot .inicio-conectar input'), campoAlto: alto('#tela-boot .inicio-conectar input'),
                  conectar: !!conectar?.checkVisibility() && r.bottom <= innerHeight && r.right <= innerWidth, conectarAlto: Math.round(r?.height ?? 0),
                  celular: v('.cel-entrada'), vaza: document.documentElement.scrollWidth > innerWidth }; }""")
+    # **O convite entra pela folha «Novo servidor»** (marco 2 da 2.0.7, «o
+    # protótipo manda»): o Início tem «Entrar por convite», com 44, e ela abre
+    # a folha com o campo e o «Conferir convite», os dois com 44.
+    por_convite = ".cel-inicio-novo .cel-linha"
+    if exigir_toque(pg, por_convite, falhas):
+        pg.wait_for_timeout(300)
+        inicio = pg.evaluate("""(linha) => {
+            const v = (s) => { const e = document.querySelector(s); return !!e && e.checkVisibility(); };
+            const alto = (s) => Math.round(document.querySelector(s)?.getBoundingClientRect().height ?? 0);
+            const r = document.getElementById('entrar-mais-entrar')?.getBoundingClientRect();
+            return { caixa: v('#tela-boot > .boot-caixa'), linhaAlta: alto(linha), folha: v('#entrar-mais'),
+                     campo: v('#entrar-mais-campo'), campoAlto: alto('#entrar-mais-campo'),
+                     conectar: v('#entrar-mais-entrar') && r.bottom <= innerHeight && r.right <= innerWidth, conectarAlto: Math.round(r?.height ?? 0),
+                     celular: v('.cel-entrada'), vaza: document.documentElement.scrollWidth > innerWidth }; }""", por_convite)
+        tocar(pg, "#adicionar-fechar")
+        pg.wait_for_timeout(200)
+    else:
+        inicio.update(linhaAlta=0, folha=False)
     if not inicio["caixa"] or inicio["celular"]:
         falhas.append(f"o início do celular não é a caixa da entrada (o painel «Conectar»): {inicio}")
-    if not inicio["campo"] or not inicio["conectar"] or min(inicio["campoAlto"], inicio["conectarAlto"]) < 44:
-        falhas.append(f"o início não tem o campo do link e o CONECTAR à vista, com 44: {inicio}")
+    if not inicio["folha"] or not inicio["campo"] or not inicio["conectar"] or min(inicio["linhaAlta"], inicio["campoAlto"], inicio["conectarAlto"]) < 44:
+        falhas.append(f"o «Entrar por convite» do início não abre a folha com o campo e o «Conferir convite» à vista, com 44: {inicio}")
     if inicio["vaza"]:
         falhas.append("o início do celular rola de lado")
 
@@ -767,7 +785,14 @@ def engrenagem_do_inicio(pg: Page) -> list[str]:
     pg.wait_for_timeout(100)
     pg.set_viewport_size(tamanho)
     pg.wait_for_timeout(100)
-    if not exigir_toque(pg, "#botao-server", falhas):
+    # **Ajustes pelo lugar «Você»** (marco 2 da 2.0.7, «o protótipo manda»): a
+    # faixa do alto com a engrenagem deu lugar ao trilho; a linha «Ajustes» da
+    # folha «Você» aperta a mesma engrenagem.
+    if not exigir_toque(pg, "#cel-lugar-voce", falhas):
+        return falhas
+    pg.wait_for_timeout(300)
+    ajustes = pg.evaluate("FRASES_DO_CELULAR.trilho.ajustes")
+    if not exigir_toque(pg, f'.cel-lugar-corpo[data-lugar="voce"] button.cel-linha:has-text("{ajustes}")', falhas):
         return falhas
     pg.wait_for_timeout(300)
     camada = pg.evaluate("""() => {
@@ -832,19 +857,27 @@ def inicio_sem_texto_tecnico(pg: Page) -> list[str]:
         falhas.append(f"o aviso dos dados locais mostra texto técnico à vista: {aviso['texto']!r}")
     if not aviso["fechado"] or not aviso["tecnicoGuardado"]:
         falhas.append(f"o caminho do arquivo não está em «Detalhes técnicos», fechado: {aviso}")
-    # O servidor que não respondeu, pelo campo do convite.
+    # O servidor que não respondeu, pelo campo do convite: desde o marco 2 da
+    # 2.0.7 («o protótipo manda») ele mora na folha «Novo servidor», aberta
+    # pelo «Entrar por convite» do Início, e a recusa volta a ele.
     pg.evaluate("""() => { SEELE_RESPOSTAS.connect = { __recusa: "SemResposta" }; }""")
-    campo = "#tela-boot .inicio-conectar input"
+    if not exigir_toque(pg, ".cel-inicio-novo .cel-linha", falhas):
+        return falhas
+    pg.wait_for_timeout(300)
+    campo = "#entrar-mais-campo"
     pg.fill(campo, "10.0.2.2:7801")
-    if not exigir_toque(pg, "#botao-conectar", falhas):
+    if not exigir_toque(pg, "#entrar-mais-entrar", falhas):
+        return falhas
+    pg.wait_for_timeout(800)
+    if not exigir_toque(pg, "#adicionar-previa-entrar", falhas):
         return falhas
     pg.wait_for_timeout(1500)
     erro = pg.evaluate("""() => {
-        const e = document.getElementById("boot-erro");
-        const c = document.querySelector("#tela-boot .inicio-conectar input").getBoundingClientRect();
+        const e = document.getElementById("entrar-mais-erro");
+        const c = document.getElementById("entrar-mais-campo").getBoundingClientRect();
         const r = e.getBoundingClientRect();
         return { visivel: e.checkVisibility(), texto: e.innerText, distancia: Math.round(r.top - c.bottom),
-                 noConectar: !!e.closest(".inicio-conectar") };
+                 noConectar: !!e.closest("#entrar-mais") };
     }""")
     if not erro["visivel"]:
         falhas.append(f"a recusa «SemResposta» não apareceu na tela inicial: {erro}")
@@ -2444,7 +2477,9 @@ def aba_servidor(pg: Page) -> list[str]:
         const visivel = (e) => !!e && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0;
         const topo = document.querySelector('.cel-topo');
         const selo = topo?.querySelector('.cel-selo-seguro');
-        const trilha = document.querySelector('.paineis > .trilha');
+        // **O trilho de lugares** (marco 2 da 2.0.7, «o protótipo manda»): a
+        // trilha deitada do desktop deu lugar a ele, no alto da sessão.
+        const trilha = document.querySelector('#tela-sessao > .cel-trilho');
         const salas = {};
         for (const li of document.querySelectorAll('#lista-voice_rooms > li')) {
             const ir = li.querySelector('button[data-voice_room]');
@@ -2468,7 +2503,8 @@ def aba_servidor(pg: Page) -> list[str]:
             nomeNaGaveta: visivel(nomeNaGaveta) && nomeNaGaveta.getBoundingClientRect().bottom <= listas.getBoundingClientRect().top
                 ? nomeNaGaveta.textContent : null,
             selo: selo ? [selo.textContent, selo.dataset.padrao] : null,
-            trilha: visivel(trilha) && trilha.hasAttribute('data-rola-de-lado')
+            trilha: visivel(trilha) && ['auto', 'scroll'].includes(getComputedStyle(trilha).overflowX)
+                && !!trilha.querySelector('.cel-lugar-servidor[aria-current="page"]')
                 && trilha.getBoundingClientRect().bottom <= document.querySelector('#lista-voice_rooms').getBoundingClientRect().top + 1,
             salas, fora: fora.map((p) => p.textContent), gestao,
         };
@@ -2482,7 +2518,7 @@ def aba_servidor(pg: Page) -> list[str]:
     if not visto["selo"] or "TÓQUIO-3" not in visto["selo"][0] or visto["selo"][1] != "Verified":
         falhas.append(f"o selo da conexão diz {visto['selo']}")
     if not visto["trilha"]:
-        falhas.append("a trilha não é uma faixa deitada, marcada para rolar de lado, acima das salas")
+        falhas.append("o trilho de lugares não é uma faixa deitada, que rola de lado, acima das salas, com o servidor marcado")
     esperadas = {"PONTE": ["Você está aqui"], "OFICINA": ["Cheia"], "SILÊNCIO": ["Pede senha"], "PALCO": []}
     for nome, marcas in esperadas.items():
         sala = visto["salas"].get(nome)
