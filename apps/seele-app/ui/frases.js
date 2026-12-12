@@ -4267,6 +4267,9 @@ const FRASES_DO_CELULAR = Object.freeze({
     agoraNao: "Agora não",
     fechar: "Fechar",
     mensagemDe: (quem, hora) => `${quem} · ${hora}`,
+    // O título das folhas da conversa (2.0.7, fatia C; protótipo `folhas.js`).
+    mensagem: "Mensagem",
+    anexarEscopo: "Uma foto, um vídeo ou um arquivo",
     copiar: "Copiar o texto",
     responder: "Responder",
     editarMinha: "Editar minha mensagem",

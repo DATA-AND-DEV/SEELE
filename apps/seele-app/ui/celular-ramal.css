@@ -2937,3 +2937,87 @@
   padding-block: 2px;
 }
 
+/* -- a folha da mensagem e a de anexar: o alto do protótipo (o escopo, o
+   título, Fechar) e as linhas com o ícone azul; apagar e remover no vermelho -- */
+:root[data-casca="celular"] #tela-sessao#tela-sessao :is(#cel-folha-mensagem, #cel-folha-anexar) {
+  padding: 0 calc(8px + var(--cel-seguro-dir)) calc(16px + var(--cel-seguro-pe)) calc(16px + var(--cel-seguro-esq));
+  color: var(--cel-b-texto);
+  background: var(--cel-b-painel);
+  border-top: 0;
+  border-radius: 14px 14px 0 0;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao :is(#cel-folha-mensagem, #cel-folha-anexar) .cel-folha-cabeca {
+  align-items: flex-start;
+  gap: 8px;
+  margin-left: calc(-16px - var(--cel-seguro-esq));
+  margin-right: calc(-8px - var(--cel-seguro-dir));
+  padding: 14px 8px 8px 16px;
+  border-bottom: 1px solid var(--cel-b-borda);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao .cel-folha-titulos {
+  flex: 1;
+  min-width: 0;
+  padding-top: 6px;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao .cel-folha-escopo {
+  display: block;
+  font-family: var(--seele-ui);
+  font-size: calc(12px * var(--cel-escala));
+  color: var(--cel-b-secundario);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao :is(#cel-folha-mensagem, #cel-folha-anexar) .cel-folha-titulo {
+  font-family: var(--seele-ui);
+  font-size: calc(22px * var(--cel-escala));
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+  color: var(--cel-b-texto);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao .cel-folha-fechar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: var(--cel-alvo);
+  min-height: var(--cel-alvo);
+  margin: 0;
+  padding: 0 12px;
+  font-family: var(--seele-ui);
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 650;
+  color: var(--cel-b-texto);
+  background: transparent;
+  border: 1px solid var(--cel-b-borda);
+  border-radius: 5px;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao .cel-folha-fechar > .cel-icone {
+  width: 18px;
+  height: 18px;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #cel-folha-mensagem .cel-folha-citacao {
+  color: var(--cel-b-texto);
+  border-left: 0;
+  padding-left: 0;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao :is(#cel-folha-mensagem, #cel-folha-anexar) .cel-folha-acoes > button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 4px;
+  font-family: var(--seele-ui);
+  font-size: calc(16px * var(--cel-escala));
+  font-weight: 650;
+  color: var(--cel-b-texto);
+  border-bottom: 1px solid var(--cel-b-filete);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao :is(#cel-folha-mensagem, #cel-folha-anexar) .cel-folha-icone {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--cel-b-marca-canal);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao :is(#cel-folha-mensagem, #cel-folha-anexar) .cel-folha-acoes > button.cel-folha-perigo,
+:root[data-casca="celular"] #tela-sessao#tela-sessao :is(#cel-folha-mensagem, #cel-folha-anexar) .cel-folha-acoes > button.cel-folha-perigo .cel-folha-icone {
+  color: var(--seele-ramal-sair);
+}
+
