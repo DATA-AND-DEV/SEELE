@@ -1768,3 +1768,11 @@
 :root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-sub > .servidor-endereco {
   display: none;
 }
+/* As colunas do Início do computador ficam vazias no celular (Amigos foi
+   para a folha, Hospedar para o bloco): sem nada à vista, a região sai da
+   árvore de acessibilidade em vez de ser anunciada vazia. A ligação pelo
+   código, quando há, continua nela. */
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-centro:not(:has(> :is(#boot-conversa-pessoal, #boot-etapa, #boot-ligacao-microfone, #boot-cancelar-ligacao, #boot-senha):not([hidden]))),
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-dir:not(:has(> :not(.inicio-hospedar):not([hidden]))) {
+  display: none;
+}
