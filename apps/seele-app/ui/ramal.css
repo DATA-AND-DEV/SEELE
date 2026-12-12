@@ -2648,3 +2648,62 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   background-size: 100% 1px;
   background-position: 0 calc(var(--freq-cabeca-altura, 72px) - 1px);
 }
+
+/* ==== 25. «Ampliar» e «Tela cheia» no painel da sala (marco 3, item 2) ====
+   Os dois botões do cabeçalho da chamada aberta no protótipo, depois de
+   «Recolher», com o mesmo desenho. «Ampliar» (`ramal.js`) marca
+   `data-ramal-ampliada`: a faixa da voz fica com a altura da conversa, as
+   salas à esquerda (34%, no mínimo 400 px, para a linha da sala caber
+   inteira; o `wide4` do protótipo tem 28%) e a chamada à direita;
+   os canais, a conversa, Pessoas e a página de MOD saem da frente até
+   «Restaurar tamanho» (ou o Escape). Só na janela larga, onde o painel existe. */
+@media (min-width: 1201px) and (min-height: 681px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] :is(.ramal-sala-ampliar, .ramal-sala-tela-cheia) {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 30px;
+    padding: 4px 9px;
+    border: 1px solid var(--seele-ramal-borda);
+    border-radius: 5px;
+    background: var(--seele-ramal-painel);
+    color: var(--seele-ramal-texto);
+    font-family: var(--seele-mono);
+    font-weight: 650;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala-tela-cheia[hidden] { display: none; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala-tela-cheia > .ramal-icone { width: 14px; height: 14px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] :is(.ramal-sala-ampliar, .ramal-sala-tela-cheia):hover { background: var(--seele-ramal-pressionado); }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] :is(.ramal-sala-ampliar, .ramal-sala-tela-cheia):focus-visible { outline: 3px solid var(--seele-ramal-foco); outline-offset: 2px; }
+
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-ramal-sala="aberta"][data-ramal-ampliada="sim"] .paineis {
+    grid-template-columns: 108px minmax(400px, 34%) 0px minmax(0, 1fr) auto !important;
+    grid-template-rows: auto minmax(0, 1fr) auto 0px !important;
+    grid-template-areas:
+      "trilha cabeca cabeca cabeca cabeca"
+      "trilha voz voz sala sala"
+      "trilha chamada chamada chamada chamada"
+      "trilha canais linha linha painelmod" !important;
+  }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-ramal-sala="aberta"][data-ramal-ampliada="sim"] .paineis > :is(.painel-canais, .painel-linha, .painel-pessoas, .palco-de-paineis) { display: none !important; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-ramal-sala="aberta"][data-ramal-ampliada="sim"] .ramal-sala > #vista-chamada:not([hidden]) {
+    flex: 1 1 auto;
+    height: auto;
+  }
+}
+/* A tela cheia cobre a janela inteira. As regras do quadro
+   (`tela-chamada.css`: `#palco-quadro .chamada-palco-imagem`;
+   `palco-da-chamada.css`: `#quadro-minha-camera #camera-previa`, dois ids)
+   venciam as da tela cheia (`body[data-cinema] #palco-imagem`, um id) e
+   deixavam a imagem `absolute`, do tamanho do painel; aqui as da tela cheia
+   vencem, com as mesmas medidas delas. */
+body[data-cinema="sim"][data-cinema-alvo="camera-previa"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #quadro-minha-camera #camera-previa,
+body[data-cinema="sim"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #palco-quadro #palco-imagem {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+}

@@ -412,11 +412,65 @@
   const nomeDaChamada = novo("h2", "ramal-sala-titulo");
   const tituloDaChamada = novo("div", "ramal-sala-cabeca-textos");
   tituloDaChamada.append(conectada, nomeDaChamada);
-  cabecaDaChamada.append(tituloDaChamada, recolher);
+
+  // «Ampliar» e «Tela cheia», depois de «Recolher», como no protótipo.
+  //
+  // «Ampliar» é só lugar: a chamada aberta fica com a altura da conversa (os
+  // canais e a conversa saem da frente, as salas ficam à esquerda), e
+  // «Restaurar tamanho» devolve. Nada de sala nem de voz muda; a marca é
+  // `data-ramal-ampliada` (`ramal.css`, seção 25), e sai sozinha quando a
+  // chamada deixa o painel (recolhida, fora da sala, janela estreita).
+  //
+  // «Tela cheia» é o TELA CHEIA do palco (`#palco-cheia`, `palco-imagem.js`):
+  // aparece quando ele aparece, isto é, com uma imagem no palco, e o aperta.
+  const ampliar = novo("button", "ramal-sala-ampliar", F.ampliar);
+  ampliar.type = "button";
+  ampliar.setAttribute("aria-pressed", "false");
+  const porAmpliada = (sim) => {
+    if (sim) tela.dataset.ramalAmpliada = "sim";
+    else delete tela.dataset.ramalAmpliada;
+    const palavra = sim ? F.restaurarTamanho : F.ampliar;
+    if (ampliar.textContent !== palavra) ampliar.textContent = palavra;
+    ampliar.setAttribute("aria-pressed", sim ? "true" : "false");
+  };
+  ampliar.addEventListener("click", () => {
+    const sim = tela.dataset.ramalAmpliada !== "sim";
+    // Pessoas aberta mora na fileira da conversa, que sai da frente: fecha
+    // junto, como a conversa (e volta pela porta da trilha).
+    if (sim && tela.dataset.pessoas === "abertas" && typeof alternarPessoas === "function") alternarPessoas(false);
+    porAmpliada(sim);
+  });
+  const palcoCheio = porId("palco-cheia");
+  const telaCheia = novo("button", "ramal-sala-tela-cheia");
+  telaCheia.type = "button";
+  telaCheia.append(icone("M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"), document.createTextNode(F.telaCheia));
+  telaCheia.addEventListener("click", () => palcoCheio?.click());
+  const porATelaCheia = () => {
+    const some = !palcoCheio || palcoCheio.hidden;
+    if (telaCheia.hidden !== some) telaCheia.hidden = some;
+  };
+  porATelaCheia();
+  if (palcoCheio) new MutationObserver(porATelaCheia).observe(palcoCheio, { attributes: true, attributeFilter: ["hidden"] });
+  cabecaDaChamada.append(tituloDaChamada, recolher, ampliar, telaCheia);
   painelDaSala.append(cabecaDaChamada);
+  // Abrir Pessoas pela trilha devolve o tamanho: a coluna mora na fileira da
+  // conversa.
+  trilha?.querySelector(".ramal-trilha-pessoas")?.addEventListener("click", () => porAmpliada(false), true);
+  // O Escape, com a chamada ampliada, devolve o tamanho antes de fechar a
+  // chamada (no protótipo, o mesmo). O destaque do palco e a tela cheia têm o
+  // Escape deles primeiro; uma caixa aberta também.
+  window.addEventListener("keydown", (evento) => {
+    if (evento.key !== "Escape" || tela.dataset.ramalAmpliada !== "sim") return;
+    if (document.body.dataset.cinema || porId("chamada-grade")?.dataset.foco) return;
+    if (document.querySelector('[role="dialog"]:not([hidden])')) return;
+    evento.preventDefault();
+    evento.stopImmediatePropagation();
+    porAmpliada(false);
+  }, true);
   const porAVista = () => {
     if (!vistaDaChamada || !lugarDaVista) return;
     const aoLado = espaco.matches && tela.dataset.vista !== "ligacao";
+    if (tela.dataset.ramalAmpliada === "sim" && (!aoLado || painelDaSala.dataset.estado !== "aberta")) porAmpliada(false);
     const marca = aoLado ? "sim" : "nao";
     if (tela.dataset.ramalChamadaAoLado !== marca) tela.dataset.ramalChamadaAoLado = marca;
     const alvo = aoLado ? painelDaSala : lugarDaVista.pai;

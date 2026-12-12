@@ -6263,4 +6263,10 @@ const FRASES_DO_RAMAL = Object.freeze({
   voltarA: (sala) => `Voltar à chamada em ${sala}`,
   recolher: "Recolher",
   conectadaAVoz: "Conectada à voz",
+  // O cabeçalho da chamada aberta no painel, como no protótipo (marco 3):
+  // «Ampliar» dá à chamada a altura da conversa; «Tela cheia», com uma tela
+  // no palco, é o TELA CHEIA do palco.
+  ampliar: "Ampliar",
+  restaurarTamanho: "Restaurar tamanho",
+  telaCheia: "Tela cheia",
 });
