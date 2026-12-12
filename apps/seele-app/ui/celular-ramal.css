@@ -1002,9 +1002,10 @@
   display: flex;
   flex: 0 0 auto;
   align-items: stretch;
-  gap: 10px;
+  /* Seis lugares cabem em 360 sem rolar, como no protótipo. */
+  gap: 2px;
   margin: 0;
-  padding: 4px calc(8px + var(--cel-seguro-dir)) 6px calc(8px + var(--cel-seguro-esq));
+  padding: 4px calc(4px + var(--cel-seguro-dir)) 6px calc(4px + var(--cel-seguro-esq));
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
@@ -1117,7 +1118,7 @@
 :root[data-casca="celular"] .cel-trilho .cel-lugar-respiro {
   flex: 1 1 0;
   min-width: 0;
-  margin-left: -10px;
+  margin-left: -2px;
 }
 :root[data-casca="celular"] .cel-trilho .cel-ponto-voz {
   position: absolute;
@@ -1627,7 +1628,8 @@
 /* A conferência fica sob o campo, como no protótipo: com a prévia à vista, o
    campo continua (para colar outro). */
 :root[data-casca="celular"] #entrar-mais[data-passo="previa"] #entrar-mais-forma[hidden] {
-  display: flex;
+  /* vence o `[hidden] { display: none !important }` de base.css */
+  display: flex !important;
 }
 :root[data-casca="celular"] #entrar-mais .adicionar-corpo.adicionar-corpo {
   flex: 0 0 auto;
@@ -1755,4 +1757,9 @@
 }
 :root[data-casca="celular"] .cel-lugar-corpo #boot-codigo .perfil-sala-codigo > button {
   align-self: stretch;
+}
+
+/* «Criar um servidor seu» dentro da prévia: o recuo é o do corpo dela. */
+:root[data-casca="celular"] #entrar-mais #adicionar-previa > .cel-novo-criar {
+  padding: 4px 0 8px;
 }

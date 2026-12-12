@@ -247,6 +247,15 @@
       const passo = maisUm.dataset.passo;
       const novo = passo === "convite" || passo === "previa";
       porOEscondido(criar, !novo);
+      // Com a prévia, «Criar um servidor seu» fica entre ela e o «Entrar em …»,
+      // que desce ao pé da folha como no protótipo; na ordem do documento
+      // também, para o foco seguir o que se vê.
+      const acoes = doDesktop("adicionar-previa")?.querySelector(".adicionar-acoes");
+      if (passo === "previa" && acoes) {
+        if (criar.nextElementSibling !== acoes) acoes.before(criar);
+      } else if (criar.previousElementSibling !== doDesktop("adicionar-previa")) {
+        doDesktop("adicionar-previa").after(criar);
+      }
       if (!novo) return;
       porOTexto(doDesktop("entrar-mais-titulo"), PALAVRAS.novoServidor);
       porOTexto(doDesktop("adicionar-sub"), FRASES_DE_ADICIONAR.titulo);
