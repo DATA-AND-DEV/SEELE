@@ -2588,6 +2588,286 @@
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-linhas .linha-controles {
   display: none;
 }
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-linhas .linha {
+  min-height: 48px;
+  gap: 8px;
+  padding: 0 10px;
+  font-size: calc(16px * var(--cel-escala));
+  font-weight: 400;
+  border-radius: 5px;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-linhas .linha .linha-rotulo {
+  color: var(--cel-b-texto);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-linhas .linha .linha-cerquilha {
+  flex: none;
+  width: calc(14px * var(--cel-escala));
+  font-size: calc(16px * var(--cel-escala));
+  font-weight: 500;
+  color: var(--cel-b-secundario);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-linhas .linha.aberto {
+  font-weight: 700;
+  background: var(--cel-b-selecao);
+  box-shadow: inset 3px 0 var(--cel-b-marca-canal);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-linhas .linha.aberto :is(.linha-rotulo, .linha-cerquilha) {
+  color: var(--cel-b-selecao-texto);
+}
+/* As não lidas: a pílula azul do protótipo, à direita (o número de hoje; a
+   frase inteira continua para o leitor de tela). */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-linhas .linha-nao-lidas {
+  flex: none;
+  margin-left: auto;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--seele-ui);
+  font-size: calc(12px * var(--cel-escala));
+  font-weight: 700;
+  line-height: 1;
+  color: var(--cel-b-painel);
+  background: var(--cel-b-marca-canal);
+  border: 0;
+  border-radius: 11px;
+}
+
+/* -- o alto da conversa: «# canal» grande, numa linha com a lupa -- */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa .linha-barra {
+  min-height: 52px;
+  padding-left: calc(16px + var(--cel-seguro-esq));
+  background: var(--cel-b-fundo);
+  border-bottom: 1px solid var(--cel-b-borda);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa :is(.linha-barra-cerquilha, #linha-nome) {
+  font-family: var(--seele-ui);
+  font-size: calc(26px * var(--cel-escala));
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  color: var(--cel-b-texto);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa .linha-barra-cerquilha {
+  margin-right: 0.25em;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #botao-buscar {
+  color: var(--cel-b-selecao-texto);
+}
+
+/* -- as mensagens: a hora à esquerda, o avatar redondo, o nome e o texto;
+   cada rajada separada da seguinte por um filete -- */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens {
+  gap: 0;
+  padding: 0 calc(12px + var(--cel-seguro-dir)) 8px calc(12px + var(--cel-seguro-esq));
+  background: var(--cel-b-fundo);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagem {
+  position: relative;
+  /* A coluna da hora cresce com o texto do sistema (150 %, texto maior). */
+  grid-template-columns: calc(40px * var(--cel-escala)) 44px minmax(0, 1fr);
+  column-gap: 4px;
+  align-items: start;
+  margin: 0;
+  padding: 3px 2px;
+  border: 0;
+  border-radius: 5px;
+}
+/* O filete do protótipo (`.grupo`) antes de cada rajada nova. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagem:not(.mensagem-segue) {
+  margin-top: 6px;
+  padding-top: 9px;
+  box-shadow: 0 -1px 0 var(--cel-b-filete);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens > :is(.mensagens-dia, li:first-child) + .mensagem,
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens > .mensagem:first-child {
+  box-shadow: none;
+}
+/* A hora: na coluna da esquerda, na primeira e nas que seguem. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagem-hora {
+  font-family: var(--seele-mono);
+  font-size: calc(12px * var(--cel-escala));
+  line-height: 1.4;
+  color: var(--cel-b-secundario);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagem-cabeca > .mensagem-hora {
+  position: absolute;
+  left: 2px;
+  top: 14px;
+  width: calc(40px * var(--cel-escala));
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagem-hora-calha {
+  display: block;
+  grid-column: 1;
+  width: auto;
+  padding-top: 3px;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagem-avatar {
+  grid-column: 2;
+  justify-self: center;
+  width: 32px;
+  height: 32px;
+  font-family: var(--seele-ui);
+  font-size: min(calc(12.5px * var(--cel-escala)), 14px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--cel-b-avatar-texto);
+  background: var(--cel-b-avatar-fundo);
+  border: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--cel-b-borda);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagem-conteudo {
+  grid-column: 3;
+  gap: 2px;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagem-autor,
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagem.propria .mensagem-autor {
+  font-family: var(--seele-ui);
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  color: var(--cel-b-texto);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagem .corpo {
+  font-size: calc(16px * var(--cel-escala));
+  line-height: 1.42;
+  color: var(--cel-b-texto);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagem .corpo a {
+  color: var(--cel-b-selecao-texto);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens :is(.editada, .mensagem-chamou-marca) {
+  font-size: calc(12px * var(--cel-escala));
+  color: var(--cel-b-secundario);
+}
+/* Quem chamou você: a faixa da seleção com o filete azul, como `.msg.mencao`. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagem.mensagem-chamou {
+  padding-left: 2px;
+  padding-right: 2px;
+  background: var(--cel-b-selecao);
+  box-shadow: inset 3px 0 var(--cel-b-marca-canal);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagem.mensagem-chamou :is(.corpo, .mensagem-autor, .mensagem-hora, .mensagem-chamou-marca) {
+  color: var(--cel-b-selecao-texto);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagem-chamou-marca {
+  padding: 0;
+  background: none;
+  border: 0;
+  font-weight: 650;
+}
+/* A citação da resposta: `↳` com o filete à esquerda (`.citacao`). */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens :is(.mensagem-citacao, .mensagem-citacao-ausente) {
+  padding-left: 8px;
+  color: var(--cel-b-secundario);
+  background: none;
+  border: 0;
+  border-left: 3px solid var(--cel-b-borda);
+  border-radius: 0;
+}
+/* O dia: a data no meio, em mono, sem os traços. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagens-dia {
+  justify-content: center;
+  margin: 0;
+  padding: 12px 0 4px;
+  font-size: calc(12px * var(--cel-escala));
+  color: var(--cel-b-secundario);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagens-dia::before,
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .mensagens-dia::after {
+  display: none;
+}
+
+/* -- o anexo: o cartão do protótipo (`.anexo-cartao`) com o nome em azul e
+   as ações em chips de 44 -- */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .anexo {
+  gap: 6px;
+  max-width: 280px;
+  margin-top: 6px;
+  padding: 6px;
+  color: var(--cel-b-texto);
+  background: var(--cel-b-painel);
+  border: 1px solid var(--cel-b-borda);
+  border-radius: 5px;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .anexo-arquivo {
+  flex: 1 1 100%;
+  font-family: var(--seele-ui);
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 650;
+  color: var(--cel-b-selecao-texto);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .anexo-tamanho {
+  color: var(--cel-b-secundario);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens :is(.anexo-salvar, .anexo-previa) {
+  flex: 1 1 auto;
+  min-height: var(--cel-alvo);
+  padding: 0 12px;
+  font-family: var(--seele-ui);
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 650;
+  color: var(--cel-b-texto);
+  background: var(--cel-b-painel);
+  border: 1px solid var(--cel-b-forte);
+  border-radius: 5px;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .anexo-expirado {
+  border-style: dashed;
+}
+
+/* -- o compositor: o clipe, o campo com o sublinhado azul e o avião -- */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #form-mensagem {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  padding: 6px calc(8px + var(--cel-seguro-dir)) 6px calc(8px + var(--cel-seguro-esq));
+  background: var(--cel-b-fundo);
+  border-top: 1px solid var(--cel-b-borda);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #form-mensagem .compor-caixa {
+  min-height: var(--cel-alvo);
+  margin-left: 48px;
+  padding: 0 0 0 10px;
+  background: var(--cel-b-campo);
+  border: 0;
+  border-bottom: 2px solid var(--cel-b-marca-canal);
+  border-radius: 5px 5px 0 0;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #form-mensagem .compor-caixa:focus-within {
+  outline: 3px solid var(--seele-foco, var(--cel-b-marca-canal));
+  outline-offset: 1px;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #form-mensagem #campo-mensagem {
+  padding: 10px 0;
+  color: var(--cel-b-texto);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #form-mensagem #campo-mensagem::placeholder {
+  color: var(--cel-b-secundario);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao .cel-anexar {
+  left: calc(8px + var(--cel-seguro-esq));
+  bottom: 6px;
+  color: var(--cel-b-texto);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #form-mensagem .compor-enviar {
+  width: var(--cel-alvo);
+  height: var(--cel-alvo);
+  color: var(--cel-b-selecao-texto);
+  background: none;
+  border: 0;
+  border-radius: 5px;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #form-mensagem:has(#campo-mensagem:placeholder-shown) .compor-enviar,
+:root[data-casca="celular"] #tela-sessao#tela-sessao #form-mensagem .compor-enviar:disabled {
+  color: var(--cel-b-inativo);
+  background: none;
+  border: 0;
+}
 
 /* -- Servidor › Salas e canais: o nome e as duas ações de cada um -- */
 :root[data-casca="celular"] .cel-lugar-corpo .cel-gestao {
@@ -2637,5 +2917,23 @@
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .anexo-previa {
   order: 1;
+}
+
+/* -- com o teclado aberto: a barra «Sua chamada» encolhe numa fileira de 44
+   no alto (a pílula «Voltar à chamada» do protótipo), com o Mudo à mão -- */
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-teclado]:not([data-chamada]) > #voz {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-teclado]:not([data-chamada]) > #voz > .voz-sala {
+  min-height: var(--cel-alvo);
+  padding-block: 0;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-teclado]:not([data-chamada]) > #voz :is(.voz-sala-rotulo, .voz-sala-quem, .voz-sala-recolher) {
+  display: none;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-teclado]:not([data-chamada]) > #voz #voz-mudo.voz-nucleo {
+  min-height: var(--cel-alvo);
+  padding-block: 2px;
 }
 
