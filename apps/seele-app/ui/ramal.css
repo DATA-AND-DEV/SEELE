@@ -3059,7 +3059,7 @@ body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-caixa {
   background: var(--seele-ramal-painel);
   border: 1px solid var(--seele-ramal-borda);
   border-radius: 8px;
-  box-shadow: 0 18px 48px color-mix(in srgb, var(--seele-ramal-sombra, #000) 45%, transparent);
+  box-shadow: var(--seele-sombra-menu);
 }
 body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-cabeca {
   display: flex;
