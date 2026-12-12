@@ -345,6 +345,102 @@
   CASCA.depoisDeDesenhar.push(desenharOBilhete);
   if (chamada) new MutationObserver(() => desenharOBilhete(desenhado)).observe(chamada, { attributes: true, attributeFilter: ["data-origem"] });
 
+  // ---- o painel da sala, ao lado das salas ----
+  //
+  // No protótipo, à direita das salas de voz fica o painel da sala: fora da
+  // voz, «Fora da voz» e como entrar; na chamada com a conversa à frente,
+  // «Chamada recolhida», a sala, quem está e «Voltar à chamada»; com a chamada
+  // aberta, a própria chamada (seção 21 de `ramal.css`). Tudo aqui é leitura do
+  // que já está desenhado: a origem é a de `painel-chamada.js`, a volta é a
+  // mesma do bilhete (`voltarAChamadaDoPainel`).
+  const painelDaSala = novo("section", "ramal-sala");
+  painelDaSala.setAttribute("aria-label", F.painelDaSala);
+  const cartaoFora = novo("div", "ramal-sala-cartao ramal-sala-fora");
+  cartaoFora.append(icone("M3 9h4l5-5v16l-5-5H3zm13-1q4 4 0 8"), novo("h2", "ramal-sala-titulo", F.foraDaVoz), novo("p", "ramal-sala-texto", F.comoEntrar));
+  const cartaoRecolhida = novo("div", "ramal-sala-cartao ramal-sala-recolhida");
+  const nomeDaSalaAoLado = novo("h2", "ramal-sala-titulo");
+  const quemNaSalaAoLado = novo("p", "ramal-sala-texto");
+  const voltarAoLado = novo("button", "ramal-sala-voltar");
+  voltarAoLado.type = "button";
+  voltarAoLado.append(document.createTextNode(F.voltar), icone("M3 12h17m-6-6 6 6-6 6"));
+  voltarAoLado.addEventListener("click", () => {
+    if (typeof voltarAChamadaDoPainel === "function") voltarAChamadaDoPainel().catch((falha) => console.warn("voltar à chamada:", falha));
+  });
+  cartaoRecolhida.append(icone(FONE), novo("small", "ramal-sala-sobre", F.chamadaRecolhida), nomeDaSalaAoLado, quemNaSalaAoLado, voltarAoLado);
+  painelDaSala.append(cartaoFora, cartaoRecolhida);
+  voz.after(painelDaSala);
+  const desenharOPainelAoLado = (snapshot) => {
+    const origem = typeof origemDoPainel === "undefined" ? null : origemDoPainel;
+    const tipo = origem?.tipo ?? "";
+    const aberta = !porId("vista-chamada")?.hidden;
+    const estado = tipo === "fora" ? "fora" : tipo === "aqui" && aberta ? "aberta" : tipo === "aqui" || tipo === "outra" ? "recolhida" : "";
+    if (painelDaSala.dataset.estado !== estado) painelDaSala.dataset.estado = estado;
+    if (tela.dataset.ramalSala !== estado) tela.dataset.ramalSala = estado;
+    if (estado !== "recolhida") return;
+    if (nomeDaSalaAoLado.textContent !== origem.sala) nomeDaSalaAoLado.textContent = origem.sala;
+    const sala = tipo === "aqui" ? snapshot?.voice_rooms?.find((c) => c.occupied_by_us) : null;
+    const quem = [origem.servidor, sala ? sala.people.map(nomeDe).join(", ") : ""].filter(Boolean).join(" · ");
+    if (quemNaSalaAoLado.textContent !== quem) quemNaSalaAoLado.textContent = quem;
+    voltarAoLado.setAttribute("aria-label", F.voltarA(origem.sala));
+  };
+  CASCA.depoisDeDesenhar.push(desenharOPainelAoLado);
+  if (chamada) new MutationObserver(() => desenharOPainelAoLado(desenhado)).observe(chamada, { attributes: true, attributeFilter: ["data-origem"] });
+  const vistaDaChamada = porId("vista-chamada");
+  if (vistaDaChamada) new MutationObserver(() => desenharOPainelAoLado(desenhado)).observe(vistaDaChamada, { attributes: true, attributeFilter: ["hidden"] });
+
+  // ---- a chamada aberta, no painel da sala ----
+  //
+  // No protótipo, abrir a chamada não tira a conversa da tela: a grade (e a
+  // tela de quem transmite) ocupa o painel ao lado das salas, e a conversa
+  // continua embaixo. A vista da chamada é a mesma (`#vista-chamada`, de
+  // `tela-chamada.js`); aqui ela só muda de lugar: com espaço (a mesma medida
+  // da seção 21 de `ramal.css`) ela mora no painel, e a conversa fica à vista;
+  // sem espaço, ou na ligação pessoal, ela volta ao lugar de sempre, no lugar
+  // da conversa, como antes. «Recolher» é o «Voltar à conversa» de sempre
+  // (`fecharChamada`).
+  const espaco = matchMedia("(min-width: 1201px) and (min-height: 681px)");
+  const lugarDaVista = vistaDaChamada ? { pai: vistaDaChamada.parentElement, depois: vistaDaChamada.nextSibling } : null;
+  const cabecaDaChamada = novo("div", "ramal-sala-cabeca");
+  const recolher = novo("button", "ramal-sala-recolher", F.recolher);
+  recolher.type = "button";
+  recolher.addEventListener("click", () => {
+    if (typeof fecharChamada === "function") fecharChamada();
+  });
+  const conectada = novo("small", "ramal-sala-conectada", F.conectadaAVoz);
+  const nomeDaChamada = novo("h2", "ramal-sala-titulo");
+  const tituloDaChamada = novo("div", "ramal-sala-cabeca-textos");
+  tituloDaChamada.append(conectada, nomeDaChamada);
+  cabecaDaChamada.append(tituloDaChamada, recolher);
+  painelDaSala.append(cabecaDaChamada);
+  const porAVista = () => {
+    if (!vistaDaChamada || !lugarDaVista) return;
+    const aoLado = espaco.matches && tela.dataset.vista !== "ligacao";
+    const marca = aoLado ? "sim" : "nao";
+    if (tela.dataset.ramalChamadaAoLado !== marca) tela.dataset.ramalChamadaAoLado = marca;
+    const alvo = aoLado ? painelDaSala : lugarDaVista.pai;
+    if (vistaDaChamada.parentElement !== alvo) {
+      const focado = document.activeElement;
+      if (aoLado) painelDaSala.append(vistaDaChamada);
+      else lugarDaVista.pai.insertBefore(vistaDaChamada, lugarDaVista.depois?.parentElement === lugarDaVista.pai ? lugarDaVista.depois : null);
+      if (focado && focado !== document.activeElement && focado.isConnected) focado.focus({ preventScroll: true });
+    }
+    // Com a chamada ao lado, a conversa continua à vista; sem espaço, a grade
+    // fica no lugar dela, como sempre foi.
+    const aberta = !vistaDaChamada.hidden;
+    const conversa = porId("vista-conversa");
+    if (conversa && aberta && tela.dataset.vista !== "ligacao") {
+      if (conversa.hidden === aoLado) conversa.hidden = !aoLado;
+    }
+    const sala = typeof origemDoPainel === "undefined" ? null : origemDoPainel?.sala ?? "";
+    if (sala !== null && nomeDaChamada.textContent !== sala) nomeDaChamada.textContent = sala;
+  };
+  porAVista();
+  espaco.addEventListener("change", porAVista);
+  new MutationObserver(porAVista).observe(tela, { attributes: true, attributeFilter: ["data-vista"] });
+  if (vistaDaChamada) new MutationObserver(porAVista).observe(vistaDaChamada, { attributes: true, attributeFilter: ["hidden"] });
+  const conversaDaSessao = porId("vista-conversa");
+  if (conversaDaSessao) new MutationObserver(porAVista).observe(conversaDaSessao, { attributes: true, attributeFilter: ["hidden"] });
+  CASCA.depoisDeDesenhar.push(porAVista);
 
   // ---- a busca do canal, com a palavra ----
   porId("botao-buscar")?.append(rotulo(F.buscar));
