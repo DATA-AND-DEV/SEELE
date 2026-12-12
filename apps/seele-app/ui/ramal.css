@@ -2202,3 +2202,58 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete-info { display: none !important; }
 }
 
+/* ==== 19. A trilha completa (marco 2, item 3) ====
+   No alto, a Chama e «SEELE» (a marca da sessão sai da faixa da janela, que
+   fica só com os botões dela e a área de arrastar: o macOS põe ali os botões
+   da janela, e o Windows e o Linux os nossos). Embaixo, num bloco que não rola,
+   Pessoas, Convidar (para quem pode), MODs e Ajustes, e o perfil. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > .ramal-marca {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  flex: 0 0 auto;
+  margin: 0 6px 5px;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--seele-ramal-forte);
+  color: var(--seele-ramal-trilho-texto);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > .ramal-marca > .trilha-chama {
+  display: block;
+  width: 39px;
+  height: 39px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-marca-nome {
+  font-family: var(--seele-mono);
+  font-weight: 800;
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0.1em;
+}
+body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden])) #barra-janela .barra-assinatura { visibility: hidden; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe {
+  border-top: 1px solid var(--seele-ramal-forte);
+  margin-top: auto;
+  padding-top: 5px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > .ramal-trilha-pessoas { display: grid; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > [hidden] { display: none !important; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > .ramal-trilha-perfil { margin-top: 9px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > button > svg {
+  width: 16px;
+  height: 16px;
+}
+@media (max-height: 680px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > .ramal-marca > .ramal-marca-nome { display: none; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > .ramal-marca > .trilha-chama { width: 28px; height: 28px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > .ramal-marca { padding-bottom: 5px; }
+}
+
+/* Na janela baixa (até 680 px) o pé da trilha encolhe para o servidor não
+   ficar por baixo dele na janela mínima (720 × 480): portas de 40 px, o
+   avatar de 30 e sem «Seu perfil» (que continua no nome acessível). */
+@media (max-height: 680px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > button { min-height: 40px; gap: 3px; padding-top: 3px; padding-bottom: 3px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > .ramal-trilha-perfil { margin-top: 4px; padding-top: 4px; padding-bottom: 4px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe .ramal-trilha-avatar { width: 30px; height: 30px; font-size: 13px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe .ramal-trilha-seu-perfil { display: none; }
+}

@@ -172,6 +172,17 @@
   // ---- a trilha: rótulos e o pé ----
   porId("trilha-inicio")?.append(rotulo(F.inicio));
 
+  // A marca no alto da trilha, como no protótipo: a Chama e «SEELE». Na sessão
+  // ela é a única marca (a faixa da janela deixa a dela, `ramal.css`, seção
+  // 19; `bancada/boas-vindas-uma-marca.cjs`).
+  const chama = trilha?.querySelector(".trilha-chama");
+  if (trilha && chama) {
+    const marca = novo("div", "ramal-marca");
+    marca.setAttribute("aria-hidden", "true");
+    marca.append(chama, novo("span", "ramal-marca-nome", "SEELE"));
+    trilha.prepend(marca);
+  }
+
   const pe = novo("div", "ramal-trilha-pe");
   const pessoas = novo("button", "ramal-trilha-pessoas");
   pessoas.type = "button";
@@ -201,15 +212,52 @@
   // dele são os de verdade: as portas daqui os apertam, um só caminho até cada
   // tela. Na ligação pessoal ele volta a ser a barra daquela vista.
   const engrenagem = porId("botao-server-sessao");
+
+  // Convidar e MODs, como no protótipo: cada um é o item do menu do servidor
+  // que já existe (`menu-servidor.js`), com a mesma regra de quem o vê. Sem
+  // lugar novo e sem lógica nova; o ícone é o do item do menu.
+  const doMenu = (idDoItem) =>
+    typeof ITENS_DO_MENU_DO_SERVIDOR === "undefined" ? null : ITENS_DO_MENU_DO_SERVIDOR.find((item) => item.id === idDoItem) ?? null;
+  const portaDoMenu = (idDoItem, classe, palavra, fazer) => {
+    const botao = novo("button", classe);
+    botao.type = "button";
+    const desenho = porId(idDoItem)?.querySelector("svg");
+    botao.append(desenho ? desenho.cloneNode(true) : icone("M12 4v16M4 12h16"), rotulo(palavra));
+    botao.addEventListener("click", () => {
+      Promise.resolve(fazer()).catch((falha) => console.warn(`${palavra}:`, falha));
+    });
+    pe.append(botao);
+    return botao;
+  };
+  const convidar = doMenu("menu-servidor-convidar");
+  const portaConvidar = convidar ? portaDoMenu("menu-servidor-convidar", "ramal-trilha-convidar", F.convidar, () => convidar.fazer()) : null;
+  const modsDoServidor = doMenu("menu-servidor-mods");
+  // MODs: os do servidor, para quem o hospeda (o item do menu); para os
+  // outros, os MODs desta máquina, em Ajustes.
+  portaDoMenu("menu-servidor-mods", "ramal-trilha-mods", F.mods, () => {
+    if (modsDoServidor?.mostra()) return modsDoServidor.fazer();
+    engrenagem?.click();
+    if (typeof abrirSecao === "function") abrirSecao("secao-mods");
+    return undefined;
+  });
+  const conferirAsPortas = () => {
+    if (!portaConvidar) return;
+    const ve = Boolean(convidar.mostra());
+    if (portaConvidar.hidden === ve) portaConvidar.hidden = !ve;
+  };
+  conferirAsPortas();
+  CASCA.depoisDeDesenhar.push(conferirAsPortas);
+
   if (engrenagem) {
     const configuracoes = novo("button", "ramal-trilha-configuracoes");
     configuracoes.type = "button";
     // A porta das configurações pessoais: id e ícone (o `sliders` do protótipo,
     // o mesmo da engrenagem do operador, copiado de lá) para quem a procura.
+    // A palavra é a do protótipo, «Ajustes».
     configuracoes.id = "trilha-configuracoes";
     configuracoes.dataset.icone = "ajustes";
     const desenho = engrenagem.querySelector("svg");
-    configuracoes.append(desenho ? desenho.cloneNode(true) : icone("M3 6h18M3 12h18M3 18h18M8 3v6m8 3v6m-6 3v-6"), rotulo(F.configuracoes));
+    configuracoes.append(desenho ? desenho.cloneNode(true) : icone("M3 6h18M3 12h18M3 18h18M8 3v6m8 3v6m-6 3v-6"), rotulo(F.ajustes));
     configuracoes.addEventListener("click", () => engrenagem.click());
     pe.append(configuracoes);
   }
