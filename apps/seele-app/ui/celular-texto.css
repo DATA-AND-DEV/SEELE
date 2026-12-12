@@ -1242,3 +1242,6 @@
 @media (max-height: 680px) {
   :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe .ramal-trilha-avatar { font-size: max(12px, calc(13px * var(--cel-escala))); }
 }
+@media (min-width: 1201px) and (min-height: 681px) {
+  :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] :is(.ramal-sala-ampliar, .ramal-sala-tela-cheia) { font-size: max(12px, calc(13px * var(--cel-escala))); }
+}
