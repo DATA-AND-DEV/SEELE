@@ -3395,7 +3395,7 @@
     width: 32px;
     height: 32px;
     border-radius: 50%;
-    font-size: calc(11px * var(--cel-escala));
+    font-size: min(calc(11px * var(--cel-escala)), 16px);
     font-weight: 750;
     color: var(--seele-ramal-avatar-texto);
     background: var(--seele-ramal-avatar-fundo);
