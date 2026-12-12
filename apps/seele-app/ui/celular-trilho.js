@@ -403,7 +403,15 @@
     // O trilho mora no alto da tela à vista: o Início ou a sessão.
     const casa = naSessao() ? sessao : boot;
     if (casa.firstElementChild !== trilho) casa.prepend(trilho);
-    const abertas = sessoesAbertasAgora();
+    // Com a ponte de uma sessão só (sem a lista `sessoes`), o servidor da vista
+    // é o único lugar de servidor: o nome vem da barra do desktop, como o selo.
+    const listadas = sessoesAbertasAgora();
+    const abertas = listadas.length || !naSessao() ? listadas : [{
+      carimbo: { sessao: vistaDaJanela.sessao, geracao: vistaDaJanela.geracao },
+      nome: null,
+      endereco: doDesktop("barra-servidor-nome")?.textContent.trim() ?? "",
+      na_vista: true,
+    }];
     const lugar = aberta?.tipo ?? (naSessao() ? "servidor" : "inicio");
     const daVista = naSessao() ? vistaDaJanela.sessao : null;
     // Só o que mudou: as sessões são relidas a cada 2 s.
@@ -524,6 +532,9 @@
   for (const tela of [boot, sessao]) {
     new MutationObserver(desenharTrilho).observe(tela, { attributes: true, attributeFilter: ["hidden"] });
   }
+  // O nome do servidor da vista, para a ponte de uma sessão só.
+  const nomeNaBarra = doDesktop("barra-servidor-nome");
+  if (nomeNaBarra) new MutationObserver(desenharTrilho).observe(nomeNaBarra, { childList: true, characterData: true, subtree: true });
   if (typeof aoMudaremAsSessoes !== "undefined") {
     aoMudaremAsSessoes.push(() => {
       desenharTrilho();
