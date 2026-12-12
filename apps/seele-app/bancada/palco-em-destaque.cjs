@@ -287,6 +287,12 @@ async function aGradeUsaOEspaco(navegador, servidor, motor) {
 async function osDefeitosDaCaptura(navegador, servidor, motor) {
   for (const largura of [1440, 1024]) {
     const { pagina, contexto, erros } = await abrir(navegador, servidor, motor, { n: 2, camera: true, semNome: true }, { largura, altura: largura === 1440 ? 900 : 720 });
+    // Na moldura do Ramal (2.0.7, marco 2, decisão 6 do Leif) a coluna fixa
+    // dos membros sai da tela: o mesmo painel abre pela porta de Pessoas da
+    // trilha. Abre-se antes de ler; as afirmações são as mesmas.
+    if (largura === 1440 && await pagina.locator('#tela-sessao[data-moldura="ramal"]').count()) {
+      await pagina.click(".trilha .ramal-trilha-pessoas");
+    }
     // O painel de membros se redesenha no tique da sessão: espera a situação.
     await pagina.waitForFunction(() => [...document.querySelectorAll(".pessoa-situacao")]
       .some((no) => no.checkVisibility() && no.textContent.trim() === "Câmera ligada"), null, { timeout: 4000 }).catch(() => {});
@@ -532,6 +538,18 @@ async function oPalcoTomaAProporcao(pagina, motor, largura, proporcao, oque) {
 /** A bandeja numa linha só, com o SAIR vermelho no fim. */
 async function aBandejaNumaLinha(pagina, motor, largura) {
   const b = await pagina.evaluate(() => {
+    // Na moldura do Ramal (2.0.7, marco 1, aprovado) a grade não tem bandeja
+    // própria: os controles são os da faixa «Sua chamada», e o SAIR é o da
+    // ponta direita dela. Mede-se a faixa; as afirmações são as mesmas.
+    if (document.querySelector('#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"])')) {
+      const botoes = [...document.querySelectorAll("#painel-chamada-controles > button")].filter((no) => no.checkVisibility())
+        .sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left);
+      const ultimo = botoes.at(-1);
+      return {
+        topos: botoes.map((no) => Math.round(no.getBoundingClientRect().top)),
+        ultimo: ultimo && /^(operador-sair|painel-chamada-sair)$/.test(ultimo.id) ? "chamada-controle-sair" : ultimo?.id ?? "",
+      };
+    }
     const botoes = [...document.querySelectorAll("#chamada-controles > .chamada-controle")].filter((no) => no.checkVisibility());
     return { topos: botoes.map((no) => Math.round(no.getBoundingClientRect().top)), ultimo: botoes.at(-1)?.className ?? "" };
   });

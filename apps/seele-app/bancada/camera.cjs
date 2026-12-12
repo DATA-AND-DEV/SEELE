@@ -291,7 +291,12 @@ async function aCameraNoAr(navegador, servidor, medida) {
     await captura(pagina, `camera-antes-no-operador-${sufixo}`);
     assert.deepEqual(await vizinhos(), { mesmaLinha: true, aoLado: true, mesmaAltura: true }, "no cartão do operador, a CÂMERA não está ao lado do COMPARTILHAR");
     await pagina.evaluate(() => abrirChamada());
-    await pagina.waitForFunction(() => olhos.controle() && olhos.controle().id !== "operador-camera");
+    // Na moldura do Ramal (2.0.7) a faixa «Sua chamada» fica à vista com a
+    // chamada aberta, e o controle é o mesmo botão dela (não há espelho na
+    // bandeja): espera-se a chamada aberta e o controle à vista.
+    await pagina.waitForFunction(() => olhos.controle() && (document.querySelector('#tela-sessao[data-moldura="ramal"]')
+      ? !document.getElementById("vista-chamada").hidden
+      : olhos.controle().id !== "operador-camera"));
   }
   assert.equal((await estado(pagina)).escondido, true, "o estado da câmera ocupa lugar antes de haver o que dizer");
   assert.equal((await previa(pagina)).escondida, true);

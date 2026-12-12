@@ -151,6 +151,13 @@ function lerOAltoDaChamada() {
       fecharChamada();
     }, R);
     await aba.waitForTimeout(400);
+    // Na moldura do Ramal (2.0.7, marco 2, decisão 6 do Leif) a coluna fixa
+    // dos membros sai da tela: o mesmo painel abre pela porta de Pessoas da
+    // trilha. Abre-se antes de medir; as afirmações são as mesmas.
+    if (await aba.locator('#tela-sessao[data-moldura="ramal"]').count()) {
+      await aba.click(".trilha .ramal-trilha-pessoas");
+      await aba.waitForTimeout(200);
+    }
     const em = ` (${largura} px)`;
 
     const a = await aba.evaluate(lerOAlto);
@@ -200,9 +207,35 @@ function lerOAltoDaChamada() {
     await aba.waitForTimeout(400);
     const c = await aba.evaluate(lerOAltoDaChamada);
     confere(`o alto da chamada não diz o servidor acima da sala${em}`, !c.placaAVista && !c.servidorAVista && c.sala === "Sala principal", c);
-    confere(`o nome da sala e o alto-falante no meio da faixa de 72${em}`,
-      Math.abs(c.meioDoNome - 36) <= 1.5 && Math.abs(c.meioDoIcone - 36) <= 0.5, c);
-    confere(`a linha de baixo do alto da chamada na altura da dos membros${em}`, Math.abs(c.linha - c.membros) <= 1, c);
+    // Na moldura do Ramal (2.0.7, marco 2, item 4), da janela de 1201 × 681
+    // para cima, a chamada abre no painel da sala, ao lado das salas, e não
+    // mais no alto da coluna da conversa: o alto dela é o cabeçalho do painel
+    // («Conectada à voz», a sala e Recolher). Mede-se esse alto (posição); a
+    // regra do servidor (acima) é a mesma.
+    const aoLado = await aba.evaluate(() => document.getElementById("tela-sessao").dataset.ramalChamadaAoLado === "sim");
+    if (aoLado) {
+      const p = await aba.evaluate(() => {
+        const caixa = (no) => no?.getBoundingClientRect() ?? null;
+        const cabeca = document.querySelector("#tela-sessao .ramal-sala .ramal-sala-cabeca");
+        const nome = cabeca?.querySelector("h2");
+        const r = caixa(nome), h = caixa(cabeca);
+        return {
+          nome: nome?.textContent.trim() ?? null,
+          nomeAVista: Boolean(nome?.checkVisibility()),
+          nomeNaCabeca: Boolean(r && h && r.top >= h.top && r.bottom <= h.bottom),
+          painel: caixa(document.querySelector("#tela-sessao .ramal-sala"))?.top ?? null,
+          salas: caixa(document.querySelector("#tela-sessao .ramal-voz"))?.top ?? null,
+          grade: Boolean(document.querySelector("#tela-sessao .ramal-sala > #vista-chamada:not([hidden])")),
+        };
+      });
+      confere(`o nome da sala no alto do painel da sala, com a chamada nele${em}`,
+        p.nome === "Sala principal" && p.nomeAVista && p.nomeNaCabeca && p.grade, p);
+      confere(`o alto do painel da sala na altura do alto das salas${em}`, Math.abs(p.painel - p.salas) <= 1, p);
+    } else {
+      confere(`o nome da sala e o alto-falante no meio da faixa de 72${em}`,
+        Math.abs(c.meioDoNome - 36) <= 1.5 && Math.abs(c.meioDoIcone - 36) <= 0.5, c);
+      confere(`a linha de baixo do alto da chamada na altura da dos membros${em}`, Math.abs(c.linha - c.membros) <= 1, c);
+    }
     await aba.locator("#tela-sessao").screenshot({ path: path.join(saida, `alto-chamada-${largura}.png`) });
     await aba.close();
   }

@@ -275,6 +275,10 @@ function lerATela() {
   // à vista para quem hospeda, e abre o mesmo caminho do item do menu.
   await aba.evaluate((r) => desenhar(r), R);
   await aba.waitForTimeout(200);
+  // Na moldura do Ramal (2.0.7) a coluna fixa de membros saiu, como no
+  // protótipo: o painel de pessoas abre pela porta «Pessoas» da trilha.
+  await aba.click(".ramal-trilha-pessoas");
+  await aba.waitForTimeout(150);
   const convidarNosMembros = await aba.evaluate(() => {
     const botao = document.getElementById("pessoas-convidar");
     const lista = document.getElementById("lista-roster").getBoundingClientRect();
