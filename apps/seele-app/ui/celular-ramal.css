@@ -1763,3 +1763,8 @@
 :root[data-casca="celular"] #entrar-mais #adicionar-previa > .cel-novo-criar {
   padding: 4px 0 8px;
 }
+/* O código (ou o seele://) sob o nome sai das linhas do Início, como no
+   protótipo; continua em Configurações › Este servidor. */
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-sub > .servidor-endereco {
+  display: none;
+}
