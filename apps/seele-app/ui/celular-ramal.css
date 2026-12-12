@@ -2237,6 +2237,15 @@
   --cel-b-acao: var(--seele-laranja-nerv);
   --cel-b-acao-texto: var(--seele-negro-absoluto);
   --cel-b-linha-ramo: var(--seele-linha);
+  /* Da fatia C (conversa e canais). */
+  --cel-b-fundo: var(--seele-negro-absoluto);
+  --cel-b-filete: var(--seele-linha);
+  --cel-b-campo: color-mix(in srgb, var(--seele-osso) 5%, var(--seele-negro-painel));
+  --cel-b-selecao: var(--seele-laranja-fraco);
+  --cel-b-selecao-texto: var(--seele-laranja-claro);
+  --cel-b-avatar-fundo: var(--seele-negro-painel);
+  --cel-b-avatar-texto: var(--seele-osso);
+  --cel-b-inativo: var(--seele-rotulo-painel);
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao[data-cel-moldura="ramal"] {
   --cel-b-acao: var(--seele-ramal-acao);
@@ -2250,6 +2259,14 @@
   --cel-b-pressionado: var(--seele-ramal-pressionado);
   --cel-b-secundario: var(--seele-ramal-secundario);
   --cel-b-texto: var(--seele-ramal-texto);
+  --cel-b-fundo: var(--seele-ramal-fundo);
+  --cel-b-filete: var(--seele-ramal-filete);
+  --cel-b-campo: var(--seele-ramal-campo);
+  --cel-b-selecao: var(--seele-ramal-selecao);
+  --cel-b-selecao-texto: var(--seele-ramal-selecao-texto);
+  --cel-b-avatar-fundo: var(--seele-ramal-avatar-fundo);
+  --cel-b-avatar-texto: var(--seele-ramal-avatar-texto);
+  --cel-b-inativo: var(--seele-ramal-inativo);
 }
 
 /* O pé da sessão sem as abas: a barra «Sua chamada» desce até a borda e leva
@@ -2551,3 +2568,74 @@
 :root[data-casca="celular"] #tela-sessao[data-chamada] .cel-topo .cel-topo-voltar {
   display: none;
 }
+
+/* ==== 15. A conversa e os canais do protótipo (2.0.7, fatia C) ====
+   `app.js`, `renderMapa` (os canais) e `renderConversa`; `celular.css`,
+   `.canal`, `.conversa .cabeca`, `.msg`, `.grupo`, `.anexo-cartao` e
+   `.compositor`. Veste o que existe: a lista, as mensagens, o anexo e o
+   compositor são os do desktop (`tela-sessao.js`), com os mesmos nós e
+   ouvintes. As cores seguem a moldura (§ 14, `--cel-b-*`). */
+
+/* O ⌄ do alto do servidor sai (Leif, 12/12): o caminho é a ferramenta
+   «Servidor», um lugar só, com todos os itens do menu (`celular-trilho.js`). */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #menu-servidor-abrir,
+:root[data-casca="celular"] #tela-sessao#tela-sessao #menu-servidor {
+  display: none;
+}
+
+/* -- os canais: `#` no secundário, o aberto com o filete azul à esquerda;
+   renomear e apagar saem da linha (Servidor › Salas e canais) -- */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-linhas .linha-controles {
+  display: none;
+}
+
+/* -- Servidor › Salas e canais: o nome e as duas ações de cada um -- */
+:root[data-casca="celular"] .cel-lugar-corpo .cel-gestao {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+:root[data-casca="celular"] .cel-lugar-corpo .cel-gestao-linha {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  border-bottom: 1px solid var(--seele-ramal-filete);
+}
+:root[data-casca="celular"] .cel-lugar-corpo .cel-gestao-nome {
+  flex: 1;
+  min-width: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] .cel-lugar-corpo .cel-gestao-acao {
+  flex: none;
+  min-height: var(--cel-alvo);
+  padding: 0 12px;
+}
+:root[data-casca="celular"] .cel-lugar-corpo .cel-gestao-acao.cel-gestao-perigo:not(:disabled) {
+  color: var(--seele-ramal-sair);
+}
+
+/* O anexo na ordem do protótipo: o ícone, o nome e o tamanho numa linha, e
+   «Ver imagem» antes de «Salvar», lado a lado. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .anexo-arquivo {
+  flex: 1 1 calc(100% - 96px);
+  min-width: 0;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .anexo-estado:empty {
+  display: none;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .anexo-tamanho {
+  flex: none;
+  font-size: calc(12px * var(--cel-escala));
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens :is(.anexo-salvar, .anexo-previa) {
+  flex: 1 1 calc(50% - 6px);
+  order: 2;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #lista-mensagens .anexo-previa {
+  order: 1;
+}
+

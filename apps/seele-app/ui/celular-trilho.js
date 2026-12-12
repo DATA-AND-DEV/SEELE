@@ -739,20 +739,89 @@
       "menu-servidor-meus": "servidor",
       "menu-servidor-sair": "sair",
     };
+    const SERVIDOR = FRASES_DO_CELULAR.servidor;
     const corpoDoServidor = corpoDa("servidor");
-    CABECAS.servidor = () => [FRASES_DO_CELULAR.servidor.servidor, doDesktop("barra-servidor-nome")?.textContent.trim() ?? ""];
+    CABECAS.servidor = () => [SERVIDOR.servidor, doDesktop("barra-servidor-nome")?.textContent.trim() ?? ""];
+
+    // **Salas e canais** (2.0.7, fatia C; protótipo `folhas.js`, a linha
+    // «Salas e canais» da folha «Servidor»): renomear e apagar saem das linhas
+    // das salas e dos canais e moram aqui. Cada botão aperta o do desktop,
+    // achado na hora do toque (a coluna é reconciliada pelo id), com o mesmo
+    // ouvinte, a mesma confirmação e a mesma regra de quem o vê: um botão que
+    // o desktop não desenhou não aparece.
+    const corpoDasSalas = corpoDa("salas-e-canais");
+    CABECAS["salas-e-canais"] = () => [doDesktop("barra-servidor-nome")?.textContent.trim() ?? "", SERVIDOR.salasECanais];
+    const gestaoDasSalas = () => [...(doDesktop("lista-voice_rooms")?.querySelectorAll(":scope > li") ?? [])].map((li) => ({
+      nome: li.querySelector(".cel-ramal-nome")?.textContent ?? "",
+      renomear: li.querySelector(".cel-ramo-renomear"),
+      apagar: li.querySelector(".voice_room-apagar"),
+    })).filter((sala) => sala.renomear || sala.apagar);
+    const gestaoDosCanais = () => [...(doDesktop("lista-linhas")?.querySelectorAll("li") ?? [])].map((li) => ({
+      nome: li.querySelector(".linha-rotulo")?.textContent ?? "",
+      renomear: li.querySelector(".linha-renomear"),
+      apagar: li.querySelector(".linha-apagar"),
+    })).filter((canal) => canal.renomear || canal.apagar);
+    const temGestao = () => gestaoDasSalas().length > 0 || gestaoDosCanais().length > 0;
+    // O botão do desktop pelo que o acha de novo: o atributo de dado dele (o
+    // canal e a sala apagada) ou a sala pela posição do nome.
+    const achar = (botao) => {
+      const marca = [...botao.attributes].find((a) => a.name.startsWith("data-apagar") || a.name.startsWith("data-renomear"));
+      if (marca) return () => document.querySelector(`.painel-canais button[${marca.name}="${CSS.escape(marca.value)}"]`);
+      const nome = botao.getAttribute("aria-label");
+      return () => [...document.querySelectorAll(".painel-canais .cel-ramo-renomear")].find((b) => b.getAttribute("aria-label") === nome) ?? null;
+    };
+    const acaoDe = (botao, palavra, perigo) => {
+      if (!botao) return null;
+      const encontrar = achar(botao);
+      return h("button", {
+        class: `botao-fantasma cel-gestao-acao${perigo ? " cel-gestao-perigo" : ""}`,
+        type: "button",
+        "aria-label": botao.getAttribute("aria-label") ?? palavra,
+        title: botao.title || null,
+        disabled: botao.disabled || null,
+        onclick: ir(() => encontrar()?.click()),
+      }, palavra);
+    };
+    const linhaDeGestao = (icone, item) => h("li", { class: "cel-gestao-linha" },
+      CELULAR.icone(icone, { classe: "cel-icone cel-linha-icone" }),
+      h("span", { class: "cel-gestao-nome", text: item.nome }),
+      acaoDe(item.renomear, SERVIDOR.renomear, false),
+      acaoDe(item.apagar, SERVIDOR.apagar, true));
+    const montarAsSalasECanais = () => {
+      const salas = gestaoDasSalas();
+      const canais = gestaoDosCanais();
+      corpoDasSalas.replaceChildren(
+        salas.length ? h("h3", { text: SERVIDOR.salasDeVoz }) : null,
+        salas.length ? h("ul", { class: "cel-gestao" }, ...salas.map((sala) => linhaDeGestao("altofalante", sala))) : null,
+        canais.length ? h("h3", { text: SERVIDOR.canaisDeTexto }) : null,
+        canais.length ? h("ul", { class: "cel-gestao" }, ...canais.map((canal) => linhaDeGestao("cerquilha", canal))) : null);
+    };
+
     const montarAFolhaDoServidor = () => {
       const itens = typeof ITENS_DO_MENU_DO_SERVIDOR === "undefined" ? [] : ITENS_DO_MENU_DO_SERVIDOR.filter((item) => item.mostra());
-      corpoDoServidor.replaceChildren(...itens.map((item) => {
+      const linhas = itens.map((item) => {
         const linha = linhaSeta(ICONE_DO_ITEM[item.id] ?? "seta", item.texto(), null, ir(() => item.fazer()));
         linha.dataset.item = item.id;
         if (item.id === "menu-servidor-sair") linha.classList.add("cel-linha-perigo");
         return linha;
-      }));
+      });
+      if (temGestao()) {
+        // Depois de «Quem pode o quê», como no protótipo; sem ele, no alto.
+        const gestao = linhaSeta("altofalante", SERVIDOR.salasECanais, SERVIDOR.salasECanaisSub, (evento) => {
+          const origem = evento.currentTarget;
+          montarAsSalasECanais();
+          abrirFolha("salas-e-canais", { origem, voltar: () => abrirAFolhaDoServidor(origem) });
+        });
+        gestao.dataset.item = "salas-e-canais";
+        const depois = linhas.findIndex((linha) => linha.dataset.item === "menu-servidor-cargos");
+        linhas.splice(depois + 1, 0, gestao);
+      }
+      corpoDoServidor.replaceChildren(...linhas);
     };
-    CELULAR.registrar("abrirFolhaDoServidor", (origem) => {
+    const abrirAFolhaDoServidor = (origem) => {
       montarAFolhaDoServidor();
       abrirFolha("servidor", { origem });
-    });
+    };
+    CELULAR.registrar("abrirFolhaDoServidor", abrirAFolhaDoServidor);
   }
 })();

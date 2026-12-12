@@ -4244,6 +4244,12 @@ const FRASES_DO_CELULAR = Object.freeze({
     conectarMudoA: (sala) => `Conectar mudo a ${sala}, sem microfone`,
     renomear: "Renomear",
     voltarAo: (servidor) => `Voltar a ${servidor || "o servidor"}`,
+    // A gestão das salas e dos canais na folha «Servidor» (2.0.7, fatia C;
+    // protótipo `folhas.js`, «Salas e canais»): fora das linhas.
+    salasECanais: "Salas e canais",
+    salasECanaisSub: "Renomear e apagar",
+    salasDeVoz: "Salas de voz",
+    apagar: "Apagar",
   }),
   conversa: Object.freeze({
     escrever: (canal) => `Escrever em #${canal}`,

@@ -250,8 +250,8 @@
     // direita — «Conectar» fora dela, «Ver sala» dentro. A ação é o ENTRAR do
     // desktop (`button[data-voice_room]`), o mesmo nó de sempre, com a palavra
     // do protótipo. A espiada abre embaixo quem está na sala (a lista do
-    // desktop), o «Conectar mudo» e, para quem administra as salas, renomear e
-    // apagar. Espiar de verdade (ouvir antes de entrar) é função nova e fica
+    // desktop) e o «Conectar mudo»; renomear e apagar, para quem administra as
+    // salas, moram em Servidor › Salas e canais (fatia C). Espiar de verdade (ouvir antes de entrar) é função nova e fica
     // fora: a espiada mostra só o que o quadro já traz.
     const id = sala.id;
     const aqui = sala.occupied_by_us;
@@ -305,12 +305,16 @@
     }
     // Renomear é o nome-botão do desktop (para quem administra as salas), com
     // a palavra no lugar do nome: o nome acessível «Renomear …» continua.
+    // **Renomear e apagar saem da espiada** (2.0.7, fatia C; o protótipo não
+    // os põe na linha): moram em Servidor › Salas e canais (`celular-trilho.js`),
+    // que aperta estes mesmos nós, guardados aqui fora da vista.
+    const gestao = h("span", { class: "cel-ramo-gestao", hidden: true });
     if (renomear) {
       renomear.classList.add("cel-ramo-renomear");
       renomear.replaceChildren(PALAVRAS.renomear);
-      acoes.append(renomear);
+      gestao.append(renomear);
     }
-    if (apagar) acoes.append(apagar);
+    if (apagar) gestao.append(apagar);
 
     const ramo = h("div", {
       id: `cel-ramo-${id}`,
@@ -321,7 +325,7 @@
     }, h("p", { class: "cel-ramo-titulo" },
       h("span", { text: aqui ? PALAVRAS.naSala(sala.name) : PALAVRAS.espiando(sala.name) }),
       h("small", { text: PALAVRAS.lugaresDe(quantos, sala.limit) })),
-    dentro, acoes.childNodes.length ? acoes : null);
+    dentro, acoes.childNodes.length ? acoes : null, gestao.childNodes.length ? gestao : null);
 
     // A cabeça do desktop sai da vista (o nome, a ocupação e as marcas estão
     // na linha nova); ela fica no item, que a reconciliação casa por feitio.
