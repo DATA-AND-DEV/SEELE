@@ -239,7 +239,7 @@ function desenharOPainelDaChamada(snapshot = retratoDoPainel) {
     for (const [id, nomeDoGlifo, rotulo, palavra] of [
       ["painel-chamada-camera", "camera", R.cameraFora, R.cameraIndisponivel],
       ["painel-chamada-tela", "tela", R.telaFora, R.telaIndisponivel],
-      ["painel-chamada-sair", "xis", R.sairFora, R.sairDaSala],
+      ["painel-chamada-sair", "xis", R.sairFora, R.sairDaChamada],
     ]) {
       const botao = $(id);
       porProprio(botao, nomeDoGlifo, rotulo, rotulo);

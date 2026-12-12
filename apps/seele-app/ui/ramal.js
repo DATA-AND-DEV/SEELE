@@ -100,6 +100,67 @@
   const chamada = porId("painel-chamada");
   if (chamada) chamada.prepend(novo("strong", "ramal-chamada-rotulo", F.suaChamada));
 
+  // ---- «Sua chamada»: cada controle é uma chave com o estado escrito ----
+  //
+  // No protótipo (`rv-device`) cada controle mostra uma chave (desligada à
+  // esquerda, ligada à direita), o nome e o estado em palavra: «Microfone Mudo»,
+  // «Som Ligado», «Câmera Desligada», «Compartilhar tela Inativa». Os botões
+  // são os de verdade (do núcleo e de `tela-chamada.js`), que trocam o próprio
+  // desenho a cada estado e conferem que ele é o único filho; então nada entra
+  // dentro deles. Eles só ganham três marcas, lidas do que o botão já diz
+  // (`data-ativo`, `data-estado`, `data-modo`): o nome, o estado e se está
+  // ligado. A folha desenha a chave e as duas palavras com elas
+  // (`ramal.css`, seção 17). O nome acessível continua o do botão (`aria-label`).
+  const indisponivel = (b) => "ramalIndisponivel" in b.dataset || b.getAttribute("aria-disabled") === "true";
+  const ESTADO_DA_CHAVE = {
+    "botao-mudo": (b) => [F.microfone, b.dataset.ativo === "sim" ? F.mudo : F.aberto, b.dataset.ativo !== "sim"],
+    "botao-surdo": (b) => [F.som, b.dataset.ativo === "sim" ? F.desligado : F.ligado, b.dataset.ativo !== "sim"],
+    "operador-camera": (b) => {
+      const no = b.dataset.estado === "no-ar" || b.dataset.estado === "ligando";
+      return [F.camera, indisponivel(b) ? F.indisponivel : no ? F.ligada : F.desligada, no && !indisponivel(b)];
+    },
+    "operador-vista": (b) => {
+      const parar = b.dataset.modo === "parar";
+      return [parar ? F.pararDeCompartilhar : F.compartilharTela, indisponivel(b) ? F.indisponivel : parar ? F.transmitindo : F.inativa, parar];
+    },
+    "painel-chamada-camera": (b) => [F.camera, indisponivel(b) ? F.indisponivel : "", false],
+    "painel-chamada-tela": (b) => [F.compartilharTela, indisponivel(b) ? F.indisponivel : "", false],
+    "operador-trocar-tela": () => [F.trocarTela, "", null],
+    "operador-sair": () => [F.sairDaChamada, "", null],
+    "painel-chamada-sair": () => [F.sairDaChamada, "", null],
+  };
+  const marcarAChave = (botao, ler) => {
+    const [palavra, situacao, ligado] = ler(botao);
+    const marcas = { ramalNome: palavra, ramalEstado: situacao, ramalLigado: ligado === null ? "acao" : ligado ? "sim" : "nao" };
+    for (const [chave, valor] of Object.entries(marcas)) if (botao.dataset[chave] !== valor) botao.dataset[chave] = valor;
+  };
+  for (const [id, ler] of Object.entries(ESTADO_DA_CHAVE)) {
+    const botao = porId(id);
+    if (!botao) continue;
+    marcarAChave(botao, ler);
+    new MutationObserver(() => marcarAChave(botao, ler)).observe(botao, {
+      attributes: true,
+      attributeFilter: ["data-ativo", "data-estado", "data-modo", "aria-disabled", "data-ramal-indisponivel"],
+    });
+  }
+
+  // «Modos ▾», entre o microfone e o som: abre Ajustes › Microfone e som, a
+  // seção que já existe (decisão do Leif, 12/12). Nenhum modo novo aqui.
+  const controlesDaChamada = porId("painel-chamada-controles");
+  const engrenagemPessoal = porId("botao-server-sessao");
+  if (controlesDaChamada && engrenagemPessoal) {
+    const modos = novo("button", "ramal-modos");
+    modos.type = "button";
+    modos.setAttribute("aria-label", F.modosRotulo);
+    modos.title = F.modosRotulo;
+    modos.append(novo("span", "ramal-modos-palavra", F.modos));
+    modos.addEventListener("click", () => {
+      engrenagemPessoal.click();
+      if (typeof abrirSecao === "function") abrirSecao("secao-audio");
+    });
+    controlesDaChamada.append(modos);
+  }
+
   // A ordem no documento é a da leitura: trilha, servidor, salas, chamada, e
   // só então os canais e a conversa (o Tab segue a mesma ordem da tela).
   const trilha = paineis.querySelector(".trilha");
