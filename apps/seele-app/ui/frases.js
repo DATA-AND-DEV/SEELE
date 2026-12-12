@@ -4038,6 +4038,57 @@ const FRASES_DO_CELULAR = Object.freeze({
   }),
   // A tela do fim, no celular (design-celular, D8).
   fim: Object.freeze({ voltarAoInicio: "Voltar ao início", entrarDeNovo: "Entrar de novo" }),
+  // **O trilho de lugares e o Início do protótipo** (2.0.7, marco 2; decisão
+  // do Alexandre de 11/12: «o protótipo manda»). Só o que o protótipo do
+  // celular escreve (`portfolio-design-2026-12-11/celular/app.js` e
+  // `folhas.js`), na mesma palavra; o resto vem das frases de sempre.
+  trilho: Object.freeze({
+    lugares: "Lugares",
+    inicio: "Início",
+    novo: "Novo",
+    novoServidor: "Novo servidor",
+    amigos: "Amigos",
+    voce: "Você",
+    voceRotulo: "Você: perfil e ajustes",
+    servidoresAbertos: "Servidores abertos",
+    sessaoAberta: "Sessão aberta",
+    suaChamada: (sala) => `Sua chamada · ${sala}`,
+    ver: "Ver",
+    entrarPorConvite: "Entrar por convite",
+    entrarPorConviteSub: "Código, endereço ou link",
+    hospedar: "Hospedar",
+    hospedarExplica: "Hospedar fica no computador: o servidor roda na máquina de quem hospeda. No celular, você entra pelo convite e guarda os servidores aqui.",
+    comoHospedar: "Como hospedar",
+    comoHospedarSub: "O que fazer no computador",
+    // A folha «Novo servidor»: o `+` de sempre (`#entrar-mais`), vestido de folha.
+    conviteRotulo: "Convite, endereço ou código",
+    conviteDica: "Cole o link inteiro, um endereço, o código do servidor ou o código de uma pessoa (para ligar).",
+    conferirConvite: "Conferir convite",
+    entrarEm: (nome) => `Entrar em ${nome}`,
+    criarUmServidorSeu: "Criar um servidor seu",
+    criarNota: "O servidor funciona num computador, que fica ligado enquanto as pessoas usam.",
+    comoCriarNoComputador: "Como criar no computador",
+    // A folha «Hospedar»: os passos no computador.
+    passos: Object.freeze([
+      "No computador, abra o SEELE e vá a Início › Hospedar.",
+      "Dê um nome e escolha Criar e hospedar.",
+      "Em Convidar, copie o convite e mande para o celular.",
+    ]),
+    amigosEscopo: "Sua agenda, neste aparelho",
+    adicionarAosAmigos: "Adicionar aos amigos",
+    codigoDaPessoa: "Código da pessoa",
+    nomeNaAgenda: "Nome na sua agenda",
+    seuPerfil: "Seu perfil",
+    seuPerfilSub: "Nome, foto, cor, status e bio",
+    ajustes: "Ajustes",
+    ajustesSub: "Conta, áudio, aparência, avisos, MODs",
+    conta: "Conta",
+    contaSub: "entrar e sair",
+    sobreEAjuda: "Sobre e ajuda",
+    sobreEAjudaSub: "Palavras, teclas e apoio",
+    fechar: "Fechar",
+    voltar: "Voltar",
+  }),
   // O microfone de quem joga no celular (design-celular, jornada 3;
   // `celular-microfone.js`). Sem jargão: «o celular desligou», e o porquê em
   // palavras de todo dia.

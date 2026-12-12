@@ -54,6 +54,12 @@
     enviar: [["path", { d: "M20.5 3.5 3.5 10.6l7 2.9 2.9 7z" }], ["path", { d: "M10.5 13.5 20.5 3.5" }]],
     tela: [["rect", { x: 3, y: 4.5, width: 18, height: 12, rx: 2 }], ["path", { d: "M8.5 20h7M12 16.5V20" }]],
     cheia: [["path", { d: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" }]],
+    // Os do trilho e do Início (2.0.7, marco 2), no mesmo desenho do protótipo.
+    entrar: [["path", { d: "M5 12h12M12.5 7l5 5-5 5" }]],
+    seta: [["path", { d: "m9 6 6 6-6 6" }]],
+    servidor: [["rect", { x: 4, y: 4, width: 16, height: 7, rx: 1.5 }], ["rect", { x: 4, y: 13, width: 16, height: 7, rx: 1.5 }], ["path", { d: "M8 7.5h.01M8 16.5h.01" }]],
+    pessoa: [["circle", { cx: 12, cy: 8, r: 3.5 }], ["path", { d: "M5 20c1-3.6 3.8-5.5 7-5.5s6 1.9 7 5.5" }]],
+    ajuda: [["circle", { cx: 12, cy: 12, r: 8.5 }], ["path", { d: "M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .9-1 1.6M12 16.5h.01" }]],
   };
   /** Um ícone do protótipo; `cortado` põe a barra de «desligado» por cima. */
   function icone(nome, { classe = "cel-icone", cortado = false } = {}) {
