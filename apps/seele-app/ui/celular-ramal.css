@@ -2270,11 +2270,14 @@
 }
 
 /* O pé da sessão sem as abas: a barra «Sua chamada» desce até a borda e leva
-   a área segura de baixo; sem chamada, a coluna termina acima dela. */
+   a área segura de baixo; sem chamada, a coluna termina acima dela. Com o
+   teclado aberto não há área segura embaixo (o teclado cobre a barra de
+   gestos): o compositor encosta no teclado, sem o vão de uns 45 pt que a
+   foto 04 do simulador mostrou na fatia C. */
 :root[data-casca="celular"] #tela-sessao#tela-sessao:not([data-chamada]) > #voz {
   padding-bottom: calc(4px + var(--cel-seguro-pe));
 }
-:root[data-casca="celular"] #tela-sessao#tela-sessao:not(:has(> #voz:not([hidden]))) > .paineis {
+:root[data-casca="celular"] #tela-sessao#tela-sessao:not([data-teclado]):not(:has(> #voz:not([hidden]))) > .paineis {
   padding-bottom: var(--cel-seguro-pe);
 }
 /* Na tela do servidor, o fundo da sessão é o do trilho (§ 1); a área segura
@@ -2880,6 +2883,13 @@
   border: 0;
 }
 
+/* **Um contorno de foco só**: o da caixa, que tem o canto do campo. O anel
+   geral do campo (`base.css`, 3 px a 2 px do `textarea`) começava 10 px para
+   dentro da caixa e desenhava um segundo contorno desalinhado (foto 04 do
+   simulador, fatia C). */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #form-mensagem #campo-mensagem:focus-visible {
+  outline: none;
+}
 /* -- Servidor › Salas e canais: o nome e as duas ações de cada um -- */
 :root[data-casca="celular"] .cel-lugar-corpo .cel-gestao {
   margin: 0 0 8px;
