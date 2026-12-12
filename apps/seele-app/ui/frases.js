@@ -4173,8 +4173,31 @@ const FRASES_DO_CELULAR = Object.freeze({
     sinal: (n) => `sinal ${n}`,
     // Com o enlace caído (spec §2.5), no lugar de quem fala.
     reconectando: "Sem som. Reconectando…",
-    recolher: "Minimizar",
+    recolher: "Recolher",
     recolherChamada: "Recolher a chamada e voltar à conversa",
+    // **A barra «Sua chamada» do protótipo** (2.0.7, marco 3; `app.js`,
+    // `renderBarra` e `renderControles`; `folhas.js`, `modos`, `camera` e
+    // `compartilhar`). Recolhida: a sala, quem transmite e o microfone; a seta
+    // abre os outros controles, e o Sair fica num lugar só.
+    suaChamada: "Sua chamada",
+    ligado: "Ligado",
+    desligado: "Desligado",
+    transmite: (quem) => `${quem} transmite`,
+    telas: (n) => `${n} telas`,
+    detalhe: (partes) => partes.filter(Boolean).join(" · "),
+    voltarAChamada: (sala, detalhe) => `Voltar à chamada: ${sala}, ${detalhe}`,
+    camera: "Câmera",
+    soNoComputador: "Só no computador",
+    cameraSoNoComputador: "Por enquanto, ligar a câmera só pelo computador. No celular dá para ver a câmera dos outros.",
+    modos: "Modos",
+    modosDoMicrofone: "Modos do microfone",
+    modoAoFalarExplica: "O microfone liga sozinho quando você fala",
+    modoSegurarExplica: "O microfone liga só enquanto o dedo está em «Segure para falar»",
+    modosNota: "Muda na hora. Sensibilidade, microfone e medidor ficam em Ajustes › Áudio.",
+    compartilharTela: "Compartilhar tela",
+    compartilharSoNoComputador: "Compartilhar a tela só pelo computador.",
+    sairDaSalaCurto: "Sair da sala",
+    controlesDaChamada: "Sua chamada",
   }),
   servidor: Object.freeze({
     // O selo do topo (núcleo de confiança): o nome do servidor com o ponto da

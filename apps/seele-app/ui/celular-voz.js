@@ -74,7 +74,13 @@
   // seta aponta para baixo, e o toque a fecha. O nome da sala continua.
   const dentroDaSala = h("span", { class: "voz-sala-cabeca" }, nome, conta);
   const recolher = h("span", { class: "voz-sala-recolher", hidden: true }, PALAVRAS.recolher);
-  const seta = CELULAR.icone("voltar", { classe: "cel-icone voz-sala-seta" });
+  // **A barra «Sua chamada» do protótipo** (2.0.7, marco 3; `renderBarra`):
+  // o fone, «Sua chamada», a sala e o detalhe (o servidor quando a chamada é
+  // noutro, quem transmite ou quantos estão na sala), e a seta para cima, que
+  // abre a chamada com os outros controles.
+  const seta = CELULAR.icone("cima", { classe: "cel-icone voz-sala-seta" });
+  const fone = CELULAR.icone("fone", { classe: "cel-icone voz-sala-fone" });
+  const rotuloDaBarra = h("span", { class: "voz-sala-rotulo" }, PALAVRAS.suaChamada);
   const soLeitor = (texto) => h("span", { class: "voz-palavra" }, texto);
   // **A chamada noutro servidor** (Interface 2.0): com a voz numa sala de outra
   // sessão, a faixa continua à vista e diz a sala e o servidor. O toque e o
@@ -101,7 +107,7 @@
       abrirAba("conversa");
       abrirChamada();
     },
-  }, seta, h("span", { class: "voz-sala-textos" }, dentroDaSala, quem, recolher), dica);
+  }, fone, h("span", { class: "voz-sala-textos" }, rotuloDaBarra, dentroDaSala, quem, recolher), seta, dica);
 
   const sair = h("button", {
     id: "voz-sair",
@@ -118,17 +124,39 @@
       const doOperador = doDesktop("operador-sair");
       if (doOperador.dataset.alvo === "sala") doOperador.click();
     },
-  }, CELULAR.icone("sair"), soLeitor(PALAVRAS.sair));
+  }, CELULAR.icone("sair"), soLeitor(PALAVRAS.sairDaSalaCurto));
   const surdo = h("button", {
     id: "voz-surdo",
     class: "voz-nucleo",
     type: "button",
+    "data-titulo": PALAVRAS.som,
     onclick: () => doDesktop("botao-surdo").click(),
   });
+  // Os controles que a barra abre e que o celular não faz (o protótipo,
+  // `renderControles`): Câmera e Compartilhar tela dizem «Só no computador» e
+  // abrem a folha que explica; Modos abre a escolha do modo do microfone. O
+  // nome de cada um é o que se lê nele.
+  const folhaDaChamada = (tipo) => (evento) => CELULAR.ajudante("abrirFolhaDaChamada")?.(tipo, evento.currentTarget);
+  const indisponivel = (id, iconeDele, titulo, tipo) => h("button", {
+    id,
+    class: "voz-nucleo voz-indisponivel",
+    type: "button",
+    onclick: folhaDaChamada(tipo),
+  }, CELULAR.icone(iconeDele), h("b", { class: "voz-titulo" }, titulo), soLeitor(PALAVRAS.soNoComputador));
+  const camera = indisponivel("voz-camera", "camera", PALAVRAS.camera, "camera");
+  const compartilhar = indisponivel("voz-compartilhar", "tela", PALAVRAS.compartilharTela, "compartilhar");
+  const palavraDoModo = soLeitor("");
+  const modos = h("button", {
+    id: "voz-modos",
+    class: "voz-nucleo",
+    type: "button",
+    onclick: folhaDaChamada("modos"),
+  }, CELULAR.icone("ajustes"), h("b", { class: "voz-titulo" }, PALAVRAS.modos), palavraDoModo);
   const mudo = h("button", {
     id: "voz-mudo",
     class: "voz-nucleo",
     type: "button",
+    "data-titulo": PALAVRAS.mic,
     // No SEGURAR o toque não alterna nada: quem fala é o dedo parado em cima.
     onclick: () => {
       if (!modoSegurar) doDesktop("botao-mudo").click();
@@ -148,6 +176,7 @@
     type: "button",
     hidden: true,
     "aria-label": PALAVRAS.mostrarTela,
+    "data-titulo": PALAVRAS.compartilharTela,
     onclick: () => {
       if (tela.getAttribute("aria-busy") === "true") return;
       doDesktop("operador-vista").click();
@@ -183,8 +212,11 @@
     else anunciar(frase);
   };
 
+  // A ordem é a da grade do protótipo: Microfone, Som, Câmera; Modos,
+  // Compartilhar tela, Sair da sala. Recolhida, a barra mostra só o microfone.
   const faixa = h("section", { id: "voz", class: "voz-celular", hidden: true },
-    sala, h("div", { class: "voz-controles" }, mudo, surdo, tela, sair));
+    sala, h("div", { class: "voz-controles", role: "group", "aria-label": PALAVRAS.controlesDaChamada },
+      mudo, surdo, camera, modos, compartilhar, tela, sair));
 
   sessao.append(faixa, abas);
   abrirAba("conversa");
@@ -249,7 +281,7 @@
       delete mudo.dataset.modo;
       mudo.setAttribute("aria-pressed", String(mutado));
       mudo.setAttribute("aria-label", mutado ? PALAVRAS.micFechado : PALAVRAS.micAberto);
-      mudo.replaceChildren(CELULAR.icone("microfone", { cortado: mutado }), soLeitor(mutado ? PALAVRAS.mudoCurto : PALAVRAS.mic));
+      mudo.replaceChildren(CELULAR.icone("microfone", { cortado: mutado }), soLeitor(mutado ? PALAVRAS.mudoCurto : PALAVRAS.ligado));
     }
   }
 
@@ -282,7 +314,29 @@
     estadoDe.set(botao, ligado);
     botao.setAttribute("aria-pressed", String(ligado));
     botao.setAttribute("aria-label", ligado ? rotulos[1] : rotulos[0]);
-    botao.replaceChildren(CELULAR.icone(iconeDele, { cortado: ligado }), soLeitor(ligado ? palavras[1] : palavras[0]));
+    const desenho = Array.isArray(iconeDele) ? CELULAR.icone(ligado ? iconeDele[1] : iconeDele[0]) : CELULAR.icone(iconeDele, { cortado: ligado });
+    botao.replaceChildren(desenho, soLeitor(ligado ? palavras[1] : palavras[0]));
+  }
+  // O Som do protótipo: o alto-falante, e o riscado quando está desligado.
+  const desenharSom = (desligado) => desenharControle(surdo, desligado, ["altofalante", "semSom"],
+    [PALAVRAS.ligado, PALAVRAS.desligado], [PALAVRAS.somLigado, PALAVRAS.somDesligado]);
+  // O modo do microfone, dito como nos Ajustes («Liga sozinho quando você fala»).
+  const desenharModo = (modo) => porOTexto(palavraDoModo,
+    modo === "PushToTalk" ? FRASES_DO_CELULAR.ajustes.segurarParaFalar : FRASES_DO_CELULAR.ajustes.aoFalar);
+  // O Sair diz de que sala (o desenho da grade; o nome lido continua o dele).
+  const desenharSair = (salaDele) => porOAtributo(sair, "data-sub", salaDele ?? "");
+
+  /**
+   * **O detalhe da barra** (o protótipo, `renderBarra`): o servidor quando a
+   * chamada é noutro, e depois quem transmite (ou quantas telas), ou quantos
+   * estão na sala. Com a conexão fraca, o aviso no lugar.
+   */
+  function detalheDaSala(salaDela, snapshot, servidorLonge) {
+    const telas = snapshot.transmissoes ?? [];
+    const nomeDe = (id) => salaDela.people.find((p) => p.id === id)?.nickname ?? "";
+    const transmitindo = telas.length === 1 && nomeDe(telas[0].de) ? PALAVRAS.transmite(nomeDe(telas[0].de))
+      : telas.length > 1 ? PALAVRAS.telas(telas.length) : PALAVRAS.naSala(salaDela.people.length);
+    return PALAVRAS.detalhe([servidorLonge, transmitindo]);
   }
 
   // A segunda linha da faixa troca inteira só quando o que ela diz muda: o
@@ -298,7 +352,10 @@
     const aqui = (snapshot.voice_rooms ?? []).find((s) => s.occupied_by_us);
     // A TELA só onde o app pode e o desktop oferece (o botão dele à mostra).
     porOEscondido(tela, !(globalThis.CELULAR_NATIVO?.podeMostrarTela === true && aqui && !doDesktop("operador-vista").hidden));
+    // Onde o celular não mostra a tela, o lugar dela diz «Só no computador».
+    porOEscondido(compartilhar, !tela.hidden);
     desenharTela();
+    desenharModo(snapshot.voice_mode);
     // Fora de sala, com o enlace caído ou fora do PushToTalk, ninguém segura.
     // O `link` é o `LinkState` de `seele-ffi`: "Online", ou a bateria interna
     // (`{ InternalBattery: {…} }`) quando cai — como a CHAMADA do desktop lê.
@@ -320,8 +377,8 @@
       if (faixa.hasAttribute("data-caido")) faixa.removeAttribute("data-caido");
       mutado = !!snapshot.muted;
       desenharMudo();
-      desenharControle(surdo, !!snapshot.total_isolation, "fone", [PALAVRAS.som, PALAVRAS.surdo],
-        [PALAVRAS.somLigado, PALAVRAS.somDesligado]);
+      desenharSom(!!snapshot.total_isolation);
+      desenharSair(chamadaLa.na_sala_de_voz);
       return;
     }
     if (!aqui) return;
@@ -339,18 +396,16 @@
     if (caido || abertura?.rodape) {
       const frase = caido ? PALAVRAS.reconectando : abertura.rodape;
       porAQuem(`frase:${frase}`, frase);
-    } else {
+    } else if (snapshot.qualidade?.aviso) {
       // A qualidade é a do painel da chamada do desktop (`painel-chamada.js`,
-      // `origemDaChamada`), com as palavras dele: o aviso de qualidade do
-      // quadro a faz instável.
-      // A boa não é dita (design-celular): o ponto verde basta, e o nome do
-      // servidor cabe inteiro. A instável é o aviso, e vem escrita.
-      const qualidade = snapshot.qualidade?.aviso ? "instavel" : "boa";
-      const servidor = snapshot.server || "";
-      porAQuem(`q:${servidor}:${qualidade}`,
-        h("span", { class: "voz-qualidade", dataset: { qualidade } },
-          qualidade === "boa" ? servidor : PALAVRAS.conexaoFraca(servidor)));
+      // `origemDaChamada`): o aviso de qualidade do quadro a faz instável, e
+      // a barra diz «Conexão fraca», como no protótipo.
+      porAQuem("q:instavel", h("span", { class: "voz-qualidade", dataset: { qualidade: "instavel" } }, PALAVRAS.conexaoFraca("")));
+    } else {
+      const detalhe = detalheDaSala(aqui, snapshot, null);
+      porAQuem(`d:${detalhe}`, detalhe);
     }
+    desenharSair(aqui.name);
 
     mutado = !!snapshot.muted;
     desenharMudo();
@@ -358,8 +413,7 @@
     // Discord não mostra no próprio botão.
     const euFalo = !mutado && aqui.people.some((p) => (p.is_self || p.id === snapshot.me) && p.speaking);
     if (mudo.hasAttribute("data-falando") !== euFalo) mudo.toggleAttribute("data-falando", euFalo);
-    desenharControle(surdo, !!snapshot.total_isolation, "fone", [PALAVRAS.som, PALAVRAS.surdo],
-      [PALAVRAS.somLigado, PALAVRAS.somDesligado]);
+    desenharSom(!!snapshot.total_isolation);
   });
 
   // A CHAMADA mora na coluna da conversa. Quando o desktop a abre (ao entrar
@@ -378,6 +432,15 @@
   // esquerda e o estado do enlace do desktop (`#chamada-enlace`) à direita.
   const barraDaChamada = vistaDaChamada.querySelector(".vista-chamada-barra");
   barraDaChamada.prepend(CELULAR.icone("altofalante", { classe: "cel-icone cel-chamada-icone" }));
+  // **«Recolher» no alto da chamada aberta** (o protótipo, `renderChamada`):
+  // a barra do pé dá lugar aos controles, e quem recolhe é este, como o
+  // voltar do aparelho.
+  vistaDaChamada.prepend(h("button", {
+    id: "cel-chamada-recolher",
+    class: "cel-chamada-recolher",
+    type: "button",
+    onclick: () => fecharChamada(),
+  }, CELULAR.icone("baixo"), PALAVRAS.recolher));
   const quantosNaChamada = h("span", { class: "cel-chamada-conta" });
   const estadoDaChamada = h("p", { class: "cel-chamada-estado" }, quantosNaChamada);
   const enlace = doDesktop("chamada-enlace");

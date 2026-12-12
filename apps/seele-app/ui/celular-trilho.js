@@ -95,6 +95,9 @@
     hospedar: () => [PALAVRAS.hospedar, AJUSTES.foraDoCelular],
     amigos: () => [PALAVRAS.amigosEscopo, PALAVRAS.amigos],
     voce: () => [PALAVRAS.voce, nomeDaPessoa() || PALAVRAS.voce],
+    camera: () => [FRASES_DO_CELULAR.voz.suaChamada, FRASES_DO_CELULAR.voz.camera],
+    compartilhar: () => [FRASES_DO_CELULAR.voz.suaChamada, FRASES_DO_CELULAR.voz.compartilharTela],
+    modos: () => [FRASES_DO_CELULAR.voz.suaChamada, FRASES_DO_CELULAR.voz.modosDoMicrofone],
   };
   const ALTAS = new Set(["amigos"]);
 
@@ -458,6 +461,80 @@
     // Amigos só onde há agenda: o app nativo (o navegador não tem sala pessoal).
     const temAgenda = [doDesktop("boot-amigos"), doDesktop("boot-codigo")].some((no) => no && !no.hidden);
     porOEscondido(lugarAmigos, !temAgenda);
+    desenharBarraNoInicio();
+  }
+
+  // ------------------------------------- a barra «Sua chamada» no Início
+  //
+  // O protótipo (`renderBarra`) põe a barra recolhida no pé de todo lugar
+  // fora da chamada aberta, inclusive no Início. Na sessão ela é a faixa
+  // `#voz` (`celular-voz.js`); aqui, a mesma barra, desenhada com o que as
+  // sessões dizem (a sala e o servidor da voz). O toque leva à chamada
+  // (`verSessao` e `abrirChamada`, como o painel da chamada do desktop), e o
+  // microfone é o MUDO de sempre (`#voz-mudo`), que o estado acompanha.
+  const VOZ = FRASES_DO_CELULAR.voz;
+  const nomeNaBarra = h("b", { class: "cel-barra-sala" });
+  const detalheNaBarra = h("small", { class: "cel-barra-detalhe" });
+  const voltarNaBarra = h("button", {
+    class: "cel-barra-voltar",
+    type: "button",
+    onclick: () => irAChamada(),
+  }, CELULAR.icone("fone", { classe: "cel-icone cel-barra-fone" }),
+  h("span", { class: "cel-barra-textos" }, h("span", { class: "cel-barra-rotulo" }, VOZ.suaChamada), nomeNaBarra, detalheNaBarra),
+  CELULAR.icone("cima", { classe: "cel-icone cel-barra-seta" }));
+  const mudoNaBarra = h("button", {
+    id: "cel-barra-mudo",
+    class: "voz-nucleo",
+    type: "button",
+    onclick: () => doDesktop("voz-mudo")?.click(),
+  });
+  const barraNoInicio = h("section", { id: "cel-barra-chamada", class: "cel-barra-chamada", hidden: true },
+    voltarNaBarra, mudoNaBarra);
+  boot.append(barraNoInicio);
+  let chamadaDaBarra = null;
+
+  async function irAChamada() {
+    const s = chamadaDaBarra;
+    if (!s) return;
+    try {
+      await verSessao(s.carimbo.sessao);
+      CELULAR.ajudante("abrirAba")?.("conversa");
+      await abrirChamada();
+    } catch (falha) {
+      console.warn("trilho", falha);
+    }
+  }
+
+  /** O microfone da barra é o MUDO da faixa: mesmo estado, mesmo nome. */
+  function espelharOMudo() {
+    const original = doDesktop("voz-mudo");
+    if (!original) return;
+    for (const atributo of ["aria-pressed", "aria-label", "data-falando"]) {
+      const valor = original.getAttribute(atributo);
+      if (valor === null) mudoNaBarra.removeAttribute(atributo);
+      else if (mudoNaBarra.getAttribute(atributo) !== valor) mudoNaBarra.setAttribute(atributo, valor);
+    }
+    mudoNaBarra.replaceChildren(...[...original.childNodes].map((no) => no.cloneNode(true)));
+    // Segurar para falar é na sessão: o dedo parado aqui não teria quem ouvir.
+    // E sem a faixa desenhada ainda, não há estado verdadeiro para mostrar.
+    porOEscondido(mudoNaBarra, original.dataset.modo === "segurar" || !original.childNodes.length);
+  }
+  {
+    const original = doDesktop("voz-mudo");
+    if (original) new MutationObserver(espelharOMudo).observe(original, { attributes: true, childList: true });
+    espelharOMudo();
+  }
+
+  function desenharBarraNoInicio() {
+    const s = sessoesAbertasAgora().find((x) => x.foco_de_voz && x.na_sala_de_voz) ?? null;
+    chamadaDaBarra = s;
+    const mostrar = Boolean(s) && !naSessao() && !boot.hidden;
+    porOEscondido(barraNoInicio, !mostrar);
+    if (!mostrar) return;
+    const servidor = typeof nomeDaSessao === "function" ? nomeDaSessao(s) : (s.nome ?? "");
+    porOTexto(nomeNaBarra, s.na_sala_de_voz);
+    porOTexto(detalheNaBarra, VOZ.detalhe([servidor]));
+    porOAtributo(voltarNaBarra, "aria-label", VOZ.voltarAChamada(s.na_sala_de_voz, servidor));
   }
 
   // ------------------------------------------------- o Início do protótipo
@@ -597,8 +674,8 @@
     new MutationObserver(desenharTrilho).observe(tela, { attributes: true, attributeFilter: ["hidden"] });
   }
   // O nome do servidor da vista, para a ponte de uma sessão só.
-  const nomeNaBarra = doDesktop("barra-servidor-nome");
-  if (nomeNaBarra) new MutationObserver(desenharTrilho).observe(nomeNaBarra, { childList: true, characterData: true, subtree: true });
+  const nomeDaBarraDoServidor = doDesktop("barra-servidor-nome");
+  if (nomeDaBarraDoServidor) new MutationObserver(desenharTrilho).observe(nomeDaBarraDoServidor, { childList: true, characterData: true, subtree: true });
   if (typeof aoMudaremAsSessoes !== "undefined") {
     aoMudaremAsSessoes.push(() => {
       desenharTrilho();
@@ -611,4 +688,36 @@
     ? abrirNovo(lugarNovo)
     : abrirFolha(tipo, { origem: { amigos: lugarAmigos, voce: lugarVoce }[tipo] ?? null })));
   CELULAR.registrar("fecharLugar", () => fecharFolha());
+
+  // ------------------------------------------- as folhas da chamada aberta
+  //
+  // As do protótipo (`folhas.js`, `camera`, `compartilhar` e `modos`), com o
+  // escopo «Sua chamada». Câmera e Compartilhar tela só explicam; Modos troca
+  // o modo do microfone pelo caminho dos Ajustes (`escolherModo`).
+  {
+    const VOZ = FRASES_DO_CELULAR.voz;
+    corpoDa("camera", h("p", { text: VOZ.cameraSoNoComputador }));
+    corpoDa("compartilhar", h("p", { text: VOZ.compartilharSoNoComputador }));
+    const escolha = (modo, titulo, explica) => h("button", {
+      class: "cel-linha cel-modo",
+      type: "button",
+      dataset: { modo },
+      "aria-pressed": "false",
+      onclick: async () => {
+        if (typeof escolherModo === "function") await escolherModo(modo);
+        marcarModo(modo);
+      },
+    }, h("span", { class: "cel-linha-texto" }, h("b", { text: titulo }), h("small", { text: explica })));
+    const escolhas = [
+      escolha("VoiceActivated", AJUSTES.aoFalar, VOZ.modoAoFalarExplica),
+      escolha("PushToTalk", AJUSTES.segurarParaFalar, VOZ.modoSegurarExplica),
+    ];
+    const marcarModo = (modo) => escolhas.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.modo === modo)));
+    corpoDa("modos", h("div", { class: "cel-modos", role: "group", "aria-label": VOZ.modosDoMicrofone }, ...escolhas),
+      h("p", { class: "cel-inicio-explica", text: VOZ.modosNota }));
+    CELULAR.registrar("abrirFolhaDaChamada", (tipo, origem) => {
+      if (tipo === "modos") marcarModo(doDesktop("voz-mudo")?.dataset.modo === "segurar" ? "PushToTalk" : "VoiceActivated");
+      abrirFolha(tipo, { origem });
+    });
+  }
 })();

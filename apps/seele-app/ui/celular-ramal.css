@@ -1853,3 +1853,351 @@
 :root[data-casca="celular"] .cel-trilho .cel-lugar-placa[data-sigla]::before {
   font-family: var(--seele-codigo);
 }
+
+/* ==== 13. A barra «Sua chamada» do protótipo (2.0.7, marco 3) ====
+   `app.js`, `renderBarra` e `renderControles`; `celular.css`, `.chamada-barra`,
+   `.chamada-voltar` e `.controles`. Recolhida, no pé de todo lugar fora da
+   chamada aberta (na sessão, a faixa `#voz`; no Início, `#cel-barra-chamada`):
+   o fone, «Sua chamada», a sala, o detalhe e a seta, e o microfone ao lado. A
+   seta abre a chamada, onde a barra dá lugar à grade dos seis controles:
+   Microfone, Som, Câmera; Modos, Compartilhar tela e Sair da sala, o único
+   lugar do Sair. As cores dos controles são do núcleo (o tema de um MOD não
+   as alcança), declaradas aqui a partir do v5. */
+:root[data-casca="celular"] {
+  --nucleo-barra: var(--seele-ramal-retorno);
+  --nucleo-barra-texto: var(--seele-ramal-retorno-texto);
+  --nucleo-barra-aceso: color-mix(in srgb, var(--seele-ramal-retorno-texto) 16%, var(--seele-ramal-retorno));
+  --nucleo-controle: var(--seele-ramal-painel);
+  --nucleo-controle-texto: var(--seele-ramal-texto);
+  --nucleo-controle-sub: var(--seele-ramal-secundario);
+  --nucleo-controle-borda: var(--seele-ramal-borda);
+  --nucleo-controle-aceso: var(--seele-ramal-trilho);
+  --nucleo-controle-aceso-texto: var(--seele-ramal-trilho-texto);
+  --nucleo-controle-aceso-sub: var(--seele-ramal-trilho-secundario);
+  --nucleo-sair: var(--seele-ramal-sair);
+  --nucleo-inativo: var(--seele-ramal-inativo);
+  --nucleo-inativo-fundo: var(--seele-ramal-inativo-fundo);
+  --nucleo-falando: var(--seele-ramal-conectada);
+  --nucleo-falando-fundo: var(--seele-ramal-conectada-fundo);
+}
+
+/* -- recolhida: a barra -- */
+:root[data-casca="celular"] #tela-sessao#tela-sessao > #voz,
+:root[data-casca="celular"] #cel-barra-chamada {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  min-height: 0;
+  margin: 0;
+  padding: 6px calc(8px + var(--cel-seguro-dir)) 4px calc(8px + var(--cel-seguro-esq));
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: var(--seele-ramal-retorno);
+  color: var(--seele-ramal-retorno-texto);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao > #voz > .voz-sala,
+:root[data-casca="celular"] #cel-barra-chamada > .cel-barra-voltar {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 22px;
+  align-items: center;
+  gap: 2px 8px;
+  min-height: 52px;
+  padding: 4px 6px 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao > #voz > .voz-sala:focus-visible,
+:root[data-casca="celular"] #cel-barra-chamada > .cel-barra-voltar:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao > #voz .voz-sala-fone,
+:root[data-casca="celular"] #cel-barra-chamada .cel-barra-fone {
+  width: 22px;
+  height: 22px;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao > #voz .voz-sala-seta,
+:root[data-casca="celular"] #cel-barra-chamada .cel-barra-seta {
+  width: 20px;
+  height: 20px;
+  color: inherit;
+  transform: none;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao > #voz .voz-sala-textos,
+:root[data-casca="celular"] #cel-barra-chamada .cel-barra-textos {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao > #voz .voz-sala-rotulo,
+:root[data-casca="celular"] #cel-barra-chamada .cel-barra-rotulo {
+  font-size: calc(12px * var(--cel-escala));
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao > #voz .voz-sala-cabeca {
+  height: auto;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao > #voz .voz-sala-nome,
+:root[data-casca="celular"] #cel-barra-chamada .cel-barra-sala {
+  display: block;
+  font-family: var(--seele-ui);
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 700;
+  line-height: 1.2;
+  color: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao > #voz .voz-sala-conta {
+  display: none;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao > #voz :is(.voz-sala-quem, .voz-sala-recolher),
+:root[data-casca="celular"] #cel-barra-chamada .cel-barra-detalhe {
+  display: block;
+  font-size: calc(12px * var(--cel-escala));
+  line-height: 1.25;
+  color: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao > #voz :is(.voz-sala-quem, .voz-sala-recolher)[hidden] {
+  display: none;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao > #voz .voz-qualidade::before {
+  display: none;
+}
+/* Os controles recolhidos: só o microfone, 52 de largura, a palavra embaixo. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao:not([data-chamada]) > #voz > .voz-controles {
+  display: flex;
+  padding: 0;
+  background: none;
+  border-radius: 0;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao:not([data-chamada]) > #voz > .voz-controles > .voz-nucleo:not(#voz-mudo) {
+  display: none;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao:not([data-chamada]) > #voz #voz-mudo.voz-nucleo,
+:root[data-casca="celular"] #cel-barra-chamada > #cel-barra-mudo.voz-nucleo {
+  min-width: 52px;
+  min-height: 52px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 1px;
+  padding: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--nucleo-barra-texto);
+  font-family: var(--nucleo-pilha);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao:not([data-chamada]) > #voz #voz-mudo.voz-nucleo[aria-pressed="true"],
+:root[data-casca="celular"] #cel-barra-chamada > #cel-barra-mudo.voz-nucleo[aria-pressed="true"] {
+  background: var(--nucleo-barra-aceso);
+  color: var(--nucleo-barra-texto);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao:not([data-chamada]) > #voz #voz-mudo.voz-nucleo::before,
+:root[data-casca="celular"] #cel-barra-chamada > #cel-barra-mudo.voz-nucleo::before {
+  content: none;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao:not([data-chamada]) > #voz #voz-mudo.voz-nucleo > .voz-palavra,
+:root[data-casca="celular"] #cel-barra-chamada > #cel-barra-mudo.voz-nucleo > .voz-palavra {
+  font-size: calc(12px * min(var(--cel-escala), 1.4));
+  font-weight: 650;
+}
+:root[data-casca="celular"] #cel-barra-chamada > #cel-barra-mudo.voz-nucleo .cel-icone {
+  width: 20px;
+  height: 20px;
+}
+:root[data-casca="celular"] #cel-barra-chamada > #cel-barra-mudo.voz-nucleo[hidden] {
+  display: none;
+}
+
+/* No Início, a barra fica no pé da tela, e a lista termina acima dela. */
+:root[data-casca="celular"] #cel-barra-chamada {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 20;
+  padding-bottom: calc(4px + var(--cel-seguro-pe));
+}
+:root[data-casca="celular"] #cel-barra-chamada[hidden] {
+  display: none;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot:has(> #cel-barra-chamada:not([hidden])) {
+  padding-bottom: calc(72px + var(--cel-seguro-pe));
+}
+
+/* -- aberta: «Recolher» no alto, e a grade dos seis controles no pé -- */
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz {
+  display: block;
+  padding: 8px calc(10px + var(--cel-seguro-dir)) calc(8px + var(--cel-seguro-pe)) calc(10px + var(--cel-seguro-esq));
+  margin: 0;
+  background: var(--seele-ramal-fundo);
+  color: var(--seele-ramal-texto);
+  border-top: 2px solid var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz > .voz-sala {
+  display: none;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz > .voz-controles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(96px, calc(92px * var(--cel-escala))), 1fr));
+  gap: 6px;
+  padding: 0;
+  background: none;
+  border-radius: 0;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz .voz-nucleo {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 60px;
+  padding: 4px 2px;
+  border: 1px solid var(--nucleo-controle-borda);
+  border-radius: 4px;
+  background: var(--nucleo-controle);
+  color: var(--nucleo-controle-texto);
+  font-family: var(--nucleo-pilha);
+  text-align: center;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz .voz-nucleo[hidden] {
+  display: none;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz .voz-nucleo .cel-icone {
+  width: 20px;
+  height: 20px;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz .voz-nucleo::before,
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz .voz-nucleo > .voz-titulo {
+  order: 1;
+  font-size: calc(13px * var(--cel-escala));
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz .voz-nucleo[data-titulo]::before {
+  content: attr(data-titulo);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz .voz-nucleo > .voz-palavra,
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz .voz-nucleo[data-sub]::after {
+  order: 2;
+  font-size: calc(12px * var(--cel-escala));
+  font-weight: 400;
+  line-height: 1.15;
+  color: var(--nucleo-controle-sub);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz .voz-nucleo[data-sub]::after {
+  content: attr(data-sub);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz #voz-sair.voz-nucleo > .voz-palavra {
+  order: 1;
+  font-size: calc(13px * var(--cel-escala));
+  font-weight: 700;
+  color: inherit;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz .voz-nucleo > .cel-icone {
+  order: 0;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz .voz-nucleo[aria-pressed="true"] {
+  border-color: var(--nucleo-controle-aceso);
+  background: var(--nucleo-controle-aceso);
+  color: var(--nucleo-controle-aceso-texto);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz .voz-nucleo[aria-pressed="true"] > .voz-palavra {
+  color: var(--nucleo-controle-aceso-sub);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz #voz-mudo.voz-nucleo[data-modo="segurar"][aria-pressed="true"] {
+  border-color: var(--nucleo-falando);
+  background: var(--nucleo-falando-fundo);
+  color: var(--nucleo-falando);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz #voz-sair.voz-nucleo {
+  order: 6;
+  border-color: var(--nucleo-sair);
+  background: var(--nucleo-controle);
+  color: var(--nucleo-sair);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz .voz-indisponivel.voz-nucleo {
+  border-color: var(--nucleo-inativo-fundo);
+  background: var(--nucleo-inativo-fundo);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz .voz-indisponivel.voz-nucleo > .voz-titulo {
+  color: var(--nucleo-inativo);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz #voz-mudo { order: 1; }
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz #voz-surdo { order: 2; }
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz #voz-camera { order: 3; }
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz #voz-modos { order: 4; }
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada] > #voz :is(#voz-compartilhar, #voz-tela) { order: 5; }
+
+/* «Recolher», como o `.botao-voltar` do protótipo. Só existe aberta. */
+:root[data-casca="celular"] #vista-chamada > #cel-chamada-recolher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 12px 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--seele-ramal-selecao-texto);
+  font: inherit;
+  font-size: calc(15px * var(--cel-escala));
+  font-weight: 700;
+}
+:root[data-casca="celular"] #vista-chamada > #cel-chamada-recolher > .cel-icone {
+  width: 18px;
+  height: 18px;
+}
+
+/* A escolha do modo do microfone (a folha Modos). */
+:root[data-casca="celular"] .cel-lugar-corpo .cel-modos {
+  display: grid;
+  gap: 8px;
+  padding-top: 4px;
+  margin-bottom: 8px;
+}
+/* Como o protótipo: cada modo num cartão com a bolinha de escolha à esquerda. */
+:root[data-casca="celular"] .cel-lugar-corpo .cel-modo {
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 4px;
+  padding-inline-start: 44px;
+  position: relative;
+}
+:root[data-casca="celular"] .cel-lugar-corpo .cel-modo::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 14px;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin-top: -9px;
+  border-radius: 50%;
+  border: 2px solid var(--seele-ramal-secundario);
+  box-sizing: border-box;
+}
+:root[data-casca="celular"] .cel-lugar-corpo .cel-modo[aria-pressed="true"] {
+  background: var(--seele-ramal-selecao);
+  border-color: var(--seele-ramal-selecao-texto);
+}
+:root[data-casca="celular"] .cel-lugar-corpo .cel-modo[aria-pressed="true"]::before {
+  border-color: var(--seele-ramal-selecao-texto);
+  box-shadow: inset 0 0 0 3px var(--seele-ramal-selecao), inset 0 0 0 9px var(--seele-ramal-selecao-texto);
+}

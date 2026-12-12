@@ -60,6 +60,10 @@
     servidor: [["rect", { x: 4, y: 4, width: 16, height: 7, rx: 1.5 }], ["rect", { x: 4, y: 13, width: 16, height: 7, rx: 1.5 }], ["path", { d: "M8 7.5h.01M8 16.5h.01" }]],
     pessoa: [["circle", { cx: 12, cy: 8, r: 3.5 }], ["path", { d: "M5 20c1-3.6 3.8-5.5 7-5.5s6 1.9 7 5.5" }]],
     ajuda: [["circle", { cx: 12, cy: 12, r: 8.5 }], ["path", { d: "M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .9-1 1.6M12 16.5h.01" }]],
+    // Os da barra «Sua chamada» (2.0.7, marco 3).
+    cima: [["path", { d: "m6 15 6-6 6 6" }]],
+    camera: [["rect", { x: 3, y: 7, width: 13, height: 10, rx: 2 }], ["path", { d: "m16 11 5-3v8l-5-3" }]],
+    semSom: [["path", { d: "M4 9.5h3l5-4v13l-5-4H4z" }], ["path", { d: "m16 9.5 5 5M21 9.5l-5 5" }]],
   };
   /** Um ícone do protótipo; `cortado` põe a barra de «desligado» por cima. */
   function icone(nome, { classe = "cel-icone", cortado = false } = {}) {
