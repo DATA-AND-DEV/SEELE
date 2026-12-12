@@ -2124,3 +2124,81 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles#painel-chamada-controles > button[data-ramal-ligado]:not([data-ramal-ligado="acao"]):not(:hover):not([aria-disabled="true"]):not([data-ramal-indisponivel]) { background-color: var(--seele-ramal-painel); }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles#painel-chamada-controles > :is(#botao-mudo, #botao-surdo)[data-ramal-ligado]:not(:hover) { background-color: var(--nucleo-painel); }
 
+/* ==== 18. O cabeçalho e o bilhete (marco 2, item 2) ====
+   Como o `mast` e o `call-ticket` do protótipo: a porta do menu do servidor
+   com o ícone de ajustes (36 × 32), «Novo servidor», e à direita o bilhete:
+   o filete verde de 2 px, o fone, «Sua chamada · sala» e quem está, e
+   «← Voltar à chamada» escuro. Fora de uma sala, só «Fora da voz». A
+   qualidade da conexão aparece no bilhete só quando não é boa. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .ramal-bilhete {
+  gap: 10px;
+  min-height: 35px;
+  padding-left: 14px;
+  border-left: 2px solid var(--seele-ramal-conectada);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .ramal-bilhete:is([data-origem="fora"], [data-origem=""]) { border-left-color: transparent; padding-left: 0; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .ramal-bilhete[data-origem=""] { display: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete > .ramal-icone {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  color: var(--seele-ramal-conectada);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete[data-origem="fora"] > .ramal-icone { width: 18px; height: 18px; color: var(--seele-ramal-secundario); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete-info {
+  display: grid;
+  min-width: 0;
+  line-height: 1.35;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete:not([data-origem="aqui"]):not([data-origem="outra"]) > .ramal-bilhete-info { display: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete-titulo {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--seele-mono);
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--seele-ramal-texto);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete-quem {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--seele-mono);
+  font-size: 12px;
+  color: var(--seele-ramal-secundario);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete-fora {
+  font-family: var(--seele-mono);
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--seele-ramal-secundario);
+  white-space: nowrap;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete:not([data-origem="fora"]) > .ramal-bilhete-fora { display: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete > #painel-chamada-qualidade[data-qualidade="boa"] { display: none; }
+/* «← Voltar à chamada»: o botão da sala (`#painel-chamada-sala`) com a
+   palavra do protótipo; o nome da sala e do servidor ficam no nome acessível. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete > #painel-chamada-sala {
+  align-items: center;
+  max-width: none;
+  height: 32px;
+  padding: 5px 10px;
+  line-height: 1;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete > #painel-chamada-sala > :not(.ramal-voltar) { display: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voltar {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voltar > .ramal-icone { width: 15px; height: 15px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca .menu-servidor-seta .ramal-icone { width: 16px; height: 16px; }
+@media (max-width: 1100px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete-quem { display: none; }
+}
+@media (max-width: 960px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete-info { display: none !important; }
+}
+

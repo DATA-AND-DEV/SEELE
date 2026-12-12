@@ -83,8 +83,11 @@
   const servidor = paineis.querySelector(".canais-servidor");
   const adicionar = porId("trilha-adicionar");
   if (servidor) cabeca.append(servidor);
+  // A porta do menu do servidor com o ícone do protótipo (os ajustes do
+  // servidor, `icon-button` ao lado do nome), e não a seta.
+  servidor?.querySelector(".menu-servidor-seta")?.replaceChildren(icone("M3 6h18M3 12h18M3 18h18m-13-15v6m8 0v6m-6 0v6"));
   if (adicionar) {
-    adicionar.replaceChildren(icone("M12 4v16M4 12h16"), rotulo(F.adicionar));
+    adicionar.replaceChildren(icone("M12 4v16M4 12h16"), rotulo(F.novoServidor));
     cabeca.append(adicionar);
   }
 
@@ -241,17 +244,59 @@
 
   // ---- o bilhete da chamada, no alto à direita ----
   //
-  // No protótipo, a sala da chamada e o «Voltar à chamada» ficam no alto, à
-  // direita do servidor, e a faixa «Sua chamada» termina no «Sair da sala».
-  // O nome da sala (que leva de volta) e a qualidade da conexão saem da faixa
-  // para cá; quem os escreve e esconde continua sendo `painel-chamada.js`.
+  // No protótipo, a chamada fica anotada no alto, à direita do servidor: o
+  // fone, «Sua chamada · Sala de estar», quem está nela (e quem transmite) e o
+  // «← Voltar à chamada»; fora de uma sala, só «Fora da voz». A sala que leva
+  // de volta é o botão de `painel-chamada.js` (`#painel-chamada-sala`), que
+  // continua dono do nome acessível e de quando aparece; ele ganha aqui a
+  // palavra do protótipo. A qualidade da conexão fica junto e só aparece quando
+  // não é boa (ela também é um botão: abre os detalhes técnicos).
   const bilhete = novo("div", "ramal-bilhete");
   const qualidade = porId("painel-chamada-qualidade");
   const salaDaChamada = porId("painel-chamada-sala");
+  const tituloDoBilhete = novo("strong", "ramal-bilhete-titulo");
+  const quemNoBilhete = novo("small", "ramal-bilhete-quem");
+  const infoDoBilhete = novo("div", "ramal-bilhete-info");
+  infoDoBilhete.append(tituloDoBilhete, quemNoBilhete);
+  const foraDaVoz = novo("span", "ramal-bilhete-fora", F.foraDaVoz);
+  const FONE = "M3 14v-2a9 9 0 0 1 18 0v2M3 13h4v8H5a2 2 0 0 1-2-2zm18 0h-4v8h2a2 2 0 0 0 2-2z";
   if (qualidade && salaDaChamada) {
-    bilhete.append(qualidade, salaDaChamada);
+    const voltar = novo("span", "ramal-voltar");
+    voltar.setAttribute("aria-hidden", "true");
+    voltar.append(icone("M20 12H4m6-6-6 6 6 6"), document.createTextNode(F.voltar));
+    salaDaChamada.append(voltar);
+    bilhete.append(icone(FONE), infoDoBilhete, foraDaVoz, qualidade, salaDaChamada);
     cabeca.append(bilhete);
   }
+  const nomeDe = (pessoa) =>
+    typeof apelidoApresentado === "function" ? apelidoApresentado(pessoa.id, pessoa.nickname) : pessoa.nickname;
+  const desenharOBilhete = (snapshot) => {
+    const origem = typeof origemDoPainel === "undefined" ? null : origemDoPainel;
+    const tipo = origem?.tipo ?? "";
+    if (bilhete.dataset.origem !== tipo) bilhete.dataset.origem = tipo;
+    let titulo = "";
+    let quem = "";
+    if (tipo === "aqui" || tipo === "outra") {
+      titulo = F.bilhete(origem.sala);
+      const sala = tipo === "aqui" ? snapshot?.voice_rooms?.find((c) => c.occupied_by_us) : null;
+      if (sala) {
+        quem = sala.people.map(nomeDe).join(", ");
+        const transmitem = (Array.isArray(snapshot.transmissoes) ? snapshot.transmissoes : [])
+          .filter((t) => t.tela && !t.e_minha)
+          .map((t) => sala.people.find((p) => p.id === t.pessoa))
+          .filter(Boolean)
+          .map(nomeDe);
+        if (transmitem.length) quem += ` / ${F.transmite(transmitem)}`;
+      } else {
+        quem = origem.servidor ?? "";
+      }
+    }
+    if (tituloDoBilhete.textContent !== titulo) tituloDoBilhete.textContent = titulo;
+    if (quemNoBilhete.textContent !== quem) quemNoBilhete.textContent = quem;
+  };
+  CASCA.depoisDeDesenhar.push(desenharOBilhete);
+  if (chamada) new MutationObserver(() => desenharOBilhete(desenhado)).observe(chamada, { attributes: true, attributeFilter: ["data-origem"] });
+
 
   // ---- a busca do canal, com a palavra ----
   porId("botao-buscar")?.append(rotulo(F.buscar));
