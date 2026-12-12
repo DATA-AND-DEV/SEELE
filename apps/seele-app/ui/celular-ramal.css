@@ -1178,9 +1178,12 @@
   padding-top: 6px;
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao[data-teclado] > .cel-trilho,
-:root[data-casca="celular"] #tela-sessao#tela-sessao .paineis > .trilha {
+:root[data-casca="celular"] #tela-sessao#tela-sessao:has(> .cel-trilho) .paineis > .trilha:not(:has(> #trilha-mods:not([hidden]))),
+:root[data-casca="celular"] #tela-sessao#tela-sessao:has(> .cel-trilho) .paineis > .trilha > :not(#trilha-mods) {
   display: none;
 }
+/* A região de MOD «redes» mora na trilha (`#trilha-mods`): com o trilho de
+   lugares, a trilha só aparece quando um MOD contribui nela, e só com isso. */
 @media (orientation: landscape) and (max-height: 500px) {
   :root[data-casca="celular"] #tela-sessao#tela-sessao[data-chamada]:has(#palco[data-transmitindo="sim"]) > .cel-trilho {
     display: none;
