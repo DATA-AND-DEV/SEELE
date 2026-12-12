@@ -349,17 +349,103 @@
     servidorDoPerfil.setAttribute("aria-hidden", "true");
     servidorDoPerfil.hidden = true;
     tituloDoPerfil.before(servidorDoPerfil);
+    // **O tamanho e a disposição do protótipo, e o «Fechar» no canto** (marco
+    // 5, item 3). A folha «Editar meu perfil» tem 840 × 550 com os campos à
+    // esquerda e a prévia do cartão à direita (`ramal.css`, seção 30), com e
+    // sem perfis no servidor. A prévia com perfis é a de `perfis.js`
+    // (`#perfil-previa-cartao`); sem perfis (servidor 0.18, ou o perfil desta
+    // máquina) é o mesmo cartão (`montarCartaoDoPerfil`) com o que o app já
+    // tem: o nome do campo, a imagem desta máquina (`#perfil-previa`), a capa
+    // e a tag que o servidor apresenta. Nenhum dado novo.
+    //
+    // A saída da folha continua uma só (`pedirParaSairDoPerfil`,
+    // `camada-nomear.js`): o CANCELAR do rodapé vai para o canto e passa a
+    // dizer «Fechar», como no protótipo, que não desenha CANCELAR. É o mesmo
+    // botão (o mesmo id e o mesmo ouvinte), e não um segundo. Na pergunta do
+    // nome, que tem o título dela, ele volta ao rodapé como CANCELAR.
+    const rodapeDoPerfil = porId("perfil-fim-normal");
+    const sairDoPerfil = porId("perfil-cancelar");
+    const salvarOPerfil = porId("perfil-salvar");
+    const previaDoPerfil = novo("div", "ramal-perfil-previa");
+    previaDoPerfil.setAttribute("aria-hidden", "true");
+    previaDoPerfil.dataset.rotulo = F.previa;
+    previaDoPerfil.hidden = true;
+    const previaComPerfis = porId("perfil-previa-cartao");
+    if (previaComPerfis) previaComPerfis.dataset.rotulo = F.previa;
+    previaComPerfis?.after(previaDoPerfil);
+    const xis = icone("M6 6l12 12M18 6 6 18");
+    const porOSairNoCanto = (noCanto) => {
+      if (!sairDoPerfil || !rodapeDoPerfil) return;
+      if (noCanto && sairDoPerfil.parentElement !== cabecaDoPerfil) {
+        cabecaDoPerfil?.append(sairDoPerfil);
+        sairDoPerfil.replaceChildren(xis, document.createTextNode(F.fechar));
+        sairDoPerfil.classList.add("ramal-perfil-fechar");
+      } else if (!noCanto && sairDoPerfil.parentElement !== rodapeDoPerfil) {
+        rodapeDoPerfil.prepend(sairDoPerfil);
+        sairDoPerfil.replaceChildren(document.createTextNode(F.cancelar));
+        sairDoPerfil.classList.remove("ramal-perfil-fechar");
+      }
+      const palavra = noCanto ? F.salvarPerfil : F.salvar;
+      if (salvarOPerfil && salvarOPerfil.textContent !== palavra) salvarOPerfil.textContent = palavra;
+    };
+    const quemEdita = () => {
+      if (tela.hidden || typeof desenhado === "undefined" || !desenhado) return null;
+      const me = desenhado.me;
+      return me === null || me === undefined ? null : me;
+    };
+    const desenharAPrevia = () => {
+      if (previaDoPerfil.hidden || typeof montarCartaoDoPerfil !== "function") return;
+      const campo = porId("perfil-apelido");
+      const apelido = campo?.value.trim() || "?";
+      const imagem = porId("perfil-previa")?.querySelector("img")?.getAttribute("src") ?? null;
+      const me = quemEdita();
+      let cartao;
+      try {
+        cartao = me === null
+          ? montarCartaoDoPerfil(null, { perfil: null, apelido, imagens: { foto: imagem, capa: null }, selo: null })
+          // Sem perfis no servidor a tag não aparece em lugar nenhum (`tags.cjs`):
+          // a prévia mostra o apelido como a lista e a conversa o mostram.
+          : montarCartaoDoPerfil(me, { perfil: null, apelido, tag: "", selo: seloDe(me) });
+      } catch (falha) {
+        console.warn("a prévia do perfil:", falha);
+        return;
+      }
+      // A imagem que vale é a desta máquina, que o ESCOLHER já aplicou: a do
+      // retrato do servidor chega depois.
+      const foto = cartao.querySelector(".perfil-cartao-foto");
+      if (me !== null && imagem && foto) {
+        const figura = document.createElement("img");
+        figura.src = imagem;
+        figura.alt = "";
+        foto.replaceChildren(figura);
+        foto.dataset.ramalImagemLocal = "sim";
+      }
+      previaDoPerfil.replaceChildren(cartao);
+    };
     const vestirAFolhaDoPerfil = () => {
       if (caixaDoPerfil.hidden) return;
       if (tituloDoPerfil.textContent === "Seu perfil") tituloDoPerfil.textContent = F.editarMeuPerfil;
-      const servidor = !tela.hidden && tituloDoPerfil.textContent === F.editarMeuPerfil
+      const editar = tituloDoPerfil.textContent === F.editarMeuPerfil;
+      const servidor = !tela.hidden && editar
         ? (porId("canais-servidor-nome")?.textContent.trim() ?? "")
         : "";
       if (servidorDoPerfil.textContent !== servidor) servidorDoPerfil.textContent = servidor;
       if (servidorDoPerfil.hidden !== !servidor) servidorDoPerfil.hidden = !servidor;
+      const folha = editar ? "editar" : "";
+      if ((caixaDoPerfil.dataset.ramalFolha ?? "") !== folha) {
+        if (folha) caixaDoPerfil.dataset.ramalFolha = folha;
+        else delete caixaDoPerfil.dataset.ramalFolha;
+      }
+      porOSairNoCanto(editar);
+      const semPerfis = editar && caixaDoPerfil.dataset.oficial !== "sim";
+      if (previaDoPerfil.hidden !== !semPerfis) previaDoPerfil.hidden = !semPerfis;
+      desenharAPrevia();
     };
-    new MutationObserver(vestirAFolhaDoPerfil).observe(caixaDoPerfil, { attributes: true, attributeFilter: ["hidden"] });
+    new MutationObserver(vestirAFolhaDoPerfil).observe(caixaDoPerfil, { attributes: true, attributeFilter: ["hidden", "data-oficial", "data-modo"] });
     new MutationObserver(vestirAFolhaDoPerfil).observe(tituloDoPerfil, { childList: true, characterData: true, subtree: true });
+    porId("perfil-apelido")?.addEventListener("input", desenharAPrevia);
+    const imagemDestaMaquina = porId("perfil-previa");
+    if (imagemDestaMaquina) new MutationObserver(desenharAPrevia).observe(imagemDestaMaquina, { childList: true, subtree: true, attributes: true, attributeFilter: ["src"] });
   }
 
   // ---- o bilhete da chamada, no alto à direita ----

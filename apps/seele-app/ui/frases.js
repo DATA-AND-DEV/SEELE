@@ -6272,4 +6272,13 @@ const FRASES_DO_RAMAL = Object.freeze({
   // A folha «Seu perfil», com o título do protótipo (marco 4): «Editar meu
   // perfil». A pergunta do nome continua com o título dela.
   editarMeuPerfil: "Editar meu perfil",
+  // A saída da folha, no canto, como o protótipo (marco 5): o mesmo botão que
+  // era o CANCELAR do rodapé, com o mesmo caminho (`pedirParaSairDoPerfil`).
+  // O SALVAR diz o que salva, como no protótipo; a prévia do cartão tem o
+  // rótulo dela.
+  fechar: "Fechar",
+  cancelar: "Cancelar",
+  salvarPerfil: "Salvar perfil",
+  salvar: "Salvar",
+  previa: "Prévia",
 });

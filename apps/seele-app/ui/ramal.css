@@ -3044,16 +3044,16 @@ body[data-cinema="sim"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal
    de borda fina e canto de 8 px; o nome do servidor pequeno sobre o título
    «Editar meu perfil» (`ramal.js`), com o filete embaixo; rótulos e campos
    do protótipo (campos de 38 px, canto de 4 px); o rodapé na faixa do mapa,
-   com o SALVAR primeiro e escuro. Com perfis no servidor (`data-oficial`), a
-   prévia do cartão vai para a coluna da direita, como a «Prévia» do
-   protótipo, e a folha fica com a largura dele. Os campos, o SALVAR, o
-   CANCELAR e a região de MOD (seção 26) são os de antes. Na janela estreita
-   (até 899 px) é uma coluna só, como antes. As regras começam em
+   com o SALVAR primeiro e escuro. O tamanho, as duas colunas e o «Fechar» do
+   canto são da seção 30 (marco 5). Os campos e a região de MOD (seção 26)
+   são os de antes. As regras começam em
    `body:has(…)`, e não em `:root`: `tests/celular.rs` pede um gêmeo para
    cada tamanho de letra, e um seletor preso à raiz não tem. */
 /* O véu: a sessão continua à vista por baixo, como no protótipo (a paleta
    da seção 1 deixaria o véu da cor do fundo). */
-body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil { background: color-mix(in srgb, var(--seele-ramal-trilho) 42%, transparent); }
+/* (O `[role]` dá ao véu o peso que vence o fundo da seção 1, que pintava a
+   camada inteira da cor do fundo: marco 5.) */
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[role="dialog"] { background: color-mix(in srgb, var(--seele-ramal-trilho) 42%, transparent); }
 body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-caixa {
   color: var(--seele-ramal-texto);
   background: var(--seele-ramal-painel);
@@ -3148,38 +3148,122 @@ body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil #perfil-previa-carta
   body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"])) { min-height: 32px; padding: 4px 10px; }
   body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(.botao-fantasma, .botao.primario, .perfil-bloco-imagem button) { min-height: 32px; }
 }
+/* Com e sem perfis, a folha larga e a prévia à direita estão na seção 30. */
+
+/* ==== 30. «Editar meu perfil» no tamanho e na disposição do protótipo (marco 5, item 3) ====
+   A folha tem 840 × 550 (a do protótipo a 1280 × 720), com os campos à
+   esquerda e a prévia do cartão à direita, com e sem perfis no servidor:
+   com perfis, a prévia é a de `perfis.js` (`#perfil-previa-cartao`); sem
+   perfis, é o mesmo cartão feito com o que o app já tem (`ramal.js`,
+   `.ramal-perfil-previa`). O rodapé (SALVAR PERFIL) fica no pé da folha, e a
+   saída é o «Fechar» do canto, o mesmo botão que era o CANCELAR
+   (`pedirParaSairDoPerfil`). Vale para a folha «Editar meu perfil»
+   (`data-ramal-folha`); a pergunta do nome fica como está. Até 899 px de
+   largura a folha é a coluna de antes, com o «Fechar» no canto, e sem a
+   prévia de quem não tem perfis (a janela mínima não tem lugar para ela).
+   A janela mais baixa que 550 + 48 px encolhe a folha, e o corpo rola. */
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cabeca { position: relative; padding-right: 136px; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-cabeca > .ramal-perfil-fechar {
+  position: absolute;
+  top: 18px;
+  right: 24px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  margin: 0;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-painel);
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 5px;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-cabeca > .ramal-perfil-fechar > svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .ramal-perfil-previa[hidden] { display: none; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .ramal-perfil-previa > .perfil-cartao { max-width: none; width: 100%; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .ramal-perfil-previa .perfil-cartao-foto > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+@media (max-height: 600px) {
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-cabeca > .ramal-perfil-fechar { top: 8px; right: 20px; min-height: 32px; }
+}
+@media (max-width: 899px) {
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .ramal-perfil-previa { display: none; }
+}
 @media (min-width: 900px) {
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"] .perfil-caixa { width: min(840px, calc(100vw - 48px)); max-width: none; }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) .perfil-painel {
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-caixa {
+    width: min(840px, calc(100vw - 48px));
+    max-width: none;
+    height: min(550px, calc(100dvh - 48px));
+    max-height: calc(100dvh - 48px);
+  }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-corpo { display: flex; flex-direction: column; }
+  /* Dezesseis linhas para os campos (são no máximo doze), uma que estica e a
+     do rodapé: o rodapé fica no pé da folha mesmo com poucos campos. */
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-painel {
+    flex: 1 0 auto;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+    grid-template-rows: repeat(16, auto) minmax(0, 1fr) auto;
     column-gap: 24px;
     row-gap: 0;
     align-items: start;
   }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) .perfil-painel > * { grid-column: 1; }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) .perfil-cartao-eu > :not(.perfil-fim):not(#perfil-previa-cartao) {
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-painel > :not(.perfil-cartao-eu):not(.perfil-sala),
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(.perfil-cartao-eu, .perfil-sala) > :not(.perfil-fim):not(#perfil-previa-cartao):not(.ramal-perfil-previa) {
     grid-column: 1;
     margin-bottom: 16px;
   }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) #perfil-previa-cartao {
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(#perfil-previa-cartao, .ramal-perfil-previa) {
     grid-column: 2;
-    grid-row: 1 / span 12;
+    grid-row: 1 / 18;
     position: sticky;
     top: 0;
     align-self: start;
+    display: flex;
     flex-direction: column;
+    margin: 0;
     padding: 0;
   }
-  /* Na coluna da esquerda, a foto e a capa uma embaixo da outra. */
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) .perfil-imagens { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) #perfil-previa-cartao::before {
-    content: "Prévia";
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(#perfil-previa-cartao, .ramal-perfil-previa)[hidden] { display: none; }
+  /* Na coluna da esquerda, a foto e a capa uma embaixo da outra, cada uma
+     numa linha (a amostra pequena ao lado dos botões): o nome fica à vista
+     na primeira tela da folha, como os campos do protótipo. */
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-imagens { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-imagem { flex-direction: row; align-items: center; gap: 14px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-foto-amostra { flex: 0 0 auto; width: 56px; height: 56px; border-radius: 14px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-capa-amostra { flex: 0 0 auto; width: 96px; height: 54px; aspect-ratio: auto; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] #perfil-previa-cartao > .perfil-cartao { max-width: none; width: 100%; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(#perfil-previa-cartao, .ramal-perfil-previa)::before {
+    content: attr(data-rotulo);
     display: block;
     margin-bottom: 6px;
     font-size: 13px;
     color: var(--seele-ramal-secundario);
   }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) #perfil-previa-cartao > .perfil-cartao { max-width: none; width: 100%; }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) .perfil-fim { grid-column: 1 / -1; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-fim {
+    grid-column: 1 / -1;
+    grid-row: 18;
+    align-self: end;
+  }
+  /* «Ligações diretas» e a agenda (`#perfil-sala`, quando o `meu_codigo`
+     responde) valem na hora e ficam depois do SALVAR, como sempre: na largura
+     inteira da folha, alinhadas ao formulário dos dois lados, abaixo do
+     rodapé (a folha rola por dentro). */
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-sala > :not(.perfil-fim):not(#perfil-previa-cartao):not(.ramal-perfil-previa) {
+    grid-column: 1 / -1;
+  }
 }
