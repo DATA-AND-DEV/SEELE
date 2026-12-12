@@ -79,7 +79,8 @@ const engines=require('./playwright.cjs');
    });
    for(const width of (process.argv.includes('--mobile')?[390,320]:[1280,390,320])) {
     await page.setViewportSize({width,height:800});
-    if(width===1280) await page.locator('.operador-quem').click();
+    // Na moldura do Ramal (2.0.7) o perfil abre pela porta do pé da trilha, como no protótipo.
+    if(width===1280) await page.locator('.ramal-trilha-perfil').click();
     else await page.evaluate(()=>abrirPerfil());
     await page.waitForFunction(()=>!document.getElementById('perfil-sala').hidden && document.querySelector('#perfil .capa-camada'));
     await page.waitForTimeout(100);
