@@ -1245,3 +1245,21 @@
 @media (min-width: 1201px) and (min-height: 681px) {
   :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] :is(.ramal-sala-ampliar, .ramal-sala-tela-cheia) { font-size: max(12px, calc(13px * var(--cel-escala))); }
 }
+:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-avatar { font-size: max(12px, calc(10px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-cartao-nome { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-cartao-estado { font-size: max(12px, calc(11.5px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao > .chamada-cartao-selo { font-size: 0; }
+:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-quadro-outra :is(.chamada-quadro-rotulo, .chamada-quadro-acao) { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-quadro-outra .chamada-quadro-acao { font-size: max(12px, calc(11.5px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade[data-foco="camera"] > .chamada-cartao[data-destacado="sim"] .chamada-cartao-nome,
+:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade:not([data-foco="camera"]):not(:has(> #palco-quadro:not([hidden]))) > .chamada-cartao[data-video] .chamada-cartao-nome { font-size: max(12px, calc(12px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .ramal-perfil-servidor { font-size: max(12px, calc(12.5px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-cabeca .nomear-titulo { font-size: max(12px, calc(28px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(.rotulo, legend, .perfil-bloco-rotulo, .perfil-imagem-rotulo) { font-size: max(12px, calc(15px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(.botao-fantasma, .botao.primario, .perfil-bloco-imagem button) { font-size: max(12px, calc(13px * var(--cel-escala))); }
+@media (max-height: 600px) {
+  :where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-cabeca .nomear-titulo { font-size: max(12px, calc(21px * var(--cel-escala))); }
+}
+@media (min-width: 900px) {
+  :where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) #perfil-previa-cartao::before { font-size: max(12px, calc(13px * var(--cel-escala))); }
+}
