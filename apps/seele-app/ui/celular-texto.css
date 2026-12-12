@@ -1260,6 +1260,7 @@
 @media (max-height: 600px) {
   :where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-cabeca .nomear-titulo { font-size: max(12px, calc(21px * var(--cel-escala))); }
 }
+:where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-cabeca > .ramal-perfil-fechar { font-size: max(12px, calc(13px * var(--cel-escala))); }
 @media (min-width: 900px) {
-  :where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-oficial="sim"]:not(:has(#perfil-sala:not([hidden]))) #perfil-previa-cartao::before { font-size: max(12px, calc(13px * var(--cel-escala))); }
+  :where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(#perfil-previa-cartao, .ramal-perfil-previa)::before { font-size: max(12px, calc(13px * var(--cel-escala))); }
 }
