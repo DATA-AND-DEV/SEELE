@@ -568,4 +568,17 @@
     if (contaDasSalas.textContent !== texto) contaDasSalas.textContent = texto;
   });
 
+  // A data no alto do canal, como no protótipo («10 de dezembro»): o dia de hoje.
+  const dataDoCanal = novo("time", "ramal-data");
+  const buscar = porId("botao-buscar");
+  buscar?.before(dataDoCanal);
+  const formatoDoDia = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "long" });
+  CASCA.depoisDeDesenhar.push(() => {
+    const hoje = new Date();
+    const dia = formatoDoDia.format(hoje);
+    if (dataDoCanal.textContent !== dia) {
+      dataDoCanal.textContent = dia;
+      dataDoCanal.dateTime = hoje.toISOString().slice(0, 10);
+    }
+  });
 })();

@@ -2424,6 +2424,51 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala-voltar:focus-visible { outline: 3px solid var(--seele-ramal-foco); outline-offset: 2px; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala-voltar > .ramal-icone { width: 15px; height: 15px; }
 
+/* ==== 22. O canal: a data e o campo de escrever (marco 2, item 6) ====
+   A data do dia ao lado de «Buscar», em letra de código; o campo numa linha:
+   anexar à esquerda, o texto, «Enviar» à direita, com o filete de baixo. O
+   nome do canal sobre o campo e a dica do Enter saem da vista (o campo
+   continua dizendo o canal no nome acessível e no `placeholder`). */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .linha-barra > .ramal-data {
+  flex: 0 0 auto;
+  margin-left: auto;
+  margin-right: 14px;
+  font-family: var(--seele-codigo);
+  font-size: 12px;
+  color: var(--seele-ramal-texto);
+  white-space: nowrap;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .linha-barra > .ramal-data + #botao-buscar { margin-left: 0; }
+@media (max-width: 1040px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .linha-barra > .ramal-data { display: none; }
+}
+
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  box-sizing: border-box;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-rotulo,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > #compor-dica {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-anexar { order: -1; flex: 0 0 auto; width: 32px; height: 30px; min-height: 0; padding: 0; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-caixa { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem .prompt { display: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-enviar { flex: 0 0 auto; display: inline-flex; flex-direction: row-reverse; align-items: center; gap: 6px; margin: 0; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-enviar:disabled { background: var(--seele-ramal-inativo-fundo); color: var(--seele-ramal-inativo); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz .painel-titulo { display: flex; align-items: baseline; justify-content: flex-start; }
+
 /* ==== 24. A chamada aberta no painel da sala (marco 2, item 4) ====
    `ramal.js` põe `#vista-chamada` no painel ao lado das salas quando há
    espaço: o cabeçalho do protótipo («● Conectada à voz», a sala e
