@@ -474,3 +474,296 @@
   color-scheme: light;
 }
 
+/* ==== 10. O Início: a primeira tela (fatia A) ====
+   O protótipo, estado `inicio-sem-chamada`: a Chama com «Início» grande, e
+   faixas sem cartão separadas por filetes, a primeira com o filete azul. Os
+   nós são os de sempre (`composicao-0174.js`, `camada-servidores.js`); o
+   título lê a palavra que o cabeçalho já tinha («Início», `celular-ramal.js`).
+
+   - **A faixa de cima** fica no escuro do trilho, nas duas aparências: é o
+     lugar do trilho de lugares do protótipo (fatia G, que espera decisão).
+     Nela continuam a marca, o perfil, a conta e os ajustes de hoje.
+   - **A ordem**: os servidores primeiro (é por eles que quem volta entra de
+     novo), depois Conectar, com o campo no próprio Início (no protótipo ele
+     abre uma folha: decisão), e Amigos.
+   - **As linhas de servidor** são as do protótipo: placa de 44, nome e o
+     que se sabe dele, e o Remover compacto (toque duplo, como hoje). A faixa
+     do banner sai da linha: no protótipo a imagem do Início é a placa. */
+:root[data-casca="celular"] #tela-boot#tela-boot {
+  background: var(--seele-ramal-fundo);
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot > .boot-topo {
+  align-items: center;
+  min-height: 60px;
+  padding: 6px calc(12px + var(--cel-seguro-dir)) 6px calc(16px + var(--cel-seguro-esq));
+  background: var(--seele-ramal-trilho);
+  color: var(--seele-ramal-trilho-texto);
+  border-bottom: 0;
+  box-shadow: inset 0 -3px var(--seele-ramal-acao);
+}
+:root[data-casca="celular"][data-nativo] #tela-boot#tela-boot:has(.cel-entrada[data-inicio])::before {
+  background: var(--seele-ramal-trilho);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot > .boot-topo :is(.boot-marca, .boot-nome) {
+  color: var(--seele-ramal-trilho-texto);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot > .boot-topo .inicio-contexto {
+  display: none;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot > .boot-topo .boot-rodape > :is(button, a),
+:root[data-casca="celular"] #tela-boot#tela-boot > .boot-topo .boot-rodape > #boot-perfil#boot-perfil {
+  color: var(--seele-ramal-trilho-texto);
+  background: transparent;
+  border: 1px solid var(--seele-ramal-trilho-secundario);
+  border-radius: 5px;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot > .boot-topo .boot-rodape > #cel-entrar-conta {
+  width: auto;
+  min-width: var(--cel-alvo);
+  padding: 0 12px;
+  font-weight: 700;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot > .boot-topo .boot-rodape > :is(button, a):active {
+  background: var(--seele-ramal-trilho-hover);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot > .boot-topo .boot-rodape :focus-visible {
+  outline: 3px solid var(--seele-ramal-trilho-texto);
+  outline-offset: 2px;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot > .boot-topo .operador-inicial {
+  color: var(--seele-ramal-avatar-texto);
+  background: var(--seele-ramal-avatar-fundo);
+}
+
+/* A caixa sem margem: as faixas vão de lado a lado, como no protótipo. */
+:root[data-casca="celular"] #tela-boot#tela-boot > .boot-caixa {
+  padding: 0 0 24px;
+  gap: 0;
+  background: var(--seele-ramal-fundo);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-colunas {
+  gap: 0;
+  padding: 0;
+}
+
+/* A Chama e «Início». */
+:root[data-casca="celular"] #tela-boot#tela-boot .inicio-introducao {
+  margin: 0;
+  padding: 16px calc(16px + var(--cel-seguro-dir)) 8px calc(16px + var(--cel-seguro-esq));
+}
+:root[data-casca="celular"] #tela-boot#tela-boot .inicio-introducao h1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  font-family: var(--seele-display);
+  font-size: calc(34px * var(--cel-escala));
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  color: var(--seele-ramal-texto);
+  overflow-wrap: anywhere;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot .inicio-introducao h1::before {
+  content: "";
+  flex: none;
+  width: 48px;
+  height: 48px;
+  background: url("marca-simbolo.svg") center / contain no-repeat;
+}
+
+/* As faixas: sem cartão, um filete entre elas; a primeira com o azul. */
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-esq > :is(.inicio-conectar, #boot-servidores, #boot-amigos) {
+  margin: 0;
+  padding: 12px calc(16px + var(--cel-seguro-dir)) 16px calc(16px + var(--cel-seguro-esq));
+  border: 0;
+  border-top: 1px solid var(--seele-ramal-filete);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-esq > #boot-servidores {
+  order: 1;
+  border-top: 2px solid var(--seele-ramal-marca-canal);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-esq > #boot-servidores[hidden] + *,
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-esq > .inicio-conectar {
+  order: 2;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-esq > #boot-amigos {
+  order: 3;
+}
+/* Sem servidor guardado, Conectar é a primeira faixa e leva o filete azul. */
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-esq:not(:has(> #boot-servidores:not([hidden]))) > .inicio-conectar {
+  border-top: 2px solid var(--seele-ramal-marca-canal);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot .boot-esq > :is(.inicio-conectar, #boot-servidores, #boot-amigos) > :is(h2, .rotulo:first-child) {
+  display: block;
+  margin: 0 0 6px;
+  font-family: var(--seele-display);
+  font-size: calc(22px * var(--cel-escala));
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  line-height: 1.2;
+  text-transform: none;
+  color: var(--seele-ramal-texto);
+}
+
+/* Conectar: o campo do v5. O botão é o principal de todo o celular (o acento
+   da marca do canal, § 9), como no Ramal do computador. */
+:root[data-casca="celular"] #tela-boot#tela-boot .inicio-conectar .campo {
+  color: var(--seele-ramal-secundario);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot .inicio-conectar input {
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-campo);
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 5px;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot :is(#botao-conectar, #boot-amigo-adicionar, #boot-amigos-tentar) {
+  border-radius: 5px;
+  font-weight: 700;
+}
+/* As linhas de servidor. */
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidores-lista {
+  gap: 0;
+  margin: 0;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidores-lista > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--seele-ramal-filete);
+  border-radius: 0;
+  background: transparent;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-linha {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 64px;
+  width: 100%;
+  margin: 0;
+  padding: 8px 4px;
+  text-align: left;
+  color: var(--seele-ramal-texto);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: visible;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-linha:active {
+  background: var(--seele-ramal-selecao);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-linha:focus-visible {
+  outline: 3px solid var(--seele-ramal-foco);
+  outline-offset: -3px;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-banner {
+  display: none;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-sigla {
+  position: static;
+  grid-column: 1;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 6px;
+  background-color: var(--seele-ramal-painel);
+  background-size: cover;
+  background-position: center;
+  box-shadow: none;
+  font: 700 15px/1 var(--seele-mono);
+  color: var(--seele-ramal-selecao-texto);
+}
+/* Com ícone (`porImagemQueSeMexe`, no fundo do próprio ladrilho), sem moldura. */
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-sigla[data-com-imagem="sim"] {
+  border-color: transparent;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-texto {
+  grid-column: 2;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-nome {
+  font-family: var(--seele-ui);
+  font-size: calc(16px * var(--cel-escala));
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--seele-ramal-texto);
+  overflow-wrap: anywhere;
+  /* O nome inteiro, em quantas linhas precisar (protótipo: «nome longo quebra
+     sem cortar»); o corte em duas linhas de `celular-entrada.css` sai. */
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: none;
+  overflow: visible;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  min-width: 0;
+  font-size: calc(12px * var(--cel-escala));
+  line-height: 1.35;
+  color: var(--seele-ramal-secundario);
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-sub > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+  font-size: inherit;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-esquecer {
+  align-self: center;
+  margin: 0 4px 0 0;
+  padding: 0 12px;
+  min-height: var(--cel-alvo);
+  font-family: var(--seele-ui);
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-painel);
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 5px;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-esquecer[data-cel-confirmar="sim"] {
+  color: var(--seele-ramal-sair);
+  border-color: var(--seele-ramal-sair);
+  background: color-mix(in srgb, var(--seele-ramal-sair) 10%, var(--seele-ramal-painel));
+}
+
+/* Amigos: os campos do v5. */
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-amigos input {
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-campo);
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 5px;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-amigos .boot-amigos-campo-rotulo {
+  color: var(--seele-ramal-secundario);
+}
+

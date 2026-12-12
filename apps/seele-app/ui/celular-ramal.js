@@ -9,7 +9,8 @@
 //
 // - **a aparência**: Claro ou Escuro, a do aparelho, em `data-tema` na raiz,
 //   que troca os `--seele-ramal-*` de `tokens.css` (os mesmos valores do
-//   computador). As outras telas do celular seguem como estão;
+//   computador). Desde a fatia A ela vale em todas as telas do celular
+//   (`celular-ramal.css` § 9), e o Início ganha o título do lugar (§ 10);
 // - **a moldura**: `data-cel-moldura="ramal"` na sessão enquanto o servidor
 //   não tem tema de MOD. Com tema, as cores continuam as do tema, como hoje (o
 //   tema escreve os tokens da `TEMA_DA_API`, que o Ramal não lê); o desenho do
@@ -35,6 +36,24 @@
   };
   aplicarAparencia();
   aparelhoClaro.addEventListener("change", aplicarAparencia);
+
+  // ------------------------------------------------------------- o Início
+  // O título da primeira tela é a palavra do lugar, «Início», como no
+  // protótipo: a mesma que o cabeçalho já dizia (`.inicio-contexto`, de
+  // `composicao-0174.js`), que sai da vista no celular (`celular-ramal.css`
+  // § 10). Nenhuma frase nova. A composição carrega depois deste arquivo:
+  // o título é trocado quando o documento termina de carregar.
+  const intitularOInicio = () => {
+    const contexto = document.querySelector("#tela-boot .inicio-contexto");
+    const titulo = document.querySelector("#tela-boot .inicio-introducao h1");
+    const palavra = contexto?.textContent.trim();
+    if (titulo && palavra && titulo.textContent !== palavra) titulo.textContent = palavra;
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", intitularOInicio, { once: true });
+  } else {
+    intitularOInicio();
+  }
 
   const sessao = document.getElementById("tela-sessao");
   if (!sessao) return;
