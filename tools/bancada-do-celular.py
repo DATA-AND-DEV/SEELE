@@ -2538,11 +2538,18 @@ def aba_servidor(pg: Page) -> list[str]:
                 marcas,
                 entrarAtivo: !!ir && !ir.disabled && visivel(ir) && ir.getBoundingClientRect().height >= 44,
                 mudo: visivel(li.querySelector('.cel-entrar-mudo')),
-                nomeEhBotao: !!li.querySelector('button.voice_room-nome') && visivel(li.querySelector('button.voice_room-nome')),
+                // O nome-botão de renomear continua no documento (2.0.7, fatia C);
+                // à vista, ele mora em Servidor › Salas e canais (conferido abaixo).
+                nomeEhBotao: !!li.querySelector('button.voice_room-nome'),
             };
         }
         const fora = [...document.querySelectorAll('.painel-canais .cel-fora')].filter(visivel);
-        const gestao = ['#nova-voice_room', '#nova-linha', '.voice_room-apagar', '.linha-controles']
+        // Criar continua no «+» de cada seção; renomear e apagar saíram das
+        // linhas (2.0.7, fatia C: o protótipo não os põe nelas) e são
+        // conferidos em Servidor › Salas e canais, logo abaixo.
+        const gestao = ['#nova-voice_room', '#nova-linha']
+            .filter((s) => [...document.querySelectorAll('.painel-canais ' + s)].some(visivel));
+        const nasLinhas = ['.voice_room-apagar', '.voice_room-renomear', '.cel-ramo-renomear', '.linha-controles', '.linha-apagar', '.linha-renomear']
             .filter((s) => [...document.querySelectorAll('.painel-canais ' + s)].some(visivel));
         // O nome do servidor mora no cabeçalho da gaveta, no alto dela e acima
         // das listas (protótipo aprovado, `.ss-sidehead`); o topo segura o selo.
@@ -2556,9 +2563,26 @@ def aba_servidor(pg: Page) -> list[str]:
             trilha: visivel(trilha) && ['auto', 'scroll'].includes(getComputedStyle(trilha).overflowX)
                 && !!trilha.querySelector('.cel-lugar-servidor[aria-current="page"]')
                 && trilha.getBoundingClientRect().bottom <= document.querySelector('#lista-voice_rooms').getBoundingClientRect().top + 1,
-            salas, fora: fora.map((p) => p.textContent), gestao,
+            salas, fora: fora.map((p) => p.textContent), gestao, nasLinhas,
         };
     })()""")
+    # **Servidor › Salas e canais** (2.0.7, fatia C): o caminho novo de
+    # renomear e apagar. Cada linha diz o nome e as ações que o desktop oferece.
+    canais_na_tela = pg.evaluate("[...document.querySelectorAll('#lista-linhas .linha-rotulo')].map((e) => e.textContent)")
+    gestao_na_folha = {}
+    renomear_abre = False
+    if tocar(pg, "#cel-ferramenta-servidor") and tocar(pg, '.cel-lugar-corpo[data-lugar="servidor"] [data-item="salas-e-canais"]'):
+        gestao_na_folha = pg.evaluate("""(() => Object.fromEntries([...document.querySelectorAll('.cel-lugar-corpo[data-lugar="salas-e-canais"] .cel-gestao-linha')]
+            .filter((l) => l.getBoundingClientRect().height > 0)
+            .map((l) => [l.querySelector('.cel-gestao-nome').textContent,
+                         [...l.querySelectorAll('button')].filter((b) => !b.disabled && b.getBoundingClientRect().height >= 44).map((b) => b.textContent.trim())])))()""")
+        if tocar(pg, '.cel-lugar-corpo[data-lugar="salas-e-canais"] button[aria-label="Renomear PONTE"]'):
+            pg.wait_for_timeout(200)
+            renomear_abre = pg.evaluate("(() => { const n = document.getElementById('nomear'); return !!n && !n.hidden && n.getBoundingClientRect().height > 0; })()")
+            pg.keyboard.press("Escape")
+            pg.wait_for_timeout(200)
+        else:
+            pg.keyboard.press("Escape")
     if not visto["topo"]:
         falhas.append("a aba SERVIDOR não tem o topo à vista")
     if not visto["nomeNaGaveta"] or "TÓQUIO-3" not in visto["nomeNaGaveta"]:
@@ -2585,11 +2609,25 @@ def aba_servidor(pg: Page) -> list[str]:
         # design-celular (f52807ed): o nome é o botão de renomear.
         if not sala["nomeEhBotao"]:
             falhas.append(f"o nome de {nome} não é o botão de renomear, para quem administra")
+        elif "Renomear" not in gestao_na_folha.get(nome, []):
+            falhas.append(f"Servidor › Salas e canais não oferece Renomear para {nome}: {gestao_na_folha.get(nome)}")
     if visto["fora"]:
         falhas.append(f"a aba SERVIDOR ainda diz que salas e canais são do computador: {visto['fora']}")
-    faltam = [s for s in ['#nova-voice_room', '#nova-linha', '.voice_room-apagar', '.linha-controles'] if s not in visto["gestao"]]
+    faltam = [s for s in ['#nova-voice_room', '#nova-linha'] if s not in visto["gestao"]]
+    # Apagar cada sala, e renomear e apagar cada canal: na folha (antes, os
+    # mesmos botões nas linhas: `.voice_room-apagar` e `.linha-controles`).
+    for nome in esperadas:
+        if "Apagar" not in gestao_na_folha.get(nome, []):
+            faltam.append(f"Apagar {nome}")
+    for canal in canais_na_tela:
+        if gestao_na_folha.get(canal) != ["Renomear", "Apagar"]:
+            faltam.append(f"Renomear e Apagar #{canal}")
     if faltam:
         falhas.append(f"para quem administra, falta a gestão de salas e canais: {faltam}")
+    if visto["nasLinhas"]:
+        falhas.append(f"renomear e apagar continuam nas linhas das salas e dos canais: {visto['nasLinhas']}")
+    if not renomear_abre:
+        falhas.append("o Renomear da folha não abre a escolha do nome de PONTE (o botão do desktop)")
 
     def chamadas():
         return pg.evaluate("window.__SEELE_HISTORICO.map(([c, a]) => [c, a])")
@@ -3195,6 +3233,11 @@ def menu_do_servidor(pg: Page) -> list[str]:
     portas são a aba AJUSTES, e o menu leva a ela, com a lista inteira, em vez
     de abrir a camada solta por cima da aba SERVIDOR. Sem permissão para mudar o
     servidor, ele oferece só o que se pode usar.
+
+    **2.0.7, fatia C (Leif, 12/12):** o ⌄ do alto saiu; o caminho é um só, a
+    ferramenta «Servidor» sob o nome, com a folha que tem os itens do menu, a
+    mesma regra de quem vê cada um e o mesmo fazer. Nenhum item some: a folha
+    tem todos os que `ITENS_DO_MENU_DO_SERVIDOR` mostra.
     """
     falhas = []
     # O duble permite tudo; sem a permissão de mudar o servidor, primeiro.
@@ -3204,28 +3247,37 @@ def menu_do_servidor(pg: Page) -> list[str]:
     esperar_quadro(pg)
     ler_menu = """(() => {
         const visivel = (e) => !!e && !e.closest('[hidden]') && e.getBoundingClientRect().height > 0;
+        const folha = document.getElementById('cel-lugar-folha');
         return {
-            botao: visivel(document.getElementById('menu-servidor-abrir')),
-            menu: visivel(document.getElementById('menu-servidor')),
-            itens: [...document.querySelectorAll('#menu-servidor .menu-servidor-item')].filter(visivel).map((b) => b.id),
+            seta: visivel(document.getElementById('menu-servidor-abrir')),
+            botao: visivel(document.getElementById('cel-ferramenta-servidor')),
+            menu: visivel(folha) && folha.dataset.lugar === 'servidor',
+            itens: [...document.querySelectorAll('.cel-lugar-corpo[data-lugar="servidor"] [data-item^="menu-servidor-"]')].filter(visivel).map((b) => b.dataset.item),
+            regra: ITENS_DO_MENU_DO_SERVIDOR.filter((i) => i.mostra()).map((i) => i.id),
         };
     })()"""
-    pg.click("#menu-servidor-abrir")
+    pg.click("#cel-ferramenta-servidor")
     visto = pg.evaluate(ler_menu)
+    if visto["seta"]:
+        falhas.append("o ⌄ do menu antigo continua à vista no alto do servidor")
     if not visto["botao"] or not visto["menu"]:
-        falhas.append(f"o nome do servidor não abre o menu na aba SERVIDOR: {visto}")
+        falhas.append(f"a ferramenta «Servidor» não abre a folha do servidor: {visto}")
     if "menu-servidor-configuracoes" in visto["itens"] or "menu-servidor-sair" not in visto["itens"]:
-        falhas.append(f"sem permissão, o menu oferece {visto['itens']}")
+        falhas.append(f"sem permissão, a folha oferece {visto['itens']}")
+    if visto["itens"] != visto["regra"]:
+        falhas.append(f"a folha não tem os itens do menu: {visto['itens']}, e o menu mostraria {visto['regra']}")
     pg.keyboard.press("Escape")
     # Com permissão para mudar o nome e a imagem.
     pg.evaluate("SEELE_QUADRO.may_customise_server = true")
     esperar_quadro(pg)
-    pg.click("#menu-servidor-abrir")
+    pg.click("#cel-ferramenta-servidor")
     visto = pg.evaluate(ler_menu)
     if "menu-servidor-configuracoes" not in visto["itens"]:
         falhas.append(f"com permissão, falta «Configurações do servidor»: {visto['itens']}")
         return falhas
-    pg.click("#menu-servidor-configuracoes")
+    if visto["itens"] != visto["regra"]:
+        falhas.append(f"com permissão, a folha não tem os itens do menu: {visto['itens']}, e o menu mostraria {visto['regra']}")
+    pg.click('.cel-lugar-corpo[data-lugar="servidor"] [data-item="menu-servidor-configuracoes"]')
     pg.wait_for_timeout(500)
     depois = pg.evaluate("""(() => {
         const visivel = (e) => !!e && !e.closest('[hidden]') && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0;
