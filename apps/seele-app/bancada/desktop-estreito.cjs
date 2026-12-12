@@ -124,7 +124,9 @@ const engines = require('./playwright.cjs');
    //    ninguém com a vista em repouso (sem rolar).
    await page.setViewportSize({width:720,height:480});
    await page.evaluate(()=>{document.getElementById('vista-chamada').scrollTop=0;});
-   const [barra]=await caixas('#chamada-controles');
+   // Na moldura do Ramal (2.0.7) a grade não tem barra própria: os controles
+   // da chamada são a faixa «Sua chamada» (`#painel-chamada`), como no protótipo.
+   const [barra]=await caixas('#painel-chamada');
    const nomes=await caixas('#chamada-grade .chamada-cartao-nome');
    assert.ok(barra&&nomes.length>=2,`${engine} 720x480: a chamada sem barra ou sem nomes ${JSON.stringify({barra,nomes})}`);
    for(const nome of nomes)assert.ok(!cobre(barra,nome),`${engine} 720x480: a barra de controles cobre o nome de um participante ${JSON.stringify({barra,nome})}`);
