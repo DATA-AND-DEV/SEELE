@@ -3021,3 +3021,118 @@
   color: var(--seele-ramal-sair);
 }
 
+/* -- responder e editar sobre o campo: a linha «↳ Respondendo a …» do
+   protótipo, sem caixa; Cancelar continua escrito, num alvo de 44 -- */
+:root[data-casca="celular"] #tela-sessao#tela-sessao .compor-modo {
+  margin: 0;
+  padding: 4px calc(8px + var(--cel-seguro-dir)) 0 calc(14px + var(--cel-seguro-esq));
+  color: var(--cel-b-selecao-texto);
+  background: var(--cel-b-fundo);
+  border: 0;
+  border-top: 1px solid var(--cel-b-borda);
+  border-radius: 0;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao .compor-modo-frase {
+  font-family: var(--seele-ui);
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 650;
+  color: var(--cel-b-selecao-texto);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao .compor-modo-frase::before {
+  content: "↳ " / "";
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao .compor-modo-citacao {
+  font-size: calc(14px * var(--cel-escala));
+  color: var(--cel-b-secundario);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao .compor-modo-cancelar {
+  min-height: var(--cel-alvo);
+  padding: 0 10px;
+  font-family: var(--seele-ui);
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 650;
+  color: var(--cel-b-texto);
+  background: none;
+  border: 0;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #form-mensagem:has(> .compor-modo:not([hidden])) {
+  border-top: 0;
+}
+
+/* -- a lista do «@»: as pessoas em linhas, sobre o campo -- */
+:root[data-casca="celular"] #tela-sessao#tela-sessao .mencoes {
+  padding: 4px 0;
+  background: var(--cel-b-painel);
+  border: 0;
+  border-top: 1px solid var(--cel-b-borda);
+  border-radius: 0;
+  box-shadow: 0 -8px 24px var(--seele-ramal-sombra, transparent);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao .mencoes-opcao {
+  padding: 0 16px;
+  background: none;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: 0;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao .mencoes-opcao.escolhida {
+  background: var(--cel-b-selecao);
+  border-left-color: var(--cel-b-marca-canal);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao .mencoes-nome {
+  font-family: var(--seele-ui);
+  font-weight: 650;
+  color: var(--cel-b-texto);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao .mencoes-opcao.escolhida .mencoes-nome {
+  color: var(--cel-b-selecao-texto);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao :is(.mencoes-exibido, .mencoes-vazio, .mencoes-fora) {
+  color: var(--cel-b-secundario);
+}
+
+/* -- a busca do canal: a fileira de hoje, vestida como os campos do
+   protótipo (o campo com o sublinhado azul, as setas e Fechar em 44) -- */
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #form-busca {
+  gap: 6px;
+  padding: 6px calc(8px + var(--cel-seguro-dir)) 6px calc(12px + var(--cel-seguro-esq));
+  background: var(--cel-b-fundo);
+  border-bottom: 1px solid var(--cel-b-borda);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #form-busca .prompt {
+  display: none;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #campo-busca {
+  min-height: var(--cel-alvo);
+  padding: 0 10px;
+  font-family: var(--seele-ui);
+  color: var(--cel-b-texto);
+  background: var(--cel-b-campo);
+  border: 0;
+  border-bottom: 2px solid var(--cel-b-marca-canal);
+  border-radius: 5px 5px 0 0;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #campo-busca::placeholder {
+  color: var(--cel-b-secundario);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa .busca-contador {
+  font-family: var(--seele-mono);
+  font-size: calc(12px * var(--cel-escala));
+  color: var(--cel-b-secundario);
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #form-busca > button {
+  min-width: var(--cel-alvo);
+  min-height: var(--cel-alvo);
+  font-family: var(--seele-ui);
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 650;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--cel-b-texto);
+  background: transparent;
+  border: 1px solid var(--cel-b-borda);
+  border-radius: 5px;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #form-busca > #busca-fechar::first-letter {
+  text-transform: uppercase;
+}
