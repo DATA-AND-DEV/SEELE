@@ -2255,6 +2255,12 @@
 :root[data-casca="celular"] #tela-sessao#tela-sessao:not(:has(> #voz:not([hidden]))) > .paineis {
   padding-bottom: var(--cel-seguro-pe);
 }
+/* Na tela do servidor, o fundo da sessão é o do trilho (§ 1); a área segura
+   de baixo, sem a barra, fica no fundo da coluna, e não numa faixa escura
+   (visto no simulador do 16 Pro Max). */
+:root[data-casca="celular"] #tela-sessao#tela-sessao[data-cel-moldura="ramal"][data-aba="servidor"]:not(:has(> #voz:not([hidden]))) > .paineis {
+  background: var(--seele-ramal-fundo);
+}
 
 /* O ‹ ao lado do selo, fora da tela do servidor (o «‹ Oficina» do protótipo). */
 :root[data-casca="celular"] #tela-sessao .cel-topo .cel-topo-voltar {
