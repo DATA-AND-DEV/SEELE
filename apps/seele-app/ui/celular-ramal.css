@@ -1779,3 +1779,45 @@
 :root[data-casca="celular"] #tela-boot#tela-boot .boot-dir:not(:has(> :not(.inicio-hospedar):not([hidden]))) {
   display: none;
 }
+
+/* As letras das placas do trilho são desenho (`data-sigla`), não texto. */
+:root[data-casca="celular"] .cel-trilho :is(.cel-lugar-placa, .cel-lugar-avatar)[data-sigla]::before {
+  content: attr(data-sigla);
+}
+/* Deitado e baixo (paisagem do celular): o trilho fica numa linha de 44,
+   só com as placas, para a conversa e o compositor caberem. O nome de cada
+   lugar continua no nome acessível. */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root[data-casca="celular"] .cel-trilho .cel-lugar {
+    --cel-alvo: 44px;
+    min-height: 44px;
+    padding: 2px;
+  }
+  :root[data-casca="celular"] .cel-trilho .cel-lugar > span:not([class]) {
+    display: none;
+  }
+  :root[data-casca="celular"] .cel-trilho {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao > .cel-trilho {
+    padding-top: calc(2px + var(--cel-seguro-topo));
+  }
+  :root[data-casca="celular"]:has(#tela-sessao:not([hidden]):not([data-teclado]) > .cel-trilho) {
+    --cel-topo: 104px;
+  }
+}
+/* Deitado e muito baixo (menos de 400 de altura): na sessão o trilho sai,
+   como na transmissão deitada, e volta em pé; as abas e o menu do servidor
+   («Meus servidores») continuam levando ao Início. */
+@media (orientation: landscape) and (max-height: 399px) {
+  :root[data-casca="celular"] #tela-sessao#tela-sessao > .cel-trilho {
+    display: none;
+  }
+  :root[data-casca="celular"]:has(#tela-sessao:not([hidden]):not([data-teclado]) > .cel-trilho) {
+    --cel-topo: 56px;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao:not([data-teclado]):has(> .cel-trilho) > .cel-topo {
+    padding-top: calc(var(--cel-seguro-topo) + 8px);
+  }
+}

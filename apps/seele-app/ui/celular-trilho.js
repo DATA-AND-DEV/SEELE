@@ -173,21 +173,32 @@
   // ajuda, cada uma pelo caminho de sempre.
   const nomeNaFolha = h("b");
   const avatarNaFolha = h("span", { class: "cel-lugar-avatar cel-lugar-avatar-grande", "aria-hidden": "true" });
+  /** A linha com o nome dela em `data-linha`, para quem a procura (bancadas). */
+  const marcada = (nome, linha) => {
+    linha.dataset.linha = nome;
+    return linha;
+  };
   const ir = (fazer) => () => {
     fecharFolha({ trocando: true });
     fazer();
   };
   corpoDa("voce",
     h("div", { class: "cel-linha cel-linha-pessoa" }, avatarNaFolha, h("span", { class: "cel-linha-texto" }, nomeNaFolha)),
-    linhaSeta("pessoa", PALAVRAS.seuPerfil, PALAVRAS.seuPerfilSub, ir(() => doDesktop("boot-perfil")?.click())),
-    linhaSeta("ajustes", PALAVRAS.ajustes, PALAVRAS.ajustesSub, ir(() => {
+    marcada("perfil", linhaSeta("pessoa", PALAVRAS.seuPerfil, PALAVRAS.seuPerfilSub, ir(() => doDesktop("boot-perfil")?.click()))),
+    marcada("ajustes", linhaSeta("ajustes", PALAVRAS.ajustes, PALAVRAS.ajustesSub, ir(() => {
       if (naSessao()) CELULAR.ajudante("abrirAba")("ajustes");
       else doDesktop("botao-server")?.click();
-    })),
-    linhaSeta("servidor", PALAVRAS.conta, PALAVRAS.contaSub, ir(() => CELULAR.ajudante("abrirConta")?.())),
-    linhaSeta("ajuda", PALAVRAS.sobreEAjuda, PALAVRAS.sobreEAjudaSub, ir(() => {
+    }))),
+    // No Início, o botão da conta de sempre (`#cel-entrar-conta`, que sabe se
+    // a conta é a do app ou a da página); no servidor, a conta da sessão.
+    marcada("conta", linhaSeta("servidor", PALAVRAS.conta, PALAVRAS.contaSub, ir(() => {
+      const daEntrada = doDesktop("cel-entrar-conta");
+      if (!naSessao() && daEntrada) daEntrada.click();
+      else CELULAR.ajudante("abrirConta")?.();
+    }))),
+    marcada("ajuda", linhaSeta("ajuda", PALAVRAS.sobreEAjuda, PALAVRAS.sobreEAjudaSub, ir(() => {
       if (typeof abrirAjuda === "function") abrirAjuda();
-    })));
+    }))));
 
   function nomeDaPessoa() {
     const nome = doDesktop("boot-perfil-nome")?.textContent.trim() ?? "";
@@ -195,7 +206,7 @@
   }
 
   /** A inicial (ou a foto) da pessoa, a do botão do perfil do Início. */
-  function copiaDoRetrato(alvo) {
+  function copiaDoRetrato(alvo, { letrasPorDesenho = false } = {}) {
     const original = doDesktop("boot-perfil-inicial");
     if (!original) return;
     const copia = original.cloneNode(true);
@@ -207,6 +218,20 @@
     if (cor) alvo.style.setProperty("--cel-cor-da-pessoa", cor);
     if (original.dataset.comRetrato) alvo.dataset.comRetrato = original.dataset.comRetrato;
     else delete alvo.dataset.comRetrato;
+    // No botão do trilho, a inicial é desenho (`::before`), e não texto: o nome
+    // acessível «Você: perfil e ajustes» contém o que se lê nele («Você»).
+    if (letrasPorDesenho) letrasComoDesenho(alvo);
+  }
+
+  /** O texto solto de uma placa passa a `data-sigla`, desenhado pelo CSS. */
+  function letrasComoDesenho(alvo) {
+    const caminhante = document.createTreeWalker(alvo, NodeFilter.SHOW_TEXT);
+    const textos = [];
+    while (caminhante.nextNode()) textos.push(caminhante.currentNode);
+    const letras = textos.map((t) => t.textContent).join("").trim();
+    for (const t of textos) t.remove();
+    if (letras) alvo.dataset.sigla = letras;
+    else delete alvo.dataset.sigla;
   }
 
   function desenharVoce() {
@@ -368,7 +393,9 @@
       else imagem.src = icone;
     }
     // Duas letras, como a placa da linha do Início (`siglaDoConhecido`).
-    else placa.textContent = [...(s.nome ? sigla(s.nome) : siglaDoAlvo(s.endereco ?? ""))].slice(0, 2).join("");
+    // A sigla é desenho (`data-sigla`), e não texto: o nome acessível do lugar
+    // contém o que se lê nele (o nome curto).
+    else placa.dataset.sigla = [...(s.nome ? sigla(s.nome) : siglaDoAlvo(s.endereco ?? ""))].slice(0, 2).join("");
     const comVoz = Boolean(s.foco_de_voz && s.na_sala_de_voz);
     const novidade = !atual && !s.na_vista && ((s.nao_lidas ?? 0) > 0 || Boolean(s.mudou));
     const botao = h("button", {
@@ -513,7 +540,7 @@
     const retrato = doDesktop("boot-perfil-inicial");
     const perfil = doDesktop("boot-perfil");
     const pintar = () => {
-      copiaDoRetrato(avatarNoTrilho);
+      copiaDoRetrato(avatarNoTrilho, { letrasPorDesenho: true });
       if (aberta?.tipo === "voce") {
         desenharVoce();
         tituloDaFolha.textContent = nomeDaPessoa() || PALAVRAS.voce;
