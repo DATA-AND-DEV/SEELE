@@ -111,7 +111,11 @@
     type: "button",
     "aria-label": PALAVRAS.voltarAosAjustes,
     onclick: () => camada.setAttribute("data-cel-pagina", "lista"),
-  }, glifo("recuar"), PALAVRAS.ajustes));
+  }, CELULAR.icone("voltar")));
+  camada.querySelector(".server-faixa-texto").prepend(h("small", { class: "cel-lugar-escopo", text: PALAVRAS.ajustes }));
+  const fechar = () => h("button", { class: "cel-lugar-fechar", type: "button", onclick: () => fecharServer() },
+    CELULAR.icone("fechar"), FRASES_DO_CELULAR.trilho.fechar);
+  camada.querySelector(".server-faixa").append(fechar());
   camada.addEventListener("click", (evento) => {
     if (evento.target.closest(".server-coluna .server-secao")) camada.setAttribute("data-cel-pagina", "secao");
   });
@@ -160,12 +164,13 @@
       PALAVRAS.editarPerfil));
   coluna.prepend(perfil);
   // Só à vista com a camada aberta pela engrenagem do início (a marca acima).
-  coluna.prepend(h("button", {
-    class: "cel-ajustes-ao-inicio",
-    type: "button",
-    "aria-label": PALAVRAS.voltarAoInicio,
-    onclick: () => fecharServer(),
-  }, glifo("recuar"), PALAVRAS.inicio));
+  const aoInicio = fechar();
+  aoInicio.classList.add("cel-ajustes-ao-inicio");
+  aoInicio.setAttribute("aria-label", PALAVRAS.voltarAoInicio);
+  coluna.prepend(h("header", { class: "cel-lugar-cabeca cel-ajustes-cabeca" },
+    h("div", { class: "cel-lugar-titulos" },
+      h("small", { class: "cel-lugar-escopo", text: PALAVRAS.esteAparelho }),
+      h("h2", { class: "cel-lugar-titulo", text: PALAVRAS.ajustes })), aoInicio));
 
   // A região `operador.barra` (F3, passo 8b): a tira do operador não existe no
   // celular, e a região vem para logo abaixo de SEU PERFIL. O mesmo nó, e não
@@ -418,6 +423,21 @@
 
   // Em três cartões de vidro (Cel-ajustes.dc), na mesma ordem de sempre: a
   // conta, o aparelho e o servidor; o que a página faz e não faz; e a saída.
+  const noApp = !!document.documentElement.dataset.nativo;
+  const versao = h("p", { class: "nota", hidden: true });
+  if (noApp && typeof window.__TAURI__?.app?.getVersion === "function") {
+    window.__TAURI__.app.getVersion().then(v => {
+      versao.textContent = PALAVRAS.versao(v);
+      versao.hidden = false;
+    }).catch(() => {}); // A página e algumas pontes não informam a versão.
+  }
+  const aparelho = secaoNova("cel-secao-aparelho", PALAVRAS.esteAparelho, PALAVRAS.aparelhoNota, "tela",
+    h("h3", { class: "server-bloco-nome", text: noApp ? PALAVRAS.appInstalado : PALAVRAS.recursosDoApp }),
+    versao, h("p", { text: noApp ? PALAVRAS.recursosNativos : PALAVRAS.recursosPagina }),
+    noApp ? h("p", { class: "nota", text: PALAVRAS.servicosNoCelular }) :
+      [instalar, comoAbre].map(li => h("button", { class: "cel-linha", type: "button",
+        onclick: () => li.querySelector("button").click() }, li.querySelector("button").dataset.titulo, CELULAR.icone("seta"))));
+
   coluna.append(h("ul", { class: "cel-ajustes-lista" },
     doDesktop(idDaConta),
     doDesktop("secao-audio"),
@@ -426,6 +446,7 @@
     doDesktop("secao-mods"),
     doDesktop("secao-identidade")),
   h("ul", { class: "cel-ajustes-lista" },
+    aparelho,
     fora,
     instalar,
     comoAbre,
@@ -472,6 +493,33 @@
   // não aparece (spec, §2.3).
   // A faixa de contexto diz o botão que se segura, e não a tecla: o celular não
   // tem ESPAÇO. Os outros modos dizem o que o desktop diz.
+  for (const botao of coluna.querySelectorAll(".cel-ajustes-lista button")) {
+    const dica = PALAVRAS.secoes[botao.id]
+      || (botao.classList.contains("cel-cargos") && PALAVRAS.detalheCargos)
+      || (botao.classList.contains("cel-perfis") && PALAVRAS.detalhePerfis)
+      || (botao.classList.contains("cel-sobre") && PALAVRAS.detalheSobre)
+      || (botao.classList.contains("cel-sair-do-servidor") && PALAVRAS.detalheSaida);
+    if (dica) botao.querySelector(".server-secao-texto")?.append(h("small", { class: "cel-dica-secao", text: dica }));
+  }
+
+  const ajuda = document.getElementById("ajuda");
+  ajuda.querySelector(".ajuda-cabeca").prepend(h("small", { class: "cel-lugar-escopo", text: PALAVRAS.ajuda }));
+  const botaoAjuda = document.getElementById("ajuda-fechar");
+  botaoAjuda.replaceChildren(CELULAR.icone("fechar"), FRASES_DO_CELULAR.trilho.fechar);
+  botaoAjuda.classList.add("cel-lugar-fechar");
+  ajuda.querySelector(".ajuda-titulo").textContent = PALAVRAS.sobre;
+  ajuda.querySelector(".ajuda-corpo").tabIndex = 0;
+  ajuda.querySelector(".ajuda-corpo").prepend(h("p", { class: "cel-ajuda-uso", text: PALAVRAS.ajudaDeUso }));
+
+  const cargos = document.getElementById("cargos");
+  const fecharCargos = document.getElementById("cargos-fechar");
+  if (cargos && fecharCargos) {
+    fecharCargos.replaceChildren(CELULAR.icone("fechar"), FRASES_DO_CELULAR.trilho.fechar);
+    fecharCargos.classList.add("cel-lugar-fechar");
+    cargos.querySelector(".cargos-titulos").append(fecharCargos);
+    document.getElementById("cargos-titulo").textContent = PALAVRAS.cabecalhoCargos;
+  }
+
   CASCA.fraseDoModo = (modo, doDesktop) => (modo === "PushToTalk" ? PALAVRAS.modoSegurar : doDesktop);
 
   const tecla = document.getElementById("server-modo-tecla");

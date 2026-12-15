@@ -44,6 +44,88 @@
   // escrever o dele no mesmo campo (a região `compositor`), e esse fica.
   const EXEMPLO_DO_DESKTOP = campo.placeholder;
 
+  // O visor é criado no primeiro toque e reaproveitado nas imagens seguintes.
+  doDesktop("lista-mensagens").addEventListener("click", evento => {
+    if (!evento.target.closest("[data-anexo-ampliar]")) return;
+    const visor = doDesktop("visualizador");
+    if (!visor || visor.querySelector(".cel-dica-imagem")) return;
+    visor.append(h("small", { class: "cel-dica-imagem", text: FRASES_DO_CELULAR.ferramentas.imagem }));
+  });
+
+  // A sugestão continua sendo uma opção do mesmo listbox. Sem copiar a
+  // imagem do perfil nem guardar participantes entre sessões.
+  const opcoes = doDesktop("mencoes-lista");
+  new MutationObserver(() => {
+    if (opcoes.hidden || !mencoesAbertas) return;
+    for (const opcao of opcoes.children) {
+      const pessoa = mencoesAbertas.pessoas[Number(opcao.dataset.mencao)];
+      if (!pessoa || opcao.querySelector(".cel-mencao-avatar")) continue;
+      const avatar = h("span", { class: "cel-mencao-avatar", "aria-hidden": "true" });
+      vestirAvatar(avatar, pessoa.id, iniciaisDoApelido(pessoa.base));
+      const nomes = h("span", { class: "cel-mencao-nomes" }, ...opcao.children);
+      const sala = !pessoa.fora && desenhado?.voice_rooms?.find(s =>
+        s.people.some(p => p.id === pessoa.id));
+      if (sala) nomes.append(h("small", { text: PALAVRAS.salaDe(sala.name) }));
+      opcao.replaceChildren(avatar, nomes);
+    }
+    opcoes.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }).observe(opcoes, { childList: true });
+
+  const arquivo = doDesktop("anexo-pendente");
+  arquivo.querySelector(".anexo-linha").prepend(CELULAR.icone("clipe"));
+  const tirar = doDesktop("anexo-tirar");
+  tirar.setAttribute("aria-label", PALAVRAS.tirarAnexo);
+  tirar.replaceChildren(CELULAR.icone("fechar"));
+  // No celular o Enter pula uma linha. A informação de tamanho continua a
+  // cargo do formatador da conversa, inclusive durante um envio em andamento.
+  new MutationObserver(() => {
+    if (!arquivo.hidden && anexoPendente && doDesktop("anexo-barra").hidden) {
+      doDesktop("anexo-tamanho").textContent = PALAVRAS.paraEnviar(emBytes(anexoPendente.tamanho));
+    }
+  }).observe(arquivo, { attributes: true, attributeFilter: ["hidden"] });
+
+  // Busca não-modal no pé da conversa: as setas, os realces e o contador
+  // ainda são os da busca compartilhada. O trecho é texto, nunca HTML.
+  const busca = doDesktop("form-busca");
+  const canal = h("small");
+  const trecho = h("p", { class: "cel-busca-trecho", role: "status" });
+  const titulo = h("div", { class: "cel-busca-titulo" }, canal, h("strong", { text: PALAVRAS.buscar }));
+  busca.prepend(titulo, h("label", { for: "campo-busca", text: PALAVRAS.termo }));
+  busca.append(trecho);
+  busca.setAttribute("role", "search");
+  busca.setAttribute("aria-label", PALAVRAS.buscar);
+  const fecharBusca = doDesktop("busca-fechar");
+  fecharBusca.replaceChildren(CELULAR.icone("fechar"), FRASES_DO_CELULAR.folhas.fechar);
+  let sairDaBusca;
+  new MutationObserver(() => {
+    if (busca.hidden) {
+      trecho.replaceChildren();
+      sairDaBusca?.();
+      sairDaBusca = null;
+      return;
+    }
+    canal.textContent = PALAVRAS.canal(doDesktop("linha-nome").textContent);
+    sairDaBusca ??= CELULAR.ajudante("empilhar")(() => {
+      sairDaBusca = null;
+      fecharBusca.click();
+    });
+  }).observe(busca, { attributes: true, attributeFilter: ["hidden"] });
+  new MutationObserver(() => {
+    if (busca.hidden) return;
+    const marca = doDesktop("lista-mensagens").querySelector(".realce-atual");
+    const corpo = marca?.closest(".corpo");
+    trecho.replaceChildren();
+    if (!corpo) return;
+    const antes = document.createRange();
+    antes.selectNodeContents(corpo);
+    antes.setEndBefore(marca);
+    const pos = antes.toString().length;
+    const valor = corpo.textContent;
+    const fim = pos + marca.textContent.length;
+    trecho.append(pos > 42 ? "…" : "", valor.slice(Math.max(0, pos - 42), pos),
+      h("mark", { text: marca.textContent }), valor.slice(fim, fim + 68), fim + 68 < valor.length ? "…" : "");
+  }).observe(doDesktop("busca-contador"), { childList: true });
+
   // ------------------------------------------------- a folha da mensagem
 
   doDesktop("lista-mensagens").addEventListener("click", (evento) => {
@@ -75,6 +157,18 @@
       editar: item.querySelector("button[data-editar]") ? () => item.querySelector("button[data-editar]")?.click() : null,
     });
   });
+
+  // A confirmação só veste a folha de mensagem enquanto o diálogo
+  // compartilhado estiver aberto para a mensagem selecionada.
+  const confirmacao = doDesktop("moderar");
+  doDesktop("lista-mensagens").addEventListener("click", evento => {
+    if (evento.target.closest("[data-moderar-mensagem]") && !confirmacao.hidden) {
+      confirmacao.dataset.celMensagem = "sim";
+    }
+  });
+  new MutationObserver(() => {
+    if (confirmacao.hidden) delete confirmacao.dataset.celMensagem;
+  }).observe(confirmacao, { attributes: true, attributeFilter: ["hidden"] });
 
   // ------------------------------------------------------ o nome do canal
   //

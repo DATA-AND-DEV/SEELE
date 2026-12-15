@@ -87,6 +87,15 @@
       h("div", { class: "cel-folha-corpo" }, ...corpo));
   }
 
+  function cabecalhoDeFolha(secao, escopo, cancelar) {
+    const cabeca = secao.querySelector(".cel-folha-cabeca");
+    const escopoNo = h("small", { id: `${secao.id}-escopo`, class: "cel-folha-escopo", text: escopo });
+    cabeca.prepend(h("div", { class: "cel-folha-titulos" }, escopoNo, cabeca.querySelector(".cel-folha-titulo")));
+    cabeca.append(h("button", { class: "cel-folha-fechar", type: "button", onclick: cancelar },
+      CELULAR.icone("fechar"), PALAVRAS.fechar));
+    secao.setAttribute("aria-describedby", escopoNo.id);
+  }
+
   const ICONE_DA_ACAO = { responder: "voltar", copiar: "copiar", editar: "ajustes", apagar: "lixo", remover: "lixo", midia: "foto", arquivo: "arquivo" };
 
   /** Uma folha só com ações: cada uma fecha a folha e faz o que diz. */
@@ -109,14 +118,9 @@
     const secao = folha(id, titulo, ...antes, h("div", { class: "cel-folha-acoes" }, botoes));
     // **O alto das folhas do protótipo** (2.0.7, fatia C; `folhas.js`): o
     // escopo pequeno sobre o título, e FECHAR à direita.
-    if (escopo) {
-      const cabeca = secao.querySelector(".cel-folha-cabeca");
-      const escopoNo = h("small", { id: `${id}-escopo`, class: "cel-folha-escopo", text: escopo });
-      cabeca.prepend(h("div", { class: "cel-folha-titulos" }, escopoNo, cabeca.querySelector(".cel-folha-titulo")));
-      cabeca.append(h("button", { class: "cel-folha-fechar", type: "button", onclick: () => fechar() },
-        CELULAR.icone("fechar"), PALAVRAS.fechar));
-      secao.setAttribute("aria-describedby", escopoNo.id);
-    }
+    if (escopo) cabecalhoDeFolha(secao, escopo, () => fechar());
+    const moderar = botoes.find(b => b.dataset.acao === "remover");
+    moderar?.querySelector("span")?.append(h("small", { class: "cel-moderacao-nota", text: PALAVRAS.podeModerar }));
     fechar = abrirFolha(secao, () => fechar());
     botoes[0]?.focus();
   }
@@ -142,8 +146,7 @@
           if (evento.key === "Enter") responder(campo.value);
         },
       });
-      fechar = abrirFolha(
-        folha("cel-folha-senha", PALAVRAS.senhaDaSala,
+      const secao = folha("cel-folha-senha", PALAVRAS.senhaDaSala,
           h("p", { class: "cel-folha-nota", text: PALAVRAS.pedeSenha(sala) }),
           h("label", { class: "rotulo", for: "cel-senha-campo", text: PALAVRAS.senha }),
           campo,
@@ -151,9 +154,9 @@
             h("button", { class: "botao", type: "button", "data-resposta": "entrar", onclick: () => responder(campo.value) },
               PALAVRAS.entrar),
             h("button", { class: "botao-fantasma", type: "button", "data-resposta": "agora-nao", onclick: () => responder(null) },
-              PALAVRAS.agoraNao))),
-        () => responder(null),
-      );
+              PALAVRAS.agoraNao)));
+      cabecalhoDeFolha(secao, sala, () => responder(null));
+      fechar = abrirFolha(secao, () => responder(null));
       campo.focus();
     });
   }
@@ -167,8 +170,8 @@
    * e a seleção do texto com o mouse.
    *
    * `remover` aperta o `remover` do desktop, que pergunta antes; ele só existe
-   * na própria mensagem. Na dos outros, remover é moderar, e moderar é pelo
-   * SEELE no computador: a frase aparece só para quem tem a permissão.
+   * na própria mensagem. Na dos outros, remover é moderar. A ação e o texto
+   * de permissão aparecem juntos, com a regra que veio da sessão.
    */
   function folhaDaMensagem({ autor, hora, texto, propria, podeRemoverDosOutros, remover, responder = null, editar = null }) {
     // RESPONDER primeiro: é o que mais se faz com a mensagem de outra pessoa.
@@ -291,7 +294,11 @@
     const altos = [...sessao.querySelectorAll(PE)]
       .filter((e) => !e.hidden && getComputedStyle(e).display !== "none")
       .map((e) => e.getBoundingClientRect().top);
-    sessao.style.setProperty("--cel-pe", `${Math.max(0, fim - Math.min(fim, ...altos))}px`);
+    const pe = Math.max(0, fim - Math.min(fim, ...altos));
+    sessao.style.setProperty("--cel-pe", `${pe}px`);
+    // As camadas irmãs da sessão também respeitam a chamada recolhida. Com
+    // teclado, a barra vai ao alto e deixa de ocupar o pé da janela.
+    document.documentElement.style.setProperty("--cel-rodape", `${pe < fim / 2 ? pe : 0}px`);
   }
   // Pela caixa de borda, e não pela de conteúdo, que é o padrão: as abas crescem
   // pela área segura de baixo como `padding` (com `box-sizing: border-box`), e a

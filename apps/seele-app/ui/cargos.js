@@ -993,7 +993,7 @@ function cargosItemDaLista(estado, cargos, cargo, i) {
       cargo.gerivel ? FRASES_DOS_CARGOS.geres : FRASES_DOS_CARGOS.naoGeres,
     ].join(" · "),
   );
-  botao.append(...[pos, cargosAmostra(estado, cargo.cor), nome, meta].filter(Boolean));
+  botao.append(...[pos, cargosAmostra(estado, cargo.cor), " ", nome, " ", meta].filter(Boolean));
   // O nome acessível diz tudo que a linha mostra, e o motivo quando não se gere.
   botao.setAttribute(
     "aria-label",

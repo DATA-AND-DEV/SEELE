@@ -1520,10 +1520,11 @@ function desenharCanais(snapshot) {
     quantosIgnorados(arranjo?.salas, snapshot.voice_rooms.map((sala) => sala.id))
       + quantosIgnorados(arranjo?.canais, snapshot.channels.map((canal) => canal.id)),
   );
-  reconciliarALista(
-    $("lista-voice_rooms"),
-    emGrupos(voice_rooms, snapshot.voice_rooms, arranjo?.salas, "Outras salas"),
-  );
+  const listaDeSalas = emGrupos(voice_rooms, snapshot.voice_rooms, arranjo?.salas, "Outras salas");
+  // Deixar cada linha já filtrada antes de compará-la à da tela. Tirar e
+  // devolver `hidden` em cada retrato interrompia o foco e o giro no WebKit.
+  globalThis.CELULAR?.ajudante?.("prepararSalas")?.(listaDeSalas, snapshot);
+  reconciliarALista($("lista-voice_rooms"), listaDeSalas);
 
   const linhas = snapshot.channels.map((linha) => {
     const item = elemento("li", null);
@@ -8327,7 +8328,11 @@ function aplicarAvatar(quadrado) {
   } else {
     pintarOFundo(quadrado, null);
     delete quadrado.dataset.comRetrato;
-    porOTexto(quadrado, quadrado.dataset.iniciaisDoAvatar ?? "");
+    // O cartão da chamada já tem o nome por extenso. As iniciais são
+    // decorativas e vêm do mesmo atributo no CSS, inclusive após trocar a foto.
+    if (!quadrado.classList?.contains("chamada-avatar")) {
+      porOTexto(quadrado, quadrado.dataset.iniciaisDoAvatar ?? "");
+    }
   }
   return quadrado;
 }

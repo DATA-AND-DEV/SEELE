@@ -2555,12 +2555,6 @@
   color: var(--seele-ramal-sair);
 }
 
-/* As iniciais do cartão da chamada, desenhadas do `data-iniciais-do-avatar`
-   (o texto sai do quadrado: `celular-voz.js`); com retrato, nada. */
-:root[data-casca="celular"] #vista-chamada .chamada-avatar[data-iniciais-do-avatar]:not([data-com-retrato])::before {
-  content: attr(data-iniciais-do-avatar);
-}
-
 /* Com a chamada aberta, o «Recolher» dela é o voltar: o ‹ do alto sai. */
 :root[data-casca="celular"] #tela-sessao[data-chamada] .cel-topo .cel-topo-voltar {
   display: none;

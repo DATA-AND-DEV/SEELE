@@ -1,0 +1,228 @@
+// A interface do celular de verdade com o transporte substituído. Verifica
+// interações que dependem de mais de um quadro, de giro e de foco.
+// PLAYWRIGHT=… node apps/seele-app/bancada/celular-ramal-207.cjs
+const assert = require("node:assert/strict");
+const { servir, retrato, respostas } = require("./telas.cjs");
+const pw = require("./playwright.cjs");
+
+function cenario() {
+  const foto = retrato({ server: "Oficina", voice_mode: "Open", muted: true });
+  const sala = foto.voice_rooms[0];
+  foto.voice_rooms = Array.from({ length: 24 }, (_, i) => ({
+    ...sala, id: i + 2, channel: i + 2, occupied_by_us: false,
+    name: i ? "Oficina " + (i + 1) : "Pátio",
+    limit: i ? 8 : 1, people: i ? [] : [foto.presentes[2]],
+  }));
+  foto.voice_rooms.push(sala); // A própria sala depois do recorte das cinco.
+  return respostas({
+    snapshot: foto, plataforma: "outro", messages: [], saidas: [], microfones: [],
+    pacotes_no_cache: [], aceites_de_mods: [],
+    mods_instalados: [{
+      id: "teste/placar", hash: "a".repeat(64), version: "1.0.0", client: true, api: 8,
+      enabled: false, reach: ["Aparência"],
+    }],
+    sessoes: [{
+      carimbo: { sessao: 1, geracao: 1 }, endereco: "192.0.2.72:8383",
+      nome: "Oficina", na_vista: true, foco_de_voz: true, na_sala_de_voz: sala.name,
+      onde: "Outro", ligacao: null, enlace: "online", encerrada: null,
+      nao_lidas: 0, mudou: false,
+    }],
+  });
+}
+
+async function preparar(p, url) {
+  await p.route(/^https?:/, r => r.request().url().startsWith(url) ? r.continue() : r.abort());
+  await p.addInitScript(t => {
+    window.dados = t;
+    window.pedidos = [];
+    new MutationObserver((_, o) => {
+      if (!document.documentElement) return;
+      document.documentElement.dataset.casca = "celular";
+      document.documentElement.dataset.nativo = "ios";
+      o.disconnect();
+    }).observe(document, { childList: true });
+    window.__TAURI__ = {
+      core: { invoke: async (nome, args) => {
+        pedidos.push([nome, args]);
+        if (nome === "tela_cheia") return { modo: "pagina" };
+        return Object.hasOwn(dados, nome) ? structuredClone(dados[nome]) : null;
+      } },
+      app: { getVersion: async () => "2.0.7" },
+      event: { listen: async () => () => {} },
+      window: { getCurrentWindow: () => ({ onCloseRequested() {}, isMaximized: async () => false }) },
+    };
+  }, cenario());
+  await p.goto(url);
+  await p.waitForFunction(() => typeof CELULAR !== "undefined" && CELULAR.ajudante("abrirAba"));
+}
+
+async function entrar(p) {
+  await p.evaluate(async () => {
+    pedirAoServidor = async () => ({ ok: true, conjunto: "teste", mods: [] });
+    await carregarMods();
+    for (const s of document.querySelectorAll("section.tela")) s.hidden = s.id !== "tela-sessao";
+    await recarregarSessoes();
+    desenhar(dados.snapshot);
+    CASCA.entrouNoServidor();
+    desenhar(dados.snapshot);
+    $("aviso-fone").hidden = true;
+  });
+  await p.locator(".cel-procurar").waitFor();
+}
+
+async function salas(p) {
+  const visiveis = () => p.locator("#lista-voice_rooms .cel-ramal-nome:visible").allTextContents();
+  const cinco = await visiveis();
+  assert.equal(cinco.length, 5);
+  assert(cinco.includes("Sala principal"));
+  const alteracoes = await p.evaluate(() => {
+    const raiz = $("lista-voice_rooms");
+    const vigia = new MutationObserver(() => {});
+    vigia.observe(raiz, { attributes: true, subtree: true, attributeFilter: ["hidden"] });
+    desenhar(structuredClone(dados.snapshot));
+    const n = vigia.takeRecords().length;
+    vigia.disconnect();
+    return n;
+  });
+  assert.equal(alteracoes, 0, "um retrato igual não deve reexibir as vinte salas escondidas");
+  assert.equal(await p.locator("#cel-ferramenta-convidar").isVisible(), false);
+  await p.locator(".cel-todas-salas").click();
+  const busca = p.locator("#cel-busca-salas input");
+  assert.equal((await visiveis()).length, 25);
+  await busca.fill("PaTio");
+  assert.deepEqual(await visiveis(), ["Pátio", "Sala principal"]);
+  assert.match(await p.locator(".cel-nota-salas").innerText(), /cheia/i);
+  await busca.fill("ausente");
+  assert.deepEqual(await visiveis(), ["Sala principal"]);
+  assert(await p.locator(".cel-nota-salas").isVisible());
+  await p.locator(".cel-minha-sala").click();
+  assert.match(await p.evaluate(() => document.activeElement.innerText), /Sala principal/);
+  await busca.press("Escape");
+  assert.deepEqual(await visiveis(), cinco);
+  assert.equal(await p.locator(".cel-procurar").getAttribute("aria-expanded"), "false");
+  await p.locator(".cel-procurar").click();
+  await busca.fill("Pátio");
+  await p.evaluate(() => {
+    dados.snapshot.server = "Outro lugar";
+    desenhar(dados.snapshot);
+  });
+  assert(!await busca.isVisible(), "a busca de outro servidor não pode atravessar a troca");
+  assert.equal(await busca.inputValue(), "");
+  await p.locator("#cel-ferramenta-pessoas").click();
+  assert.equal(await p.locator("#titulo-pessoas:visible").count(), 1);
+  await p.getByRole("button", { name: "Fechar", exact: true }).click();
+  assert(await p.locator(".cel-procurar").isVisible());
+  assert(!await p.locator("#menu-servidor-abrir").isVisible());
+  const servidor = p.locator("#cel-ferramenta-servidor");
+  await servidor.click();
+  const folha = p.locator("#cel-lugar-folha");
+  await folha.waitFor({ state: "visible" });
+  assert(!await p.locator("#menu-servidor").isVisible());
+  assert(await folha.locator('[data-item="menu-servidor-sair"]').isVisible());
+  await folha.locator(".cel-lugar-fechar").click();
+  assert(await servidor.isVisible());
+}
+
+async function ajustes(p) {
+  const abrir = () => p.evaluate(() => CELULAR.ajudante("abrirAba")("ajustes"));
+  await abrir();
+  await p.locator("#cel-secao-aparelho").click();
+  await p.locator("#cel-painel-aparelho").getByText("SEELE 2.0.7").waitFor();
+  await p.locator("#tela-server .cel-ajustes-voltar").click();
+  await p.locator("#secao-aparencia").click();
+  const tema = () => p.evaluate(() => document.documentElement.dataset.tema);
+  const opcao = cor => p.locator('.cel-cores input[value="' + cor + '"]');
+  assert.equal(await tema(), "claro");
+  await opcao("escuro").check();
+  assert.equal(await tema(), "escuro");
+  await p.reload();
+  await p.waitForFunction(() => document.documentElement.dataset.tema === "escuro");
+  await entrar(p);
+  await abrir();
+  await p.locator("#secao-aparencia").click();
+  assert(await opcao("escuro").isChecked());
+  await opcao("sistema").check();
+  assert.equal(await tema(), "claro");
+  assert.equal(await p.evaluate(() => localStorage.getItem("seele.celular.aparencia")), null);
+  await p.emulateMedia({ colorScheme: "dark" });
+  await p.waitForFunction(() => document.documentElement.dataset.tema === "escuro");
+  await p.locator("#tela-server .server-faixa .cel-lugar-fechar").click();
+  await p.evaluate(() => CELULAR.ajudante("abrirAba")("servidor"));
+  await p.locator("#cel-ferramenta-mods").click();
+  const pacote = p.locator(".cel-mod-pacote").first();
+  await pacote.locator("summary").click();
+  assert(await pacote.locator(".mods-linha-gestao").isVisible());
+  await p.locator(".cel-mod-guia > summary").click();
+  assert.equal(await p.locator(".cel-mod-parte").count(), 8);
+  await p.locator(".cel-mod-parte > summary").first().click();
+  assert(await p.locator(".cel-mod-parte[open] .cel-mod-par").first().isVisible());
+  await p.locator("#tela-server .server-faixa .cel-lugar-fechar").click();
+}
+
+async function video(p) {
+  await p.evaluate(async () => {
+    const f = dados.snapshot;
+    f.transmissoes = [2, 3].map((de, i) => ({ de, tela: i + 1, e_minha: false, espectadores: 2, assistida: !i }));
+    f.tela = { ...f.transmissoes[0], parada: null, pedido: null };
+    desenhar(f);
+    window.micAntes = $("voz-mudo");
+    window.escolhas = 0;
+    $("palco-escolha").addEventListener("click", () => escolhas++, true);
+    await abrirChamada();
+    const c = $("palco-imagem");
+    c.width = 960; c.height = 540; c.hidden = false;
+    c.getContext("2d").fillRect(0, 0, c.width, c.height);
+    botaoDeCinema(true);
+  });
+  const cheia = p.locator("#cel-chamada-cheia");
+  const girar = p.locator(".cel-cinema-girar");
+  const sair = p.locator("#palco-sair-da-cheia");
+  await cheia.click();
+  await sair.waitFor();
+  assert.equal(await p.locator("#voz-mudo").count(), 1);
+  assert(await p.evaluate(() => micAntes === document.querySelector(".cel-cinema #voz-mudo")));
+  assert.equal(await p.locator("#voz-mudo").getAttribute("aria-pressed"), "true");
+  assert.equal(await p.locator("#palco-dica-girar").isVisible(), true);
+  assert.equal(await p.evaluate(() => document.body.dataset.cinemaModo), "pagina");
+  await girar.click();
+  assert.equal(await girar.getAttribute("aria-pressed"), "true");
+  await p.setViewportSize({ width: 844, height: 390 });
+  await girar.waitFor({ state: "hidden" });
+  assert(!await p.evaluate(() => document.body.hasAttribute("data-giro-cinema")));
+  await p.locator(".cel-cinema-proxima").click();
+  assert.equal(await p.evaluate(() => escolhas), 1);
+  await sair.click();
+  await sair.waitFor({ state: "detached" });
+  assert(await p.evaluate(() => micAntes === document.querySelector("#voz #voz-mudo")));
+  assert.equal(await p.locator("#voz-mudo").count(), 1);
+  await cheia.click();
+  await p.locator(".cel-cinema-parar").click();
+  await sair.waitFor({ state: "detached" });
+  assert(await p.evaluate(() => micAntes === document.querySelector("#voz #voz-mudo")));
+  assert.equal(await p.evaluate(() => pedidos.filter(([n]) => n === "leave_voice_room").length), 0);
+}
+
+(async () => {
+  const servidor = servir();
+  await new Promise(ok => servidor.listen(0, "127.0.0.1", ok));
+  try {
+    for (const motor of ["chromium", "webkit"]) {
+      const navegador = await pw[motor]().launch();
+      try {
+        const p = await navegador.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, colorScheme: "light" });
+        const erros = [];
+        p.on("pageerror", e => erros.push(e.message));
+        p.setDefaultTimeout(15000);
+        await preparar(p, "http://127.0.0.1:" + servidor.address().port + "/");
+        await entrar(p);
+        for (const conferir of [salas, ajustes, video]) {
+          await conferir(p);
+          assert.deepEqual(erros, []);
+          console.log(motor, conferir.name, "ok");
+        }
+      } finally {
+        await navegador.close();
+      }
+    }
+  } finally { servidor.close(); }
+})().catch(e => { console.error(e); process.exitCode = 1; });

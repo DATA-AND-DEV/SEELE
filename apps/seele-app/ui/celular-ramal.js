@@ -5,7 +5,7 @@
 // servidor: o protótipo do celular (`portfolio-design-2026-12-11/celular/`,
 // estado `servidor`) e o banner «Nome sobre a paisagem» (variante `fundo` do
 // estudo `banner-do-servidor-2026-12-11/`). O desenho mora em
-// `celular-ramal.css`; aqui ficam só três marcas, sem nó novo nem `invoke`:
+// `celular-ramal.css`. A preferência de cor é local ao aparelho.
 //
 // - **a aparência**: Claro ou Escuro, a do aparelho, em `data-tema` na raiz,
 //   que troca os `--seele-ramal-*` de `tokens.css` (os mesmos valores do
@@ -30,10 +30,40 @@
   // Vale para todas as telas do celular (fatia A): `celular-ramal.css` § 9
   // troca os tokens antigos pelos do v5 na raiz.
   const aparelhoClaro = matchMedia("(prefers-color-scheme: light)");
+  const chaveDoTema = "seele.celular.aparencia";
+  let escolha = "sistema";
+  try {
+    const lida = localStorage.getItem(chaveDoTema);
+    if (lida === "claro" || lida === "escuro") escolha = lida;
+  } catch { /* A preferência é opcional no navegador privado. */ }
   const aplicarAparencia = () => {
-    const tema = aparelhoClaro.matches ? "claro" : "escuro";
+    const tema = escolha === "sistema" ? (aparelhoClaro.matches ? "claro" : "escuro") : escolha;
     if (raiz.dataset.tema !== tema) raiz.dataset.tema = tema;
   };
+  const cartao = document.querySelector("#painel-aparencia .aparencia-cartao");
+  if (cartao) {
+    const { h } = CELULAR;
+    const f = FRASES_DO_CELULAR.ajustes;
+    const aviso = h("p", { class: "nota", role: "status", hidden: true });
+    const mudar = (cor) => {
+      escolha = cor;
+      aplicarAparencia();
+      try {
+        if (cor === "sistema") localStorage.removeItem(chaveDoTema);
+        else localStorage.setItem(chaveDoTema, cor);
+        aviso.hidden = true;
+      } catch {
+        aviso.textContent = f.temaSemGuardar;
+        aviso.hidden = false;
+      }
+    };
+    const opcoes = h("fieldset", { class: "cel-cores" }, h("legend", { text: f.temaNome }),
+      f.opcoesDoTema.map(([cor, nome]) => h("label", {},
+        h("input", { type: "radio", name: "cel-aparencia", checked: cor === escolha, value: cor,
+          onchange: () => mudar(cor) }),
+        h("span", {}, nome, cor === "sistema" && h("small", { text: f.temaAutomatico })))));
+    cartao.replaceChildren(opcoes, h("p", { class: "nota", text: f.temaNota }), aviso);
+  }
   aplicarAparencia();
   aparelhoClaro.addEventListener("change", aplicarAparencia);
 

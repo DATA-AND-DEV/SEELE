@@ -546,19 +546,6 @@
       ? PALAVRAS.abrirChamadaEm(chamadaLa.na_sala_de_voz, nomeDaSessao(chamadaLa))
       : aberta ? PALAVRAS.recolherChamada : PALAVRAS.abrirChamada(nomeDaSala));
   }
-  // **As iniciais do cartão da chamada como desenho**: o nome acessível do
-  // cartão é «Lia, ouvindo», e as letras soltas («LI») antes do nome não estão
-  // nele (WCAG 2.5.3, achado do axe com a chamada aberta, igual na base). O
-  // desktop já guarda as iniciais em `data-iniciais-do-avatar`; o texto sai do
-  // quadrado, e o CSS as desenha (`celular-ramal.css` § 13).
-  const tirarAsLetras = () => {
-    for (const avatar of vistaDaChamada.querySelectorAll(".chamada-avatar")) {
-      for (const no of [...avatar.childNodes]) if (no.nodeType === Node.TEXT_NODE) no.remove();
-    }
-  };
-  new MutationObserver(tirarAsLetras).observe(vistaDaChamada, { childList: true, subtree: true, characterData: true });
-  tirarAsLetras();
-
   // A CHAMADA aberta é uma entrada no voltar do aparelho: o voltar a recolhe.
   let sairDoVoltar = null;
   new MutationObserver(() => {
@@ -597,5 +584,6 @@
     if (cartao) CELULAR.ajudante("abrirPessoa")?.(cartao.getAttribute("data-pessoa"));
   });
 
+  CELULAR.registrar("controleDeMicrofone", mudo);
   CELULAR.registrar("abrirAba", abrirAba);
 })();

@@ -321,9 +321,7 @@ function desenharPalco(snapshot, voice_room) {
   if (!tela) {
     palco.dataset.transmitindo = "nao";
     $("palco-razao").textContent = "";
-    $("palco-quem").textContent = snapshot
-      ? "Ninguém está compartilhando a tela"
-      : "Desconectado";
+    // A sala ainda pode ter transmissões depois de parar de assistir.
     const nota = $("palco-nota");
     nota.hidden = true;
     nota.textContent = "";
@@ -340,8 +338,11 @@ function desenharPalco(snapshot, voice_room) {
     // aparecia vazio com «Ninguém está compartilhando a tela» — por cima da
     // prévia da câmera, que morava dentro dele. Quem transmite não assiste a
     // si mesmo pelo servidor, e a câmera tem o quadro dela.
-    palco.hidden = !(snapshot && Array.isArray(snapshot.transmissoes) &&
+    palco.hidden = !(Array.isArray(snapshot?.transmissoes) &&
       snapshot.transmissoes.some((transmissao) => !transmissao.e_minha));
+    $("palco-quem").textContent = !snapshot ? "Desconectado"
+      : !palco.hidden && naCascaDoCelular() ? FRASES_DO_CELULAR.voz.escolherTela
+      : "Ninguém está compartilhando a tela";
     if ("fala" in $("palco-quadro").dataset) delete $("palco-quadro").dataset.fala;
     desenharOQuadroDaTela(palco);
     $("palco-parada").hidden = true;
@@ -774,7 +775,7 @@ function pintarSeloDaTransmissao(cartao, pessoa, transmissao) {
   const palavras = palavrasDaTransmissao(transmissao.tela);
   porOTexto(selo, tipoDaTransmissao(transmissao.tela) === "camera" ? F.seloCamera : F.seloAoVivo);
   porOTitulo(selo, palavras.ver(quem));
-  porOAtributo(selo, "aria-label", palavras.ver(quem));
+  porOAtributo(selo, "aria-label", `${selo.textContent}. ${palavras.ver(quem)}`);
 }
 
 /**
@@ -841,7 +842,7 @@ function quadrosDasTelas(snapshot, voice_room) {
       quadro.dataset.tela = chave;
       const botao = elemento("button", "chamada-quadro-outra-ver");
       botao.type = "button";
-      botao.append(elemento("span", "chamada-quadro-rotulo"), elemento("span", "chamada-quadro-acao"));
+      botao.append(elemento("span", "chamada-quadro-rotulo"), " ", elemento("span", "chamada-quadro-acao"));
       // **Clicar põe no palco** (pedido do dono em 05/12/2026): troca a imagem
       // para esta transmissão e a destaca, como o clique num quadro do
       // Discord. No celular não há palco: só a troca.
@@ -862,7 +863,7 @@ function quadrosDasTelas(snapshot, voice_room) {
     porOTexto(botao.firstChild, rotulo);
     porOTexto(botao.lastChild, F.verOutra);
     porOTitulo(botao, palavras.ver(quem));
-    porOAtributo(botao, "aria-label", `${F.nomeDaOutra(rotulo)}. ${palavras.ver(quem)}`);
+    porOAtributo(botao, "aria-label", `${F.nomeDaOutra(rotulo + " " + F.verOutra)}. ${palavras.ver(quem)}`);
     return quadro;
   });
   for (const chave of [...quadrosDasOutrasTelas.keys()]) {
@@ -1248,7 +1249,7 @@ function cartaoDoPersono(pessoa) {
   // «compartilhando a tela», «microfone silenciado»), à vista só no computador.
   const estado = elemento("span", "chamada-cartao-estado");
   estado.setAttribute("aria-hidden", "true");
-  abrir.append(sinal, caixa, elemento("span", "chamada-cartao-nome"), estado);
+  abrir.append(sinal, caixa, " ", elemento("span", "chamada-cartao-nome"), " ", estado);
   cartao.append(abrir);
   return cartao;
 }
@@ -1269,8 +1270,8 @@ function pintarCartao(cartao, pessoa, barras = null, transmite = null) {
   // Quem não tem nome não tem iniciais: «PS» de «Pessoa sem nome» seriam as
   // iniciais de um nome que ninguém escolheu.
   const apelidoDoAvatar = apelidoApresentado(pessoa.id, pessoa.nickname);
-  avatar.textContent = apelidoDoAvatar === NOME_DE_QUEM_NAO_TEM_NOME ? "?" : iniciaisDoCartao(apelidoDoAvatar);
-  vestirAvatar(avatar, pessoa.id);
+  const iniciais = apelidoDoAvatar === NOME_DE_QUEM_NAO_TEM_NOME ? "?" : iniciaisDoCartao(apelidoDoAvatar);
+  vestirAvatar(avatar, pessoa.id, iniciais);
   // A moldura do efeito do perfil oficial em volta da foto (0.19, §5.2 e
   // §5.3): a animação é do produto (`perfis.css`) e para com o movimento
   // reduzido; sem perfil, ou com o avatar de outro MOD, nada.
@@ -1312,7 +1313,13 @@ function pintarCartao(cartao, pessoa, barras = null, transmite = null) {
   const conexao = barras
     ? `, ${barras.instavel ? FRASES_DA_QUALIDADE.instavel : FRASES_DA_QUALIDADE.barras[barras.faixa] ?? ""}`
     : "";
-  abrir.setAttribute("aria-label", `${nome}, ${estadoEmPalavras(pessoa)}${conexao}`);
+  // Dizer primeiro o nome e o estado escritos. Quando há transmissão,
+  // conservar também a informação do microfone e da escuta.
+  const atual = estadoDoCartao?.textContent;
+  const complemento = transmite ? ", " + estadoEmPalavras(pessoa)
+    : pessoa.muted && pessoa.total_isolation ? ", " + FRASES_DA_SITUACAO_DA_CHAMADA.semSom : "";
+  const situacao = atual ? " " + atual + complemento : ", " + estadoEmPalavras(pessoa);
+  porOAtributo(abrir, "aria-label", nome + situacao + conexao);
 
   // As barras: a faixa que o núcleo decidiu, e a marca de instável, que é a
   // mesma pessoa que a frase do aviso pode nomear.

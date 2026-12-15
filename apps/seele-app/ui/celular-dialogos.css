@@ -1,0 +1,498 @@
+/* Ramal no celular. A conversa e as folhas que ela abre. */
+:root[data-casca="celular"] #tela-sessao #mencoes-lista {
+  max-height: min(36dvh, 272px);
+  padding: 5px 10px;
+  background: var(--seele-ramal-painel);
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 0;
+  overscroll-behavior: contain;
+}
+:root[data-casca="celular"] #mencoes-lista .mencoes-opcao {
+  position: relative;
+  margin-left: 7px;
+  min-height: 46px;
+  padding: 6px 10px 6px 18px;
+  gap: 9px;
+  color: var(--seele-ramal-texto);
+  border: 0;
+  border-radius: 0;
+}
+:root[data-casca="celular"] #mencoes-lista .mencoes-opcao.escolhida { background: var(--seele-ramal-selecao); color: var(--seele-ramal-selecao-texto); }
+:root[data-casca="celular"] #mencoes-lista .mencoes-opcao::before,
+:root[data-casca="celular"] #mencoes-lista .mencoes-opcao:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  height: 50%;
+  width: 11px;
+  border-left: 1px solid var(--seele-ramal-linha-ramo);
+}
+:root[data-casca="celular"] #mencoes-lista .mencoes-opcao::before { top: 0; border-bottom: 1px solid var(--seele-ramal-linha-ramo); }
+:root[data-casca="celular"] #mencoes-lista .mencoes-opcao::after { bottom: 0; }
+:root[data-casca="celular"] .cel-mencao-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font: 700 12px var(--seele-ui);
+  background: var(--seele-ramal-avatar-fundo) center/cover;
+  color: var(--seele-ramal-avatar-texto);
+}
+:root[data-casca="celular"] #mencoes-lista .cel-mencao-nomes { min-width: 0; line-height: 1.15; }
+:root[data-casca="celular"] #mencoes-lista .cel-mencao-nomes > * {
+  display: block;
+  color: inherit;
+  font: 450 calc(13px * var(--cel-escala))/1.25 var(--seele-ui);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+:root[data-casca="celular"] #mencoes-lista .cel-mencao-nomes .mencoes-nome { font-size: calc(15px * var(--cel-escala)); font-weight: 700; }
+
+/* O texto da falha e as ações de recuperação permanecem no núcleo. */
+:root[data-casca="celular"] #tela-sessao #lista-mensagens :is([data-envio="falhou"], [data-envio="sem-resposta"]) {
+  padding: 8px;
+  gap: 6px;
+  border-radius: 4px;
+}
+:root[data-casca="celular"] #tela-sessao #lista-mensagens :is([data-envio="falhou"], [data-envio="sem-resposta"]) :is(.envio-acao, .envio-frase) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  font-size: calc(14px * var(--cel-escala));
+  line-height: 1.3;
+  font-weight: 650;
+  letter-spacing: 0;
+  border-radius: 5px;
+}
+
+:root[data-casca="celular"] #tela-sessao #anexo-pendente {
+  margin: 0;
+  padding: 5px calc(12px + var(--cel-seguro-dir)) 5px calc(12px + var(--cel-seguro-esq));
+  border: 0;
+  border-top: 1px solid var(--seele-ramal-borda);
+  border-radius: 0;
+  background: var(--seele-ramal-painel);
+  color: var(--seele-ramal-marca-canal);
+}
+:root[data-casca="celular"] #tela-sessao #anexo-pendente .anexo-linha {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: 1fr auto;
+  align-items: center;
+  gap: 1px 10px;
+}
+:root[data-casca="celular"] #anexo-pendente .anexo-linha > .cel-icone { grid-row: 1 / 3; }
+:root[data-casca="celular"] #tela-sessao #anexo-pendente :is(#anexo-nome, #anexo-tamanho) {
+  grid-column: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font: 650 calc(14px * var(--cel-escala))/1.2 var(--seele-ui);
+  color: inherit;
+}
+:root[data-casca="celular"] #tela-sessao #anexo-pendente #anexo-tamanho {
+  color: var(--seele-ramal-secundario);
+  font-size: calc(13px * var(--cel-escala));
+  font-weight: 450;
+}
+:root[data-casca="celular"] #tela-sessao #anexo-pendente #anexo-tirar {
+  grid-row: 1 / 3;
+  grid-column: 3;
+  display: grid;
+  place-items: center;
+  width: var(--cel-alvo);
+  height: var(--cel-alvo);
+  color: var(--seele-ramal-texto);
+  border: 0;
+  background: none;
+}
+
+/* A busca ocupa o lugar do compositor até Fechar. A lista acima continua
+   acessível e a barra da chamada segue ao alcance inclusive com o teclado. */
+:root[data-casca="celular"] #vista-conversa:has(> #form-busca:not([hidden])) > :is(#form-mensagem, #compor-modo, #anexo-pendente) { display: none; }
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #form-busca:not([hidden]) {
+  order: 5;
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-rows: repeat(5, auto);
+  align-items: center;
+  gap: 6px;
+  padding: 10px calc(14px + var(--cel-seguro-dir)) 12px calc(14px + var(--cel-seguro-esq));
+  border: 1px solid var(--seele-ramal-borda);
+  border-width: 1px 0 0;
+  border-radius: 15px 15px 0 0;
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-painel);
+  font: 450 calc(14px * var(--cel-escala))/1.25 var(--seele-ui);
+  max-height: min(62dvh, 72%);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+:root[data-casca="celular"] #form-busca .cel-busca-titulo { grid-area: 1 / 1 / 2 / 2; overflow-wrap: anywhere; }
+:root[data-casca="celular"] #form-busca .cel-busca-titulo strong { display: block; font: 700 calc(22px * var(--cel-escala))/1.1 var(--seele-display); letter-spacing: -.04em; }
+:root[data-casca="celular"] #form-busca .cel-busca-titulo small,
+:root[data-casca="celular"] #form-busca label { color: var(--seele-ramal-secundario); font-size: calc(13px * var(--cel-escala)); }
+:root[data-casca="celular"] #form-busca label { grid-column: 1 / -1; padding-top: 10px; border-top: 1px solid var(--seele-ramal-borda); }
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #form-busca #busca-fechar {
+  grid-area: 1 / 2 / 2 / -1;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+}
+:root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #form-busca #campo-busca {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  font-size: max(16px, calc(16px * var(--cel-escala)));
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 5px;
+}
+:root[data-casca="celular"] #form-busca #busca-contador { grid-column: 1; }
+:root[data-casca="celular"] #form-busca :is(#busca-anterior, #busca-proxima) { width: 100%; }
+:root[data-casca="celular"] #form-busca :is(#busca-anterior, #busca-proxima) svg { transform: rotate(90deg); }
+:root[data-casca="celular"] #form-busca .cel-busca-trecho {
+  grid-column: 1 / -1;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0 0 8px;
+}
+:root[data-casca="celular"] #form-busca .cel-busca-trecho:empty { display: none; }
+:root[data-casca="celular"] #form-busca mark { background: var(--seele-ramal-selecao); color: var(--seele-ramal-selecao-texto); }
+
+:root[data-casca="celular"] #moderar.camada-moderar[data-cel-mensagem] {
+  align-items: flex-end;
+  justify-content: center;
+  padding: var(--cel-seguro-topo) 0 max(var(--cel-rodape, 0px), var(--cel-seguro-pe));
+  background: var(--seele-ramal-veu);
+}
+:root[data-casca="celular"] #moderar[data-cel-mensagem]::before { display: none; }
+:root[data-casca="celular"] #moderar[data-cel-mensagem] .moderar-caixa {
+  margin: 0;
+  border: 0;
+  border-radius: 16px 16px 0 0;
+  width: 100%;
+  max-width: none;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 0;
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-painel);
+}
+:root[data-casca="celular"] #moderar[data-cel-mensagem] .moderar-cabeca {
+  display: grid;
+  gap: 1px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--seele-ramal-borda);
+}
+:root[data-casca="celular"] #moderar[data-cel-mensagem] .moderar-eyebrow { color: var(--seele-ramal-secundario); }
+:root[data-casca="celular"] #moderar[data-cel-mensagem] #moderar-titulo {
+  font: 700 calc(22px * var(--cel-escala))/1.14 var(--seele-display);
+  color: inherit;
+  margin: 0;
+  letter-spacing: -.04em;
+}
+:root[data-casca="celular"] #moderar[data-cel-mensagem] #moderar-confirmacao {
+  gap: 16px;
+  justify-content: space-between;
+  padding: 0;
+  min-height: min(26dvh, 236px);
+}
+:root[data-casca="celular"] #moderar[data-cel-mensagem] #moderar-consequencia {
+  margin: 0;
+  padding: 16px;
+  color: var(--seele-ramal-texto);
+  font: 450 calc(15px * var(--cel-escala))/1.4 var(--seele-ui);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+:root[data-casca="celular"] #moderar[data-cel-mensagem] .moderar-botoes {
+  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
+  padding: 9px 12px;
+  border-top: 1px solid var(--seele-ramal-borda);
+}
+:root[data-casca="celular"] #moderar[data-cel-mensagem] .moderar-botoes > button {
+  order: 0;
+  margin: 0;
+  padding: 6px 10px;
+  font: 650 calc(14px * var(--cel-escala))/1.25 var(--seele-ui);
+  color: var(--seele-ramal-texto);
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 5px;
+  background: var(--seele-ramal-painel);
+}
+:root[data-casca="celular"] #moderar[data-cel-mensagem] #moderar-confirmar {
+  order: 0;
+  background: var(--seele-ramal-painel);
+  color: var(--seele-ramal-sair);
+  border-color: currentColor;
+}
+
+:root[data-casca="celular"] #visualizador {
+  color: var(--seele-ramal-filme-texto);
+  background: var(--seele-ramal-filme);
+  padding: var(--cel-seguro-topo) var(--cel-seguro-dir) var(--cel-seguro-pe) var(--cel-seguro-esq);
+}
+:root[data-casca="celular"] #visualizador .visualizador-barra {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  background: inherit;
+  color: inherit;
+  height: auto;
+  max-height: 45dvh;
+  overflow-y: auto;
+  padding: 10px;
+  border: 0;
+}
+:root[data-casca="celular"] #visualizador .visualizador-identidade { min-width: 0; }
+:root[data-casca="celular"] #visualizador :is(.visualizador-nome, .visualizador-detalhe) { font-family: var(--seele-ui); color: inherit; }
+:root[data-casca="celular"] #visualizador .visualizador-acoes { flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+:root[data-casca="celular"] #visualizador .visualizador-botao {
+  min-width: var(--cel-alvo);
+  min-height: var(--cel-alvo);
+  padding: 5px 8px;
+  color: inherit;
+  background: var(--seele-ramal-filme);
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  font: 650 calc(14px * var(--cel-escala))/1.2 var(--seele-ui);
+}
+:root[data-casca="celular"] #visualizador .visualizador-palco { background: var(--seele-ramal-filme); }
+
+:root[data-casca="celular"] #visualizador .cel-dica-imagem {
+  text-align: center;
+  padding: 12px 16px;
+  font: 450 calc(14px * var(--cel-escala))/1.25 var(--seele-ui);
+}
+@media (max-height: 480px) {
+  :root[data-casca="celular"] #visualizador .cel-dica-imagem { display: none; }
+}
+/* A ficha simples também é usada onde o servidor não oferece perfis. */
+:root[data-casca="celular"] #tela-sessao #cel-folha-pessoa .ficha-identidade > .ficha-avatar {
+  border-radius: 50%;
+  background-color: var(--seele-ramal-avatar-fundo);
+  color: var(--seele-ramal-avatar-texto);
+}
+:root[data-casca="celular"] #tela-sessao #cel-folha-pessoa .ficha-identidade .pastilha {
+  background: var(--seele-ramal-painel);
+  color: var(--seele-ramal-secundario);
+  border-color: var(--seele-ramal-borda);
+}
+
+/* Transmissão ampliada. As faixas não roubam o toque duplo no vídeo.
+   O giro manual não usa a trava de orientação do aparelho. */
+:root[data-casca="celular"] body[data-cinema="sim"] {
+  --filme-esq: var(--cel-seguro-esq);
+  --filme-dir: var(--cel-seguro-dir);
+  --filme-topo: var(--cel-seguro-topo);
+  --filme-pe: var(--cel-seguro-pe);
+}
+:root[data-casca="celular"] body[data-cinema="sim"][data-giro-cinema] {
+  --filme-esq: var(--cel-seguro-topo);
+  --filme-dir: var(--cel-seguro-pe);
+  --filme-topo: var(--cel-seguro-dir);
+  --filme-pe: var(--cel-seguro-esq);
+}
+:root[data-casca="celular"] .cel-cinema {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  width: 100dvw;
+  z-index: 42;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+  color: var(--seele-ramal-filme-texto);
+  font-family: var(--seele-ui);
+}
+:root[data-casca="celular"] body[data-cinema="sim"]:has(.cel-cinema) #palco-imagem {
+  width: 100dvw;
+  height: 100dvh;
+  object-fit: contain;
+  padding: var(--cel-filme-topo,0px) var(--filme-dir) var(--cel-filme-pe,0px) var(--filme-esq);
+}
+:root[data-casca="celular"] body[data-cinema="sim"][data-giro-cinema] :is(.cel-cinema, #palco-imagem) {
+  inset: 50% auto auto 50%;
+  width: 100dvh;
+  height: 100dvw;
+  max-width: none;
+  max-height: none;
+  transform: translate(-50%,-50%) rotate(90deg);
+}
+:root[data-casca="celular"] .cel-cinema-topo,
+:root[data-casca="celular"] .cel-cinema-pe {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 8px calc(10px + var(--filme-dir)) 8px calc(10px + var(--filme-esq));
+  background: var(--seele-ramal-filme);
+  box-sizing: border-box;
+  pointer-events: auto;
+}
+:root[data-casca="celular"] .cel-cinema-topo { padding-top: calc(10px + var(--filme-topo)); }
+:root[data-casca="celular"] .cel-cinema-topo .palco-cabeca-da-cheia {
+  flex: 1 1 160px;
+  flex-wrap: nowrap;
+  position: static;
+  min-width: 0;
+  padding: 0;
+}
+:root[data-casca="celular"] .cel-cinema-topo .palco-cabeca-da-cheia-quem {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-casca="celular"] .cel-cinema-topo .palco-cabeca-da-cheia-ao-vivo { flex: none; }
+:root[data-casca="celular"] .cel-cinema-pe {
+  justify-content: center;
+  padding-bottom: calc(10px + var(--filme-pe));
+}
+:root[data-casca="celular"] .cel-cinema .palco-dica-girar {
+  position: static;
+  font: 500 calc(14px * var(--cel-escala))/1.3 var(--seele-ui);
+  flex-basis: 100%;
+  order: -2;
+  overflow-wrap: anywhere;
+}
+:root[data-casca="celular"] body[data-giro-cinema] .cel-cinema .palco-dica-girar { display: none; }
+:root[data-casca="celular"] body .cel-cinema button:not([hidden]),
+:root[data-casca="celular"] body[data-cinema-modo] .cel-cinema #palco-sair-da-cheia {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  width: auto;
+  min-width: 44px;
+  max-width: 100%;
+  height: auto;
+  padding: 6px 10px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--seele-ramal-filme-texto) 60%, transparent);
+  background: var(--seele-ramal-filme);
+  color: var(--seele-ramal-filme-texto);
+  font: 700 calc(14px * var(--cel-escala))/1.2 var(--seele-ui);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root[data-casca="celular"] body .cel-cinema #palco-sair-da-cheia::before,
+:root[data-casca="celular"] body .cel-cinema #palco-sair-da-cheia::after { display: none; }
+:root[data-casca="celular"] .cel-cinema button .cel-icone { width: 18px; height: 18px; flex: none; }
+:root[data-casca="celular"] .cel-cinema button:focus-visible { outline: 2px solid var(--seele-ramal-filme-texto); outline-offset: 2px; }
+:root[data-casca="celular"] .cel-cinema #voz-mudo {
+  order: -1;
+  background: var(--nucleo-painel);
+  color: var(--nucleo-texto);
+  border-color: var(--nucleo-apagado);
+}
+:root[data-casca="celular"] .cel-cinema #voz-mudo:not([data-modo])::before {
+  content: attr(data-titulo);
+  font-size: inherit;
+}
+:root[data-casca="celular"] .cel-cinema #voz-mudo > .cel-icone { order: -1; }
+:root[data-casca="celular"] .cel-cinema #voz-mudo > .voz-palavra { font-size: inherit; white-space: normal; }
+:root[data-casca="celular"] .cel-cinema #voz-mudo[aria-pressed="true"]:not([data-modo]) {
+  background: var(--nucleo-perigo-fundo);
+  border-color: var(--nucleo-perigo);
+  color: var(--nucleo-perigo);
+}
+/* Com fontes grandes em paisagem, use a largura das duas faixas antes
+   de quebrar em três linhas e cobrir a imagem. */
+:root[data-casca="celular"] .cel-cinema-pe,
+:root[data-casca="celular"] .cel-cinema-topo {
+  max-height: 38%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+:root[data-casca="celular"] .cel-cinema button[hidden] { display: none; }
+/* Quem acabou de parar já vê a confirmação e os caminhos de volta.
+   A saída continua disponível enquanto houver um pedido em andamento. */
+:root[data-casca="celular"] #tela-sessao #vista-chamada #palco-escolha button:not([data-esperando])[aria-pressed="true"] {
+  display: none;
+}
+
+
+@media (orientation: portrait) {
+  :root[data-casca="celular"] body:not([data-giro-cinema]) .cel-cinema-topo .palco-cabeca-da-cheia { flex-basis: 100%; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  /* Antes o giro escondia as duas saídas da chamada. Preservar a área
+     do vídeo no alto e a faixa de voz embaixo, inclusive após girar. */
+  :root[data-casca="celular"] #tela-sessao[data-chamada] #vista-chamada:has(#palco[data-transmitindo="sim"]) > .cel-chamada-alto {
+    display: flex;
+    position: absolute;
+    top: var(--cel-seguro-topo);
+    inset-inline: 0;
+    z-index: 5;
+    padding: 4px calc(8px + var(--cel-seguro-dir)) 0 calc(8px + var(--cel-seguro-esq));
+    pointer-events: none;
+  }
+  :root[data-casca="celular"] #tela-sessao[data-chamada] .cel-chamada-alto > button:not([hidden]) {
+    pointer-events: auto;
+    background-color: var(--seele-ramal-painel);
+    border-radius: 4px;
+    padding-inline: 10px;
+    overflow-wrap: anywhere;
+  }
+  :root[data-casca="celular"] #tela-sessao[data-chamada] #vista-chamada #palco[data-transmitindo="sim"] :is(#palco-titulo, #palco-razao) { display: none; }
+  :root[data-casca="celular"] #tela-sessao[data-chamada] #vista-chamada #palco[data-transmitindo="sim"] #palco-quem {
+    top: auto;
+    bottom: 6px;
+    left: calc(8px + var(--cel-seguro-esq));
+    max-width: 50%;
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+/* Portaria. A espera mostra a Chama e a ação disponível. O aviso
+   de recusa mantém a resposta do servidor e os detalhes técnicos. */
+:root[data-casca="celular"] #tela-boot .cel-entrada[data-desfecho="espera"] .cel-entrada-corpo {
+  align-content: safe center;
+}
+:root[data-casca="celular"] #tela-boot .cel-entrada[data-desfecho="espera"] .cel-entrada-cartao { gap: 12px; }
+:root[data-casca="celular"] #tela-boot .cel-entrada[data-desfecho="espera"] .cel-entrada-espera {
+  align-items: center;
+  text-align: center;
+  padding: 0 0 6px;
+  background: transparent;
+  border: 0;
+  gap: 10px;
+}
+:root[data-casca="celular"] #tela-boot .cel-entrada-espera .cel-entrada-simbolo { display: block; width: 76px; height: 76px; }
+:root[data-casca="celular"] #tela-boot .cel-entrada-espera .cel-entrada-espera-titulo {
+  font: 650 max(28px, calc(28px * var(--cel-escala)))/1.1 var(--seele-ui);
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #tela-boot .cel-entrada-espera .cel-entrada-espera-nota { color: var(--seele-ramal-secundario); }
+:root[data-casca="celular"] #tela-boot .cel-entrada[data-desfecho="espera"] .cel-entrada-cartao > .cel-entrada-titulo {
+  font-size: calc(18px * var(--cel-escala));
+  margin-top: 2px;
+  padding-top: 14px;
+  border-top: 1px solid var(--seele-ramal-borda);
+}
+:root[data-casca="celular"] #tela-boot .cel-entrada[data-desfecho="recusa"] .cel-entrada-cartao > .cel-entrada-titulo {
+  font-size: calc(32px * var(--cel-escala));
+  line-height: 1.05;
+}
+:root[data-casca="celular"] #tela-boot .cel-entrada[data-desfecho="recusa"] .cel-entrada-aviso[data-tipo="erro"] {
+  background: var(--seele-ramal-painel);
+  color: var(--seele-ramal-texto);
+  padding: 12px;
+  border: 1px solid var(--seele-ramal-sair);
+  border-inline-start-width: 3px;
+}
+@media (max-height: 580px) {
+  :root[data-casca="celular"] #tela-boot .cel-entrada-espera .cel-entrada-simbolo { width: 36px; height: 36px; }
+}

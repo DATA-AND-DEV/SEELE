@@ -3240,7 +3240,7 @@ def ajustes_medida(pg: Page) -> list[str]:
 # A ordem da design-celular (f90a9084: a conta primeiro; 487dbda0: os nomes
 # que batem com o que se vê).
 ORDEM_DE_AJUSTES = ["Conta", "Áudio", "Aparência", "Este servidor", "Jogos e ferramentas (mods)",
-                    "Seu perfil neste aparelho", "O que o celular não faz", "Adicionar à tela inicial",
+                    "Seu perfil neste aparelho", "Este aparelho", "O que o celular não faz", "Adicionar à tela inicial",
                     "Versão para computador", "Quem pode o quê", "Sobre", "Sair do servidor"]
 
 
@@ -4412,7 +4412,7 @@ def casca_larga(pg: Page) -> list[str]:
         falhas.append("com a sessão aberta, sair da página não pergunta antes: recarregar derruba a sessão")
 
     # CONFIGURAÇÕES: o que é do app vira frase no lugar.
-    exigir_toque(pg, "#botao-server-sessao", falhas)
+    exigir_toque(pg, "#trilha-configuracoes", falhas)
     pg.wait_for_timeout(600)
 
     def secao(id_, painel):
@@ -4503,7 +4503,7 @@ def microfone_negado(pg: Page) -> list[str]:
     if marca == "celular":
         ir_para_aba(pg, "ajustes", falhas)
     else:
-        exigir_toque(pg, "#botao-server-sessao", falhas)
+        exigir_toque(pg, "#trilha-configuracoes", falhas)
     pg.wait_for_timeout(500)
     if not exigir_toque(pg, "#secao-audio", falhas):
         return falhas
@@ -4573,7 +4573,7 @@ def escolha_da_casca(pg: Page) -> list[str]:
     if marca == "celular":
         ir_para_aba(pg, "ajustes", falhas)
     else:
-        exigir_toque(pg, "#botao-server-sessao", falhas)
+        exigir_toque(pg, "#trilha-configuracoes", falhas)
     pg.wait_for_timeout(500)
     if not exigir_toque(pg, botao, falhas):
         return falhas

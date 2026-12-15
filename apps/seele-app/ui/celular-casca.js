@@ -40,6 +40,7 @@
   const ICONES = {
     lista: [["path", { d: "M4 6h16M4 12h16M4 18h16" }]],
     cerquilha: [["path", { d: "M5 9h14M5 15h14M10 3.5 8 20.5M16 3.5l-2 17" }]],
+    telefone: [["path", { d: "M6 3h3l2 5-2 2a13 13 0 0 0 5 5l2-2 5 2v3a3 3 0 0 1-3 3A18 18 0 0 1 3 6a3 3 0 0 1 3-3Z" }]],
     pessoas: [["circle", { cx: 9, cy: 8, r: 3 }], ["path", { d: "M3,20c.8-3,3.2-5,6-5s5.2,2,6,5M16,5a3,3,0,0,1,0,6M18,15c1.6.8,2.6,2.6,3,5" }]],
     ajustes: [["path", { d: "M4,6h10M18,6h2M4,12h4M12,12h8M4,18h12" }], ["circle", { cx: 16, cy: 6, r: 2 }], ["circle", { cx: 10, cy: 12, r: 2 }], ["circle", { cx: 18, cy: 18, r: 2 }]],
     voltar: [["path", { d: "M15 5.5 8.5 12l6.5 6.5" }]],
@@ -53,6 +54,7 @@
     clipe: [["path", { d: "M20 11.5 12.3 19.2a5 5 0 0 1-7.1-7.1l8.1-8.1a3.3 3.3 0 0 1 4.7 4.7l-8.1 8.1a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4" }]],
     lupa: [["circle", { cx: 11, cy: 11, r: 6 }], ["path", { d: "M20 20l-4.5-4.5" }]],
     altofalante: [["path", { d: "M4 9.5h3l5-4v13l-5-4H4z" }], ["path", { d: "M16 9a4.2 4.2 0 0 1 0 6M18.8 6.2a8.2 8.2 0 0 1 0 11.6" }]],
+    girar: [["rect", { x: 9, y: 2, width: 11, height: 18, rx: 2 }], ["path", { d: "M3 12v3a6 6 0 0 0 6 6m-5-5 4 5-5 1" }]],
     microfone: [["rect", { x: 9, y: 3, width: 6, height: 11, rx: 3 }], ["path", { d: "M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" }]],
     fone: [["path", { d: "M4 16v-3.5a8 8 0 0 1 16 0V16" }], ["rect", { x: 3.5, y: 14, width: 4, height: 6, rx: 1.6 }], ["rect", { x: 16.5, y: 14, width: 4, height: 6, rx: 1.6 }]],
     sair: [["path", { d: "M10 4.5H5.5v15H10" }], ["path", { d: "M14.5 8l4 4-4 4M18.5 12H9.5" }]],

@@ -1081,6 +1081,9 @@ body[data-vendo-tela="sim"] .varredura {
 
 /* A grade de pessoas. */
 .chamada-grade, #chamada-grade { padding: 16px 24px; gap: 10px; }
+.chamada-avatar[data-iniciais-do-avatar]:not([data-com-retrato])::before {
+  content: attr(data-iniciais-do-avatar);
+}
 .chamada-cartao[data-fala="sim"] {
   border-color: color-mix(in srgb, var(--seele-fosforo) 55%, transparent);
   background: var(--seele-vidro);

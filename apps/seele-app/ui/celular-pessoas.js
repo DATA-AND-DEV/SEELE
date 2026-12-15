@@ -49,6 +49,10 @@
   const filtro = document.getElementById("pessoas-filtro");
   filtro.hidden = false;
   const busca = document.getElementById("pessoas-busca");
+  const palavras = FRASES_DO_CELULAR.ajustes;
+  busca.placeholder = palavras.palavraPessoa;
+  const vazio = CELULAR.h("p", { class: "cel-pessoas-vazio", role: "status", hidden: true, text: palavras.semPessoas });
+  lista.before(vazio);
   const recortes = [...filtro.querySelectorAll("[data-recorte]")];
   let recorte = "todas";
 
@@ -72,6 +76,7 @@
         ? ![...pessoas].some((linha) => !linha.hidden)
         : (recorte !== "todas" || termo !== "");
     }
+    vazio.hidden = !termo && recorte === "todas" || !!lista.querySelector("li.pessoa:not([hidden])");
     for (const [nome, valor] of Object.entries(contas)) {
       const conta = filtro.querySelector(`[data-conta="${nome}"]`);
       if (conta) conta.textContent = String(valor);

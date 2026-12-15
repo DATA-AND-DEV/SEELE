@@ -98,6 +98,7 @@
   servidor?.querySelector(".menu-servidor-seta")?.replaceChildren(icone("M3 6h18M3 12h18M3 18h18m-13-15v6m8 0v6m-6 0v6"));
   if (adicionar) {
     adicionar.replaceChildren(icone("M12 4v16M4 12h16"), rotulo(F.novoServidor));
+    adicionar.setAttribute("aria-label", F.novoServidor);
     cabeca.append(adicionar);
   }
 
@@ -845,13 +846,14 @@
     const conta = ir.querySelector(".voice_room-conta") ?? novo("span", "voice_room-conta");
     conta.classList.add("voice_room-lugares");
     conta.textContent = F.lugares(sala.people.length);
-    if (sala.occupied_by_us) ir.append(novo("span", "voice_room-aqui-ramal", F.aqui));
-    // O verbo do protótipo: «Ver sala» (com o fone) na sala em que se está,
-    // «Conectar» nas outras. O nome acessível da linha continua o do produto
-    // («Voltar à chamada em…», «Entrar na sala…»).
+    if (sala.occupied_by_us) ir.append(" ", novo("span", "voice_room-aqui-ramal", F.aqui));
+    // O nome acessível acompanha o texto visível, na mesma ordem. Assim
+    // «Conectar» e «Ver sala» também funcionam como comandos de voz.
     const verbo = novo("span", "voice_room-verbo", sala.occupied_by_us ? F.verSala : F.conectar);
     if (sala.occupied_by_us) verbo.prepend(icone(FONE));
-    ir.append(conta, verbo);
+    ir.append(" ", conta, " ", verbo);
+    const partes = [sala.name, sala.occupied_by_us && F.aqui, conta.textContent, verbo.textContent];
+    ir.setAttribute("aria-label", partes.filter(Boolean).join(", ") + ". " + F.limiteDaSala(sala.limit));
     // A seta à esquerda abre e fecha quem está na sala, que o retrato já traz
     // (`.voice_room-dentro`): fechada, como no protótipo. É só mostrar o que já
     // está na tela; espiar a sala sem entrar (ouvir, ver a tela) não existe.

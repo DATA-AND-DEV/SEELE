@@ -2961,7 +2961,7 @@
 
   /* O palco mora no primeiro quadro da grade: sai tudo o que não é a grade,
      e na grade tudo o que não é o quadro dele. */
-  :root[data-casca="celular"] #tela-sessao[data-chamada] #vista-chamada:has(#palco[data-transmitindo="sim"]) > :not(#chamada-grade),
+  :root[data-casca="celular"] #tela-sessao[data-chamada] #vista-chamada:has(#palco[data-transmitindo="sim"]) > :not(#chamada-grade, .cel-chamada-alto),
   :root[data-casca="celular"] #tela-sessao[data-chamada] #vista-chamada:has(#palco[data-transmitindo="sim"]) #chamada-grade > :not(#palco-quadro) {
     display: none;
   }

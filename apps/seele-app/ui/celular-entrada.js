@@ -53,6 +53,7 @@
   function mostrar(conteudo, acoes) {
     delete tela.dataset.inicio;
     delete tela.dataset.tipo;
+    delete tela.dataset.desfecho;
     desenho += 1;
     marca.querySelector(".cel-entrada-voltar")?.remove();
     corpo.replaceChildren(...conteudo.flat(Infinity).filter(Boolean));
@@ -340,6 +341,7 @@
     // E acima de tudo, no tamanho do título (decisão do dono, 31/10): só falta
     // a aprovação de quem hospeda. O aviso pequeno sai: a cabeça diz o mesmo.
     const cabecaDaEspera = naPortaria && h("div", { class: "cel-entrada-espera", role: "status" },
+      h("img", { class: "cel-entrada-simbolo", src: "marca-simbolo.svg", alt: "" }),
       h("span", { class: "cel-entrada-espera-rotulo", text: FRASES_DA_ESPERA.rotulo }),
       h("p", { class: "cel-entrada-espera-titulo", text: FRASES_DA_ESPERA.titulo }),
       h("p", { class: "cel-entrada-espera-nota", text: FRASES_DA_ESPERA.naoEErroCelular }));
@@ -401,11 +403,11 @@
         !naPortaria && h("p", { class: "cel-entrada-sobre", text: f.sobre }),
         // O nome do servidor quando o link o traz (um servidor já visto); sem
         // ele, «Entrar no servidor»: o endereço é detalhe técnico (D-titulo).
-        titulo(f.tituloDe(lido.nome)),
+        encerrou ? titulo(f.naoEntrou) : titulo(f.tituloDe(lido.nome)),
         // **Na espera, o formulário sai** (t6f): o nome já foi, e o que resta é
         // o que acontece quando o dono aprovar.
         naPortaria ? h("p", { class: "cel-entrada-nota cel-entrada-ao-aprovar", text: f.aoAprovar(apelidoDaEspera) })
-          : h("p", { class: "cel-entrada-onde", text: f.ondeMora }),
+          : !encerrou && h("p", { class: "cel-entrada-onde", text: f.ondeMora }),
         avisoDoDesfecho,
         !naAba && avisoDoEstado,
         campo && !naPortaria && [
@@ -428,6 +430,7 @@
     ], acoes);
     marca.append(h("button", { class: "cel-entrada-voltar", type: "button", onclick: sair }, h("span", { "aria-hidden": "true", text: "‹ " }), h("span", { text: FRASES_DAS_SESSOES.voltar })));
     tela.dataset.tipo = "entrar-em";
+    if (naPortaria || encerrou) tela.dataset.desfecho = naPortaria ? "espera" : "recusa";
     if (desfecho?.erro === "apelido-tomado") campo?.focus();
     if (campoDaSenha) campoDaSenha.focus();
   }

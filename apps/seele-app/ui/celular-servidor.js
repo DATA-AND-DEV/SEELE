@@ -60,10 +60,27 @@
     hidden: true,
     onclick: () => CELULAR.ajudante("abrirAba")("servidor"),
   }, CELULAR.icone("voltar"));
-  topo.querySelector(".cel-topo-sobre").prepend(voltarAoServidor);
+  const sobre = topo.querySelector(".cel-topo-sobre");
+  sobre.prepend(voltarAoServidor);
+  const nomePessoas = doDesktop("titulo-pessoas");
+  const painelPessoas = nomePessoas.parentElement;
+  let comoFolha = false;
   function desenharOVoltar() {
     porOEscondido(voltarAoServidor, (sessao.dataset.aba ?? "servidor") === "servidor");
-    const rotulo = PALAVRAS.voltarAo(nomeDoDesktop.textContent.trim());
+    // O selo permanece visível. A lista e os ajustes partilham a saída da folha.
+    const pessoas = sessao.dataset.aba === "pessoas";
+    if (pessoas && nomePessoas.parentElement !== topo) topo.append(nomePessoas);
+    if (!pessoas && nomePessoas.parentElement === topo) painelPessoas.prepend(nomePessoas);
+    const folha = pessoas || sessao.dataset.aba === "ajustes";
+    if (folha !== comoFolha) {
+      comoFolha = folha;
+      voltarAoServidor.replaceChildren(CELULAR.icone(folha ? "fechar" : "voltar"));
+      if (folha) {
+        voltarAoServidor.append(FRASES_DO_CELULAR.trilho.fechar);
+        topo.append(voltarAoServidor);
+      } else sobre.prepend(voltarAoServidor);
+    }
+    const rotulo = folha ? FRASES_DO_CELULAR.trilho.fechar : PALAVRAS.voltarAo(nomeDoDesktop.textContent.trim());
     if (voltarAoServidor.getAttribute("aria-label") !== rotulo) voltarAoServidor.setAttribute("aria-label", rotulo);
   }
   new MutationObserver(desenharOVoltar).observe(sessao, { attributes: true, attributeFilter: ["data-aba"] });
@@ -117,7 +134,126 @@
 
   // «Salas de voz · 3 salas»: a contagem do protótipo, ao lado do título.
   const contaDasSalas = h("span", { class: "cel-salas-conta" });
-  sessao.querySelector(".canais-cabeca-salas .painel-titulo")?.append(contaDasSalas);
+  const listaSalas = doDesktop("lista-voice_rooms");
+  const cabecaSalas = sessao.querySelector(".canais-cabeca-salas");
+  const tituloSalas = cabecaSalas.querySelector(".painel-titulo");
+  tituloSalas.append(contaDasSalas);
+
+  // A procura só muda a visibilidade das salas da lista reconciliada. A
+  // chamada atual continua alcançável inclusive quando o nome não coincide.
+  const limiteDeLinhas = 5;
+  const normalizar = nome => nome.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const procurar = h("button", { type: "button", class: "cel-procurar", "aria-expanded": "false",
+    "aria-controls": "cel-busca-salas", hidden: true, onclick: () => abrirProcura(!procurando) },
+    CELULAR.icone("lupa"), PALAVRAS.procurar);
+  const todas = h("button", { type: "button", class: "cel-todas-salas", hidden: true, onclick: () => abrirProcura(true) });
+  const entrada = h("input", { type: "search", autocomplete: "off", enterkeyhint: "search",
+    placeholder: PALAVRAS.filtrarSalas, "aria-label": PALAVRAS.filtrarSalas, oninput: filtrarSalas,
+    onkeydown: evento => {
+      if (evento.key === "Escape") {
+        evento.preventDefault();
+        evento.stopPropagation();
+        abrirProcura(false);
+      } else if (evento.key === "Enter") entrada.blur();
+    } });
+  const minhaSala = h("button", { type: "button", class: "cel-minha-sala", text: PALAVRAS.minhaSala,
+    onclick: () => {
+      const atual = listaSalas.querySelector('.voice_room:has([data-dentro="sim"]) .cel-ramal-corpo');
+      atual?.focus();
+      atual?.scrollIntoView({ block: "nearest" });
+    } });
+  const busca = h("div", { id: "cel-busca-salas", hidden: true }, h("label", {}, CELULAR.icone("lupa"), entrada), minhaSala);
+  const nota = h("p", { class: "cel-nota-salas", role: "status", hidden: true });
+  const mensagemDaSala = h("span", { role: "status" });
+  const retorno = h("div", { class: "cel-retorno-sala", hidden: true },
+    mensagemDaSala, h("button", { type: "button", "aria-label": PALAVRAS.fecharRetorno, onclick: ocultarRetorno }, CELULAR.icone("fechar")));
+  cabecaSalas.append(procurar);
+  cabecaSalas.after(busca, nota);
+  listaSalas.after(todas);
+  sessao.append(retorno);
+  let procurando = false;
+  let sessaoAnterior = null;
+  let ultimaSala = null;
+  let fecharRetorno;
+  function ocultarRetorno() {
+    clearTimeout(fecharRetorno);
+    porOEscondido(retorno, true);
+  }
+  function aguardarRetorno() {
+    clearTimeout(fecharRetorno);
+    if (!retorno.contains(document.activeElement)) fecharRetorno = setTimeout(ocultarRetorno, 5000);
+  }
+  retorno.addEventListener("focusin", () => clearTimeout(fecharRetorno));
+  retorno.addEventListener("focusout", aguardarRetorno);
+  function abrirProcura(aberta, focar = true) {
+    procurando = aberta;
+    entrada.value = "";
+    procurar.setAttribute("aria-expanded", String(aberta));
+    if (aberta) procurar.replaceChildren(FRASES_DO_CELULAR.trilho.fechar);
+    else procurar.replaceChildren(CELULAR.icone("lupa"), PALAVRAS.procurar);
+    listaSalas.parentElement.toggleAttribute("data-procura", aberta);
+    filtrarSalas();
+    if (focar) (aberta ? entrada : procurar).focus();
+  }
+  function filtrarSalas() {
+    aplicarFiltro([...listaSalas.children]);
+  }
+  function aplicarFiltro(linhas) {
+    const salas = linhas.filter(li => li.classList.contains("voice_room"));
+    const total = salas.length;
+    const muitas = total > limiteDeLinhas;
+    const termo = normalizar(entrada.value.trim());
+    const minha = salas.find(li => li.querySelector('[data-dentro="sim"]'));
+    const reserva = minha && salas.indexOf(minha) >= limiteDeLinhas ? 1 : 0;
+    let achados = 0;
+    let unica;
+    salas.forEach((li, indice) => {
+      const bate = !termo || normalizar(li.querySelector(".cel-ramal-nome")?.textContent ?? "").includes(termo);
+      if (bate) {
+        achados++;
+        unica = li;
+      }
+      porOEscondido(li, li !== minha && (procurando ? !bate : indice >= limiteDeLinhas - reserva));
+    });
+    // Uma seção de MOD perde o cabeçalho somente se perdeu todas as linhas.
+    let temFilho = false;
+    for (let i = linhas.length - 1; i >= 0; i--) {
+      const linha = linhas[i];
+      if (linha.classList.contains("canais-grupo")) {
+        porOEscondido(linha, !temFilho);
+        temFilho = false;
+      } else if (!linha.hidden) temFilho = true;
+    }
+    porOEscondido(procurar, !muitas && !procurando);
+    porOEscondido(todas, !muitas || procurando);
+    porOEscondido(busca, !procurando);
+    porOEscondido(minhaSala, !minha);
+    porOTexto(todas, PALAVRAS.todasAsSalas(total));
+    porOTexto(tituloSalas.firstElementChild, procurando ? PALAVRAS.procurarSalas : PALAVRAS.salasDeVoz);
+    porOTexto(contaDasSalas, procurando ? PALAVRAS.resultadoSalas(achados, total) : PALAVRAS.salas(total));
+    const cheia = achados === 1 ? unica?.querySelector(".cel-ramal-cheia") : null;
+    const aviso = achados === 0 ? PALAVRAS.nenhumaSala : cheia?.dataset.aviso;
+    porOTexto(nota, aviso ?? "");
+    porOEscondido(nota, !procurando || !aviso);
+  }
+  function acompanharAsSalas(linhas, snapshot) {
+    const chave = JSON.stringify([vistaDaJanela.sessao, vistaDaJanela.geracao, snapshot.server]);
+    const sala = snapshot.voice_rooms?.find(s => s.occupied_by_us) ?? null;
+    if (chave !== sessaoAnterior || sessao.hidden || snapshot.ended) {
+      if (procurando) abrirProcura(false, false);
+      espiadas.clear();
+      ocultarRetorno();
+    } else if (sala?.id !== ultimaSala?.id) {
+      mensagemDaSala.textContent = !sala ? PALAVRAS.saiuDe(ultimaSala.name)
+        : ultimaSala ? PALAVRAS.trocouDe(ultimaSala.name, sala.name) : PALAVRAS.conectouA(sala.name);
+      retorno.hidden = false;
+      aguardarRetorno();
+    }
+    sessaoAnterior = sessao.hidden || snapshot.ended ? null : chave;
+    ultimaSala = sala;
+    aplicarFiltro(linhas);
+  }
+  CELULAR.registrar("prepararSalas", acompanharAsSalas);
 
   const paineis = sessao.querySelector(".paineis");
   const conversa = paineis.querySelector(".painel-linha");
@@ -266,7 +402,9 @@
 
     const ocupa = h("span", { class: "cel-ramal-ocupa" },
       aqui ? marca("cel-marca-aqui", PALAVRAS.aqui) : null,
-      h("span", { class: cheia ? "cel-ramal-cheia" : "cel-ramal-lugares", text: cheia ? PALAVRAS.cheiaCom(quantos, sala.limit) : PALAVRAS.lugares(quantos) }),
+      h("span", { class: cheia ? "cel-ramal-cheia" : "cel-ramal-lugares",
+        dataset: cheia ? { aviso: PALAVRAS.salaLotada(sala.name, quantos, sala.limit) } : null,
+        text: cheia ? PALAVRAS.cheiaCom(quantos, sala.limit) : PALAVRAS.lugares(quantos) }),
       sala.password_required ? h("span", { class: "cel-ramal-senha", text: PALAVRAS.comSenha }) : null);
     const corpo = h("button", {
       class: "cel-ramal-corpo",
@@ -371,7 +509,6 @@
     }
     desenharGaveta();
     desenharAsFerramentas();
-    porOTexto(contaDasSalas, PALAVRAS.salas(snapshot.voice_rooms?.length ?? 0));
   });
 
   // O título dos canais é o do protótipo («Canais de texto»): a palavra do
