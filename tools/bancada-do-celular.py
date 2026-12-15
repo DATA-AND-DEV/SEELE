@@ -34,8 +34,9 @@ injeção dele sair da tabela, no mesmo commit.
   `XMLHttpRequest` só passa no Chromium com a bandeira. A casca usa o `fetch`
   porque a página de verdade vem de https: um caso que dependa dele (o enlace da
   entrada lê o `marca-simbolo.svg`) pede `Caso(http=True)`, e a cópia é servida
-  em 127.0.0.1 numa porta efêmera, que não disputa a 8384. Trocar o `fetch` da
-  casca para caber na bancada seria provar outra coisa.
+  em 127.0.0.1 numa porta efêmera, que não disputa a 8384. No WebKit a mesma
+  origem local serve todos os casos: o manifesto e o módulo da página também
+  precisam dela, mesmo sem convite. Nenhuma proteção do app é desligada.
 - **Visível é o que o `checkVisibility()` diz** (regra da bancada desde 10/10).
   Num `<details>` fechado o conteúdo some por `content-visibility`, e o
   `getBoundingClientRect` ainda o mede com altura: uma conferência só pela caixa
@@ -4759,7 +4760,7 @@ def rodar_caso(navegador, temporaria: pathlib.Path, saida: pathlib.Path, nome: s
             pg.on("response", lambda r: r.status >= 400 and r.url.rsplit("/", 1)[-1] not in AUSENTES_NA_COPIA
                   and nao_chegaram.append(f"{r.url.rsplit('/', 1)[-1]} (HTTP {r.status})"))
             servindo = contextlib.ExitStack()
-            if caso.http:
+            if caso.http or navegador.browser_type.name == "webkit":
                 origem = servindo.enter_context(servida(pagina.parent))
                 pg.goto(f"{origem}/{pagina.name}")
             else:
