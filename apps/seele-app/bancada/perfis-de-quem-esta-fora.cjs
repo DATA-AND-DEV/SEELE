@@ -220,6 +220,8 @@ function selosDaLista() {
         await page.waitForFunction(() => document.querySelector('#lista-roster button[data-ficha-pessoa="5"] .membro-fora-do-ar-avatar')?.dataset.comRetrato === "sim");
 
         // ---- 1. as linhas do FORA DO AR.
+        // Abrir Pessoas antes de medir as fotos. O Ramal recolhe a lista por padrão.
+        await page.locator(".ramal-trilha-pessoas").click();
         const maria = await page.evaluate(ver, 5);
         await page.waitForFunction(() => document.querySelector('#lista-roster button[data-ficha-pessoa="6"] .membro-fora-do-ar-avatar')?.dataset.comRetrato === "sim");
         const bruno = await page.evaluate(ver, 6);
@@ -257,18 +259,22 @@ function selosDaLista() {
         // ---- 3. o diretório «Perfis» lista o caio (sem perfil), pelo apelido.
         await page.evaluate(() => abrirDiretorioDosPerfis());
         await redesenhar(2);
-        const diretorio = await page.evaluate(() => [...document.querySelectorAll("#perfis-diretorio-corpo .perfil-cartao")].map((c) => ({
+        assert.equal(await page.locator("#perfis-diretorio-corpo :is(.perfil-cartao, [data-pessoa-da-capa])").count(), 0,
+          `${motor}: o diretório do Ramal voltou a montar cartões ou capas`);
+        const diretorio = await page.evaluate(() => [...document.querySelectorAll("#perfis-diretorio-corpo button.perfis-linha")].map((c) => ({
           pessoa: c.dataset.pessoa,
-          nome: c.querySelector(".perfil-cartao-nome")?.textContent,
-          foto: c.querySelector(".perfil-cartao-foto")?.dataset.comRetrato ?? null,
+          nome: c.querySelector(".perfis-nome")?.textContent,
+          foto: c.querySelector(".perfis-avatar")?.dataset.comRetrato ?? null,
+          circular: getComputedStyle(c.querySelector(".perfis-avatar")).borderRadius === "50%",
         })));
+        assert.ok(diretorio.every((p) => p.circular), `${motor}: o diretório tem avatar quadrado`);
         const doCaio = diretorio.find((c) => c.pessoa === "7");
         const daMaria = diretorio.find((c) => c.pessoa === "5");
         const doBruno = diretorio.find((c) => c.pessoa === "6");
         assert.ok(doCaio, `${motor}: o diretório não lista o membro fora do ar sem perfil: ${dito(diretorio)}`);
         assert.equal(doCaio.nome, "caio", `${motor}: o diretório chama o caio por outro nome: ${dito(doCaio)}`);
-        assert.equal(daMaria?.foto, "sim", `${motor}: o cartão da maria no diretório não tem a foto: ${dito(diretorio)}`);
-        assert.equal(doBruno?.foto, "sim", `${motor}: o cartão do bruno no diretório não tem a foto: ${dito(diretorio)}`);
+        assert.equal(daMaria?.foto, "sim", `${motor}: a linha da maria no diretório não tem a foto: ${dito(diretorio)}`);
+        assert.equal(doBruno?.foto, "sim", `${motor}: a linha do bruno no diretório não tem a foto: ${dito(diretorio)}`);
         if (process.env.SEELE_PREVIEW_DIR) await page.screenshot({ path: path.join(process.env.SEELE_PREVIEW_DIR, `perfis-fora-${motor}-diretorio.png`) });
         console.log(`${motor} 3. diretório: ${diretorio.map((c) => `${c.nome}${c.foto ? "+foto" : ""}`).join(", ")}`);
         await page.evaluate(() => fecharDiretorioDosPerfis());

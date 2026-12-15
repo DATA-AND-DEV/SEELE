@@ -205,7 +205,21 @@
   function folhaDeConteudo({ id, titulo, conteudo, alta = false }) {
     let fechar = null;
     const fecharBotao = h("button", { class: "botao-fantasma", type: "button", onclick: () => fechar() }, PALAVRAS.fechar);
-    const secao = folha(id, titulo, ...conteudo, h("div", { class: "cel-folha-acoes" }, fecharBotao));
+    const acoes = h("div", { class: "cel-folha-acoes" }, fecharBotao);
+    const secao = folha(id, titulo, ...conteudo, acoes);
+    // O foco inicial é o Fechar. Ele fica no alto, fora da rolagem, mesmo
+    // quando os perfis ocupam várias telas.
+    if (id === "cel-folha-perfis" || id === "cel-folha-pessoa" || id === "cel-folha-perfil") {
+      const cabeca = secao.querySelector(".cel-folha-cabeca");
+      const sub = secao.querySelector(".perfis-diretorio-sub");
+      if (sub) {
+        sub.classList.add("cel-folha-escopo");
+        cabeca.prepend(h("div", { class: "cel-folha-titulos" }, sub, cabeca.querySelector(".cel-folha-titulo")));
+      }
+      fecharBotao.classList.add("cel-folha-fechar");
+      fecharBotao.prepend(CELULAR.icone("fechar"));
+      cabeca.append(acoes);
+    }
     if (alta) secao.classList.add("cel-folha-alta");
     fechar = abrirFolha(secao, () => fechar());
     secao.querySelector(".cel-folha-corpo").scrollTop = 0;
@@ -227,7 +241,18 @@
       editor.style.setProperty("--perfil-visivel", `${vista.height}px`);
       editor.style.setProperty("--perfil-visivel-topo", `${vista.offsetTop}px`);
     };
-    vista.addEventListener("resize", acompanhar);
+    // O iPhone pode encolher a folha depois de dar foco ao campo. Deixe
+    // o campo acima de Salvar, sem prender a rolagem manual da pessoa.
+    const mostrarCampo = () => {
+      if (editor.hidden || editor.dataset.oficial !== "sim") return;
+      const campo = editor.querySelector("#perfil-forma :is(input, textarea):focus");
+      campo?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    vista.addEventListener("resize", () => {
+      acompanhar();
+      if (!editor.hidden) requestAnimationFrame(mostrarCampo);
+    });
+    editor.addEventListener("focusin", () => requestAnimationFrame(mostrarCampo));
     vista.addEventListener("scroll", acompanhar);
     new MutationObserver(acompanhar).observe(editor, { attributes: true, attributeFilter: ["hidden"] });
   }

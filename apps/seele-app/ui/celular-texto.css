@@ -1081,6 +1081,17 @@
 :where(:root[data-casca="celular"]) .perfis-pendencia { font-size: max(12px, calc(12px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) .perfis-diretorio-titulo { font-size: max(12px, calc(30px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) .perfis-diretorio-sub { font-size: max(12px, calc(12px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) .perfis-avatar,
+:where(:root[data-casca="celular"]) .perfil-resumo .perfil-cartao-foto { font-size: max(12px, calc(16px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) .perfis-nome { font-size: max(12px, calc(16px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) .perfis-eu,
+:where(:root[data-casca="celular"]) .perfil-resumo .perfil-cartao-voce { font-size: max(12px, calc(12px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) .perfis-tag,
+:where(:root[data-casca="celular"]) .perfil-resumo .perfil-cartao-apelido { font-size: max(12px, calc(12px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) .perfis-texto { font-size: max(12px, calc(14px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) .perfis-recado { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) .perfil-resumo .perfil-cartao-foto { font-size: max(12px, calc(19px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) .perfil-resumo .perfil-cartao-nome { font-size: max(12px, calc(22px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) .perfil-folha-titulo { font-size: max(12px, calc(18px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #lista-roster .pessoa-perfil-linha { font-size: max(12px, calc(12px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #lista-roster .pessoa-ver-perfil { font-size: max(12px, calc(12px * var(--cel-escala))); }
@@ -1263,5 +1274,13 @@
 }
 :where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-cabeca > .ramal-perfil-fechar { font-size: max(12px, calc(13px * var(--cel-escala))); }
 @media (min-width: 900px) {
+  :where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-foto-amostra { font-size: max(12px, calc(22px * var(--cel-escala))); }
+}
+@media (min-width: 900px) {
   :where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(#perfil-previa-cartao, .ramal-perfil-previa)::before { font-size: max(12px, calc(13px * var(--cel-escala))); }
 }
+:where(:root[data-casca="celular"]) #tela-sessao[data-moldura="ramal"] .perfis-diretorio-titulo { font-size: max(12px, calc(29px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao[data-moldura="ramal"] .perfis-diretorio-cabeca button,
+:where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #ficha-pessoa .perfis-editar-o-seu { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #ficha-pessoa:has(.perfil-resumo) .ficha-titulo { font-size: max(12px, calc(27px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #ficha-pessoa .perfil-resumo .perfil-cartao-apelido { font-size: max(12px, calc(14px * var(--cel-escala))); }

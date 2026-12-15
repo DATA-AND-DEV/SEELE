@@ -146,14 +146,13 @@
   // ---------------------------------------------------------- SEU PERFIL
   //
   // No alto, o apelido de quem usa o aparelho, e EDITAR PERFIL, que abre o
-  // perfil do desktop. A placa veste a capa de quem usa (`pessoa.capa`,
-  // D-capa-1) como a barra do operador do desktop: o `vestirCapa` da F3, a
-  // cada quadro. A chave curta entra com a tela ENTRAR EM (Tarefa 10).
+  // perfil do desktop. A linha preserva a imagem de capa de quem usa e as
+  // cores da região. A faixa de cor pessoal sem imagem fica só na ficha.
 
   const coluna = camada.querySelector(".server-coluna");
   const apelido = h("span", { class: "cel-perfil-apelido" });
   const iniciais = h("span", { class: "cel-perfil-retrato", "aria-hidden": "true" });
-  const placa = h("div", { class: "cel-perfil-placa" }, iniciais, apelido);
+  const placa = h("div", { class: "cel-perfil-placa", dataset: { corPropria: "sim" } }, iniciais, apelido);
   const perfil = h("div", { class: "cel-perfil" },
     h("span", { class: "rotulo", text: PALAVRAS.seuPerfil }),
     placa,
@@ -435,7 +434,7 @@
     // CARGOS E PERMISSÕES (G): a camada sobre a sala, como no desktop. A aba
     // AJUSTES fecha antes, para a camada ficar sobre a conversa de que fala.
     // O diretório «Perfis» (0.19, §5.3): no celular, a entrada mora em AJUSTES
-    // e abre uma folha de altura total. Escondida sem perfis oficiais.
+    // e abre uma folha com a lista. Escondida sem perfis oficiais.
     h("li", { class: "cel-perfis-item", hidden: true }, h("button", {
       class: "cel-ajustes-acao cel-perfis",
       type: "button",

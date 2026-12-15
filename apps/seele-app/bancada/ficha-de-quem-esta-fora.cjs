@@ -177,7 +177,7 @@ const modsNaFicha = () =>
 
     // ---- 1. pela página de perfis, um membro fora do ar com perfil.
     await page.evaluate(() => abrirDiretorioDosPerfis());
-    await page.locator('#perfis-diretorio-corpo .perfil-cartao[data-pessoa="3"]').click();
+    await page.locator('#perfis-diretorio-corpo button.perfis-linha[data-pessoa="3"]').click();
     let visto = await page.evaluate(ficha);
     assert.ok(visto.aberta, `a ficha da Marina não abriu pela página de perfis: ${JSON.stringify(visto)}`);
     await redesenhar();
@@ -234,6 +234,8 @@ const modsNaFicha = () =>
     console.log("4b. o perfil sumiu: a ficha fechou");
 
     // ---- 5. quem está conectado e cai: a ficha fica, e passa a dizer FORA DO AR.
+    // No Ramal, a lista só fica visível depois de abrir Pessoas.
+    await page.locator(".ramal-trilha-pessoas").click();
     await page.locator('#lista-roster button[data-ficha-pessoa="2"]').click();
     visto = await page.evaluate(ficha);
     assert.ok(visto.aberta && visto.estados[0] !== "Desconectado" && visto.volume === 1,

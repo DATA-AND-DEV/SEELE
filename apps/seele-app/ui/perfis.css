@@ -1,6 +1,6 @@
 /* SEELE — o perfil público (0.19, `docs/0.19/perfis-oficiais.md` §5).
 
-   O cartão (diretório, folha de outra pessoa, prévia do editor), a moldura do
+   O diretório, a ficha individual, a prévia do editor, a moldura do
    efeito, o editor «Seu perfil» na gramática da 0.19, a entrada «Perfis», a
    linha de pessoa com nome exibido e a capa parada, e o relatório da migração.
 
@@ -369,6 +369,159 @@ button.perfil-cartao:focus-visible { outline: 3px solid var(--seele-laranja-hove
 }
 .perfis-grade-item { display: flex; min-width: 0; }
 .perfis-diretorio-vazio { margin: 0 0 16px; }
+
+/* Ramal · a lista é um ramo só. A altura de cada trecho acompanha a pessoa,
+   inclusive se o nome ou a bio ocupar mais de uma linha. */
+.perfis-lista {
+  flex: none;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  container-type: inline-size;
+}
+.perfis-item {
+  position: relative;
+  padding-left: 18px;
+}
+.perfis-item::before, .perfis-item::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  color: var(--seele-ramal-linha-ramo);
+  pointer-events: none;
+}
+.perfis-item::before { top: 0; bottom: 0; border-left: 1px solid; }
+.perfis-item:last-child::before { bottom: 50%; }
+.perfis-item::after { top: 50%; width: 16px; border-top: 1px solid; }
+.perfis-linha {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 5px 12px;
+  width: 100%;
+  min-height: 68px;
+  margin: 0;
+  padding: 12px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--seele-linha);
+  border-radius: 0;
+  background: transparent;
+  color: var(--seele-osso);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-family: var(--seele-ui);
+  font-weight: 400;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.perfis-linha:hover, .perfis-linha:active { background: var(--seele-controle-hover); }
+.perfis-linha:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: -3px; }
+.perfis-linha::after {
+  content: "";
+  grid-column: -2;
+  grid-row: 1;
+  justify-self: center;
+  width: 7px;
+  height: 7px;
+  border-top: 1.5px solid;
+  border-right: 1.5px solid;
+  transform: rotate(45deg);
+  color: var(--seele-osso-apagado);
+}
+.perfis-avatar, .perfil-resumo .perfil-cartao-foto {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background-color: var(--perfil-retrato-fundo, var(--seele-ramal-avatar-fundo));
+  background-size: cover;
+  background-position: center;
+  color: var(--perfil-retrato-texto, var(--seele-ramal-avatar-texto));
+  font-family: var(--seele-mono);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 1;
+}
+/* A amostra de Foto e a prévia do editor mostram a mesma pessoa. */
+:is(.perfis-linha, .perfil-resumo)[data-matiz="2"], #perfil:has(.perfil-resumo[data-matiz="2"]) {
+  --perfil-retrato-fundo: var(--seele-ramal-avatar-verde-fundo);
+  --perfil-retrato-texto: var(--seele-ramal-avatar-verde-texto);
+}
+:is(.perfis-linha, .perfil-resumo)[data-matiz="3"], #perfil:has(.perfil-resumo[data-matiz="3"]) {
+  --perfil-retrato-fundo: var(--seele-ramal-avatar-roxo-fundo);
+  --perfil-retrato-texto: var(--seele-ramal-avatar-roxo-texto);
+}
+.perfis-nomes, .perfil-resumo .perfil-cartao-nomes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: 2px 8px;
+  padding: 0;
+}
+.perfis-nome { font-size: 16px; font-weight: 650; min-width: 0; }
+.perfis-eu, .perfil-resumo .perfil-cartao-voce {
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: var(--seele-laranja-claro);
+  background: var(--seele-laranja-fraco);
+  font-family: var(--seele-ui);
+  font-size: 12px;
+  font-weight: 600;
+}
+.perfis-tag, .perfil-resumo .perfil-cartao-apelido {
+  order: 1;
+  flex-basis: 100%;
+  min-width: 0;
+  color: var(--seele-osso-apagado);
+  font-family: var(--seele-mono);
+  font-size: 12px;
+}
+:is(.perfis-nomes, .perfil-resumo) .selo-pastilha { max-width: 100%; }
+.perfis-texto { grid-column: 2; min-width: 0; font-size: 14px; }
+.perfis-recado { display: block; color: var(--seele-osso-apagado); font-size: 13px; }
+.perfis-bio {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: pre-line;
+}
+@container (min-width: 550px) {
+  .perfis-linha:has(.perfis-texto) { grid-template-columns: auto minmax(0, 2fr) minmax(0, 3fr) 16px; }
+  .perfis-texto { grid-column: 3; grid-row: 1; }
+}
+
+/* Ficha e prévia do Ramal. A capa real fica separada do texto. Quem só
+   escolheu uma cor tem uma faixa curta. Sem as duas, começa no retrato. */
+.perfil-resumo {
+  flex: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.perfil-resumo .perfil-cartao-capa {
+  height: 38px;
+  background: var(--perfil-cor);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.perfil-resumo:not([data-com-cor]) .perfil-cartao-capa:not([data-com-capa]) { display: none; }
+.perfil-resumo .perfil-cartao-capa[data-com-capa] { height: clamp(80px, 13vh, 122px); }
+.perfil-resumo .capa-camada::after { display: none; }
+.perfil-resumo .perfil-cartao-corpo {
+  align-items: center;
+  gap: 10px 12px;
+  padding: 14px 5px;
+  border-bottom: 1px solid var(--seele-linha);
+}
+.perfil-resumo .perfil-cartao-foto { width: 50px; height: 50px; font-size: 19px; }
+.perfil-resumo .perfil-cartao-nome { font-size: 22px; letter-spacing: -0.035em; }
 
 /* ------------------------------------------- a folha de outra pessoa */
 /* No lugar do painel: aberta, a folha é o que o painel mostra, e o resto dele

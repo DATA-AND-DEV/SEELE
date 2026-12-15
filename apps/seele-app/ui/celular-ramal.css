@@ -2952,16 +2952,15 @@
   padding-block: 2px;
 }
 
-/* -- a folha da mensagem e a de anexar: o alto do protótipo (o escopo, o
-   título, Fechar) e as linhas com o ícone azul; apagar e remover no vermelho -- */
-:root[data-casca="celular"] #tela-sessao#tela-sessao :is(#cel-folha-mensagem, #cel-folha-anexar) {
+/* Cabeçalho comum a mensagem, anexo e perfis. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao :is(#cel-folha-mensagem, #cel-folha-anexar, #cel-folha-perfis, #cel-folha-pessoa, #cel-folha-perfil) {
   padding: 0 calc(8px + var(--cel-seguro-dir)) calc(16px + var(--cel-seguro-pe)) calc(16px + var(--cel-seguro-esq));
   color: var(--cel-b-texto);
   background: var(--cel-b-painel);
   border-top: 0;
   border-radius: 14px 14px 0 0;
 }
-:root[data-casca="celular"] #tela-sessao#tela-sessao :is(#cel-folha-mensagem, #cel-folha-anexar) .cel-folha-cabeca {
+:root[data-casca="celular"] #tela-sessao#tela-sessao :is(#cel-folha-mensagem, #cel-folha-anexar, #cel-folha-perfis, #cel-folha-pessoa, #cel-folha-perfil) .cel-folha-cabeca {
   align-items: flex-start;
   gap: 8px;
   margin-left: calc(-16px - var(--cel-seguro-esq));
@@ -2980,7 +2979,7 @@
   font-size: calc(12px * var(--cel-escala));
   color: var(--cel-b-secundario);
 }
-:root[data-casca="celular"] #tela-sessao#tela-sessao :is(#cel-folha-mensagem, #cel-folha-anexar) .cel-folha-titulo {
+:root[data-casca="celular"] #tela-sessao#tela-sessao :is(#cel-folha-mensagem, #cel-folha-anexar, #cel-folha-perfis, #cel-folha-pessoa, #cel-folha-perfil) .cel-folha-titulo {
   font-family: var(--seele-ui);
   font-size: calc(22px * var(--cel-escala));
   font-weight: 650;
@@ -3009,6 +3008,123 @@
   width: 18px;
   height: 18px;
 }
+/* Perfis. A margem segura também vale no cabeçalho em paisagem. */
+:root[data-casca="celular"] #tela-sessao#tela-sessao :is(#cel-folha-perfis, #cel-folha-pessoa, #cel-folha-perfil) .cel-folha-cabeca {
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px calc(8px + var(--cel-seguro-dir)) 10px calc(16px + var(--cel-seguro-esq));
+}
+:root[data-casca="celular"] :is(#cel-folha-perfis, #cel-folha-pessoa, #cel-folha-perfil) .cel-folha-cabeca::before { content: none; }
+/* Só o nome quebra em duas ou mais linhas. «Fechar» cabe inteiro. */
+:root[data-casca="celular"] :is(#cel-folha-perfis, #cel-folha-pessoa, #cel-folha-perfil) .cel-folha-cabeca > .cel-folha-acoes {
+  flex: none;
+  width: max-content;
+}
+:root[data-casca="celular"] :is(#cel-folha-perfis, #cel-folha-pessoa, #cel-folha-perfil) .cel-folha-titulo {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+:root[data-casca="celular"] :is(#cel-folha-perfis, #cel-folha-pessoa, #cel-folha-perfil) .cel-folha-corpo {
+  gap: 10px;
+  padding-right: 8px;
+}
+:root[data-casca="celular"] :is(#cel-folha-perfis, #cel-folha-pessoa, #cel-folha-perfil) .perfis-editar-o-seu {
+  flex: none;
+  min-height: var(--cel-alvo);
+  max-width: 100%;
+  padding: 6px 10px;
+  gap: 8px;
+  white-space: normal;
+  color: var(--cel-b-selecao-texto);
+  border: 1px solid var(--cel-b-borda);
+  border-radius: 5px;
+  background: var(--cel-b-painel);
+}
+:root[data-casca="celular"] #cel-folha-perfis .perfis-editar-o-seu > svg { flex: none; width: 18px; height: 18px; }
+:root[data-casca="celular"] #cel-folha-perfis .perfis-linha {
+  min-height: 62px;
+  gap: 4px 10px;
+  padding: 10px 6px;
+}
+:root[data-casca="celular"] #cel-folha-perfis .perfis-avatar {
+  width: 36px;
+  height: 36px;
+  font-size: min(calc(14px * var(--cel-escala)), 18px);
+}
+:root[data-casca="celular"] .perfil-resumo .perfil-cartao-foto {
+  width: 64px;
+  height: 64px;
+  font-size: min(calc(24px * var(--cel-escala)), 32px);
+}
+:root[data-casca="celular"] .cel-folha .perfil-resumo .perfil-cartao-capa { height: 38px; }
+:root[data-casca="celular"] .cel-folha .perfil-resumo .perfil-cartao-capa[data-com-capa] { height: 96px; }
+:root[data-casca="celular"] #cel-folha-pessoa .perfil-resumo .perfil-cartao-nome { display: none; }
+
+/* A amostra de foto tem o mesmo recorte da ficha. A capa de 16:9 é
+   independente. Os dois botões do rodapé continuam no fluxo do editor. */
+:root[data-casca="celular"] #perfil :is(.perfil-previa, .perfil-foto-amostra) {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  overflow: hidden;
+  font-size: min(calc(24px * var(--cel-escala)), 32px);
+  color: var(--perfil-retrato-texto, var(--seele-ramal-avatar-texto));
+  background-color: var(--perfil-retrato-fundo, var(--seele-ramal-avatar-fundo));
+}
+:root[data-casca="celular"] #perfil[data-oficial="sim"] .perfil-caixa {
+  border: 0;
+  border-radius: 14px 14px 0 0;
+  background: var(--seele-negro-painel);
+}
+:root[data-casca="celular"] #perfil[data-oficial="sim"] .perfil-cabeca {
+  padding: 16px;
+  border-bottom: 1px solid var(--seele-linha);
+}
+:root[data-casca="celular"] #perfil[data-oficial="sim"] .perfil-cabeca::before { content: none; }
+:root[data-casca="celular"] #perfil[data-oficial="sim"] .nomear-titulo {
+  font-size: calc(22px * var(--cel-escala));
+  letter-spacing: -0.04em;
+  font-weight: 650;
+}
+/* Mesmo com a sala pessoal, a camada já reserva a margem inferior do
+   sistema. Repeti-la na área de rolagem deixa texto sob os botões. */
+:root[data-casca="celular"] #perfil[data-oficial="sim"] .perfil-corpo:has(#perfil-forma) {
+  padding: 16px calc(16px + var(--cel-seguro-dir)) 0 calc(16px + var(--cel-seguro-esq));
+}
+/* Evita a ampliação automática do campo no iPhone sem limitar a escala
+   de texto escolhida no aparelho. */
+:root[data-casca="celular"] #perfil[data-oficial="sim"] #perfil-forma :is(input, textarea) {
+  font-size: max(16px, calc(16px * var(--cel-escala)));
+  scroll-margin-top: 32px;
+}
+:root[data-casca="celular"] #perfil[data-oficial="sim"] #perfil-previa-cartao {
+  position: static;
+  padding: 0;
+}
+:root[data-casca="celular"] #perfil[data-oficial="sim"] .perfil-bloco-imagem {
+  padding: 0 0 14px;
+  border: 0;
+  border-bottom: 1px solid var(--seele-linha);
+  border-radius: 0;
+  background: none;
+}
+:root[data-casca="celular"] #perfil[data-oficial="sim"] .perfil-capa-amostra {
+  width: 128px;
+  max-width: 100%;
+  border-radius: 5px;
+}
+:root[data-casca="celular"] #perfil[data-oficial="sim"] .perfil-bloco-imagem[data-lado="Capa"] {
+  flex-flow: row wrap;
+  align-items: center;
+}
+:root[data-casca="celular"] #perfil[data-oficial="sim"] .perfil-bloco-texto { flex: 1 1 210px; }
+:root[data-casca="celular"] #perfil[data-oficial="sim"] .perfil-bloco-acoes button { min-height: var(--cel-alvo); }
+:root[data-casca="celular"] #perfil[data-oficial="sim"] .perfil-fim {
+  margin: 0 calc(-16px - var(--cel-seguro-dir)) 0 calc(-16px - var(--cel-seguro-esq));
+  padding: 10px calc(16px + var(--cel-seguro-dir)) 10px calc(16px + var(--cel-seguro-esq));
+}
+
 :root[data-casca="celular"] #tela-sessao#tela-sessao #cel-folha-mensagem .cel-folha-citacao {
   color: var(--cel-b-texto);
   border-left: 0;

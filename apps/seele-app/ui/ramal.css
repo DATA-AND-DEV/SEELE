@@ -36,10 +36,10 @@
    leem os mesmos apelidos: o segundo seletor dá a elas esta paleta enquanto a
    moldura estiver no app. Elas não recebem o tema de um MOD (ele é escrito no
    estilo de `#tela-sessao`): são deste aparelho, na aparência pessoal. A folha
-   «Seu perfil» (`#perfil`, também fora da sessão) lê a mesma paleta desde o
-   marco 4 (seção 29). */
+   «Seu perfil» e a ficha da pessoa também ficam fora da sessão. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"],
 :root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server,
+:root:has(#tela-sessao[data-moldura="ramal"]) #ficha-pessoa#ficha-pessoa:has(.perfil-resumo),
 :root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil {
   --seele-negro-absoluto: var(--seele-ramal-fundo);
   --seele-negro-painel: var(--seele-ramal-painel);
@@ -1174,7 +1174,8 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   box-shadow: none;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-linhas button.linha:hover { background: var(--seele-ramal-pressionado); }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-linhas button.linha[aria-current="true"] {
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not(.com-diretorio-de-perfis) #lista-linhas button.linha[aria-current="true"],
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #perfis-entrada[aria-current="page"] {
   background: var(--seele-ramal-selecao);
   color: var(--seele-ramal-selecao-texto);
   font-weight: 700;
@@ -3097,6 +3098,12 @@ body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(.rotulo, legend,
   color: var(--seele-ramal-texto);
 }
 body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(.perfil-rotulo-nota, .nota, .perfil-bloco-formato) { color: var(--seele-ramal-secundario); }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(.perfil-previa, .perfil-foto-amostra) {
+  border-radius: 50%;
+  overflow: hidden;
+  background-color: var(--perfil-retrato-fundo, var(--seele-ramal-avatar-fundo));
+  color: var(--perfil-retrato-texto, var(--seele-ramal-avatar-texto));
+}
 body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea) {
   min-height: 38px;
   padding: 6px 10px;
@@ -3250,7 +3257,7 @@ body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .ramal-perfil-previa
      na primeira tela da folha, como os campos do protótipo. */
   body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-imagens { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-imagem { flex-direction: row; align-items: center; gap: 14px; }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-foto-amostra { flex: 0 0 auto; width: 56px; height: 56px; border-radius: 14px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-foto-amostra { flex: 0 0 auto; width: 56px; height: 56px; font-size: 22px; }
   body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-capa-amostra { flex: 0 0 auto; width: 96px; height: 54px; aspect-ratio: auto; }
   body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] #perfil-previa-cartao > .perfil-cartao { max-width: none; width: 100%; }
   body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(#perfil-previa-cartao, .ramal-perfil-previa)::before {
@@ -3304,3 +3311,84 @@ body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .ramal-perfil-previa
 body[data-cinema="sim"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] [data-fora-do-cinema="sim"][data-fora-do-cinema="sim"][data-fora-do-cinema="sim"] {
   display: none !important;
 }
+
+/* ==== 33. Perfis ocupa a própria coluna da conversa, na mesma pauta ==== */
+#tela-sessao[data-moldura="ramal"] #perfis-diretorio {
+  padding: 0 28px;
+  border: 0;
+  border-radius: 0;
+  background: var(--seele-ramal-fundo);
+}
+#tela-sessao[data-moldura="ramal"] .perfis-diretorio-cabeca {
+  min-height: var(--freq-cabeca-altura, 72px);
+  flex: none;
+  padding: 4px 0;
+  border-color: var(--seele-ramal-texto);
+}
+#tela-sessao[data-moldura="ramal"] .perfis-diretorio-nomes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+}
+#tela-sessao[data-moldura="ramal"] .perfis-diretorio-titulo {
+  font-size: 29px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: -0.045em;
+}
+#tela-sessao[data-moldura="ramal"] .perfis-diretorio-sub {
+  margin: 0;
+  color: var(--seele-ramal-secundario);
+}
+#tela-sessao[data-moldura="ramal"] .perfis-diretorio-cabeca button,
+body:has(#tela-sessao[data-moldura="ramal"]) #ficha-pessoa .perfis-editar-o-seu {
+  min-height: 34px;
+  padding: 0 12px;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 5px;
+  border-color: var(--seele-ramal-borda);
+}
+#tela-sessao[data-moldura="ramal"] .perfis-diretorio-cabeca button > svg { width: 16px; height: 16px; }
+#tela-sessao[data-moldura="ramal"] .perfis-diretorio-cabeca #perfis-diretorio-voltar {
+  color: var(--seele-ramal-selecao-texto);
+  background: transparent;
+  border-color: transparent;
+}
+#tela-sessao[data-moldura="ramal"] .perfis-diretorio-cabeca #perfis-diretorio-voltar:hover {
+  background: var(--seele-ramal-pressionado);
+}
+#tela-sessao[data-moldura="ramal"] .perfis-diretorio-corpo { padding: 0 0 16px; }
+#tela-sessao[data-moldura="ramal"] .perfis-diretorio-vazio { margin: 16px 0; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #perfis-entrada[aria-current="page"] {
+  min-height: 35px;
+  border: 0;
+  border-radius: 4px;
+}
+#tela-sessao[data-moldura="ramal"] #perfis-entrada[aria-current="page"] .linha-rotulo { color: inherit; }
+#tela-sessao[data-moldura="ramal"] #perfis-entrada:focus-visible {
+  outline: 3px solid var(--seele-ramal-foco);
+  outline-offset: -3px;
+}
+
+/* Uma ficha só, sem painel dentro do painel. O nome já é o título. */
+:root:has(#tela-sessao[data-moldura="ramal"]) #ficha-pessoa#ficha-pessoa:has(.perfil-resumo) {
+  background: var(--seele-ramal-veu);
+}
+#ficha-pessoa:has(.perfil-resumo) .ficha-caixa {
+  background: var(--seele-ramal-painel);
+  border-color: var(--seele-ramal-borda);
+  border-radius: 8px;
+  padding: 20px 24px 24px;
+  gap: 0;
+}
+#ficha-pessoa:has(.perfil-resumo) .ficha-cabeca {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--seele-ramal-filete);
+}
+#ficha-pessoa:has(.perfil-resumo) .ficha-titulo { font-size: 27px; font-weight: 650; }
+#ficha-pessoa .perfil-resumo .perfil-cartao-nome { display: none; }
+#ficha-pessoa .perfil-resumo .perfil-cartao-capa { margin-top: 14px; }
+#ficha-pessoa .perfil-resumo .perfil-cartao-apelido { font-size: 14px; }

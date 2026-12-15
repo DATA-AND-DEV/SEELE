@@ -11,7 +11,7 @@
 //   de `aplicarAvatar`/`aplicarCapa` (`tela-sessao.js`) — a contribuição de
 //   outro MOD vence, por ser escolha de quem hospeda; depois o perfil; depois o
 //   ícone nativo; por fim as iniciais;
-// - **o cartão**, a mesma peça no diretório «Perfis», na folha de outra pessoa
+// - **o diretório**, com uma linha por pessoa no Ramal. A capa fica na ficha
 //   e na prévia viva do editor;
 // - **o editor**, que é o «Seu perfil» (`#perfil`, `camada-nomear.js`) com os
 //   campos do perfil: a abertura, a saída única e o SALVAR moram lá; o que é do
@@ -496,6 +496,11 @@ function montarCartaoDoPerfil(id, { perfil = perfilOficial(id), comoBotao = fals
   const raiz = elemento(comoBotao ? "button" : "article", "perfil-cartao");
   raiz.dataset.pessoa = String(id);
   raiz.style.setProperty("--perfil-cor", perfil?.cor || COR_PADRAO_DO_PERFIL);
+  if (perfisNoRamal()) {
+    raiz.classList.add("perfil-resumo");
+    raiz.dataset.matiz = matizDoPerfil(id);
+    if (perfil?.cor) raiz.dataset.comCor = "sim";
+  }
   if (comoBotao) {
     raiz.type = "button";
     raiz.setAttribute("aria-label", FRASES_DOS_PERFIS.verPerfilDe(nome));
@@ -601,6 +606,14 @@ function desenharEntradaDosPerfis() {
  */
 const folhaDoCelular = () => globalThis.CELULAR?.ajudante("folhaDeConteudo") ?? null;
 
+/** O navegador largo continua com a apresentação dele. */
+function perfisNoRamal() {
+  return $("tela-sessao")?.dataset.moldura === "ramal" || Boolean(folhaDoCelular());
+}
+
+/** As mesmas três combinações de iniciais dos ramais de voz (celular-servidor.js). */
+const matizDoPerfil = (id) => String(Number(id) % 5);
+
 /**
  * Quem aparece no diretório: quem tem perfil, quem está no servidor agora e
  * quem é membro e está FORA DO AR (2.0.5: «os perfis das pessoas devem ser
@@ -629,15 +642,50 @@ function diretorioDosPerfisAberto() {
   return Boolean(pagina && !pagina.hidden);
 }
 
-/** A grade de cartões; cada cartão abre a folha da pessoa. */
-function gradeDosPerfis() {
-  const lista = elemento("ul", "perfis-grade");
+/** No diretório do Ramal não se cria nem se veste uma capa por membro. */
+function linhaDoDiretorio(id) {
+  const perfil = perfilOficial(id);
+  const { apelido, tag } = apelidoETagDe(id);
+  const nome = perfil?.nome_exibido?.trim() || apelido;
+  const botao = elemento("button", "perfis-linha");
+  botao.type = "button";
+  botao.dataset.pessoa = String(id);
+  botao.dataset.matiz = matizDoPerfil(id);
+  botao.setAttribute("aria-label", FRASES_DOS_PERFIS.verPerfilDe(nome));
+
+  const avatar = elemento("span", "perfis-avatar", iniciaisDoApelido(apelido));
+  avatar.setAttribute("aria-hidden", "true");
+  vestirAvatar(avatar, id);
+  vestirMolduraDoPerfil(avatar, id);
+
+  const nomes = elemento("span", "perfis-nomes");
+  nomes.append(elemento("span", "perfis-nome", nome));
+  if (String(id) === String(perfisOficiais.me)) nomes.append(elemento("span", "perfis-eu", FRASES_DOS_PERFIS.voce));
+  const selo = marcaDoSelo(seloDe(id));
+  if (selo) nomes.append(selo);
+  nomes.append(elemento("span", "perfis-tag", tag ? `${apelido}#${tag}` : apelido));
+  botao.append(avatar, nomes);
+
+  const recado = linhaDoPerfil(perfil);
+  const bio = perfil?.bio?.trim();
+  if (recado || bio) {
+    const texto = elemento("span", "perfis-texto");
+    if (recado) texto.append(elemento("span", "perfis-recado", recado));
+    if (bio) texto.append(elemento("span", "perfis-bio", bio));
+    botao.append(texto);
+  }
+  return botao;
+}
+
+function listaDosPerfis() {
+  const emLinhas = perfisNoRamal();
+  const lista = elemento("ul", emLinhas ? "perfis-lista" : "perfis-grade");
   const ids = pessoasDoDiretorio();
   for (const id of ids) {
-    const item = elemento("li", "perfis-grade-item");
-    const cartao = montarCartaoDoPerfil(id, { comoBotao: true, comBio: true });
-    cartao.addEventListener("click", () => abrirPerfilDaPessoa(id));
-    item.append(cartao);
+    const item = elemento("li", emLinhas ? "perfis-item" : "perfis-grade-item");
+    const botao = emLinhas ? linhaDoDiretorio(id) : montarCartaoDoPerfil(id, { comoBotao: true });
+    botao.addEventListener("click", () => abrirPerfilDaPessoa(id));
+    item.append(botao);
     lista.append(item);
   }
   return { lista, quantos: ids.length };
@@ -646,7 +694,7 @@ function gradeDosPerfis() {
 function desenharDiretorioDosPerfis() {
   const corpo = $("perfis-diretorio-corpo");
   if (!corpo) return;
-  const { lista, quantos } = gradeDosPerfis();
+  const { lista, quantos } = listaDosPerfis();
   $("perfis-diretorio-sub").textContent = FRASES_DOS_PERFIS.diretorioSub(quantos);
   const vazio = perfisOficiais.porPessoa.size === 0;
   const nota = elemento("p", "nota perfis-diretorio-vazio", FRASES_DOS_PERFIS.diretorioVazio);
@@ -657,20 +705,20 @@ function desenharDiretorioDosPerfis() {
 /**
  * **Abre o diretório**: no desktop e no navegador largo, uma página na coluna
  * central, por cima da conversa (como a página de um MOD); no celular, uma
- * folha de altura total, aberta pela entrada de AJUSTES.
+ * folha que cresce com a lista, aberta pela entrada de AJUSTES.
  */
 function abrirDiretorioDosPerfis() {
   const folha = folhaDoCelular();
   if (folha) {
-    const { lista, quantos } = gradeDosPerfis();
+    const { lista, quantos } = listaDosPerfis();
     const editar = elemento("button", "botao-fantasma perfis-editar-o-seu", FRASES_DOS_PERFIS.editarOSeu);
     editar.type = "button";
+    editar.prepend(glifo("lapis"));
     editar.addEventListener("click", () => abrirPerfil());
     const sub = elemento("p", "nota perfis-diretorio-sub", FRASES_DOS_PERFIS.diretorioSub(quantos));
     folha({
       id: "cel-folha-perfis",
       titulo: FRASES_DOS_PERFIS.diretorioTitulo,
-      alta: true,
       conteudo: [sub, editar, lista],
     });
     return;
@@ -980,6 +1028,12 @@ function atualizarEditorDoPerfil() {
       tag: apelidoETagDe(me).tag,
       selo: seloDoEditor("servidor"),
     });
+  // A amostra inicial do seletor não é uma cor escolhida pela pessoa.
+  // Na primeira edição, a prévia começa como a ficha sem capa.
+  if (cartao.dataset.comCor && editorDoPerfil.modo === "oficial"
+      && rascunho.cor === COR_PADRAO_DO_PERFIL && !perfilOficial(me)?.cor) {
+    delete cartao.dataset.comCor;
+  }
   previa.replaceChildren(cartao);
   for (const lado of ["Foto", "Capa"]) desenharBlocoDaImagem(lado, imagens);
 }

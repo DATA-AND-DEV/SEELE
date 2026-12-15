@@ -78,6 +78,19 @@
     return svg;
   };
 
+  // Mesmos comandos do diretório, com os sinais do Ramal.
+  porId("perfis-diretorio-editar")?.prepend(glifo("lapis"));
+  porId("perfis-diretorio-voltar")?.prepend(icone("M20 12H4m6-6-6 6 6 6"));
+
+  // Com Pessoas aberta, o primeiro Esc fecha só a ficha e devolve o foco
+  // à linha. Sem isso a mesma tecla também recolhe a lista em segundo plano.
+  porId("ficha-pessoa")?.addEventListener("keydown", (evento) => {
+    if (evento.key !== "Escape" || evento.defaultPrevented || tela.dataset.pessoas !== "abertas") return;
+    evento.preventDefault();
+    evento.stopPropagation();
+    porId("ficha-pessoa-fechar").click();
+  });
+
   // ---- o cabeçalho do servidor ----
   const cabeca = novo("header", "ramal-cabeca");
   const servidor = paineis.querySelector(".canais-servidor");
