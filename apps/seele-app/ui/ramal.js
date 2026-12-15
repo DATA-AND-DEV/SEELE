@@ -30,9 +30,9 @@
 
 (() => {
   const raiz = document.documentElement;
-  // A página larga já montou sua própria entrada. A marca explícita vale
-  // mesmo com uma ponte local que oferece a interface do Tauri.
-  if (PONTE_NO_LUGAR_DO_TAURI || raiz.dataset.casca === "larga") return;
+  // larga-casca.js monta a entrada da página e a sinaliza também quando
+  // o navegador conta com uma ponte local compatível com a do aplicativo.
+  if (PONTE_NO_LUGAR_DO_TAURI || globalThis.CASCA_LARGA) return;
   // O app do celular também roda no Tauri: a casca dele (`celular-casca.js`,
   // que carrega antes) publica o `CELULAR`, e lá a moldura é a do celular.
   if (typeof CELULAR === "object" && CELULAR !== null) return;
