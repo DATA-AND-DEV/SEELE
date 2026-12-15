@@ -735,12 +735,21 @@ pub(crate) fn run() -> ExitCode {
 /// O `codegen-units=1` entrou na 0.17 (25/10/2026): medido no mesmo código,
 /// ele tira 88 740 bytes do `.wasm` (2 092 679 → 2 003 939; brotli 11 de
 /// 463 723 para 450 899), e custa só tempo de compilação desta construção.
-pub(crate) const PERFIL_DA_PAGINA: [&str; 4] = [
-    "profile.release.opt-level=\"z\"",
-    "profile.release.lto=true",
-    "profile.release.strip=\"symbols\"",
-    "profile.release.codegen-units=1",
-];
+pub(crate) const PERFIL_DA_PAGINA: [&str; 4] = perfil_wasm("profile.release.opt-level=\"z\"");
+
+/// Em 15/12, com o Rust 1.97.1 e as dependências corrigidas, a cifra isolada
+/// ficou menor com `s` (65 098 bytes, gzip -9 de 24 969) que com `z`
+/// (72 549 e 26 854). A página, a conta e o chaveiro mantêm o perfil anterior.
+const PERFIL_DA_CIFRA: [&str; 4] = perfil_wasm("profile.release.opt-level=\"s\"");
+
+const fn perfil_wasm(otimizacao: &'static str) -> [&'static str; 4] {
+    [
+        otimizacao,
+        "profile.release.lto=true",
+        "profile.release.strip=\"symbols\"",
+        "profile.release.codegen-units=1",
+    ]
+}
 
 /// **O teto do `.wasm` da página**, em bytes.
 ///
@@ -998,7 +1007,7 @@ pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 3_238_000;
 const EXPORTACAO_DA_CONTA: &str = "conta_operar";
 
 /// **O teto do `.wasm` da cifra** (`seele_web_cifra.wasm`, o crate
-/// `seele-web-cifra`; N7, ADR 0075), em bytes, com o [`PERFIL_DA_PAGINA`].
+/// `seele-web-cifra`; N7, ADR 0075), em bytes, com o [`PERFIL_DA_CIFRA`].
 ///
 /// - **02/12/2026, medido:** 70 419 bytes (gzip -9 26 331): o AES-GCM de
 ///   `seele_proto::cifra_de_midia`, a fronteira de bytes e nada mais. Só o
@@ -1093,20 +1102,19 @@ fn compilar_wasm_da_conta() -> Result<Vec<u8>, String> {
     std::fs::read(&caminho).map_err(|e| format!("{}: {e}", caminho.display()))
 }
 
-/// O `seele_web_cifra.wasm` (N7): o crate `seele-web-cifra`, com o perfil da
-/// página, no mesmo `target/` próprio. Devolve os bytes.
+/// Compila o `seele_web_cifra.wasm` (N7) no diretório de saída da página.
 fn compilar_wasm_da_cifra() -> Result<Vec<u8>, String> {
-    compilar_seele_web_cifra(&[])
+    compilar_seele_web_cifra(&[], &PERFIL_DA_CIFRA)
 }
 
 /// O `seele_web_cego.wasm` (ADR 0076): o `seele-web-cifra` com a feature
 /// `cego`, no mesmo `target/` próprio. Devolve os bytes, porque o da cifra
 /// sai no mesmo lugar.
 fn compilar_wasm_do_cego() -> Result<Vec<u8>, String> {
-    compilar_seele_web_cifra(&["--features", "cego"])
+    compilar_seele_web_cifra(&["--features", "cego"], &PERFIL_DA_PAGINA)
 }
 
-fn compilar_seele_web_cifra(features: &[&str]) -> Result<Vec<u8>, String> {
+fn compilar_seele_web_cifra(features: &[&str], perfil: &[&str]) -> Result<Vec<u8>, String> {
     let construcao = raiz().join("target/pacote-web-build");
     rodar(
         cargo()
@@ -1120,11 +1128,7 @@ fn compilar_seele_web_cifra(features: &[&str]) -> Result<Vec<u8>, String> {
                 "wasm32-unknown-unknown",
             ])
             .args(features)
-            .args(
-                PERFIL_DA_PAGINA
-                    .iter()
-                    .flat_map(|valor| ["--config", valor]),
-            )
+            .args(perfil.iter().flat_map(|valor| ["--config", valor]))
             .arg("--target-dir")
             .arg(&construcao),
     )
