@@ -143,6 +143,7 @@
 :where(:root[data-casca="celular"]) #tela-boot .boot-amigos-campo-rotulo { font-size: max(12px, calc(13px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-boot:not(:has(.inicio-introducao)) .boot-meu-servidor .boot-saidas > button { font-size: max(12px, calc(13px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-boot:not(:has(.inicio-introducao)) #boot-meu-servidor-frase { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #boot-dados-locais .boot-dados-locais-tecnico { font-size: 0.9em; }
 @media (min-width: 1101px) and (max-width: 1500px) {
   :where(:root[data-casca="celular"]) #tela-boot #boot-codigo-valor { font-size: max(12px, calc(15px * var(--cel-escala))); }
 }
