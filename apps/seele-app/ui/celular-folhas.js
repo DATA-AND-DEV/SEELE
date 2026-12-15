@@ -420,6 +420,8 @@
     for (const raiz of palcoDeCamadas.querySelectorAll(".dialogo-de-mod")) {
       const cabeca = raiz.querySelector(":scope > .dialogo-de-mod-cabecalho");
       if (!cabeca) continue;
+      const corpo = raiz.querySelector(":scope > .dialogo-de-mod-corpo");
+      if (corpo && corpo.tabIndex < 0) corpo.tabIndex = 0;
       let ver = cabeca.querySelector(":scope > .cel-ver-na-sessao");
       if (!ver) {
         ver = h("button", { type: "button", class: "cel-ver-na-sessao", hidden: true, onclick: () => recolher(raiz) },

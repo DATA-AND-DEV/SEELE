@@ -197,6 +197,7 @@ async function video(p) {
   assert.equal(await p.evaluate(() => escolhas), 1);
   await sair.click();
   await sair.waitFor({ state: "detached" });
+  assert.equal(await p.evaluate(() => document.activeElement.id), "cel-chamada-cheia");
   assert(await p.evaluate(() => micAntes === document.querySelector("#voz #voz-mudo")));
   assert.equal(await p.locator("#voz-mudo").count(), 1);
   await cheia.click();
@@ -204,6 +205,39 @@ async function video(p) {
   await sair.waitFor({ state: "detached" });
   assert(await p.evaluate(() => micAntes === document.querySelector("#voz #voz-mudo")));
   assert.equal(await p.evaluate(() => pedidos.filter(([n]) => n === "leave_voice_room").length), 0);
+}
+
+async function tecladoEAmpliacao(p) {
+  await p.setViewportSize({ width: 320, height: 568 });
+  await p.evaluate(async () => {
+    await fecharChamada();
+    document.documentElement.style.setProperty("--cel-escala", "2");
+    CELULAR.ajudante("abrirAba")("conversa");
+  });
+  const campo = p.locator("#campo-mensagem");
+  const sugestoes = p.locator("#mencoes-lista");
+  await campo.fill("@");
+  await sugestoes.waitFor();
+  assert.equal(await sugestoes.getAttribute("tabindex"), "0");
+  await sugestoes.focus();
+  await p.waitForTimeout(220); // além da espera do blur para o toque
+  assert(await sugestoes.isVisible());
+  assert.equal(await sugestoes.getAttribute("aria-activedescendant"), "mencao-0");
+  await p.keyboard.press("ArrowDown");
+  assert.equal(await sugestoes.getAttribute("aria-activedescendant"), "mencao-1");
+  await p.keyboard.press("Escape");
+  assert(!await sugestoes.isVisible());
+  assert.equal(await p.evaluate(() => document.activeElement.id), "campo-mensagem");
+  assert.equal(await campo.inputValue(), "@");
+  await p.evaluate(() => CELULAR.ajudante("abrirLugar")("hospedar"));
+  const corpo = p.locator('.cel-lugar-corpo[data-lugar="hospedar"]');
+  await corpo.waitFor();
+  await corpo.focus();
+  assert(await corpo.evaluate(no => no === document.activeElement));
+  for (const seletor of ["#cel-lugar-folha", ".cel-lugar-baixar", "#cel-lugar-folha .cel-lugar-fechar"]) {
+    const area = await p.locator(seletor).boundingBox();
+    assert(area && area.x >= 0 && area.x + area.width <= 321, seletor + " saiu da tela");
+  }
 }
 
 module.exports = { preparar, entrar, prepararPalco };
@@ -221,7 +255,7 @@ if (require.main === module) (async () => {
         p.setDefaultTimeout(15000);
         await preparar(p, "http://127.0.0.1:" + servidor.address().port + "/");
         await entrar(p);
-        for (const conferir of [salas, ajustes, video]) {
+        for (const conferir of [salas, ajustes, video, tecladoEAmpliacao]) {
           await conferir(p);
           assert.deepEqual(erros, []);
           console.log(motor, conferir.name, "ok");

@@ -1366,6 +1366,7 @@
 :root[data-casca="celular"] .cel-lugar-folha {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   max-height: calc(100% - var(--cel-seguro-topo) - 12px);
   padding: 0 var(--cel-seguro-dir) var(--cel-seguro-pe) var(--cel-seguro-esq);
@@ -1380,13 +1381,14 @@
 }
 :root[data-casca="celular"] .cel-lugar-cabeca {
   display: flex;
+  flex-wrap: wrap-reverse;
   align-items: flex-start;
   gap: 8px;
   padding: 8px 8px 8px 16px;
   border-bottom: 1px solid var(--seele-ramal-borda);
 }
 :root[data-casca="celular"] .cel-lugar-titulos {
-  flex: 1;
+  flex: 1 1 calc(108px * var(--cel-escala));
   min-width: 0;
   padding-top: 6px;
 }
@@ -1435,12 +1437,18 @@
 :root[data-casca="celular"] .cel-lugar-voltar[hidden] {
   display: none;
 }
+/* Com letra grande, Fechar pode subir para uma linha só dele. */
+:root[data-casca="celular"] :is(.cel-lugar-fechar, #entrar-mais #adicionar-fechar) {
+  margin-left: auto;
+}
 :root[data-casca="celular"] :is(.cel-lugar-fechar, #entrar-mais #adicionar-fechar) > .cel-icone {
   width: 18px;
   height: 18px;
 }
 :root[data-casca="celular"] .cel-lugar-corpo {
   grid-row: 2;
+  min-width: 0;
+  overflow-wrap: anywhere;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1496,6 +1504,11 @@
 }
 :root[data-casca="celular"] .cel-lugar-pe > .cel-lugar-baixar {
   display: inline-flex;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+  line-height: 1.2;
   align-items: center;
   justify-content: center;
   min-height: var(--cel-alvo);
@@ -1597,6 +1610,7 @@
   box-shadow: 0 -8px 30px var(--seele-ramal-sombra);
 }
 :root[data-casca="celular"] #entrar-mais .adicionar-cabeca {
+  flex-wrap: wrap-reverse;
   position: sticky;
   top: 0;
   align-items: flex-start;
@@ -1607,6 +1621,7 @@
 }
 :root[data-casca="celular"] #entrar-mais .adicionar-cabeca-texto {
   display: flex;
+  flex: 1 1 calc(108px * var(--cel-escala));
   flex-direction: column-reverse;
   padding-top: 6px;
 }
@@ -1737,7 +1752,7 @@
 :root[data-casca="celular"] #entrar-mais #adicionar-fechar.adicionar-icone {
   width: auto;
   height: auto;
-  margin: 0;
+  margin: 0 0 0 auto;
 }
 :root[data-casca="celular"] .cel-lugar-corpo #boot-amigos-form {
   display: grid;

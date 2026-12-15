@@ -159,7 +159,8 @@
   async function sair() {
     await trocarCinema(false);
     esconder();
-    $("palco-cheia")?.focus();
+    const cheia = $("cel-chamada-cheia");
+    (cheia?.getClientRects().length ? cheia : $("palco-cheia"))?.focus();
   }
 
   new MutationObserver(() => {

@@ -55,7 +55,22 @@
   // A sugestão continua sendo uma opção do mesmo listbox. Sem copiar a
   // imagem do perfil nem guardar participantes entre sessões.
   const opcoes = doDesktop("mencoes-lista");
+  // Com teclado externo e fonte ampliada a lista rola sozinha. As setas
+  // e a escolha usam a mesma seleção do campo de escrever.
+  opcoes.tabIndex = 0;
+  opcoes.addEventListener("keydown", (evento) => {
+    if (evento.key === "Tab" || !teclaNasMencoes(evento)) return;
+    evento.preventDefault();
+    evento.stopPropagation();
+    if (evento.key === "Escape") doDesktop("campo-mensagem").focus();
+  });
+  opcoes.addEventListener("blur", (evento) => {
+    if (evento.relatedTarget !== doDesktop("campo-mensagem")) fecharAsMencoes();
+  });
   new MutationObserver(() => {
+    const atual = opcoes.querySelector('[aria-selected="true"]');
+    if (atual) opcoes.setAttribute("aria-activedescendant", atual.id);
+    else opcoes.removeAttribute("aria-activedescendant");
     if (opcoes.hidden || !mencoesAbertas) return;
     for (const opcao of opcoes.children) {
       const pessoa = mencoesAbertas.pessoas[Number(opcao.dataset.mencao)];
@@ -68,7 +83,7 @@
       if (sala) nomes.append(h("small", { text: PALAVRAS.salaDe(sala.name) }));
       opcao.replaceChildren(avatar, nomes);
     }
-    opcoes.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+    atual?.scrollIntoView({ block: "nearest" });
   }).observe(opcoes, { childList: true });
 
   const arquivo = doDesktop("anexo-pendente");

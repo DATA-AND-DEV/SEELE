@@ -164,7 +164,7 @@
       for (const [nome, frase] of Object.values(itens)) nos.push(h("p", {}, h("b", { text: `${nome}.` }), ` ${frase}`));
       if (indice === 0) nos.push(h("ol", { class: "cel-lugar-passos" }, PALAVRAS.passos.map((passo) => h("li", { text: passo }))));
     });
-    corpoDa("hospedar", ...nos);
+    corpoDa("hospedar", ...nos).tabIndex = 0;
     peDa("hospedar", h("a", { class: "botao-fantasma cel-lugar-baixar", href: PAGINA_DO_APP, target: "_blank", rel: "noopener", text: AJUSTES.baixar }));
   }
 

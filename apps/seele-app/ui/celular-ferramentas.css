@@ -156,7 +156,7 @@
 :root[data-casca="celular"] #tela-sessao #lista-roster li.pessoa .pastilha { font-size: calc(12px * var(--cel-escala)); font-weight: 600; }
 :root[data-casca="celular"] #tela-sessao #lista-roster .membro-fora-do-ar-abrir {
   border: 0;
-  padding: 6px 12px;
+  padding: 6px 4px 6px 14px;
   background: transparent;
 }
 :root[data-casca="celular"] #tela-sessao #lista-roster li.pessoa:active { background: var(--seele-ramal-pressionado); }

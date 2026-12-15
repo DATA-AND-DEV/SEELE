@@ -7226,7 +7226,9 @@ for (const quando of ["keyup", "click"]) {
 // ninguém — `escolherAMencao` devolve o foco ao campo, e a lista já fechou.
 $("campo-mensagem").addEventListener("blur", () => {
   setTimeout(() => {
-    if (document.activeElement !== $("campo-mensagem")) fecharAsMencoes();
+    if (document.activeElement !== $("campo-mensagem") && document.activeElement !== $("mencoes-lista")) {
+      fecharAsMencoes();
+    }
   }, 150);
 });
 $("mencoes-lista").addEventListener("mousedown", (evento) => evento.preventDefault());
