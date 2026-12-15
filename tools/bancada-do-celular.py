@@ -3846,13 +3846,17 @@ def operador_barra(pg: Page) -> list[str]:
         // Rolar é o scrollTop andar: com overflow-y: visible o scrollHeight
         // passa do clientHeight igual, e o conteúdo vaza por cima da gestão.
         o.scrollTop = o.scrollHeight; const rola = o.scrollTop > 0; o.scrollTop = 0;
-        return { altura: Math.round(o.getBoundingClientRect().height), rola,
+        const linhas = [...g.closest('.cel-ajustes-lista').querySelectorAll('li > button')].filter(e => e.checkVisibility());
+        const menor = Math.min(...linhas.map(e => e.getBoundingClientRect().height));
+        return { altura: Math.round(o.getBoundingClientRect().height), rola, menor,
                  gestao: [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)],
                  inteira: b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth,
                  acima: b.bottom <= document.querySelector('.voz-celular').getBoundingClientRect().top,
                  toque: !!noCentro && g.contains(noCentro) }; }""")
     if visto["altura"] != 96 or not visto["rola"]:
         falhas.append(f"o conteúdo grande não deixou a região no teto de 96, rolando por dentro: {visto}")
+    if visto["menor"] is None or visto["menor"] < 44:
+        falhas.append(f"com a área do MOD, um botão de Ajustes ficou abaixo de 44 px: {visto['menor']}")
     if not visto["inteira"] or not visto["acima"]:
         falhas.append(f"com o conteúdo grande, a entrada da gestão de MODs saiu da vista: {visto['gestao']}")
     elif not visto["toque"]:

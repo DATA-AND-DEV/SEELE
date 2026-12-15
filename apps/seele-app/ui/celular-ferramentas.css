@@ -196,6 +196,14 @@
   background: transparent;
   text-wrap: wrap;
 }
+/* A área opcional de um MOD pode ocupar 96 px sob o perfil. Nesse caso,
+   a primeira lista usa menos espaço entre linhas para manter a gestão dos
+   MODs acima da chamada. O botão continua com 44 px ou mais e pode crescer
+   com o texto. As listas sem contribuição mantêm o ritmo do protótipo. */
+:root[data-casca="celular"] #tela-server #operador-mods:not([hidden]) ~ .cel-ajustes-lista:has(#secao-mods:not([hidden])) li > :is(.server-secao, .cel-ajustes-acao) {
+  min-height: var(--cel-alvo);
+  padding-block: 2px;
+}
 :root[data-casca="celular"] #tela-server .cel-ajustes-lista .server-secao-texto {
   display: flex;
   flex-direction: column;
