@@ -141,6 +141,9 @@ async function salas(p) {
   assert.equal(await busca.inputValue(), "");
   await p.locator("#cel-ferramenta-pessoas").click();
   assert.equal(await p.locator("#titulo-pessoas:visible").count(), 1);
+  const total = await p.locator("#pessoas-conta").innerText();
+  const leitura = total === "1" ? "1 pessoa no servidor" : `${total} pessoas no servidor`;
+  assert.equal(await p.getByRole("heading", { name: "Pessoas " + leitura, exact: true }).count(), 1);
   await p.getByRole("button", { name: "Fechar", exact: true }).click();
   assert(await p.locator(".cel-procurar").isVisible());
   assert(!await p.locator("#menu-servidor-abrir").isVisible());
@@ -253,6 +256,14 @@ async function prepararPalco(p) {
 
 async function video(p) {
   await prepararPalco(p);
+  const compartilhar = p.locator("#voz-compartilhar");
+  assert(await compartilhar.isVisible());
+  assert(!await p.locator("#voz-tela").isVisible());
+  assert.match(await compartilhar.innerText(), /Só assistir/);
+  await compartilhar.click();
+  const folha = p.locator("#cel-lugar-folha");
+  assert.match(await folha.innerText(), /assistir.*computador.*Android/);
+  await folha.locator(".cel-lugar-fechar").click();
   const cheia = p.locator("#cel-chamada-cheia");
   const girar = p.locator(".cel-cinema-girar");
   const sair = p.locator("#palco-sair-da-cheia");

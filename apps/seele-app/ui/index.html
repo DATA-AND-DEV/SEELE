@@ -2699,13 +2699,9 @@
     <section class="painel painel-pessoas" aria-labelledby="titulo-pessoas">
       <h2 id="titulo-pessoas" class="pessoas-cartela">
         <span>Membros</span>
-        <!--
-          A contagem é do que a lista de fato carrega — quantas pessoas estão em
-          salas de voz —, e o rótulo diz isso por extenso. Um número solto ao
-          lado de `PESSOAS` seria lido como a população do servidor, que é
-          justamente o que ninguém aqui sabe.
-        -->
-        <span id="pessoas-conta" class="pessoas-conta">—</span>
+        <!-- O leitor ouve a contagem por extenso, uma vez, junto do título. -->
+        <span id="pessoas-conta" class="pessoas-conta" aria-hidden="true">—</span>
+        <span id="pessoas-total-lido" class="anuncio"></span>
       </h2>
       <!--
         **A explicação saiu daqui.** Ela dizia que a lista mostra quem está em
@@ -6332,7 +6328,7 @@
         <button id="perfil-sala-firewall-abrir" class="botao-fantasma" type="button">Permitir conexões de fora</button>
       </div>
       </div>
-      <div class="area-cartao perfil-cartao-agenda" aria-labelledby="perfil-agenda-titulo">
+      <div class="area-cartao perfil-cartao-agenda" role="group" aria-labelledby="perfil-agenda-titulo">
       <h3 id="perfil-agenda-titulo" class="perfil-agenda-titulo">Agenda</h3>
       <p id="perfil-agenda-vazia" class="nota" hidden>Agenda vazia.</p>
       <ul id="perfil-agenda" class="perfil-agenda" aria-labelledby="perfil-agenda-titulo"></ul>

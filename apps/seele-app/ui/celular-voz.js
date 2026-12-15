@@ -156,19 +156,16 @@
     "data-titulo": PALAVRAS.som,
     onclick: () => doDesktop("botao-surdo").click(),
   });
-  // Os controles que a barra abre e que o celular não faz (o protótipo,
-  // `renderControles`): Câmera e Compartilhar tela dizem «Só no computador» e
-  // abrem a folha que explica; Modos abre a escolha do modo do microfone. O
-  // nome de cada um é o que se lê nele.
+  // Quando o recurso não está disponível, o botão explica onde usá-lo.
   const folhaDaChamada = (tipo) => (evento) => CELULAR.ajudante("abrirFolhaDaChamada")?.(tipo, evento.currentTarget);
-  const indisponivel = (id, iconeDele, titulo, tipo) => h("button", {
+  const indisponivel = (id, iconeDele, titulo, tipo, detalhe) => h("button", {
     id,
     class: "voz-nucleo voz-indisponivel",
     type: "button",
     onclick: folhaDaChamada(tipo),
-  }, CELULAR.icone(iconeDele), h("b", { class: "voz-titulo" }, titulo), soLeitor(PALAVRAS.soNoComputador));
-  const camera = indisponivel("voz-camera", "camera", PALAVRAS.camera, "camera");
-  const compartilhar = indisponivel("voz-compartilhar", "tela", PALAVRAS.compartilharTela, "compartilhar");
+  }, CELULAR.icone(iconeDele), h("b", { class: "voz-titulo" }, titulo), soLeitor(detalhe));
+  const camera = indisponivel("voz-camera", "camera", PALAVRAS.camera, "camera", PALAVRAS.soNoComputador);
+  const compartilhar = indisponivel("voz-compartilhar", "tela", PALAVRAS.compartilharTela, "compartilhar", PALAVRAS.soAssistir);
   const palavraDoModo = soLeitor("");
   const modos = h("button", {
     id: "voz-modos",
@@ -385,7 +382,7 @@
     const aqui = (snapshot.voice_rooms ?? []).find((s) => s.occupied_by_us);
     // A TELA só onde o app pode e o desktop oferece (o botão dele à mostra).
     porOEscondido(tela, !(globalThis.CELULAR_NATIVO?.podeMostrarTela === true && aqui && !doDesktop("operador-vista").hidden));
-    // Onde o celular não mostra a tela, o lugar dela diz «Só no computador».
+    // Quando não se pode transmitir, ainda se pode assistir.
     porOEscondido(compartilhar, !tela.hidden);
     desenharTela();
     desenharModo(snapshot.voice_mode);

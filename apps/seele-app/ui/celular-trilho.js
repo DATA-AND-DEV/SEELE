@@ -771,7 +771,7 @@
   {
     const VOZ = FRASES_DO_CELULAR.voz;
     corpoDa("camera", h("p", { text: VOZ.cameraSoNoComputador }));
-    corpoDa("compartilhar", h("p", { text: VOZ.compartilharSoNoComputador }));
+    corpoDa("compartilhar", h("p", { text: VOZ.compartilharOnde }));
     const escolha = (modo, titulo, explica) => h("button", {
       class: "cel-linha cel-modo",
       type: "button",

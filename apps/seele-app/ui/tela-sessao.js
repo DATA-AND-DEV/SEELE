@@ -3723,7 +3723,7 @@ function desenharPessoas(snapshot) {
   const emSalas = snapshot.voice_rooms.reduce((soma, voice_room) => soma + voice_room.people.length, 0);
   const total = Math.max(snapshot.presentes.length, emSalas);
   medido($("pessoas-conta"), String(total));
-  porOAtributo($("pessoas-conta"), "aria-label", total === 1 ? "1 pessoa no servidor" : `${total} pessoas no servidor`);
+  medido($("pessoas-total-lido"), total === 1 ? "1 pessoa no servidor" : `${total} pessoas no servidor`);
 }
 
 /**
