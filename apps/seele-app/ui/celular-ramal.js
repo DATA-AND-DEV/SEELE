@@ -59,10 +59,41 @@
   if (!sessao) return;
 
   // ----------------------------------------------------------- a moldura
+  // A raiz já usa o Ramal. Na primeira vez que um MOD aplica cores,
+  // suspenda só o remapeamento durante uma leitura síncrona, antes de
+  // pintar. Guarde também os papéis já resolvidos (bg, text, sync etc.)
+  // para que o estilo do MOD não entre em um apelido da paleta original.
+  const guardarAFrequencia = () => {
+    const nomes = [
+      "negro-absoluto", "negro-painel", "linha", "linha-forte", "osso",
+      "osso-apagado", "rotulo-painel", "rotulo-claro", "laranja-nerv",
+      "laranja-fraco", "laranja-claro", "laranja-hover", "laranja-carga",
+      "tinta-no-acento", "vermelho-alerta", "vermelho-claro", "vermelho-fraco",
+      "fosforo", "fosforo-fraco", "padrao-azul", "azul-fraco", "azul-claro",
+      "violeta", "violeta-fraco", "vidro", "vidro-borda", "controle",
+      "controle-borda", "controle-hover", "campo", "campo-borda", "veu",
+      "sombra-menu", "selected", "bg", "surface", "text", "text-secondary",
+      "text-muted", "border", "control-border", "accent", "alert", "sync-nominal",
+      "sync-degradado", "sync-critico",
+    ];
+    raiz.dataset.lerFrequencia = "";
+    try {
+      const original = getComputedStyle(raiz);
+      const cores = nomes.map((nome) => original.getPropertyValue("--seele-" + nome));
+      nomes.forEach((nome, i) => raiz.style.setProperty("--cel-frequencia-" + nome, cores[i]));
+    } finally {
+      delete raiz.dataset.lerFrequencia;
+    }
+  };
+  let frequenciaGuardada = false;
   const tokensDoTema = Object.values(TEMA_DA_API);
   const marcarAMoldura = () => {
     const comTema = tokensDoTema.some((token) => sessao.style.getPropertyValue(token).trim());
     if (comTema) {
+      if (!frequenciaGuardada) {
+        guardarAFrequencia();
+        frequenciaGuardada = true;
+      }
       if (sessao.dataset.celMoldura) delete sessao.dataset.celMoldura;
     } else if (sessao.dataset.celMoldura !== "ramal") {
       sessao.dataset.celMoldura = "ramal";

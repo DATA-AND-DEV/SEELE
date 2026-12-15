@@ -1983,3 +1983,58 @@ fn as_telas_fora_do_servidor_respeitam_as_margens_do_sistema_no_app_nativo() {
         falhas.join("\n")
     );
 }
+
+/// Um tema pode trocar só uma cor. Todos os demais papéis da sessão, até
+/// os apelidos, precisam vir da Frequência, sem contaminar o resto do app.
+#[test]
+fn o_tema_do_celular_preserva_a_paleta_original_e_devolve_o_ramal() {
+    let dados = serde_json::json!({
+        "api": trecho("base.js", &ler("base.js"), "const TEMA_DA_API = ", "\n});"),
+        "js": ler("celular-ramal.js"),
+        "css": sem_comentarios_css(&ler("celular-ramal.css")),
+        "tokens": sem_comentarios_css(&ler("tokens.css")),
+    });
+    rodar_no_node(
+        "paleta da sessão com tema",
+        r##"
+const assert = require("node:assert/strict");
+const { api, js, css, tokens } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const escritos = new Map();
+const raiz = { dataset: { casca: "celular" }, style: { setProperty: (k,v) => escritos.set(k,v) } };
+let observar, tema = false, leituras = 0;
+const sessao = { dataset: {}, style: { getPropertyValue: k =>
+  tema && k === "--seele-negro-absoluto" ? "#123456" : "" } };
+const ctx = {
+  document: { documentElement: raiz, getElementById: () => sessao, querySelector: () => null },
+  matchMedia: () => ({ matches: true, addEventListener() {} }),
+  CASCA: {},
+  MutationObserver: class { constructor(f) { observar = f; } observe() {} },
+  getComputedStyle(alvo) {
+    assert.equal(alvo, raiz);
+    assert.ok("lerFrequencia" in raiz.dataset);
+    leituras++;
+    return { getPropertyValue: nome => tokens.includes(nome + ":") ? "original:" + nome : "" };
+  },
+};
+require("node:vm").runInNewContext(api + "\n" + js, ctx);
+assert.equal(sessao.dataset.celMoldura, "ramal");
+assert.equal(leituras, 0);
+tema = true;
+observar();
+assert.equal(sessao.dataset.celMoldura, undefined);
+assert.ok(!("lerFrequencia" in raiz.dataset));
+const pares = [...css.matchAll(/(--seele-[\w-]+):\s*var\((--cel-frequencia-[\w-]+)\)/g)];
+assert.equal(pares.length, escritos.size);
+for (const [, nome, variavel] of pares) assert.equal(escritos.get(variavel), "original:" + nome);
+assert.ok(pares.some(([, nome]) => nome === "--seele-bg"));
+tema = false;
+observar();
+assert.equal(sessao.dataset.celMoldura, "ramal");
+tema = true;
+observar();
+assert.equal(leituras, 1);
+assert.equal(raiz.dataset.tema, "claro");
+"##,
+        &dados.to_string(),
+    );
+}

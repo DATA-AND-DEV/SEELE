@@ -59,6 +59,12 @@
   --seele-placa-laranja-2:#C4400F;
   --seele-placa-laranja-3:#8E2A08;   /* placa mais próxima, sobre laranja */
 
+  /* ---- celular · fundo de alerta do Ramal ----
+     Cor de sair a 14% sobre cada painel, já composta para o núcleo.
+     Estes dois tons ficam fora das cores que um MOD pode escolher. */
+  --seele-celular-alerta-fundo-escuro: #3E3736;
+  --seele-celular-alerta-fundo-claro:  #F0E3E2;
+
   /* ---- rótulo ----
      Título de grupo («Canais de texto», «Na chamada · 2»), título de painel e
      rótulo de campo passam por este nome, e nunca por `osso-apagado` direto.
