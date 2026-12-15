@@ -219,10 +219,17 @@ const oQueAPaginaGuarda = (aba) => aba.evaluate(async () => {
       const caso = { casca: null, frase: null, rotulo: null, nota: null, vazioDepoisDaErrada: null, entrou: false };
       try {
         caso.casca = await l.aba.evaluate(() => document.documentElement.dataset.casca);
-        await l.aba.evaluate(async (link) => {
-          const convite = await invoke("analisar_convite", { link });
-          conectar(convite.alvo, "caio", convite.token ?? null, link).catch(() => {});
+        // A página é quem mantém a leitura em curso. Com o primeiro WASM
+        // ainda carregando, o Chromium às vezes coletava a promessa devolvida
+        // ao Playwright. Só prosseguir depois da leitura e da tentativa real.
+        await l.aba.evaluate((link) => {
+          window.__leituraDoConvite = invoke("analisar_convite", { link }).then((convite) => {
+            conectar(convite.alvo, "caio", convite.token ?? null, link).catch(() => {});
+            window.__leuOConvite = true;
+          }, () => { window.__leuOConvite = false; });
         }, link);
+        await l.aba.waitForFunction(() => typeof window.__leuOConvite === "boolean", null, { timeout: 30000 });
+        if (!await l.aba.evaluate(() => window.__leuOConvite)) throw new Error("a ponte recusou o convite da bancada");
         await l.aba.waitForFunction(() => !document.getElementById("boot-senha").hidden, null, { timeout: 30000 });
         Object.assign(caso, await l.aba.evaluate(() => ({
           frase: document.getElementById("boot-erro").textContent,
