@@ -51,7 +51,9 @@ esac
 cd "$RAIZ"
 cargo xtask wasm-nativo
 cargo build -p seele-celular --lib --target "$ALVO" --features tauri/custom-protocol
-mkdir -p "$AQUI/gen/apple/Externals/arm64/$CONFIG"
+# O Xcode copia "assets" mesmo sem recursos extras. O Git não guarda a
+# pasta vazia que o Tauri cria ao inicializar o projeto.
+mkdir -p "$AQUI/gen/apple/assets" "$AQUI/gen/apple/Externals/arm64/$CONFIG"
 cp "target/$ALVO/debug/libseele_celular.a" "$AQUI/gen/apple/Externals/arm64/$CONFIG/libapp.a"
 
 PASSAGEM=$(mktemp -d)
