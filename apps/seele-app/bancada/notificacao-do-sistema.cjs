@@ -10,7 +10,7 @@
 //
 // O que ela prende, nas duas cascas (o PC, 1280 px; o celular, 390 px e toque):
 //
-//  1. Quem nunca escolheu: a opção está em MICROFONE E SOM, desligada, e nem a
+//  1. A opção começa desligada em Microfone e som (PC) ou Avisos (celular). Nem a
 //     carga nem abrir a tela pedem permissão ao navegador.
 //  2. Ligar é um clique de verdade, e o navegador é perguntado **dentro** dele.
 //     Concedida, a confirmação aparece e a tela diz «ligadas».
@@ -148,12 +148,17 @@ async function abrir(navegador, url, casca, mentira) {
   return { contexto, aba, estouros };
 }
 
-/** Abre CONFIGURAÇÕES em MICROFONE E SOM e espera a opção ser desenhada. */
-async function abrirAOpcao(aba) {
-  await aba.evaluate(async () => {
-    await abrirServer("tela-boot");
-    abrirSecao("secao-audio");
-  });
+/** Abre a seção pela lista visível e confere o destino nas duas cascas. */
+async function abrirAOpcao(aba, casca) {
+  await aba.evaluate(() => abrirServer("tela-boot"));
+  const celular = casca === "celular";
+  const secao = aba.locator(celular ? "#cel-secao-avisos" : "#secao-audio");
+  await secao.click();
+  const painel = celular ? "cel-painel-avisos" : "painel-audio";
+  if (await secao.getAttribute("aria-current") !== "true" || await secao.getAttribute("data-painel") !== painel) {
+    throw new Error("A seção de notificações não abriu o painel " + painel);
+  }
+  await aba.locator("#" + painel + " #notificacoes-bloco").waitFor({ state: "visible" });
   await aba.locator("#notificacoes-bloco").scrollIntoViewIfNeeded();
   await aba.waitForFunction(() => document.getElementById("notificacoes-estado").textContent !== "");
 }
@@ -180,7 +185,7 @@ const ver = (aba) =>
       parada: chave.disabled,
       dito: estado.textContent,
       permissao: estado.dataset.permissao,
-      noPainelDeAudio: document.getElementById("painel-audio").contains(bloco),
+      painel: bloco.closest(".server-painel-secao")?.id,
       aVista: bloco.getBoundingClientRect().height > 0 && getComputedStyle(bloco).display !== "none" && !bloco.closest("[hidden]"),
       bloco: caixa(bloco),
       rotulo: caixa(rotulo),
@@ -214,9 +219,10 @@ async function oCaminhoInteiro(navegador, url, casca) {
     await aba.waitForTimeout(1500);
     let v = await ver(aba);
     confere(v.pedidos.length === 0, `a carga pediu a permissão ao navegador sem gesto (${v.pedidos.length})`);
-    await abrirAOpcao(aba);
+    await abrirAOpcao(aba, casca);
     v = await ver(aba);
-    confere(v.noPainelDeAudio && v.aVista, "a opção não está à vista em MICROFONE E SOM");
+    const destino = casca === "celular" ? "cel-painel-avisos" : "painel-audio";
+    confere(v.painel === destino && v.aVista, "a opção não está à vista no painel " + destino);
     confere(v.marcada === false && v.parada === false, `quem nunca escolheu vê a opção ${v.marcada ? "ligada" : "desligada"} e ${v.parada ? "parada" : "solta"}`);
     confere(v.dito === "Desligadas: o SEELE só avisa dentro da janela.", `desligada, a tela diz: ${v.dito}`);
     confere(v.pedidos.length === 0, "abrir CONFIGURAÇÕES pediu a permissão ao navegador sem gesto");
@@ -304,7 +310,7 @@ async function aRecusa(navegador, url, casca) {
   const confere = (ok, frase) => { if (!ok) falhas.push(`${casca}, negada: ${frase}`); };
   const { contexto, aba, estouros } = await abrir(navegador, url, casca, { resposta: "denied", semApi: false });
   try {
-    await abrirAOpcao(aba);
+    await abrirAOpcao(aba, casca);
     await aba.locator("#notificacoes-ligadas").click();
     await aba.waitForFunction(() => document.getElementById("notificacoes-estado").dataset.permissao === "Negada");
     let v = await ver(aba);
@@ -331,7 +337,7 @@ async function semAApi(navegador, url, casca) {
   const confere = (ok, frase) => { if (!ok) falhas.push(`${casca}, sem a API: ${frase}`); };
   const { contexto, aba, estouros } = await abrir(navegador, url, casca, { resposta: "granted", semApi: true });
   try {
-    await abrirAOpcao(aba);
+    await abrirAOpcao(aba, casca);
     const v = await ver(aba);
     confere(v.parada === true && v.marcada === false, `a opção ficou ${v.marcada ? "ligada" : "desligada"} e ${v.parada ? "parada" : "clicável"}`);
     confere(v.dito.startsWith("Este navegador não tem notificações para esta página"), `a tela não diz que não há: ${v.dito}`);
