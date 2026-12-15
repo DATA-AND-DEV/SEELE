@@ -103,6 +103,12 @@ fn no_linux_o_servidor_vai_para_o_path() {
     // mapeamento, o `.deb` deixaria `/usr/bin/seele` órfão apontando para um
     // arquivo que não é mais empacotado.
     let linux = ler("tauri.linux.conf.json");
+    // O cliente carrega libasound.so.2 ao abrir a janela. Mesmo sem
+    // microfone, um sistema mínimo precisa da biblioteca do ALSA.
+    assert!(
+        linux.contains("libasound2 | libasound2t64"),
+        "falta a dependência do áudio no pacote Debian"
+    );
     assert!(
         linux.contains("/usr/bin/seeled"),
         "tauri.linux.conf.json não instala em `/usr/bin/seeled`"

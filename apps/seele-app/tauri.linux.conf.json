@@ -3,6 +3,7 @@
   "bundle": {
     "linux": {
       "deb": {
+        "depends": ["libasound2 | libasound2t64"],
         "files": {
           "/usr/bin/seeled": "binaries/seeled-x86_64-unknown-linux-gnu"
         }
