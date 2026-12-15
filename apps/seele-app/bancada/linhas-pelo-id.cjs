@@ -509,10 +509,9 @@ async function abrir(browser, url, r) {
     //    botão é o mesmo nó, e o mesmo retrato não mexe em nada.
     const caso6 = await page.evaluate(async ({ alvo }) => {
       const coluna = document.getElementById("lista-voice_rooms");
-      // A sala é um item de lista (protótipo aprovado da 2.0): o nome visível é
-      // o da sala, e o ENTRAR NA SALA está no nome acessível do item.
-      const entrar = () => [...coluna.querySelectorAll("button.voice_room-entrar")]
-        .find((b) => (b.getAttribute("aria-label") ?? "").startsWith("Entrar na sala")) ?? null;
+      // O nome acessível do ramal agora começa como a linha que se lê e
+      // inclui o verbo «Conectar» e o limite. Procurar a segunda sala mesmo.
+      const entrar = () => coluna.querySelector('button.voice_room-entrar[data-voice_room="2"][data-dentro="nao"]');
       const linhaNaSala = (nome) => [...coluna.querySelectorAll("li.voice_room-pessoa")]
         .find((li) => li.querySelector(".voice_room-pessoa-nome")?.textContent === nome) ?? null;
       const botao = entrar();
@@ -537,6 +536,7 @@ async function abrir(browser, url, r) {
       return {
         chegou,
         achou: Boolean(botao && linha),
+        nomeAcessivel: botao?.getAttribute("aria-label"),
         doEvento,
         fora,
         doTique: registros.length,
@@ -547,6 +547,7 @@ async function abrir(browser, url, r) {
     }, { alvo: apelido(9) });
     assert.ok(caso6.chegou, "o PersonState não chegou à coluna de salas");
     assert.ok(caso6.achou, "a coluna de salas não tem o ENTRAR NA SALA da sala dois, ou a linha da pessoa");
+    assert.match(caso6.nomeAcessivel, /^Sala dois, (?:Vazia|1 pessoa|\d+ pessoas), Conectar\. Limite de 64 pessoas$/);
     assert.ok(caso6.doEvento > 0, "o PersonState não mudou nada na coluna de salas");
     assert.equal(
       caso6.fora, 0,

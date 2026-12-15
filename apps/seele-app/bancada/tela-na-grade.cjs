@@ -268,9 +268,14 @@ async function duasTelas(navegador, servidor, celular) {
   const a = await caixa(pagina, '#palco-quadro');
   const b = await caixa(pagina, '.chamada-quadro-outra');
   if (celular) {
-    assert.ok(a.w > 340 && Math.abs(a.w - b.w) <= 1, `no celular as telas não ocupam as duas colunas: ${JSON.stringify({ a, b })}`);
+    // Ramal em pé: palco inteiro, «Trocar de tela» em três colunas e
+    // «Na sala» uma pessoa por linha.
+    assert.ok(a.w > 340 && Math.abs(a.w - 3*b.w - 16) <= 2 && Math.abs(b.x - a.x) <= 1,
+      `no celular a outra tela não ocupa a primeira de três colunas: ${JSON.stringify({ a, b })}`);
+    assert.ok(b.h >= 44, 'outra tela sem espaço para tocar');
     assert.ok(b.y >= a.y + a.h, `no celular o quadro da segunda tela passou por cima do palco: ${JSON.stringify({ a, b })}`);
     const cartao = await caixa(pagina, '#chamada-grade > .chamada-cartao');
+    assert.ok(Math.abs(a.w - cartao.w) <= 1, 'a linha da pessoa não ocupa as três colunas');
     assert.ok(cartao.y >= b.y + b.h, `no celular o cartão passou por cima da segunda tela: ${JSON.stringify({ b, cartao })}`);
   } else if (await noPainelDoRamal(pagina)) {
     // No painel do Ramal a de Bia é o palco, e a de Lia, uma pílula da fila
@@ -306,7 +311,8 @@ async function toqueNoCelular(navegador, servidor) {
   assert.equal(await pagina.locator('#palco-foco').isVisible(), false, 'o «Ver tela» de ampliar na grade apareceu no celular');
   const quadro = await caixa(pagina, '#palco-quadro');
   const cartao = await caixa(pagina, '#chamada-grade > .chamada-cartao');
-  assert.ok(quadro.w > cartao.w * 1.8, `no celular a tela não ocupa as duas colunas: ${JSON.stringify({ quadro, cartao })}`);
+  assert.ok(quadro.w > 340 && Math.abs(quadro.w - cartao.w) <= 1 && Math.abs(quadro.x - cartao.x) <= 1,
+    `no celular a tela e a linha da pessoa não ocupam as três colunas: ${JSON.stringify({ quadro, cartao })}`);
   assert.ok(cartao.y >= quadro.y + quadro.h, `no celular o cartão passou por cima da tela: ${JSON.stringify({ quadro, cartao })}`);
   await pagina.evaluate(() => { chamadas.length = 0; });
   await pagina.locator('#palco-imagem').tap();

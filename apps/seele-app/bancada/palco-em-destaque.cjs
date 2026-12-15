@@ -385,7 +385,7 @@ async function osDefeitosDaCaptura(navegador, servidor, motor) {
       const cartoes = [...document.querySelectorAll("#chamada-grade > .chamada-cartao")].map((c) => ({
         nome: c.querySelector(".chamada-cartao-nome").textContent,
         estado: c.querySelector(".chamada-cartao-estado").textContent,
-        avatar: c.querySelector(".chamada-avatar").textContent,
+        avatar: getComputedStyle(c.querySelector(".chamada-avatar"), "::before").content,
       }));
       return {
         textoVisivel,
@@ -421,7 +421,7 @@ async function osDefeitosDaCaptura(navegador, servidor, motor) {
     }
     // (c)
     assert.equal(visto.cartoes[1].nome, "Pessoa sem nome", `${motor} (c): o cartão sem nome: «${visto.cartoes[1].nome}»`);
-    assert.equal(visto.cartoes[1].avatar, "?", `${motor} (c): o avatar de quem não tem nome: «${visto.cartoes[1].avatar}»`);
+    assert.equal(visto.cartoes[1].avatar, JSON.stringify("?"), `${motor} (c): o avatar de quem não tem nome: «${visto.cartoes[1].avatar}»`);
     assert.equal(visto.situacao, "2 na chamada · Cria de GRU e Pessoa sem nome estão falando", `${motor} (c): ${visto.situacao}`);
     assert.equal(visto.aviso, "A internet de Pessoa sem nome está instável. A voz pode picar.", `${motor} (c): ${visto.aviso}`);
     for (const buraco of [/ de {2}/, / e {2}/, / de está/, / e estão/]) {

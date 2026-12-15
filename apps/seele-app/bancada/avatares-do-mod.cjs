@@ -163,7 +163,20 @@ const { chromium } = require('./playwright.cjs');
       retratos.clear();
       redesenharAvatares();
     });
-    assert.ok(await page.locator(todos).evaluateAll(es => es.every(e => !e.style.backgroundImage && e.textContent.trim())));
+    // O Ramal exibe a inicial decorativa na chamada via ::before. Conferir
+    // o glifo realmente produzido, inclusive após a revogação da foto.
+    for (const a of await page.locator(todos).evaluateAll(es => es.map(e => ({
+      alvo: e.className, foto: e.style.backgroundImage, iniciais: e.dataset.iniciaisDoAvatar,
+      texto: e.textContent.trim(), chamada: e.classList.contains('chamada-avatar'),
+      antes: getComputedStyle(e, '::before').content,
+    })))) {
+      assert.equal(a.foto, '', a.alvo);
+      assert.ok(a.iniciais?.trim(), a.alvo);
+      if (a.chamada) {
+        assert.equal(a.antes, JSON.stringify(a.iniciais), a.alvo);
+        assert.equal(a.texto, '', 'a chamada duplicou as iniciais');
+      } else assert.equal(a.texto, a.iniciais, a.alvo);
+    }
     assert.equal(await page.evaluate(() => instanciaTeste.recursos.length), 0);
     assert.deepEqual(errors, []);
     console.log('avatares: chamada, operador e mensagens; cache, troca, atualizar sem o nativo, preferência, remoção e carga tardia conferidos.');

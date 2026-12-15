@@ -22,9 +22,8 @@ const sair = document.getElementById("operador-sair");
 const rotulo = (sair.getAttribute("aria-label") || sair.textContent).trim();
 relatar("recém-chegado, dentro da PONTE: " + rotulo);
 exigir(
-  rotulo === "Sair da chamada" && sair.dataset.alvo === "sala",
-  "quem chega já dentro de uma sala vê «" + rotulo +
-    "» no rodapé, e não SAIR DA CHAMADA: o rótulo só é desenhado com a chamada na frente",
+  rotulo === "Sair da sala" && sair.dataset.alvo === "sala" && visivel("operador-sair") === "VISIVEL",
+  "ao chegar numa sala faltou o botão visível «Sair da sala» ligado à sala. Rótulo lido: «" + rotulo + "»",
 );
 
 // A grade, pela fileira da sala em que se está.
