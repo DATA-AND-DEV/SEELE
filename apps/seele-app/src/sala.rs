@@ -166,6 +166,15 @@ pub(crate) async fn subir_em(
     // sem escada e sem registro no ponto de encontro. Ver `crate::modo_local`.
     let subida = if crate::modo_local() {
         tracing::info!("modo local: a sala pessoal sobe sem escada, só em loopback");
+        // O simulador de iOS divide a rede com o Mac. Só nessa prévia local
+        // deixe o sistema escolher uma porta livre para a sala pessoal,
+        // preservando a 8385 do desktop e a porta pedida em testes explícitos.
+        #[cfg(all(debug_assertions, target_os = "ios", target_env = "sim"))]
+        let porta = if porta == seele_server::hospedagem::PORTA_DA_SALA {
+            0
+        } else {
+            porta
+        };
         seele_server::hospedagem::Hospedagem::iniciar_sala_local(porta, semente.bytes(), apelido)
             .await
     } else {
