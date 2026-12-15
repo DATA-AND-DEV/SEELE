@@ -118,6 +118,35 @@
   font: 450 calc(14px * var(--cel-escala))/1.3 var(--seele-ui);
 }
 :root[data-casca="celular"] #painel-mods :is(.cel-mod-motivo, .cel-mod-guia > p, .cel-mod-parte > p) { padding: 8px 4px 14px; }
+/* Ao abrir um pacote, o guia ou uma parte, a faixa de Ajustes já diz
+   o nome e traz Voltar. O resto da lista reaparece ao voltar. */
+:root[data-casca="celular"] #tela-server #painel-mods[data-leitura] > :is(.mods-tiras, .cel-mod-mais),
+:root[data-casca="celular"] #tela-server #painel-mods[data-leitura] #mods-painel-instalados > .cel-mod-secao,
+:root[data-casca="celular"] #tela-server #painel-mods[data-leitura] :is(.cel-mod-guia, .cel-mod-pacote, .cel-mod-parte)[open] > summary,
+:root[data-casca="celular"] #tela-server #painel-mods:is([data-leitura="guia"], [data-leitura="parte"]) #mods-painel-instalados > .server-bloco,
+:root[data-casca="celular"] #tela-server #painel-mods[data-leitura="parte"] .cel-mod-guia > :not(.cel-mod-parte[open]),
+:root[data-casca="celular"] #tela-server #painel-mods[data-leitura="pacote"] #mods-painel-instalados > .cel-mod-guia,
+:root[data-casca="celular"] #tela-server #painel-mods[data-leitura="pacote"] #mods-painel-instalados > .server-bloco > .server-bloco-topo,
+:root[data-casca="celular"] #tela-server #painel-mods[data-leitura="pacote"] #lista-mods > li:not(:has(> .cel-mod-pacote[open])) {
+  display: none;
+}
+:root[data-casca="celular"] #tela-server #painel-mods[data-leitura] details[open] { border: 0; }
+:root[data-casca="celular"] #tela-server #painel-mods[data-leitura="pacote"] .cel-mod-motivo {
+  margin-top: 16px;
+  border-inline-start: 3px solid var(--seele-ramal-marca-canal);
+  padding: 8px 12px;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #tela-server #painel-mods[data-leitura] .cel-mod-alerta {
+  border-left: 3px solid var(--seele-ramal-sair);
+  padding: 8px 12px;
+  color: var(--seele-ramal-texto);
+}
+:root[data-casca="celular"] #tela-server #painel-mods[data-leitura] .cel-mod-assunto {
+  color: var(--seele-ramal-texto);
+  font-weight: 650;
+  padding-bottom: 2px;
+}
 :root[data-casca="celular"] #painel-mods .cel-mod-par {
   display: grid;
   gap: 8px;

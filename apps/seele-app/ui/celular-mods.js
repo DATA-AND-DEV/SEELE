@@ -13,11 +13,16 @@
   const instalados = document.getElementById("mods-painel-instalados");
   const guia = h("details", { class: "cel-mod-guia" },
     h("summary", {}, icone("ajuda"), h("span", {}, F.guia, h("small", { text: F.detalheGuia })), icone("seta")),
-    h("p", { text: F.resumo }));
-  for (const [nome, explicacao, antes, com] of F.partes) {
-    guia.append(h("details", { class: "cel-mod-parte" },
-      h("summary", {}, nome, icone("seta")),
+    h("p", { text: F.resumo }),
+    h("p", { class: "cel-mod-alerta", text: F.avisoGuia }),
+    h("h3", { class: "cel-mod-secao", text: F.guiaRotulo }));
+  for (const [nome, detalhe, explicacao, antes, com] of F.partes) {
+    guia.append(h("details", { class: "cel-mod-parte", dataset: { parte: nome } },
+      h("summary", {}, h("span", {}, nome, h("small", { text: detalhe })), icone("seta")),
+      h("p", { class: "cel-mod-assunto", text: detalhe }),
+      h("h3", { class: "cel-mod-secao", text: F.guiaDepois }),
       h("p", { text: explicacao }),
+      h("h3", { class: "cel-mod-secao", text: F.guiaAntes }),
       h("div", { class: "cel-mod-par" },
         h("div", {}, h("strong", { text: F.antes }), antes),
         h("div", {}, h("strong", { text: F.exemplo }), com))));
@@ -32,17 +37,64 @@
   lista.before(nota);
   instalados.querySelector(".server-bloco-nome").textContent = F.instalados;
   abas.before(h("h3", { class: "cel-mod-mais", text: F.mais }));
-  function contextoDoMod() {
+  const camada = painel.closest("#tela-server");
+  const rolavel = painel.closest(".server-painel");
+  const voltar = camada.querySelector(".cel-ajustes-voltar");
+  const nomeVoltar = voltar.getAttribute("aria-label");
+  const passos = [];
+
+  // Uma folha por vez. Os detalhes nativos conservam o estado e a gestão
+  // mantém os mesmos comandos. Botão e gesto de voltar andam um nível.
+  function recuar() {
+    const passo = passos.at(-1);
+    if (!passo) return false;
+    passo.folha.open = false;
+    desenharLeitura();
+    passo.folha.querySelector("summary").focus({ preventScroll: true });
+    rolavel.scrollTop = passo.rolagem;
+    return true;
+  }
+  CELULAR.registrar("voltarNoMod", recuar);
+  function desenharLeitura() {
+    const ativa = !camada.hidden && camada.dataset.celPagina === "secao" && !painel.hidden && !instalados.hidden;
+    const pacote = lista.querySelector(".cel-mod-pacote[open]");
+    const parte = guia.querySelector(".cel-mod-parte[open]");
+    const pilha = !ativa ? [] : guia.open ? [guia, parte].filter(Boolean) : pacote ? [pacote] : [];
+    if (!ativa) {
+      for (const aberta of instalados.querySelectorAll(".cel-mod-parte[open], .cel-mod-guia[open], .cel-mod-pacote[open]")) aberta.open = false;
+    }
+    while (passos.length > pilha.length) passos.pop().retirar();
+    const entrou = pilha.length > passos.length;
+    for (const [i, folha] of pilha.entries()) {
+      // Um redesenho dos pacotes pode substituir o nó sem mudar de página.
+      if (passos[i]) passos[i].folha = folha;
+      else passos.push({ folha, rolagem: rolavel.scrollTop, retirar: CELULAR.ajudante("empilhar")(recuar) });
+    }
+    const folha = pilha.at(-1);
+    const pagina = !folha ? null : folha === guia ? "guia" : folha === parte ? "parte" : "pacote";
+    if (pagina) painel.dataset.leitura = pagina;
+    else delete painel.dataset.leitura;
+    const pai = pagina === "parte" ? F.guia : F.titulo;
+    voltar.setAttribute("aria-label", pagina ? F.voltarPara(pai) : nomeVoltar);
     if (painel.hidden) {
       porOTexto(contexto, nomeOriginal);
       return;
     }
-    porOTexto(contexto, F.aba(origem.textContent));
-    porOTexto(titulo, F.titulo);
+    const autor = pagina === "parte" || pagina === "guia";
+    porOTexto(contexto, autor ? F.leitura(pagina === "parte" ? F.guia : F.titulo) : F.aba(origem.textContent));
+    porOTexto(titulo, folha === guia ? F.guia : folha?.dataset.parte ?? folha?.dataset.pacote ?? F.titulo);
+    if (entrou) {
+      rolavel.scrollTop = 0;
+      voltar.focus({ preventScroll: true });
+    }
   }
-  new MutationObserver(contextoDoMod).observe(painel, { attributes: true, attributeFilter: ["hidden"] });
-  new MutationObserver(contextoDoMod).observe(origem, { childList: true });
-  const rolavel = painel.closest(".server-painel");
+  const leitura = new MutationObserver(desenharLeitura);
+  leitura.observe(camada, { attributes: true, attributeFilter: ["hidden", "data-cel-pagina"] });
+  leitura.observe(painel, { attributes: true, attributeFilter: ["hidden"] });
+  leitura.observe(instalados, { attributes: true, attributeFilter: ["hidden"] });
+  for (const secao of [lista, guia]) leitura.observe(secao, { attributes: true, attributeFilter: ["open"], subtree: true });
+  leitura.observe(origem, { childList: true });
+
   abas.addEventListener("click", evento => {
     if (evento.target.closest("button")) rolavel.scrollTop = 0;
   });
@@ -78,15 +130,13 @@
           h("span", {}, id, h("small", { text: resumo || F.detalhe })), icone("seta")), acoes);
       if (motivo) ficha.append(h("p", { class: "cel-mod-motivo", text: motivo }));
       item.prepend(ficha);
-      if (id === alvo) {
-        alvo = null;
-        ficha.querySelector("summary").focus({ preventScroll: true });
-        ficha.scrollIntoView({ block: "nearest" });
-      }
+      if (id === alvo) alvo = null;
     }
   }
-  new MutationObserver(mudancas => linhas(mudancas.flatMap(m => [...m.removedNodes])))
-    .observe(lista, { childList: true });
+  new MutationObserver(mudancas => {
+    linhas(mudancas.flatMap(m => [...m.removedNodes]));
+    desenharLeitura();
+  }).observe(lista, { childList: true });
   const avisos = h("div", { class: "cel-mod-ausente", hidden: true });
   document.querySelector(".cel-ferramentas").after(avisos);
   const ferramenta = document.getElementById("cel-ferramenta-mods");

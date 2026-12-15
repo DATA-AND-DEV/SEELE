@@ -144,7 +144,15 @@ async function ajustes(p) {
   await opcao("sistema").check();
   assert.equal(await tema(), "claro");
   assert.equal(await p.evaluate(() => localStorage.getItem("seele.celular.aparencia")), null);
-  await p.emulateMedia({ colorScheme: "dark" });
+  const contraste = p.locator("#painel-aparencia .aparencia-estado");
+  assert.equal(await contraste.innerText(), "Desligado no sistema");
+  await p.emulateMedia({ contrast: "more" });
+  await p.waitForFunction(() => document.querySelector("#painel-aparencia .aparencia-estado").textContent === "Ligado no sistema");
+  await p.emulateMedia({ colorScheme: "dark", contrast: "no-preference" });
+  await p.waitForFunction(() => document.querySelector("#painel-aparencia .aparencia-estado").textContent === "Desligado no sistema");
+  assert(await p.locator("#efeitos-dos-outros .server-marcar").evaluateAll(linhas =>
+    linhas.length === 5 && linhas.every(l => l.getBoundingClientRect().height >= 48 &&
+      l.querySelector("input").getBoundingClientRect().left > l.querySelector("span").getBoundingClientRect().left)));
   await p.waitForFunction(() => document.documentElement.dataset.tema === "escuro");
   await p.locator("#tela-server .server-faixa .cel-lugar-fechar").click();
   await p.evaluate(() => CELULAR.ajudante("abrirAba")("servidor"));
@@ -152,11 +160,47 @@ async function ajustes(p) {
   const pacote = p.locator(".cel-mod-pacote").first();
   await pacote.locator("summary").click();
   assert(await pacote.locator(".mods-linha-gestao").isVisible());
+  const voltar = p.locator("#tela-server .cel-ajustes-voltar");
+  const titulo = p.locator("#server-titulo");
+  assert.equal(await titulo.innerText(), await pacote.getAttribute("data-pacote"));
+  assert.equal(await p.locator(".cel-mod-guia > summary").isVisible(), false);
+  await voltar.click();
+  assert.equal(await titulo.innerText(), "Jogos e ferramentas");
   await p.locator(".cel-mod-guia > summary").click();
+  assert.equal(await titulo.innerText(), "Guia para autores");
+  assert.equal(await pacote.isVisible(), false);
   assert.equal(await p.locator(".cel-mod-parte").count(), 8);
   await p.locator(".cel-mod-parte > summary").first().click();
   assert(await p.locator(".cel-mod-parte[open] .cel-mod-par").first().isVisible());
-  await p.locator("#tela-server .server-faixa .cel-lugar-fechar").click();
+  assert.equal(await titulo.innerText(), "Trilho e navegação");
+  assert.equal(await p.locator(".cel-mod-parte:visible").count(), 1);
+  await voltar.click();
+  assert.equal(await titulo.innerText(), "Guia para autores");
+  assert.equal(await p.locator(".cel-mod-parte:visible").count(), 8);
+  await voltar.click();
+  assert.equal(await titulo.innerText(), "Jogos e ferramentas");
+  assert(await pacote.isVisible());
+  // O voltar do aparelho e o da faixa percorrem os mesmos níveis.
+  async function voltarNoAparelho(destino) {
+    await p.waitForFunction(() => history.state?.celular);
+    await p.evaluate(() => history.back());
+    await p.waitForFunction(nome => document.getElementById("server-titulo").innerText === nome, destino);
+    assert(await p.locator("#painel-mods").isVisible());
+  }
+  await pacote.locator("summary").click();
+  await voltarNoAparelho("Jogos e ferramentas");
+  assert(await pacote.locator("summary").evaluate(el => el === document.activeElement));
+  await p.locator(".cel-mod-guia > summary").click();
+  await p.locator(".cel-mod-parte > summary").last().click();
+  await voltarNoAparelho("Guia para autores");
+  await voltarNoAparelho("Jogos e ferramentas");
+  await pacote.locator("summary").click();
+  const fechar = p.locator("#tela-server .server-faixa .cel-lugar-fechar");
+  await fechar.click();
+  await p.locator("#cel-ferramenta-mods").click();
+  assert.equal(await titulo.innerText(), "Jogos e ferramentas");
+  assert.equal(await p.locator("#painel-mods details[open]").count(), 0);
+  await fechar.click();
 }
 
 async function prepararPalco(p) {

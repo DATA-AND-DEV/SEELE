@@ -987,6 +987,21 @@ function desenharTeclaDeColar() {
 
 desenharTeclaDeColar();
 
+// A linha de contraste descreve a escolha do sistema, inclusive se ela
+// mudar enquanto os ajustes estiverem abertos.
+(function acompanharContraste() {
+  const estado = document.querySelector("#painel-aparencia .aparencia-cartao:last-child .aparencia-estado");
+  if (!estado || !window.matchMedia) return;
+  const sistema = window.matchMedia("(prefers-contrast: more)");
+  const desligado = estado.textContent;
+  function atualizarEstado() {
+    estado.textContent = sistema.matches ? "Ligado no sistema" : desligado;
+    estado.parentElement.dataset.valendo = sistema.matches ? "sim" : "nao";
+  }
+  atualizarEstado();
+  sistema.addEventListener?.("change", atualizarEstado);
+})();
+
 /**
  * O botão que leva à acessibilidade do sistema — U07.
  *

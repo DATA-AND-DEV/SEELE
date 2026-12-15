@@ -110,7 +110,9 @@
     class: "cel-ajustes-voltar",
     type: "button",
     "aria-label": PALAVRAS.voltarAosAjustes,
-    onclick: () => camada.setAttribute("data-cel-pagina", "lista"),
+    onclick: () => {
+      if (!CELULAR.ajudante("voltarNoMod")?.()) camada.setAttribute("data-cel-pagina", "lista");
+    },
   }, CELULAR.icone("voltar")));
   camada.querySelector(".server-faixa-texto").prepend(h("small", { class: "cel-lugar-escopo", text: PALAVRAS.ajustes }));
   const fechar = () => h("button", { class: "cel-lugar-fechar", type: "button", onclick: () => fecharServer() },
