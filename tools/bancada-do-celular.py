@@ -4416,8 +4416,11 @@ def casca_larga(pg: Page) -> list[str]:
     if not sessao["pergunta"]:
         falhas.append("com a sessão aberta, sair da página não pergunta antes: recarregar derruba a sessão")
 
-    # CONFIGURAÇÕES: o que é do app vira frase no lugar.
-    exigir_toque(pg, "#trilha-configuracoes", falhas)
+    # A página usa a engrenagem da sessão. Se o duble do Tauri fizer a barra
+    # nativa aparecer, estaremos testando outra entrada e outros controles.
+    if pg.locator('#tela-boot[data-moldura="ramal"], #tela-sessao[data-moldura="ramal"], #trilha-configuracoes').count():
+        falhas.append("a página do navegador recebeu a navegação do aplicativo de computador")
+    exigir_toque(pg, "#botao-server-sessao", falhas)
     pg.wait_for_timeout(600)
 
     def secao(id_, painel):
@@ -4508,7 +4511,7 @@ def microfone_negado(pg: Page) -> list[str]:
     if marca == "celular":
         ir_para_aba(pg, "ajustes", falhas)
     else:
-        exigir_toque(pg, "#trilha-configuracoes", falhas)
+        exigir_toque(pg, "#botao-server-sessao", falhas)
     pg.wait_for_timeout(500)
     if not exigir_toque(pg, "#secao-audio", falhas):
         return falhas
@@ -4578,7 +4581,7 @@ def escolha_da_casca(pg: Page) -> list[str]:
     if marca == "celular":
         ir_para_aba(pg, "ajustes", falhas)
     else:
-        exigir_toque(pg, "#trilha-configuracoes", falhas)
+        exigir_toque(pg, "#botao-server-sessao", falhas)
     pg.wait_for_timeout(500)
     if not exigir_toque(pg, botao, falhas):
         return falhas
