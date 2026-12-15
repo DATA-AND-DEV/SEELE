@@ -57,7 +57,9 @@ const engines = require('./playwright.cjs');
      // Canais dá acesso aos servidores mesmo quando os canais de texto já estão à vista.
      if(width>900) {
       const coluna=await inspect('.painel-canais');
-      assert.ok(coluna.visible&&coluna.width>=180&&coluna.left>=0&&coluna.right<=width,onde+': a coluna de canais saiu da tela '+JSON.stringify(coluna));
+      // --index do Ramal v5. A gaveta dos servidores continua maior.
+      assert.equal(coluna.width,176,onde+': largura da coluna de texto');
+      assert.ok(coluna.visible&&coluna.left===0&&coluna.right<=width,onde+': a coluna de canais saiu da tela '+JSON.stringify(coluna));
      }
      {
       const toggle=page.locator('.sessao-navegacao .linha-canais');
@@ -114,10 +116,11 @@ const engines = require('./playwright.cjs');
    const larga=await page.locator('#lista-mensagens > li.mensagem').first().evaluate(el=>{
     const regua=document.createElement('span');regua.style.cssText='position:absolute;visibility:hidden;width:100ch';
     el.querySelector('.corpo').append(regua);const ch=regua.getBoundingClientRect().width/100;regua.remove();
-    return {colunas:el.querySelector('.mensagem-conteudo').getBoundingClientRect().width/ch,painel:el.parentElement.getBoundingClientRect().width/ch};
+    // A caixa que usa display:contents não tem largura. Meça o texto.
+    return {colunas:el.querySelector('.corpo').getBoundingClientRect().width/ch,painel:el.parentElement.getBoundingClientRect().width/ch};
    });
    assert.ok(larga.painel>120,`${engine} 2560: o painel não ficou largo o bastante para a medida valer ${JSON.stringify(larga)}`);
-   assert.ok(larga.colunas<=77,`${engine} 2560x1440: a linha de mensagem atravessa o painel (${Math.round(larga.colunas)} caracteres) ${JSON.stringify(larga)}`);
+   assert.ok(larga.colunas>0 && larga.colunas<=77,`${engine} 2560x1440: largura da mensagem (${Math.round(larga.colunas)} caracteres) ${JSON.stringify(larga)}`);
 
    // 2. A aba Canais permanece igual com ou sem coluna ao lado da chamada.
    await page.evaluate(()=>abrirChamada());

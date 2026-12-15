@@ -6,7 +6,7 @@
 //   1. a barra que aparece sob o ponteiro («responder · Remover») eram links
 //      sublinhados numa caixa, cada um num tamanho; agora são botões baixos,
 //      sem sublinhado, da mesma altura, com a inicial maiúscula, e a barra
-//      inteira cabe na fileira da cabeça da mensagem (não desce sobre o texto);
+//      fica acima do texto ou, na grade do Ramal, numa coluna à direita;
 //   2. a 390 px (janela estreita do computador), o rótulo «Sua mensagem em
 //      #geral» caía embaixo do campo, por cima do clipe: agora fica fora da
 //      vista — e continua sendo o nome acessível do campo.
@@ -33,7 +33,7 @@ const conversa = () => [
     for (const [motor, tipo] of MOTORES) {
       const browser = await tipo.launch({ headless: true });
       try {
-        for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+        for (const [largura, altura] of [[1440, 900], [1280, 720], [901, 681], [720, 480], [390, 844]]) {
           const onde = `${motor} ${largura}×${altura}`;
           const page = await browser.newPage({ viewport: { width: largura, height: altura } });
           page.setDefaultTimeout(10000);
@@ -65,13 +65,20 @@ const conversa = () => [
           const barra = await mensagem.evaluate((li) => {
             const grupo = li.querySelector(".mensagem-acoes");
             const botoes = [...grupo.querySelectorAll(":scope > button")].filter((b) => getComputedStyle(b).display !== "none");
-            const caixa = (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: r.height }; };
+            const caixa = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height }; };
             const corpo = li.querySelector(".mensagem-conteudo > .corpo, .mensagem-miolo");
-            const cabeca = li.querySelector(".mensagem-autor")?.parentElement;
+            const autor = li.querySelector(".mensagem-autor");
+            const linhas = document.createRange();
+            linhas.selectNodeContents(corpo);
+            const g = caixa(grupo);
             return {
-              grupo: caixa(grupo),
+              ramal: Boolean(li.closest('[data-moldura="ramal"]')),
+              mensagem: caixa(li),
+              grupo: g,
               corpo: corpo ? caixa(corpo) : null,
-              cabeca: cabeca ? caixa(cabeca) : null,
+              autor: caixa(autor),
+              cobertas: [...linhas.getClientRects()].filter(r =>
+                r.right > g.left && r.left < g.right && r.top < g.bottom && r.bottom > g.top).length,
               botoes: botoes.map((b) => {
                 const cs = getComputedStyle(b);
                 const primeira = getComputedStyle(b, "::first-letter").textTransform;
@@ -99,7 +106,17 @@ const conversa = () => [
           }
           assert.ok(barra.grupo.height <= 32, `${onde}: a barra tem ${barra.grupo.height} px de altura: ${dito}`);
           assert.ok(barra.corpo, `${onde}: a cena não achou o texto da mensagem: ${dito}`);
-          assert.ok(barra.grupo.bottom <= barra.corpo.top + 6, `${onde}: a barra desce por cima do texto da mensagem: ${dito}`);
+          assert.equal(barra.cobertas, 0, `${onde}: a barra cobre o texto: ${dito}`);
+          assert.ok(barra.grupo.left >= barra.mensagem.left && barra.grupo.right <= barra.mensagem.right + 1 &&
+            barra.grupo.top >= barra.mensagem.top && barra.grupo.bottom <= barra.mensagem.bottom + 1,
+            `${onde}: a barra saiu da mensagem: ${dito}`);
+          if (barra.ramal) {
+            assert.ok(barra.grupo.left >= barra.autor.right, `${onde}: a barra cobre o autor: ${dito}`);
+            assert.ok(barra.grupo.bottom <= barra.corpo.top || barra.grupo.left >= barra.corpo.right + 7,
+              `${onde}: a barra invadiu a coluna do texto: ${dito}`);
+          } else {
+            assert.ok(barra.grupo.bottom <= barra.corpo.top + 6, `${onde}: a barra desce por cima do texto da mensagem: ${dito}`);
+          }
 
           // 2. O rótulo do campo: fora da vista e ainda o nome do campo.
           const rotulo = await page.evaluate(() => {

@@ -257,7 +257,7 @@
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-canais="abertos"] .paineis { --ramal-coluna-canais: 268px; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis {
-  --ramal-coluna-canais: 180px;
+  --ramal-coluna-canais: 176px;
   position: relative;
   overflow: clip;
   display: grid !important;
@@ -1076,12 +1076,33 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 }
 
 /* ==== 8. Os canais ==== */
+/* Medidas de .channels e .thread do Ramal v5. A lista e a conversa
+   compartilham a letra do protótipo. As outras áreas mantêm a sua fonte. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis {
+  --ramal-leitura: "Avenir Next", "Segoe UI", var(--seele-ui);
+  --ramal-relogio: ui-monospace, Menlo, Consolas, var(--seele-codigo);
+  --ramal-alto-canal: 53px;
+  --ramal-respiro: 7px;
+  --ramal-margem-campo: 8px;
+}
+@media (max-height: 800px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis {
+    --ramal-alto-canal: 40px;
+    --ramal-respiro: 4px;
+    --ramal-margem-campo: 4px;
+  }
+}
+/* Quando Pessoas divide a linha, os três cabeçalhos terminam juntos.
+   A ficha de Perfis também mantém a altura acertada para suas ações. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:is([data-pessoas="abertas"], .com-diretorio-de-perfis) .paineis {
+  --ramal-alto-canal: var(--freq-cabeca-altura);
+}
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel.painel-canais {
   flex-direction: column;
   min-height: 0;
   padding: 0 13px 0 18px;
   background: var(--seele-ramal-canal-fundo);
-  border-right: 1px solid var(--seele-ramal-filete);
+  border-right: 1px solid var(--seele-ramal-borda);
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .canais-rolagem {
   flex: 1 1 auto;
@@ -1091,6 +1112,8 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
      «Canais de texto» encosta nas bordas sem ser cortado. */
   margin: 0 -13px 0 -18px;
   padding: 0 13px 0 18px;
+  scroll-padding-top: max(42px, var(--ramal-alto-canal));
+  scrollbar-width: thin;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .canais-cabeca {
   display: flex;
@@ -1111,41 +1134,44 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   text-transform: none;
   color: var(--seele-ramal-texto);
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .canais-cabeca { position: relative; }
-/* As ações da cabeça (novo canal, ajuda) aparecem com o ponteiro ou o foco,
-   como antes, e por cima do fim do título: a coluna de 176 px do protótipo
-   não tem largura para o título e os dois botões lado a lado. */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .canais-cabeca > .painel-acao {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%);
-  background: var(--seele-ramal-canal-fundo);
-}
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .canais-cabeca > .painel-acao + .painel-acao { right: 0; }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .canais-cabeca > .painel-acao:not(:last-child) { right: 26px; }
-/* **O alto da coluna de canais é «Canais de texto»**: na moldura do Ramal o
-   servidor virou a faixa do alto, e o topo desta coluna é este cabeçalho. Ele
-   tem a altura dos outros dois topos (`--freq-cabeca-altura`) e a linha de
-   baixo no mesmo pixel da conversa e dos membros (`bancada/alto-da-conversa.cjs`).
-   Fica preso no alto quando a lista rola. */
+/* O título fica a 22 px do alto. A linha divisória é a do canal aberto,
+   sem uma segunda barra atravessando a coleção de canais. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .canais-cabeca.canais-cabeca-linhas {
   position: sticky;
   top: 0;
   z-index: 1;
   box-sizing: border-box;
-  height: var(--freq-cabeca-altura, 72px);
+  height: 42px;
   margin: 0 -13px 10px -18px;
-  padding: 0 13px 0 18px;
+  padding: 22px 1px 0 24px;
+  gap: 0;
   background: var(--seele-ramal-canal-fundo);
+  border: none;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .canais-cabeca-linhas .painel-titulo {
+  font-family: var(--ramal-leitura);
+  letter-spacing: -.02em;
+  padding: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:is([data-pessoas="abertas"], .com-diretorio-de-perfis) .painel-canais .canais-cabeca-linhas {
+  height: var(--ramal-alto-canal);
+  padding-top: 0;
   border-bottom: 1px solid var(--seele-ramal-filete);
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .canais-cabeca.canais-cabeca-linhas > .painel-acao.painel-acao { right: 13px; }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .canais-cabeca.canais-cabeca-linhas > .painel-acao.painel-acao:not(:last-child) { right: 39px; }
+/* Novo canal e Ajuda conservam seu lugar mesmo antes do foco ou do
+   ponteiro. O título não se move nem fica por baixo deles. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .painel-acao {
+  flex: none;
   width: 24px;
   height: 24px;
   color: var(--seele-ramal-secundario);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .painel-acao:hover {
+  background: var(--seele-ramal-selecao);
+  color: var(--seele-ramal-selecao-texto);
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-linhas {
   display: grid;
@@ -1157,7 +1183,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-linhas button.linha {
   display: flex;
   align-items: center;
-  gap: 0;
+  gap: 4px;
   width: 100%;
   min-height: 35px;
   margin: 0;
@@ -1166,7 +1192,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   border-radius: 4px;
   background: transparent;
   color: var(--seele-ramal-texto);
-  font-family: var(--seele-mono);
+  font-family: var(--ramal-leitura);
   font-weight: 400;
   font-size: 15px;
   line-height: 21px;
@@ -1194,10 +1220,12 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   font: inherit;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-linhas .linha-rotulo {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: inherit;
+  font: inherit;
 }
 /* O operador (o perfil, o microfone, o fone e a engrenagem) é do núcleo e fica
    onde estava, no pé da coluna de canais, com a capa de quem usa (o pedido do
@@ -1259,7 +1287,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   justify-self: stretch;
   width: auto;
 }
-/* Na coluna de 180 px, o estado («Microfone desligado») encolhe com reticências
+/* Na coluna de 176 px, o estado («Microfone desligado») encolhe com reticências
    em vez de passar por baixo da engrenagem. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .operador-quem-texto { overflow: hidden; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .operador-estado {
@@ -1279,41 +1307,35 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .linha-barra {
   display: flex;
   align-items: center;
-  gap: 4px;
-  /* A altura dos topos da 2.0 (`--freq-cabeca-altura`, 72), e não os 53 do
-     protótipo: a linha de baixo da conversa cai no mesmo pixel da dos membros. */
-  height: var(--freq-cabeca-altura, 72px);
-  min-height: 0;
+  gap: 0;
+  flex: 0 0 auto;
+  min-height: var(--ramal-alto-canal);
+  height: var(--ramal-alto-canal);
   padding: 0;
   background: transparent;
   border: 0;
   border-bottom: 1px solid var(--seele-ramal-texto);
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .linha-barra::after { display: none; }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .linha-barra-cerquilha {
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .linha-barra :is(.linha-barra-cerquilha, .linha-nome) {
   width: auto;
   height: auto;
-  margin: 0;
-  background: none;
-  border: 0;
-  color: var(--seele-ramal-texto);
-  font-family: var(--seele-display);
-  font-weight: 650;
-  font-size: 29px;
-  line-height: 1.4;
-  letter-spacing: -0.045em;
-}
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .linha-nome {
   padding: 0;
   margin: 0;
-  border: 0;
   background: none;
+  border: 0;
   color: var(--seele-ramal-texto);
-  font-family: var(--seele-display);
+  font-family: var(--ramal-leitura);
   font-weight: 650;
   font-size: 29px;
-  line-height: 1.4;
+  line-height: 1.2;
   letter-spacing: -0.045em;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .linha-barra .linha-nome {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .linha-buscar {
   display: inline-flex;
@@ -1329,7 +1351,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   border-radius: 4px;
   background: transparent;
   color: var(--seele-ramal-selecao-texto);
-  font-family: var(--seele-mono);
+  font-family: var(--ramal-leitura);
   font-weight: 650;
   font-size: 13px;
   line-height: 1.3;
@@ -1338,28 +1360,120 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .linha-buscar svg { width: 20px; height: 20px; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .linha-barra button:focus-visible {
   outline: 3px solid var(--seele-ramal-foco);
-  outline-offset: 2px;
+  outline-offset: -3px;
+}
+/* A busca e a resposta são faixas do canal, sem os cartões da 2.0. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] :is(#form-busca, #compor-modo) {
+  margin: 0;
+  padding: 4px 8px;
+  gap: 8px;
+  border: none;
+  border-radius: 0;
+  background: var(--seele-ramal-selecao);
+  color: var(--seele-ramal-selecao-texto);
+  font-family: var(--ramal-leitura);
+  font-size: 13px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-busca .prompt { display: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-busca .busca-contador,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #compor-modo :is(.compor-modo-frase, .compor-modo-citacao) {
+  color: inherit;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #compor-modo .compor-modo-frase {
+  flex-shrink: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-busca #campo-busca {
+  min-width: 0;
+  min-height: 32px;
+  height: 32px;
+  padding: 2px 8px;
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 4px;
+  background: var(--seele-ramal-fundo);
+  color: var(--seele-ramal-texto);
+  font-family: inherit;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] :is(#form-busca, #compor-modo) button {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 4px 8px;
+  font: inherit;
+  font-weight: 650;
+  color: inherit;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-busca button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens mark.realce {
+  background: var(--seele-ramal-selecao);
+  color: var(--seele-ramal-selecao-texto);
+  text-decoration-color: currentColor;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens mark.realce-atual {
+  background: var(--seele-ramal-selecao-texto);
+  color: var(--seele-ramal-fundo);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] :is(#form-busca, #compor-modo) button:hover { background: var(--seele-ramal-fundo); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] :is(#form-busca, #compor-modo) :is(button, input):focus-visible {
+  outline: 2px solid var(--seele-ramal-foco);
+  outline-offset: -2px;
 }
 /* As mensagens: hora, avatar, autor e texto em quatro colunas, como a
    conversa do protótipo. O conteúdo e a cabeça viram `contents` para que os
    filhos deles se alinhem às colunas sem mudar a marcação. */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens { padding: 2px 0; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens {
+  container-type: inline-size;
+  padding: 2px 0;
+  gap: 0;
+  scroll-padding-block: 6px;
+  scrollbar-width: thin;
+  font-family: var(--ramal-leitura);
+}
+/* O recado do canal vazio ocupa a primeira linha do histórico, como em
+   #jogatina. Mantém o aviso sobre quem pode ler o que for escrito. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > .mensagens-vazio {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--seele-ramal-texto);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.4;
+}
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem {
   position: relative;
   display: grid;
-  grid-template-columns: 64px 32px 108px minmax(0, 1fr);
+  /* O horário local pode incluir AM/PM. Nesse caso a calha cresce. */
+  grid-template-columns: minmax(53px, max-content) 32px 108px minmax(0, 1fr) auto;
   column-gap: 8px;
   row-gap: 0;
   align-items: start;
   margin: 0;
-  padding: 7px 0;
-  border-top: 1px solid var(--seele-ramal-filete);
+  padding: var(--ramal-respiro) 0;
+  border: 0;
+  border-bottom: 1px solid var(--seele-ramal-filete);
   border-radius: 0;
   background: transparent;
 }
+/* Uma sequência do mesmo autor tem um único divisor, após a última fala. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem:has(+ .mensagem-segue) {
+  padding-bottom: 0;
+  border-bottom: none;
+}
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem-segue {
-  padding-top: 0;
-  border-top: 0;
+  padding-top: 2px;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem:hover { background: var(--seele-ramal-mapa); }
 /* A mensagem que chama você continua destacada (forma e cor, como na 2.0):
@@ -1371,16 +1485,20 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   box-shadow: inset 3px 0 0 var(--seele-ramal-selecao-texto);
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem.mensagem-chamou::before { content: none; }
+/* O filete de menção não atravessa o primeiro dígito da hora. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-chamou .mensagem-hora { padding-inline-start: 7px; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-chamou .mensagem-chamou-marca { color: var(--seele-ramal-selecao-texto); }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-conteudo,
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-cabeca { display: contents; }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-conteudo > * { grid-column: 4; min-width: 0; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-conteudo > * { grid-column: 4; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-conteudo > :not(.anexo) { min-width: 0; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-hora {
   grid-column: 1;
   grid-row: 1;
   padding-top: 6px;
   margin: 0;
-  font-family: var(--seele-codigo);
+  white-space: nowrap;
+  font-family: var(--ramal-relogio);
   font-weight: 400;
   font-size: 12px;
   line-height: 16.8px;
@@ -1391,6 +1509,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-hora-calha {
   display: block;
   width: auto;
+  padding-top: 4px;
   justify-content: flex-start;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-avatar {
@@ -1401,19 +1520,31 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   border-radius: 50%;
   background-color: var(--seele-ramal-avatar-fundo);
   color: var(--seele-ramal-avatar-texto);
-  font-family: var(--seele-mono);
+  box-shadow: inset 0 0 0 1px var(--seele-ramal-sombra);
+  font-family: var(--ramal-leitura);
   font-weight: 700;
   font-size: 12px;
   line-height: 32px;
   text-align: center;
 }
+/* A mesma matiz que já acompanha o nome distingue as iniciais, sem
+   escolher cores pelo apelido nem substituir o retrato da pessoa. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem:has(.mensagem-autor[data-matiz="3"]) > .mensagem-avatar {
+  background-color: var(--seele-ramal-avatar-verde-fundo);
+  color: var(--seele-ramal-avatar-verde-texto);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem:has(.mensagem-autor[data-matiz="2"]) > .mensagem-avatar {
+  background-color: var(--seele-ramal-avatar-roxo-fundo);
+  color: var(--seele-ramal-avatar-roxo-texto);
+}
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-autor {
   grid-column: 3;
   grid-row: 1;
-  padding-top: 5px;
+  min-width: 0;
+  margin-top: 6px;
+  padding: 0;
   overflow-wrap: anywhere;
-  hyphens: auto;
-  font-family: var(--seele-mono);
+  font-family: var(--ramal-leitura);
   font-weight: 650;
   font-size: 14px;
   line-height: 1.2;
@@ -1423,7 +1554,8 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   grid-column: 4;
   grid-row: 1;
   padding-top: 3px;
-  font-family: var(--seele-mono);
+  max-width: 76ch;
+  font-family: var(--ramal-leitura);
   font-weight: 400;
   font-size: 16px;
   line-height: 1.42;
@@ -1435,30 +1567,134 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   grid-column: 4;
   grid-row: 1;
   justify-self: start;
-  /* Fora do canto das ações (responder, remover), que aparecem por cima. */
-  max-width: calc(100% - 176px);
+  max-width: 100%;
+  overflow: hidden;
+  border-left-color: var(--seele-ramal-linha-ramo);
+  color: var(--seele-ramal-secundario);
+  font-family: inherit;
+  font-size: 14px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem .mensagem-citacao:hover {
+  color: var(--seele-ramal-selecao-texto);
+  border-left-color: currentColor;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem:has(> .mensagem-conteudo > :is(.mensagem-citacao, .mensagem-citacao-ausente)) .corpo { grid-row: 2; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .editada,
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-chamou-marca {
   grid-column: 4;
+  justify-self: start;
   font-size: 12px;
   color: var(--seele-ramal-secundario);
 }
-/* As ações (responder, remover) aparecem por cima, à direita, com o ponteiro
-   ou o foco — como antes, mas fora das colunas. */
+/* As ações ocupam uma última coluna só quando aparecem. A primeira
+   linha pode ir até a borda quando se lê, sem ficar sob os botões ao
+   responder. O foco no teclado abre a mesma faixa do ponteiro. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-acoes {
   position: absolute;
-  top: 4px;
+  top: var(--ramal-respiro);
   right: 0;
+  margin: 0;
   grid-column: auto;
+  border-radius: 4px;
+  box-shadow: none;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem:hover .mensagem-acoes,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-acoes:focus-within {
+  position: static;
+  grid-column: 5;
+  grid-row: 1;
+  background: var(--seele-ramal-painel);
+  border-color: var(--seele-ramal-borda);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-acoes button {
+  font-family: var(--ramal-leitura);
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--seele-ramal-selecao-texto);
+  border-radius: 3px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-acoes button:hover {
+  background: var(--seele-ramal-selecao);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-acoes .moderar-remover:hover {
+  color: var(--seele-ramal-alerta);
+}
+/* Se a conversa encolhe com um painel, o texto passa para a linha
+   seguinte em vez de disputar a largura do nome e das ações. */
+@container (max-width: 580px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem {
+    grid-template-columns: minmax(53px, max-content) 32px minmax(0, 1fr) auto;
+  }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem:hover .mensagem-acoes,
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-acoes:focus-within {
+    grid-column: 4;
+  }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-hora-calha { grid-column: 1 / 3; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem .mensagem-conteudo > :not(.mensagem-cabeca),
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem:has(> .mensagem-conteudo > :is(.mensagem-citacao, .mensagem-citacao-ausente)) .corpo,
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem .mensagem-cabeca > :is(.editada, .mensagem-chamou-marca) {
+    grid-column: 2 / -1;
+    grid-row: auto;
+  }
+}
+@media (hover: none) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem .mensagem-acoes {
+    position: static;
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+}
+/* O arquivo segue a linha de leitura. A largura mínima da legenda com
+   prévia fica a cargo da grade de anexos de tela-sessao.css. O arquivo
+   está abaixo das ações e não pode se mover quando o ponteiro chega. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem:has(.anexo) {
+  grid-template-rows: minmax(32px, auto);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .anexo {
+  grid-column: 4 / -1;
+  background: transparent;
+  border-color: var(--seele-ramal-borda);
+  border-radius: 4px;
+  column-gap: 6px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .anexo:not(.anexo-expirado, .anexo-com-figura, .anexo-com-recusa) {
+  margin-top: 0;
+  border: none;
+  padding: 0;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .anexo > :is(.glifo, .anexo-arquivo) {
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--seele-ramal-selecao-texto);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .anexo > :is(.anexo-tamanho, .anexo-estado) {
+  font-family: inherit;
+  color: var(--seele-ramal-secundario);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .anexo > :is(.anexo-salvar, .anexo-previa, .anexo-previa-fechar) {
+  padding: 0 8px;
+  font-family: inherit;
+  font-weight: 600;
+  color: var(--seele-ramal-selecao-texto);
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 4px;
+  background: var(--seele-ramal-painel);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .anexo > button:enabled:hover {
+  background: var(--seele-ramal-selecao);
+}
+@container (max-width: 460px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem .mensagem-conteudo > .anexo {
+    grid-column: 1 / -1;
+  }
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagens-dia {
   display: flex;
   align-items: center;
   gap: 10px;
   margin: 10px 0 4px;
-  font-family: var(--seele-codigo);
+  font-family: var(--ramal-relogio);
   font-weight: 400;
   font-size: 12px;
   line-height: 1.4;
@@ -1466,7 +1702,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 }
 /* O campo: a faixa clara com o filete de 2 px embaixo. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem {
-  margin: 8px 0 0;
+  margin: var(--ramal-margem-campo) 0;
   padding: 2px 6px;
   background: var(--seele-ramal-campo);
   border: 0;
@@ -1475,32 +1711,46 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem .compor-caixa,
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem textarea {
+  min-height: 0;
   background: transparent;
   border: 0;
   box-shadow: none;
   color: var(--seele-ramal-texto);
 }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem textarea {
+  padding: 4px 2px;
+  font-family: var(--ramal-leitura);
+  line-height: 1.4;
+}
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem textarea::placeholder { color: var(--seele-ramal-secundario); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #compor-modo[data-modo="editar"] ~ #form-mensagem .compor-enviar .ramal-rotulo,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #compor-modo:not([data-modo="editar"]) ~ #form-mensagem .ramal-salvar { display: none; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem .compor-enviar {
   min-height: 28px;
   padding: 5px 8px;
   border: 0;
   border-radius: 4px;
-  background: var(--seele-ramal-marca-canal);
-  color: var(--seele-ramal-painel);
-  font-family: var(--seele-mono);
-  font-weight: 650;
+  background: transparent;
+  color: var(--seele-ramal-texto);
+  font-family: var(--ramal-leitura);
+  font-weight: 400;
   font-size: 13px;
   line-height: 1.4;
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem .compor-enviar:disabled {
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem .compor-enviar:disabled,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #vista-conversa:not(:has(#anexo-pendente:not([hidden]))) #form-mensagem:has(#campo-mensagem:placeholder-shown) > #botao-enviar {
   background: var(--seele-ramal-inativo-fundo);
   color: var(--seele-ramal-inativo);
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem .compor-anexar {
   border: 0;
   background: transparent;
-  color: var(--seele-ramal-secundario);
+  border-radius: 4px;
+  color: var(--seele-ramal-texto);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem :is(.compor-anexar, .compor-enviar):enabled:hover {
+  background: var(--seele-ramal-selecao);
+  color: var(--seele-ramal-selecao-texto);
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem button:focus-visible {
   outline: 3px solid var(--seele-ramal-foco);
@@ -1814,7 +2064,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
    - as salas viram uma faixa de 66 px com rolagem própria (o título e uma
      sala), e a sala em que se está vem primeiro;
    - «Sua chamada» fica com 44 px;
-   - os topos de canais, conversa e membros ficam com 48 px;
+   - os três topos juntos, com Pessoas aberta, ficam com 48 px;
    - a barra de navegação fica com 45 px;
    - o campo de escrever encosta 4 px na conversa, e não 8.
    Assim cabe inteira uma mensagem com citação (94 px em `mesa-de-texto`). */
@@ -1836,7 +2086,6 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms > li.voice_room.aberto { order: -1; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > #painel-chamada:not([hidden]) { min-height: 44px; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe { padding-block: 0; }
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem { margin-top: 4px; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles > button,
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-qualidade { height: 34px; min-height: 34px; }
 }
@@ -2410,8 +2659,8 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .linha-barra > .ramal-data {
   flex: 0 0 auto;
   margin-left: auto;
-  margin-right: 14px;
-  font-family: var(--seele-codigo);
+  margin-right: 16px;
+  font-family: var(--ramal-relogio);
   font-size: 12px;
   color: var(--seele-ramal-texto);
   white-space: nowrap;
@@ -2440,11 +2689,10 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   white-space: nowrap;
   border: 0;
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-anexar { order: -1; flex: 0 0 auto; width: 32px; height: 30px; min-height: 0; padding: 0; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-anexar { order: -1; flex: 0 0 auto; width: 32px; height: 30px; min-height: 0; padding: 0; margin: 0; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-caixa { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem .prompt { display: none; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-enviar { flex: 0 0 auto; display: inline-flex; flex-direction: row-reverse; align-items: center; gap: 6px; margin: 0; }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-enviar:disabled { background: var(--seele-ramal-inativo-fundo); color: var(--seele-ramal-inativo); }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz .painel-titulo { display: flex; align-items: baseline; justify-content: flex-start; }
 
 /* ==== 23. Pessoas pela barra de navegação ====

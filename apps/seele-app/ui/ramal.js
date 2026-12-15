@@ -747,8 +747,32 @@
   if (conversaDaSessao) new MutationObserver(porAVista).observe(conversaDaSessao, { attributes: true, attributeFilter: ["hidden"] });
   CASCA.depoisDeDesenhar.push(porAVista);
 
-  // ---- a busca do canal, com a palavra ----
-  porId("botao-buscar")?.append(rotulo(F.buscar));
+  // ---- conversa: controles do Ramal v5 ----
+  // Mantém os botões, seus nomes acessíveis, atalhos e ouvintes. A mesma
+  // faixa que já informa a edição escolhe o rótulo visível Enviar/Salvar.
+  const buscar = porId("botao-buscar");
+  buscar?.replaceChildren(
+    icone("M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0"),
+    rotulo(F.buscar),
+  );
+  const nomeDoCanal = porId("linha-nome");
+  if (buscar && nomeDoCanal) {
+    porId("campo-busca")?.setAttribute("aria-labelledby", [buscar.id, nomeDoCanal.id].join(" "));
+  }
+  porId("busca-anterior")?.replaceChildren(icone("M12 20V4m-7 7 7-7 7 7"));
+  porId("busca-proxima")?.replaceChildren(icone("M12 4v16m-7-7 7 7 7-7"));
+  const fecharBusca = porId("busca-fechar");
+  if (fecharBusca) {
+    fecharBusca.setAttribute("aria-label", fecharBusca.title);
+    fecharBusca.replaceChildren(icone("M6 6l12 12M18 6 6 18"));
+  }
+  porId("botao-anexar")?.replaceChildren(icone("M6 2h8l4 4v16H6zM14 2v5h4m-9 5h6m-6 4h6"));
+  const enviar = porId("botao-enviar");
+  if (enviar) {
+    const seta = icone("m4 11 16-7-6 17-3-7zm7 3 9-10");
+    seta.classList.add("compor-enviar-seta");
+    enviar.replaceChildren(seta, rotulo(enviar.textContent.trim()), novo("span", "ramal-salvar", F.salvar));
+  }
 
   // ---- o tema do servidor (MOD) sobre a moldura ----
   //
@@ -875,7 +899,6 @@
 
   // A data no alto do canal, como no protótipo («10 de dezembro»): o dia de hoje.
   const dataDoCanal = novo("time", "ramal-data");
-  const buscar = porId("botao-buscar");
   buscar?.before(dataDoCanal);
   const formatoDoDia = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "long" });
   CASCA.depoisDeDesenhar.push(() => {
