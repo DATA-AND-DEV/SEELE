@@ -261,6 +261,19 @@ const RULES: &[(&str, &[&str])] = &[
         "seele-app",
         &["seele-ffi", "seele-server", "seele-lancador", "seele-motor"],
     ),
+    // O celular compila o mesmo src/main.rs do desktop. A única aresta a
+    // mais é a ponte para iOS e Android, que não conhece o resto do produto.
+    (
+        "seele-celular",
+        &[
+            "seele-ffi",
+            "seele-server",
+            "seele-lancador",
+            "seele-motor",
+            "tauri-plugin-seele-celular",
+        ],
+    ),
+    ("tauri-plugin-seele-celular", &[]),
     // Tooling. Must not depend on the product, or `cargo xtask` would need the
     // product to compile before it could check the product.
     ("xtask", &[]),
@@ -636,6 +649,25 @@ mod tests {
         // vídeo. Ligar este crate a um daemon de 1 vCPU seria as duas frases
         // deixando de valer de uma vez.
         assert_eq!(evaluate("seele-server", &[edge("seele-video")]).len(), 1);
+    }
+
+    #[test]
+    fn o_celular_so_acrescenta_a_ponte_nativa_e_ela_e_folha() {
+        let ponte = "tauri-plugin-seele-celular";
+        for &(nome, _) in RULES {
+            let desktop = evaluate("seele-app", &[edge(nome)]).is_empty();
+            assert_eq!(
+                evaluate("seele-celular", &[edge(nome)]).is_empty(),
+                desktop || nome == ponte,
+                "dependência do celular em {nome}"
+            );
+            assert_eq!(evaluate(ponte, &[edge(nome)]).len(), 1, "ponte viu {nome}");
+        }
+        assert_eq!(evaluate("seele-app", &[edge(ponte)]).len(), 1);
+        assert_eq!(
+            evaluate("seele-celular", &[dev_edge("seele-core")]).len(),
+            1
+        );
     }
 
     #[test]
