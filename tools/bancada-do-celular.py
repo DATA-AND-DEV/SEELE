@@ -3242,11 +3242,11 @@ def ajustes_medida(pg: Page) -> list[str]:
 # PERMISSÕES entrou (a camada da 0.17, E6, que a 0.18 pôs na lista).
 # Aparência e Identidade vêm do índice do desktop, em frase normal desde a
 # Interface 2.0; as outras são do celular (`FRASES_DO_CELULAR`).
-# A ordem da design-celular (f90a9084: a conta primeiro; 487dbda0: os nomes
-# que batem com o que se vê).
-ORDEM_DE_AJUSTES = ["Conta", "Áudio", "Aparência", "Este servidor", "Jogos e ferramentas (mods)",
-                    "Seu perfil neste aparelho", "Este aparelho", "O que o celular não faz", "Adicionar à tela inicial",
-                    "Versão para computador", "Quem pode o quê", "Sobre", "Sair do servidor"]
+# A ordem do Ramal no celular com as opções adicionais do navegador.
+ORDEM_DE_AJUSTES = ["Conta", "Seu perfil neste aparelho", "Áudio", "Aparência", "Avisos",
+                    "Este servidor", "Quem pode o quê", "Jogos e ferramentas (mods)", "Este aparelho",
+                    "O que o celular não faz", "Adicionar à tela inicial", "Versão para computador",
+                    "Sobre", "Sair do servidor"]
 
 
 def menu_do_servidor(pg: Page) -> list[str]:
@@ -3364,6 +3364,12 @@ def aba_ajustes(pg: Page) -> list[str]:
 
     def voltar():
         exigir_toque(pg, "#tela-server .cel-ajustes-voltar", falhas)
+
+    if abrir("cel-secao-avisos"):
+        for id_ in ("alertas-ligado", "alertas-volume", "notificacoes-ligadas"):
+            if not pg.locator(f"#cel-painel-avisos #{id_}").is_visible():
+                falhas.append(f"AVISOS não mostra {id_}")
+        voltar()
 
     if abrir("cel-secao-fora"):
         fora = pg.evaluate("""(() => [...document.querySelectorAll('#cel-painel-fora .cel-fora-grupo')].map((g) => ({

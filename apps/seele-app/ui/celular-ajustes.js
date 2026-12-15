@@ -115,8 +115,9 @@
     },
   }, CELULAR.icone("voltar")));
   camada.querySelector(".server-faixa-texto").prepend(h("small", { class: "cel-lugar-escopo", text: PALAVRAS.ajustes }));
-  const fechar = () => h("button", { class: "cel-lugar-fechar", type: "button", onclick: () => fecharServer() },
-    CELULAR.icone("fechar"), FRASES_DO_CELULAR.trilho.fechar);
+  const fechar = () => h("button", { class: "cel-lugar-fechar", type: "button",
+    "aria-label": FRASES_DO_CELULAR.trilho.fechar, onclick: () => fecharServer() },
+    CELULAR.icone("fechar"), h("span", { text: FRASES_DO_CELULAR.trilho.fechar }));
   camada.querySelector(".server-faixa").append(fechar());
   camada.addEventListener("click", (evento) => {
     if (evento.target.closest(".server-coluna .server-secao")) camada.setAttribute("data-cel-pagina", "secao");
@@ -423,8 +424,8 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", desenharEntrarNaConta);
   else desenharEntrarNaConta();
 
-  // Em três cartões de vidro (Cel-ajustes.dc), na mesma ordem de sempre: a
-  // conta, o aparelho e o servidor; o que a página faz e não faz; e a saída.
+  // A lista do Ramal segue a ordem de leitura e de toque. As seções
+  // do servidor só aparecem quando o servidor as oferece.
   const noApp = !!document.documentElement.dataset.nativo;
   const versao = h("p", { class: "nota", hidden: true });
   if (noApp && typeof window.__TAURI__?.app?.getVersion === "function") {
@@ -440,34 +441,22 @@
       [instalar, comoAbre].map(li => h("button", { class: "cel-linha", type: "button",
         onclick: () => li.querySelector("button").click() }, li.querySelector("button").dataset.titulo, CELULAR.icone("seta"))));
 
+  // Os blocos de Áudio são os mesmos, com as preferências e os eventos já
+  // ligados. No celular, os alertas e as notificações têm sua própria seção.
+  const notificacoes = document.getElementById("notificacoes-bloco");
+  notificacoes.querySelector('label[for="notificacoes-ligadas"] span').textContent = PALAVRAS.mencoesELigacoes;
+  notificacoes.querySelector(".server-campo > .nota:not([id])").textContent = PALAVRAS.notasAvisos;
+  const avisos = secaoNova("cel-secao-avisos", PALAVRAS.avisos, PALAVRAS.secoes["cel-secao-avisos"], "salaDeVoz",
+    document.getElementById("alertas-bloco"), notificacoes);
+
   coluna.append(h("ul", { class: "cel-ajustes-lista" },
     doDesktop(idDaConta),
+    doDesktop("secao-identidade"),
     doDesktop("secao-audio"),
     doDesktop("secao-aparencia"),
+    avisos,
     doDesktop("secao-servidor"),
-    doDesktop("secao-mods"),
-    doDesktop("secao-identidade")),
-  h("ul", { class: "cel-ajustes-lista" },
-    aparelho,
-    fora,
-    instalar,
-    comoAbre,
-    // Ações, e não seções: o `abrirSecao` do desktop passa por toda
-    // `.server-secao` escondendo o painel dela, e estas não têm painel.
-    // CARGOS E PERMISSÕES (G): a camada sobre a sala, como no desktop. A aba
-    // AJUSTES fecha antes, para a camada ficar sobre a conversa de que fala.
-    // O diretório «Perfis» (0.19, §5.3): no celular, a entrada mora em AJUSTES
-    // e abre uma folha com a lista. Escondida sem perfis oficiais.
-    h("li", { class: "cel-perfis-item", hidden: true }, h("button", {
-      class: "cel-ajustes-acao cel-perfis",
-      type: "button",
-      // A camada de AJUSTES fecha antes, como a de CARGOS: a folha sobe sobre a sessão.
-      onclick: () => {
-        fecharServer();
-        abrirDiretorioDosPerfis();
-      },
-    }, h("span", { class: "server-secao-icone" }, glifo("linhas")),
-      h("span", { class: "server-secao-texto" }, h("span", { class: "server-secao-nome", text: PALAVRAS.perfis })))),
+    // Cargos e Perfis abrem suas próprias folhas por cima da conversa.
     typeof abrirCargos === "function" && h("li", {}, h("button", {
       class: "cel-ajustes-acao cel-cargos",
       type: "button",
@@ -477,6 +466,22 @@
       },
     }, h("span", { class: "server-secao-icone" }, glifo("chave")),
       h("span", { class: "server-secao-texto" }, h("span", { class: "server-secao-nome", text: PALAVRAS.cargos })))),
+    doDesktop("secao-mods"),
+    h("li", { class: "cel-perfis-item", hidden: true }, h("button", {
+      class: "cel-ajustes-acao cel-perfis",
+      type: "button",
+      // A camada de AJUSTES fecha antes, como a de CARGOS: a folha sobe sobre a sessão.
+      onclick: () => {
+        fecharServer();
+        abrirDiretorioDosPerfis();
+      },
+    }, h("span", { class: "server-secao-icone" }, glifo("linhas")),
+      h("span", { class: "server-secao-texto" }, h("span", { class: "server-secao-nome", text: PALAVRAS.perfis }))))),
+  h("ul", { class: "cel-ajustes-lista" },
+    aparelho,
+    fora,
+    instalar,
+    comoAbre,
     h("li", {}, h("button", { class: "cel-ajustes-acao cel-sobre", type: "button", onclick: () => abrirAjuda() },
       h("span", { class: "server-secao-icone" }, glifo("comando")),
       h("span", { class: "server-secao-texto" }, h("span", { class: "server-secao-nome", text: PALAVRAS.sobre }))))),

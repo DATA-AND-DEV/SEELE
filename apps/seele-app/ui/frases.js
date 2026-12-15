@@ -4375,6 +4375,9 @@ const FRASES_DO_CELULAR = Object.freeze({
     entrarNaConta: "Entrar",
     editarPerfil: "Editar perfil",
     audio: "Áudio",
+    avisos: "Avisos",
+    mencoesELigacoes: "Menções e ligações",
+    notasAvisos: "Com o SEELE em segundo plano, o aviso informa o que aconteceu e onde, sem mostrar o texto das mensagens. Vale só neste aparelho.",
     esteServidor: "Este servidor",
     // Os nomes do glossário do celular (design-celular): o que a pessoa vê.
     modsDesteServidor: "Jogos e ferramentas (mods)",
@@ -4449,6 +4452,7 @@ const FRASES_DO_CELULAR = Object.freeze({
       "secao-conta-web": "Entrar, servidores e amigos da conta",
       "secao-audio": "Microfone, modo e sensibilidade",
       "secao-aparencia": "Claro, Escuro ou igual ao sistema",
+      "cel-secao-avisos": "Alertas sonoros e notificações",
       "secao-servidor": "Nome, imagem e banner",
       "secao-mods": "MODs",
       "secao-identidade": "Nome e onde o perfil fica guardado",

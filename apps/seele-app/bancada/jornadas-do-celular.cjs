@@ -323,6 +323,11 @@ const CENAS = [
     confere: `
       const primeira = $(".cel-ajustes-lista > li:first-child .server-secao");
       exige(primeira?.id === "secao-conta", "a conta não é a primeira dos ajustes: " + primeira?.id);
+      const ordem = [...document.querySelectorAll(".cel-ajustes-lista button")];
+      const itens = ["#secao-conta","#secao-identidade","#secao-audio","#secao-aparencia","#cel-secao-avisos",
+        "#secao-servidor",".cel-cargos","#secao-mods",".cel-perfis","#cel-secao-aparelho","#cel-secao-fora",".cel-sobre"];
+      const posicoes = itens.map(s => ordem.indexOf($(s)));
+      exige(posicoes.every((p,i) => p >= 0 && (!i || p > posicoes[i-1])), "a ordem dos ajustes diverge do Ramal: " + posicoes);
       const focado = document.activeElement;
       exige(!focado || getComputedStyle(focado).outlineStyle === "none" || document.documentElement.dataset.celEntrada === "teclado", "o foco que a tela põe acende o anel sem teclado");` },
   { nome: "j6-audio", jornada: 6, passos: abrirAjustes + `document.getElementById('secao-audio').click();`, espera: 700,
@@ -332,6 +337,21 @@ const CENAS = [
       exige(!vis($("#lista-microfones")), "com um microfone só, a lista mostra o mesmo aparelho duas vezes");
       exige(!vis($("#lista-microfones")?.closest(".server-campo")), "com um microfone só, o campo vazio deixa um vão em Áudio");
       const caixa = $("#server-reducao-de-ruido"); exige(caixa && caixa.getBoundingClientRect().width >= 24, "a caixa de reduzir ruído tem menos de 24 px");` },
+  { nome: "j6-avisos", jornada: 6, passos: abrirAjustes + `document.getElementById('cel-secao-avisos').click();`, espera: 700,
+    confere: `
+      const avisos = $("#cel-painel-avisos"), volume = $("#alertas-volume"), chave = $("#alertas-ligado");
+      const grupos = [...avisos.querySelectorAll("#alertas-bloco input[data-grupo]")];
+      exige(vis(avisos) && !vis($("#painel-audio")), "Avisos não abriu em sua própria seção");
+      exige(vis(chave) && vis(volume) && vis($("#alertas-testar")), "faltam controles dos alertas");
+      exige(grupos.length === 5 && grupos.every(vis), "faltam os cinco grupos de avisos");
+      exige(vis($("#notificacoes-ligadas")), "faltou a escolha de notificações do sistema");
+      if (!chave.checked) chave.click();
+      volume.value = "35";
+      volume.dispatchEvent(new Event("input", {bubbles:true}));
+      chave.click();
+      exige(volume.disabled && grupos.every(g=>g.disabled) && !$("#alertas-testar").disabled, "desligar perdeu os controles de volume");
+      chave.click();
+      exige(!volume.disabled && grupos.every(g=>!g.disabled) && volume.value === "35" && $("#alertas-volume-valor").textContent === "35%", "ligar de novo não repôs a escolha");` },
   { nome: "j6-aparencia", jornada: 6, passos: abrirAjustes + `document.getElementById('secao-aparencia').click();`, espera: 700,
     confere: `exige(/Cores do SEELE/.test(document.body.innerText), "a aparência não diz «Cores do SEELE»");` },
   { nome: "j6-perfil", jornada: 6, passos: abrirAjustes + `document.getElementById('secao-identidade').click();`, espera: 700,
