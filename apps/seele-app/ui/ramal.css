@@ -1,6 +1,6 @@
 /* SEELE — a moldura do Ramal na tela do servidor (2.0.7, desktop).
 
-   A direção visual aprovada em 11/12/2026 (protótipo Ramal v5). As medidas
+   Ramal v5 com a navegação do Sleek 2.0.7. As medidas da conversa
    são as do protótipo em 1440 × 900; as cores, só os `--seele-ramal-*` de
    `tokens.css`, que transcrevem os valores da Helga. Vale só com
    `data-moldura="ramal"` em `#tela-sessao`, que `ramal.js` põe no app do
@@ -14,7 +14,7 @@
    especificidade e não por ordem, sem `!important`. Onde nem isso basta — a grade e as gavetas, que cada
    largura redefine —, `!important`, e só ali.
 
-   Seções: 1 tokens da sessão · 2 grade · 3 barra da janela · 4 trilha ·
+   Seções: 1 tokens da sessão · 2 grade · 3 barra da janela · 4 navegação ·
    5 cabeçalho do servidor · 6 salas · 7 «Sua chamada» · 8 canais ·
    9 conversa · 10 gaveta de pessoas · 11 banner do servidor (isolado) ·
    12 vista da chamada · 13 Configurações. */
@@ -246,40 +246,48 @@
 }
 
 /* ==== 2. A grade ====
-   Trilha de 108 px na altura toda; à direita, de cima para baixo: servidor,
-   salas, «Sua chamada» e, embaixo, canais (180 px: a largura mínima que
-   `desktop-estreito` cobra da coluna; o protótipo tem 176), conversa e, de 1241 px
-   para cima, a coluna de pessoas como era (seção 10). */
+   As três faixas do servidor usam a largura toda. A quarta linha é a
+   área de trabalho, com a conversa, os canais e os painéis abertos.
+   A quinta é reservada à navegação, inclusive com a chamada ampliada.
+   Canais aberto tem a largura da gaveta, para mostrar os servidores. */
+/* A última coluna só precisa de espaço com um painel de MOD aberto.
+   Sem ele, o recuo da faixa acima tiraria 18 px da borda direita. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis:has(> .palco-de-paineis:not([hidden])) {
+  --ramal-coluna-mod: auto;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-canais="abertos"] .paineis { --ramal-coluna-canais: 268px; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis {
+  --ramal-coluna-canais: 180px;
   position: relative;
   overflow: clip;
   display: grid !important;
-  grid-template-columns: 108px 180px minmax(0, 1fr) auto !important;
-  grid-template-rows: auto auto auto minmax(0, 1fr) !important;
+  grid-template-columns: var(--ramal-coluna-canais) minmax(0, 1fr) var(--ramal-coluna-mod, 0px) !important;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto !important;
   grid-template-areas:
-    "trilha cabeca cabeca cabeca"
-    "trilha voz voz voz"
-    "trilha chamada chamada chamada"
-    "trilha canais linha painelmod" !important;
+    "cabeca cabeca cabeca"
+    "voz voz voz"
+    "chamada chamada chamada"
+    "canais linha painelmod" !important;
   gap: 0 !important;
   padding: 0 !important;
   background: var(--seele-ramal-fundo);
 }
 @media (min-width: 1241px) {
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis {
-    grid-template-columns: 108px 180px minmax(0, 1fr) minmax(280px, 300px) auto !important;
+    grid-template-columns: var(--ramal-coluna-canais) minmax(0, 1fr) minmax(280px, 300px) var(--ramal-coluna-mod, 0px) !important;
     grid-template-areas:
-      "trilha cabeca cabeca cabeca cabeca"
-      "trilha voz voz voz voz"
-      "trilha chamada chamada chamada chamada"
-      "trilha canais linha pessoas painelmod" !important;
+      "cabeca cabeca cabeca cabeca"
+      "voz voz voz voz"
+      "chamada chamada chamada chamada"
+      "canais linha pessoas painelmod" !important;
   }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-pessoas-recolhidas="sim"] .paineis {
-    grid-template-columns: 108px 180px minmax(0, 1fr) 72px auto !important;
+    grid-template-columns: var(--ramal-coluna-canais) minmax(0, 1fr) 72px var(--ramal-coluna-mod, 0px) !important;
   }
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .trilha { grid-area: trilha !important; }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .ramal-cabeca { grid-area: cabeca; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .trilha { display: contents !important; overflow: visible; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > .ramal-cabeca { grid-area: cabeca; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > .ramal-trilha-pe { grid-column: 1 / -1; grid-row: 5; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .ramal-voz { grid-area: voz; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > #painel-chamada { grid-area: chamada; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-canais {
@@ -287,6 +295,8 @@
   display: flex !important;
   position: static !important;
   width: auto !important;
+  /* A gaveta da chamada antiga reservava 84 px para a coluna que saiu. */
+  max-width: 100%;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-linha { grid-area: linha !important; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .palco-de-paineis { grid-area: painelmod !important; }
@@ -297,23 +307,15 @@
   border-radius: 0;
   box-shadow: none;
 }
-/* As portas das gavetas de canais e pessoas no alto da conversa saem: os
-   canais estão sempre à vista e Pessoas tem porta na trilha. */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .sessao-navegacao { display: none !important; }
-
-/* **Até 900 px, os canais são a gaveta de antes.** A conversa não cabe ao lado
-   de uma coluna de canais e da trilha; a coluna sai do fluxo e abre pela porta
-   da barra de navegação (`.linha-canais`), como na 2.0, por cima da conversa,
-   na linha dela. A barra volta só aqui. */
+/* Até 900 px a mesma aba abre os canais por cima da conversa. */
 @media (max-width: 900px) {
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .sessao-navegacao { display: flex !important; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis {
-    grid-template-columns: 108px minmax(0, 1fr) !important;
+    grid-template-columns: minmax(0, 1fr) !important;
     grid-template-areas:
-      "trilha cabeca"
-      "trilha voz"
-      "trilha chamada"
-      "trilha linha" !important;
+      "cabeca"
+      "voz"
+      "chamada"
+      "linha" !important;
   }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .palco-de-paineis { grid-area: linha !important; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-canais { display: none !important; }
@@ -324,7 +326,7 @@
     top: 0;
     bottom: 0;
     left: 0;
-    width: 268px !important;
+    width: var(--ramal-coluna-canais) !important;
     z-index: 4;
     border-right: 1px solid var(--seele-ramal-borda);
   }
@@ -346,78 +348,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   visibility: hidden;
 }
 
-/* ==== 4. A trilha ==== */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha {
-  display: flex !important;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0;
-  width: 108px;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 13px 8px 18px;
-  background: var(--seele-ramal-trilho);
-  color: var(--seele-ramal-trilho-texto);
-  border: 0;
-  border-radius: 0;
-}
-/* A Chama não desce para a trilha: no app ela é a assinatura da faixa da
-   janela, e a sessão tem uma marca só (`bancada/boas-vindas-uma-marca.cjs`). */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha-titulo {
-  color: var(--seele-ramal-trilho-texto);
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha-separador {
-  display: block;
-  height: 1px;
-  margin: 4px 0;
-  background: var(--seele-ramal-forte);
-}
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha-grupo {
-  margin: 8px 0 2px;
-  padding: 0 4px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--seele-ramal-trilho-secundario);
-}
-/* Os comandos da trilha: ícone em cima, palavra embaixo (o `rail-link`). */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha button,
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > button {
-  box-sizing: border-box;
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 50px;
-  margin: 0;
-  padding: 5px 8px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--seele-ramal-trilho-texto);
-  font-family: var(--seele-mono);
-  font-weight: 400;
-  font-size: 13px;
-  line-height: 1.4;
-  box-shadow: none;
-  cursor: pointer;
-}
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha button:hover,
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha button[aria-expanded="true"] {
-  background: var(--seele-ramal-trilho-hover);
-}
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha button:focus-visible {
-  outline: 3px solid var(--seele-ramal-foco);
-  outline-offset: -3px;
-}
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha button svg,
+/* ==== 4. Navegação do Sleek 2.0.7 ==== */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-icone {
   width: 16px;
   height: 16px;
@@ -428,109 +359,177 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   stroke-linejoin: round;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-rotulo { display: block; }
-/* As placas dos servidores: o ícone (ou a sigla) de 30 px e o nome. */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha-outros {
+
+/* A barra não flutua sobre o compositor. Os quatro botões dividem a última
+   linha da grade em partes iguais, sem uma segunda barra na janela estreita. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 0;
+  margin: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-top: 1px solid var(--seele-ramal-filete);
+  border-radius: 0;
+  background: var(--seele-ramal-fundo);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--seele-ramal-secundario);
+  font-family: var(--seele-ui);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  box-shadow: none;
+  cursor: pointer;
+}
+/* As portas das gavetas deixam o espaçamento de «Salas e canais». */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > :is(.linha-canais, .ramal-trilha-pessoas) {
+  letter-spacing: normal;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > button > svg { width: 20px; height: 20px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-conversa > svg { fill: currentColor; stroke: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > button:hover { color: var(--seele-ramal-texto); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > button[aria-current="page"] {
+  color: var(--seele-ramal-acao);
+  font-weight: 700;
+}
+/* A tinta laranja do botão sobre um fundo claro precisa do tom mais escuro. */
+:root[data-tema="claro"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > button[aria-current="page"] {
+  color: var(--seele-ramal-alerta);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > button:focus-visible,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores button:focus-visible {
+  outline: 3px solid var(--seele-ramal-foco);
+  outline-offset: -3px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-vista="ligacao"] .ramal-trilha-pe { display: none !important; }
+
+/* O seletor de servidores usa as próprias linhas de cada sessão, com nome,
+   imagem, não lidas e sinais. Só ocupa espaço quando se pede Canais. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-canais="abertos"]) .ramal-servidores,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores [hidden] { display: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores {
+  flex: none;
+  min-width: 0;
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--seele-ramal-filete);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-titulo,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-grupo:not([hidden]) {
+  display: block;
+  text-align: left;
+  height: auto;
+  margin: 0 0 8px;
+  padding: 0;
+  font-family: var(--seele-mono);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1.4;
+  letter-spacing: normal;
+  color: var(--seele-ramal-texto);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-grupo {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--seele-ramal-secundario);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-titulo::before,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-atual::before { content: none; }
+/* Uma única lista não precisa de subtítulo. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores:not(:has(.trilha-grupo:not([hidden]) ~ .trilha-grupo:not([hidden]))) .trilha-grupo:not([hidden]) { display: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-outros:not([hidden]) {
   display: grid;
-  gap: 1px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha .trilha-item,
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha .trilha-outros button {
-  grid-template-rows: 30px auto;
-  gap: 2px;
-  min-height: 60px;
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-item:not([hidden]) {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 8px;
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--seele-ramal-texto);
   font-family: var(--seele-codigo);
   font-weight: 700;
   font-size: 12px;
-  line-height: 30px;
-  color: var(--seele-ramal-trilho-texto);
+  line-height: 1.4;
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha .trilha-item::after,
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha .trilha-outros button::after {
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-item::after {
   content: attr(title);
-  display: block;
-  max-width: 100%;
+  grid-area: 1 / 2;
   overflow: hidden;
+  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--seele-mono);
-  font-weight: 400;
+  font-weight: 500;
   font-size: 13px;
-  line-height: 18px;
+  line-height: 1.4;
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha .trilha-item > img,
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha .trilha-outros button > img {
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-item[data-sessao]::after {
+  content: attr(data-ramal-nome);
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-item > img {
   width: 30px;
   height: 30px;
+  padding: 0;
   border-radius: 5px;
-  object-fit: cover;
+  object-fit: contain;
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha button.trilha-atual,
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha button[aria-current="true"],
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha button[aria-current="page"] {
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-item:hover { background: var(--seele-ramal-pressionado); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-item.trilha-atual {
   background: var(--seele-ramal-selecao);
-  color: var(--seele-ramal-placa-texto);
+  color: var(--seele-ramal-selecao-texto);
+  box-shadow: inset 3px 0 0 var(--seele-ramal-marca-canal);
   opacity: 1;
-  box-shadow: inset 3px 0 0 var(--seele-ramal-chama);
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha .trilha-atual:disabled { cursor: default; }
-/* O selo da voz (o alto-falante no canto da placa, de `fidelidade-2.css`) fica
-   no canto do ícone de 30 px, e não do botão inteiro, que agora tem o nome. */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha .trilha-marca-voz {
-  top: 24px;
-  right: auto;
-  bottom: auto;
-  left: calc(50% + 7px);
-  border-color: var(--seele-ramal-trilho);
-}
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha-mods { margin-top: 6px; }
-/* O pé: Pessoas e Configurações, encostados embaixo. */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe {
-  display: grid;
-  gap: 2px;
-  margin-top: auto;
-  padding-top: 12px;
-}
-/* «Configurações» tem 90 px a 13 px e passava da trilha (108 px menos o recuo),
-   com uma barra de rolagem lateral no pé. Os botões do pé encolhem até a
-   trilha, com a palavra a 12 px e recuo lateral menor; a trilha não rola de
-   lado. */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > button {
-  min-width: 0;
-  padding-right: 2px;
-  padding-left: 2px;
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores :is(.trilha-marca-aqui, .trilha-marca-noar) {
+  position: static;
+  grid-area: 2 / 2;
+  justify-self: start;
+  transform: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
   font-size: 12px;
+  line-height: 1.2;
 }
-/* Muitos servidores: rola só a lista deles. Antes a trilha rolava inteira, e
-   com 12 servidores «Configurações» ficava fora da vista até rolar ao fim e
-   «Início» sumia ao rolar (`bancada/redimensionar-sem-rolagem.cjs`, pedido do
-   Alexandre de 11/12). «Início» e o pé ficam `sticky` no lugar de sempre (o
-   `top`/`bottom` 0 conta a partir do recuo da trilha). As sombras no tom da
-   trilha cobrem o recuo e os vãos, para o servidor que passa não aparecer por
-   trás. O separador de baixo de «Início» fica junto (50 px do botão e 4 de
-   margem). Sem rolagem, nada muda. */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > #trilha-inicio {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  box-shadow: 0 -13px 0 var(--seele-ramal-trilho), 0 4px 0 var(--seele-ramal-trilho);
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-marca-voz {
+  left: 21px;
+  bottom: 4px;
+  right: auto;
+  transform: none;
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > .trilha-separador {
-  position: sticky;
-  top: 54px;
-  z-index: 2;
-  box-shadow: 0 4px 0 var(--seele-ramal-trilho);
-}
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > #trilha-inicio:not(:hover) { background-color: var(--seele-ramal-trilho); }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > .ramal-trilha-pe {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  background: var(--seele-ramal-trilho);
-  box-shadow: 0 18px 0 var(--seele-ramal-trilho);
-}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-item:has(.trilha-naolidas, .trilha-marca-enlace) { padding-right: 34px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-marca-enlace { top: 1px; right: 2px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-naolidas { bottom: 2px; right: 2px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha-mods { margin-top: 6px; }
 
 /* ==== 5. O cabeçalho do servidor ==== */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca {
@@ -1509,11 +1508,8 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 }
 
 /* ==== 10. As pessoas ====
-   **O comportamento é o de hoje**: de 1241 px para cima, a coluna à direita
-   da conversa (com o recolher da 2.0.2); abaixo disso, a gaveta, que agora
-   abre pela porta da trilha. A coluna mostra quem está fora das salas e o
-   sinal de cada um, que nada mais mostra. Pessoas como destino da trilha
-   (o protótipo) é comportamento novo e fica para decisão. */
+   A aba Pessoas abre a coluna à direita da conversa de 1241 px para cima,
+   ou uma gaveta por cima da conversa nas larguras menores. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-pessoas {
   background-color: var(--seele-ramal-painel);
   border: 0;
@@ -1528,7 +1524,6 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-pessoas { --seele-osso-apagado: var(--seele-ramal-secundario); }
 @media (min-width: 1241px) {
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-pessoas { grid-area: pessoas !important; }
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > .ramal-trilha-pessoas { display: none; }
 }
 @media (max-width: 1240px) {
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-pessoas { display: none !important; }
@@ -1820,7 +1815,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
      sala), e a sala em que se está vem primeiro;
    - «Sua chamada» fica com 44 px;
    - os topos de canais, conversa e membros ficam com 48 px;
-   - até 900 px de largura, a barra das gavetas fica com 41 px;
+   - a barra de navegação fica com 45 px;
    - o campo de escrever encosta 4 px na conversa, e não 8.
    Assim cabe inteira uma mensagem com citação (94 px em `mesa-de-texto`). */
 @media (max-height: 680px) {
@@ -1840,8 +1835,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz .painel-titulo { font-size: 16px; line-height: 24px; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms > li.voice_room.aberto { order: -1; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > #painel-chamada:not([hidden]) { min-height: 44px; }
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .sessao-navegacao { padding-top: 4px; padding-bottom: 4px; }
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .sessao-navegacao > button { min-height: 32px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe { padding-block: 0; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem { margin-top: 4px; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-controles > button,
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #painel-chamada-qualidade { height: 34px; min-height: 34px; }
@@ -1861,8 +1855,8 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
    basicamente replicando a mesma coisa que tem na barra do meio. Tem como
    sair por baixo e pelo meio, não faz sentido». No protótipo aprovado
    (`chamada-recolhida`, `poucas-fora-da-voz`, `sala-conectada`):
-   - não há bloco do operador na coluna de canais: o perfil fica no pé da
-     trilha (`ramal.js`), as configurações só na trilha;
+   - não há bloco do operador na coluna de canais. No Sleek o perfil fica
+     no alto à direita e Ajustes na barra inferior (`ramal.js`);
    - microfone, som, câmera e tela só na faixa «Sua chamada», que fica à vista
      também na grade e fora de uma sala; «Sair da sala» só na ponta direita
      dela;
@@ -1962,26 +1956,53 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete > #painel-chamada-sala { margin-left: 0; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete > [hidden] { display: none; }
 
-/* O perfil no pé da trilha: o avatar de 40 px, o nome e «Seu perfil». */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > .ramal-trilha-perfil {
-  gap: 2px;
-  min-height: 0;
-  padding-top: 8px;
-  padding-bottom: 8px;
+/* Início e o perfil ocupam os extremos do cabeçalho, como em Clube Lume.
+   O nome completo continua no título e no rótulo acessível do retrato. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > #trilha-inicio,
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .ramal-trilha-perfil {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 6px;
+  height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 9px;
+  background: var(--seele-ramal-painel);
+  color: var(--seele-ramal-texto);
+  font-family: var(--seele-ui);
+  font-weight: 650;
+  font-size: 14px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > #trilha-inicio { margin-right: 8px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > #trilha-inicio .glifo { width: 16px; height: 16px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > #trilha-inicio:hover { background: var(--seele-ramal-pressionado); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .ramal-trilha-perfil {
+  width: 44px;
+  padding: 0;
+  margin-left: 6px;
+  border: 0;
+  overflow: hidden;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .ramal-trilha-perfil:hover { box-shadow: 0 0 0 2px var(--seele-ramal-forte); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > :is(#trilha-inicio, .ramal-trilha-perfil):focus-visible {
+  outline: 3px solid var(--seele-ramal-foco);
+  outline-offset: 2px;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-avatar {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  margin-bottom: 2px;
-  overflow: hidden;
-  border-radius: 50%;
-  background-color: var(--seele-ramal-avatar-fundo);
+  width: 100%;
+  height: 100%;
+  background-color: var(--seele-ramal-acao);
   background-size: cover;
   background-position: center;
-  color: var(--seele-ramal-avatar-texto);
-  font-family: var(--seele-mono);
+  color: var(--seele-ramal-acao-texto);
+  font-family: var(--seele-ui);
   font-weight: 700;
   font-size: 16px;
   line-height: 1;
@@ -1991,17 +2012,13 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   height: 100%;
   object-fit: cover;
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-nome {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 700;
-  font-size: 13px;
+@media (max-width: 960px), (max-height: 680px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca { padding-inline: 14px; gap: 8px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > #trilha-inicio { margin-right: 2px; padding: 0 9px; height: 34px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .ramal-trilha-perfil { width: 34px; height: 34px; margin-left: 2px; }
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-seu-perfil {
-  font-size: 11px;
-  color: var(--seele-ramal-trilho-secundario);
+@media (max-width: 900px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > #trilha-adicionar .ramal-rotulo { display: none; }
 }
 /* O microfone e o som na faixa são os do núcleo: leem os `--nucleo-*`, que o
    tema de um MOD não alcança (`bancada/nucleo.cjs`), como o «Sair da sala». As
@@ -2235,51 +2252,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete-info { display: none !important; }
 }
 
-/* ==== 19. A trilha completa (marco 2, item 3) ====
-   No alto, a Chama e «SEELE» (a marca da sessão sai da faixa da janela, que
-   fica só com os botões dela e a área de arrastar: o macOS põe ali os botões
-   da janela, e o Windows e o Linux os nossos). Embaixo, num bloco que não rola,
-   Pessoas, Convidar (para quem pode), MODs e Ajustes, e o perfil. */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > .ramal-marca {
-  display: grid;
-  justify-items: center;
-  gap: 1px;
-  flex: 0 0 auto;
-  margin: 0 6px 5px;
-  padding: 0 0 10px;
-  border-bottom: 1px solid var(--seele-ramal-forte);
-  color: var(--seele-ramal-trilho-texto);
-}
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > .ramal-marca > .trilha-chama {
-  display: block;
-  width: 39px;
-  height: 39px;
-}
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-marca-nome {
-  font-family: var(--seele-mono);
-  font-weight: 800;
-  font-size: 13px;
-  line-height: 18px;
-  letter-spacing: 0.1em;
-}
-body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden])) #barra-janela .barra-assinatura { visibility: hidden; }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe {
-  border-top: 1px solid var(--seele-ramal-forte);
-  margin-top: auto;
-  padding-top: 5px;
-}
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > .ramal-trilha-pessoas { display: grid; }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > [hidden] { display: none !important; }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > .ramal-trilha-perfil { margin-top: 9px; }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > button > svg {
-  width: 16px;
-  height: 16px;
-}
-@media (max-height: 680px) {
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > .ramal-marca > .ramal-marca-nome { display: none; }
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > .ramal-marca > .trilha-chama { width: 28px; height: 28px; }
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .trilha > .ramal-marca { padding-bottom: 5px; }
-}
+/* A navegação, antes na seção 19, está nas seções 4 e 5. */
 
 /* ==== 20. As salas (marco 2, item 5) ====
    «Salas de voz 3 salas»; cada sala numa linha de 31 px: a seta que mostra
@@ -2338,12 +2311,12 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .ramal-sala { display: none; }
 @media (min-width: 1201px) and (min-height: 681px) {
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis {
-    grid-template-columns: 108px 180px minmax(0, 1fr) minmax(0, 40%) auto !important;
+    grid-template-columns: var(--ramal-coluna-canais) minmax(0, 1fr) minmax(0, 40%) var(--ramal-coluna-mod, 0px) !important;
     grid-template-areas:
-      "trilha cabeca cabeca cabeca cabeca"
-      "trilha voz voz sala sala"
-      "trilha chamada chamada chamada chamada"
-      "trilha canais linha linha painelmod" !important;
+      "cabeca cabeca cabeca cabeca"
+      "voz voz sala sala"
+      "chamada chamada chamada chamada"
+      "canais linha linha painelmod" !important;
   }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .ramal-sala:is([data-estado="fora"], [data-estado="recolhida"], [data-estado="aberta"]) {
     grid-area: sala;
@@ -2474,9 +2447,9 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-enviar:disabled { background: var(--seele-ramal-inativo-fundo); color: var(--seele-ramal-inativo); }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz .painel-titulo { display: flex; align-items: baseline; justify-content: flex-start; }
 
-/* ==== 23. Pessoas pela trilha (marco 2, item 7) ====
+/* ==== 23. Pessoas pela barra de navegação ====
    A coluna fixa «Membros» sai desta tela, como no protótipo: Pessoas abre
-   pela trilha, com o painel que já existe. Aberta, de 1241 px para cima ela
+   pela barra, com o painel que já existe. Aberta, de 1241 px para cima ela
    volta a ser a coluna à direita da conversa (com o recolher de 72 px), ao
    lado de uma página de MOD e não por baixo dela; abaixo disso, a gaveta por
    cima da conversa, como era. */
@@ -2501,47 +2474,47 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 @media (min-width: 1241px) {
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-pessoas="abertas"] .paineis > .painel-pessoas { display: flex !important; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-pessoas="abertas"]) .paineis {
-    grid-template-columns: 108px 180px minmax(0, 1fr) auto !important;
+    grid-template-columns: var(--ramal-coluna-canais) minmax(0, 1fr) var(--ramal-coluna-mod, 0px) !important;
     grid-template-areas:
-      "trilha cabeca cabeca cabeca"
-      "trilha voz voz voz"
-      "trilha chamada chamada chamada"
-      "trilha canais linha painelmod" !important;
+      "cabeca cabeca cabeca"
+      "voz voz voz"
+      "chamada chamada chamada"
+      "canais linha painelmod" !important;
   }
 }
 @media (min-width: 1201px) and (min-height: 681px) {
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-pessoas="abertas"]) .paineis {
-    grid-template-columns: 108px 180px minmax(0, 1fr) minmax(0, 40%) auto !important;
+    grid-template-columns: var(--ramal-coluna-canais) minmax(0, 1fr) minmax(0, 40%) var(--ramal-coluna-mod, 0px) !important;
     grid-template-areas:
-      "trilha cabeca cabeca cabeca cabeca"
-      "trilha voz voz sala sala"
-      "trilha chamada chamada chamada chamada"
-      "trilha canais linha linha painelmod" !important;
+      "cabeca cabeca cabeca cabeca"
+      "voz voz sala sala"
+      "chamada chamada chamada chamada"
+      "canais linha linha painelmod" !important;
   }
 }
 @media (min-width: 1201px) and (max-width: 1240px) and (min-height: 681px) {
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-pessoas="abertas"] .paineis {
-    grid-template-columns: 108px 180px minmax(0, 1fr) minmax(0, 40%) auto !important;
+    grid-template-columns: var(--ramal-coluna-canais) minmax(0, 1fr) minmax(0, 40%) var(--ramal-coluna-mod, 0px) !important;
     grid-template-areas:
-      "trilha cabeca cabeca cabeca cabeca"
-      "trilha voz voz sala sala"
-      "trilha chamada chamada chamada chamada"
-      "trilha canais linha linha painelmod" !important;
+      "cabeca cabeca cabeca cabeca"
+      "voz voz sala sala"
+      "chamada chamada chamada chamada"
+      "canais linha linha painelmod" !important;
   }
 }
 /* Aberta, com o painel da sala: a coluna de pessoas sob o painel, que
    continua com 40% da largura. */
 @media (min-width: 1241px) and (min-height: 681px) {
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-pessoas="abertas"] .paineis {
-    grid-template-columns: 108px 180px minmax(0, 1fr) minmax(0, calc(40% - 300px)) minmax(280px, 300px) auto !important;
+    grid-template-columns: var(--ramal-coluna-canais) minmax(0, 1fr) minmax(0, calc(40% - 300px)) minmax(280px, 300px) var(--ramal-coluna-mod, 0px) !important;
     grid-template-areas:
-      "trilha cabeca cabeca cabeca cabeca cabeca"
-      "trilha voz voz sala sala sala"
-      "trilha chamada chamada chamada chamada chamada"
-      "trilha canais linha linha pessoas painelmod" !important;
+      "cabeca cabeca cabeca cabeca cabeca"
+      "voz voz sala sala sala"
+      "chamada chamada chamada chamada chamada"
+      "canais linha linha pessoas painelmod" !important;
   }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-pessoas="abertas"][data-pessoas-recolhidas="sim"] .paineis {
-    grid-template-columns: 108px 180px minmax(0, 1fr) minmax(0, calc(40% - 72px)) 72px auto !important;
+    grid-template-columns: var(--ramal-coluna-canais) minmax(0, 1fr) minmax(0, calc(40% - 72px)) 72px var(--ramal-coluna-mod, 0px) !important;
   }
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > :is(.compor-enviar, .compor-anexar) { align-self: center; }
@@ -2635,15 +2608,6 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade:not([data-foco]) #palco-quadro .chamada-palco-controles { padding: 4px 5px 5px; gap: 4px; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade:not([data-foco]) #palco-quadro :is(.chamada-palco-acao, .chamada-palco-foco, .chamada-palco-cheia) { min-height: 26px; padding: 2px 6px; font-size: 11px; }
 }
-/* Na janela baixa (até 680 px) o pé da trilha encolhe para o servidor não
-   ficar por baixo dele na janela mínima (720 × 480): portas de 40 px, o
-   avatar de 30 e sem «Seu perfil» (que continua no nome acessível). */
-@media (max-height: 680px) {
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > button { min-height: 40px; gap: 3px; padding-top: 3px; padding-bottom: 3px; }
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > .ramal-trilha-perfil { margin-top: 4px; padding-top: 4px; padding-bottom: 4px; }
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe .ramal-trilha-avatar { width: 30px; height: 30px; font-size: 13px; }
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe .ramal-trilha-seu-perfil { display: none; }
-}
 /* Na gaveta, o «recolher» do painel continua: recolhida, a gaveta vira a
    faixa de 72 px com um retrato por pessoa, como a coluna de antes. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-pessoas="abertas"][data-pessoas-recolhidas="sim"] .paineis > .painel-pessoas {
@@ -2685,13 +2649,13 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] :is(.ramal-sala-ampliar, .ramal-sala-tela-cheia):focus-visible { outline: 3px solid var(--seele-ramal-foco); outline-offset: 2px; }
 
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-ramal-sala="aberta"][data-ramal-ampliada="sim"] .paineis {
-    grid-template-columns: 108px minmax(400px, 34%) 0px minmax(0, 1fr) auto !important;
-    grid-template-rows: auto minmax(0, 1fr) auto 0px !important;
+    grid-template-columns: minmax(400px, 34%) 0px minmax(0, 1fr) auto !important;
+    grid-template-rows: auto minmax(0, 1fr) auto 0px auto !important;
     grid-template-areas:
-      "trilha cabeca cabeca cabeca cabeca"
-      "trilha voz voz sala sala"
-      "trilha chamada chamada chamada chamada"
-      "trilha canais linha linha painelmod" !important;
+      "cabeca cabeca cabeca cabeca"
+      "voz voz sala sala"
+      "chamada chamada chamada chamada"
+      "canais linha linha painelmod" !important;
   }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-ramal-sala="aberta"][data-ramal-ampliada="sim"] .paineis > :is(.painel-canais, .painel-linha, .painel-pessoas, .palco-de-paineis) { display: none !important; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-ramal-sala="aberta"][data-ramal-ampliada="sim"] .ramal-sala > #vista-chamada:not([hidden]) {

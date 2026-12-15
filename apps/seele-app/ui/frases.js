@@ -6352,6 +6352,10 @@ const FRASES_DO_OUTRO_APARELHO = Object.freeze({
  */
 const FRASES_DO_RAMAL = Object.freeze({
   inicio: "Início",
+  navegacao: "Navegação do servidor",
+  semNome: "Servidor sem nome",
+  conversa: "Conversa",
+  canais: "Canais",
   pessoas: "Pessoas",
   configuracoes: "Configurações",
   adicionar: "Adicionar um servidor",
@@ -6362,7 +6366,7 @@ const FRASES_DO_RAMAL = Object.freeze({
   entrar: "Entrar",
   voltar: "Voltar à chamada",
   lugares: (quantas) => (quantas === 0 ? "Vazia" : quantas === 1 ? "1 pessoa" : `${quantas} pessoas`),
-  // O perfil no pé da trilha (o canto do usuário do protótipo).
+  // O perfil no canto direito do cabeçalho.
   seuPerfil: "Seu perfil",
   abrirPerfil: (nome) => `${nome}: abrir seu perfil`,
   // «Sua chamada» fora de uma sala: os controles da sala ficam à vista e apagados.

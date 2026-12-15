@@ -1,9 +1,8 @@
 // SEELE — a moldura do Ramal na tela do servidor (2.0.7, desktop).
 //
-// A direção visual aprovada em 11/12/2026 (protótipo Ramal v5, em
-// `~/OpenBot/Shared/SEELE/portfolio-design-2026-12-11/desktop/`): a trilha à
-// esquerda, o servidor no alto, as salas de voz como ramais logo abaixo, a
-// faixa «Sua chamada» e, embaixo, os canais e a conversa.
+// As salas, a chamada e a conversa mantêm a composição do Ramal v5.
+// Na navegação vale o Sleek 2.0.7 (tela «Clube Lume»): Início e perfil
+// em cima e, no rodapé, Conversa, Canais, Pessoas e Ajustes.
 //
 // Como `composicao-0174.js`, este arquivo **reorganiza os controles que já
 // existem**, preservando ids, ouvintes e estado: ele muda onde cada peça mora
@@ -16,10 +15,8 @@
 //   coluna de canais e viram a faixa de ramais.
 // - O painel da chamada (`#painel-chamada`) vira a faixa «Sua chamada», de
 //   largura inteira. Quando ele aparece e some continua com `painel-chamada.js`.
-// - O operador (perfil, microfone, fone e engrenagem) fica onde estava: é do
-//   núcleo. O pé da trilha ganha duas portas que usam o que já existe:
-//   Pessoas (`alternarPessoas`, só onde a lista é gaveta) e Configurações
-//   (aperta a engrenagem do operador).
+// - O menu do nome do servidor continua sendo a origem de Convidar e Mods.
+//   O painel de Canais também dá acesso à lista de servidores da antiga trilha.
 //
 // O banner do servidor **não muda de comportamento** (a posição está em estudo
 // com o dono): ele segue dentro do cabeçalho do servidor e a folha dele mora
@@ -92,7 +89,7 @@
   });
 
   // ---- o cabeçalho do servidor ----
-  const cabeca = novo("header", "ramal-cabeca");
+  const cabeca = novo("div", "ramal-cabeca");
   const servidor = paineis.querySelector(".canais-servidor");
   const adicionar = porId("trilha-adicionar");
   if (servidor) cabeca.append(servidor);
@@ -179,24 +176,36 @@
     controlesDaChamada.append(modos);
   }
 
-  // A ordem no documento é a da leitura: trilha, servidor, salas, chamada, e
-  // só então os canais e a conversa (o Tab segue a mesma ordem da tela).
+  // ---- a navegação do Sleek ----
+  // Um só nav, em duas faixas da grade. Os comandos de navegação continuam
+  // juntos no Tab. A marca da sessão volta à barra da janela.
   const trilha = paineis.querySelector(".trilha");
-  trilha?.after(cabeca, voz, ...(chamada ? [chamada] : []));
+  trilha.after(voz, ...(chamada ? [chamada] : []));
+  const inicio = porId("trilha-inicio");
+  inicio.append(rotulo(F.inicio));
+  cabeca.prepend(inicio);
 
-  // ---- a trilha: rótulos e o pé ----
-  porId("trilha-inicio")?.append(rotulo(F.inicio));
+  // Mantém os botões reais de sessões abertas, hospedadas, recentes e dos
+  // MODs. Com Canais aberto eles rolam junto com a lista, sem cobrir a barra.
+  const redes = novo("section", "ramal-servidores");
+  redes.setAttribute("aria-labelledby", "trilha-titulo");
+  porId("trilha-titulo").textContent = FRASES_DO_MENU_DO_SERVIDOR.meus;
+  redes.append(...trilha.querySelectorAll(":scope > [id]"));
+  paineis.querySelector(".canais-rolagem").append(redes);
+  trilha.removeAttribute("aria-labelledby");
+  trilha.setAttribute("aria-label", F.navegacao);
 
-  // A marca no alto da trilha, como no protótipo: a Chama e «SEELE». Na sessão
-  // ela é a única marca (a faixa da janela deixa a dela, `ramal.css`, seção
-  // 19; `bancada/boas-vindas-uma-marca.cjs`).
-  const chama = trilha?.querySelector(".trilha-chama");
-  if (trilha && chama) {
-    const marca = novo("div", "ramal-marca");
-    marca.setAttribute("aria-hidden", "true");
-    marca.append(chama, novo("span", "ramal-marca-nome", "SEELE"));
-    trilha.prepend(marca);
-  }
+  // O título de uma sessão inclui endereço e estado. No texto da lista
+  // aparece só o nome. As marcas e o rótulo completo do botão continuam lá.
+  const abertas = porId("trilha-sessoes");
+  const rotularServidores = () => {
+    const nomes = new Map((sessoesNaTela ?? []).map((s) => [String(s.carimbo?.sessao ?? ""), s.nome?.trim()]));
+    for (const botao of abertas.querySelectorAll("button[data-sessao]")) {
+      botao.dataset.ramalNome = nomes.get(botao.dataset.sessao) || F.semNome;
+    }
+  };
+  rotularServidores();
+  new MutationObserver(rotularServidores).observe(abertas, { childList: true });
 
   // A coluna aberta pela porta «Pessoas» se chama «Pessoas», como a porta e a
   // folha do protótipo (marco 3), e não «Membros», uma palavra para a mesma
@@ -204,112 +213,105 @@
   const cartelaDePessoas = document.querySelector("#titulo-pessoas > span:first-child");
   if (cartelaDePessoas) cartelaDePessoas.textContent = F.pessoas;
 
-  const pe = novo("div", "ramal-trilha-pe");
-  const pessoas = novo("button", "ramal-trilha-pessoas");
-  pessoas.type = "button";
-  pessoas.setAttribute("aria-expanded", "false");
-  // Controla a gaveta inteira, como a porta antiga da barra (`.linha-pessoas`):
-  // `tela-sessao.js` dá a `.painel-pessoas` o id `painel-pessoas`.
-  pessoas.setAttribute("aria-controls", "painel-pessoas");
-  pessoas.append(icone("M15 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0zM4 21v-3a8 8 0 0 1 16 0v3"), rotulo(F.pessoas));
-  pessoas.addEventListener("click", () => {
-    const aberta = tela.dataset.pessoas === "abertas";
-    if (typeof alternarPessoas === "function") alternarPessoas(!aberta);
-    if (aberta) pessoas.focus();
+  // As duas portas de tela-sessao.js já cuidam do foco, de Esc e de
+  // aria-expanded. Mudam só o desenho e o lugar, inclusive na janela mínima.
+  const pe = tela.querySelector(".sessao-navegacao");
+  pe.setAttribute("role", "group");
+  pe.classList.add("ramal-trilha-pe");
+  const canais = pe.querySelector(".linha-canais");
+  const pessoas = pe.querySelector(".linha-pessoas");
+  pessoas.classList.add("ramal-trilha-pessoas");
+  const conversa = novo("button", "ramal-trilha-conversa");
+  const ajustes = novo("button", "ramal-trilha-configuracoes");
+  conversa.type = ajustes.type = "button";
+  conversa.setAttribute("aria-controls", "vista-conversa");
+  ajustes.id = "trilha-configuracoes";
+  ajustes.dataset.icone = "ajustes";
+  ajustes.setAttribute("aria-haspopup", "dialog");
+  ajustes.setAttribute("aria-controls", "tela-server");
+
+  // Os quatro desenhos da barra de Navegar.html. O balão tem preenchimento
+  // e uma prancheta de 256, os demais são contornos de 24.
+  const balao = icone("M128 24a104 104 0 0 0-91.82 152.88l-11.35 34.05a16 16 0 0 0 20.24 20.24l34.05-11.35A104 104 0 1 0 128 24m0 192a87.87 87.87 0 0 1-44.06-11.81a8 8 0 0 0-6.54-.67L40 216l12.47-37.4a8 8 0 0 0-.66-6.54A88 88 0 1 1 128 216");
+  balao.setAttribute("viewBox", "0 0 256 256");
+  conversa.append(balao, rotulo(F.conversa));
+  canais.replaceChildren(icone("M4 9h16M4 15h16M10 3 7 21m10-18-3 18"), rotulo(F.canais));
+  pessoas.replaceChildren(icone("M12 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0M2 20c0-7 14-7 14 0M16 5c4 0 4 6 0 6m1 3q5 0 5 5"), rotulo(F.pessoas));
+  const roda = icone("M3 8l2-3 3 1 2-3h4l2 3 3-1 2 3-2 3 2 3-2 4-3-1-2 3h-4l-2-3-3 1-2-4 2-3zM15 11.5a3 3 0 1 1-6 0 3 3 0 1 1 6 0");
+  roda.classList.add("icone-ui");
+  ajustes.append(roda, rotulo(F.ajustes));
+  pe.prepend(conversa);
+  pe.append(ajustes);
+  trilha.replaceChildren(cabeca, pe);
+
+  conversa.addEventListener("click", () => {
+    alternarCanais(false);
+    alternarPessoas(false);
+    fecharDiretorioDosPerfis();
+    // Só troca a vista se a grade ocupar o lugar do texto. A chamada ao
+    // lado da conversa fica lá e nenhuma destas ações sai da sala.
+    if (porId("vista-conversa").hidden) fecharChamada();
+    else mostrarDestinoNativo();
+    porId("campo-mensagem").focus();
   });
-  // O estado da gaveta é de `alternarPessoas` (`tela-sessao.js`); a porta só
-  // o repete, para o leitor de tela dizer aberta ou fechada.
-  new MutationObserver(() => {
-    pessoas.setAttribute("aria-expanded", tela.dataset.pessoas === "abertas" ? "true" : "false");
-  }).observe(tela, { attributes: true, attributeFilter: ["data-pessoas"] });
-  pe.append(pessoas);
-
-  // **O bloco do operador sai da coluna de canais** (pedido do Alexandre,
-  // 11/12: o protótipo manda). No protótipo aprovado o canto do usuário é só o
-  // perfil, no pé da trilha; microfone, som e «Sair da sala» moram só na faixa
-  // «Sua chamada» (`painel-chamada.js` sobe para lá os botões de verdade, que
-  // são do núcleo), e as configurações só na trilha. O operador continua no
-  // documento, escondido pela folha (`ramal.css`, seção 8), porque os botões
-  // dele são os de verdade: as portas daqui os apertam, um só caminho até cada
-  // tela. Na ligação pessoal ele volta a ser a barra daquela vista.
-  const engrenagem = porId("botao-server-sessao");
-
-  // Convidar e MODs, como no protótipo: cada um é o item do menu do servidor
-  // que já existe (`menu-servidor.js`), com a mesma regra de quem o vê. Sem
-  // lugar novo e sem lógica nova; o ícone é o do item do menu.
-  const doMenu = (idDoItem) =>
-    typeof ITENS_DO_MENU_DO_SERVIDOR === "undefined" ? null : ITENS_DO_MENU_DO_SERVIDOR.find((item) => item.id === idDoItem) ?? null;
-  const portaDoMenu = (idDoItem, classe, palavra, fazer) => {
-    const botao = novo("button", classe);
-    botao.type = "button";
-    const desenho = porId(idDoItem)?.querySelector("svg");
-    botao.append(desenho ? desenho.cloneNode(true) : icone("M12 4v16M4 12h16"), rotulo(palavra));
-    botao.addEventListener("click", () => {
-      Promise.resolve(fazer()).catch((falha) => console.warn(`${palavra}:`, falha));
-    });
-    pe.append(botao);
-    return botao;
-  };
-  const convidar = doMenu("menu-servidor-convidar");
-  const portaConvidar = convidar ? portaDoMenu("menu-servidor-convidar", "ramal-trilha-convidar", F.convidar, () => convidar.fazer()) : null;
-  const modsDoServidor = doMenu("menu-servidor-mods");
-  // MODs: os do servidor, para quem o hospeda (o item do menu); para os
-  // outros, os MODs desta máquina, em Ajustes.
-  portaDoMenu("menu-servidor-mods", "ramal-trilha-mods", F.mods, () => {
-    if (modsDoServidor?.mostra()) return modsDoServidor.fazer();
-    engrenagem?.click();
-    if (typeof abrirSecao === "function") abrirSecao("secao-mods");
-    return undefined;
+  canais.addEventListener("click", () => {
+    if (tela.dataset.canais !== "abertos") return;
+    const atual = porId("lista-linhas").querySelector('button[aria-current="true"]');
+    (atual ?? porId("lista-linhas").querySelector("button") ?? canais).focus();
   });
-  const conferirAsPortas = () => {
-    if (!portaConvidar) return;
-    const ve = Boolean(convidar.mostra());
-    if (portaConvidar.hidden === ve) portaConvidar.hidden = !ve;
-  };
-  conferirAsPortas();
-  CASCA.depoisDeDesenhar.push(conferirAsPortas);
+  // Abrir um destino também recolhe a gaveta nos 720 px. A escolha de
+  // canal já faz isso por conta própria em tela-sessao.js.
+  porId("perfis-entrada").addEventListener("click", () => alternarCanais(false));
+  redes.addEventListener("click", (evento) => {
+    if (evento.target.closest("button")) alternarCanais(false);
+  });
+  ajustes.addEventListener("click", () => porId("botao-server-sessao").click());
 
-  if (engrenagem) {
-    const configuracoes = novo("button", "ramal-trilha-configuracoes");
-    configuracoes.type = "button";
-    // A porta das configurações pessoais: id e ícone (o `sliders` do protótipo,
-    // o mesmo da engrenagem do operador, copiado de lá) para quem a procura.
-    // A palavra é a do protótipo, «Ajustes».
-    configuracoes.id = "trilha-configuracoes";
-    configuracoes.dataset.icone = "ajustes";
-    const desenho = engrenagem.querySelector("svg");
-    configuracoes.append(desenho ? desenho.cloneNode(true) : icone("M3 6h18M3 12h18M3 18h18M8 3v6m8 3v6m-6 3v-6"), rotulo(F.ajustes));
-    configuracoes.addEventListener("click", () => engrenagem.click());
-    pe.append(configuracoes);
+  // Deriva a aba atual das vistas, inclusive ao fechar por Esc, Voltar ou
+  // clique fora. Nenhuma seleção paralela para a sessão carregar ou salvar.
+  const marcarAba = () => {
+    const atual = !porId("tela-server").hidden ? ajustes
+      : tela.dataset.pessoas === "abertas" ? pessoas
+      : tela.dataset.canais === "abertos" ? canais
+      : !porId("perfis-diretorio").hidden ? pessoas
+      : conversa;
+    for (const aba of [conversa, canais, pessoas, ajustes]) {
+      if (aba === atual) aba.setAttribute("aria-current", "page");
+      else aba.removeAttribute("aria-current");
+    }
+  };
+  const abas = new MutationObserver(marcarAba);
+  abas.observe(tela, { attributes: true, attributeFilter: ["data-canais", "data-pessoas"] });
+  for (const id of ["perfis-diretorio", "tela-server"]) {
+    abas.observe(porId(id), { attributes: true, attributeFilter: ["hidden"] });
   }
+  marcarAba();
 
-  // O perfil no pé da trilha: o avatar e o nome de quem usa, e «Seu perfil».
-  // Abre o mesmo editor que o cartão do operador abria (`camada-nomear.js`),
-  // apertando-o. O avatar e o nome são cópias do cartão, refeitas quando ele
-  // muda; nada aqui lê dado próprio.
+  // O avatar no alto à direita abre o mesmo editor do operador. Continua
+  // usando o retrato e o nome que aquele cartão já desenhou.
   const quem = porId("operador-quem");
   if (quem) {
     const perfil = novo("button", "ramal-trilha-perfil");
     perfil.type = "button";
     const avatar = novo("span", "ramal-trilha-avatar");
     avatar.setAttribute("aria-hidden", "true");
-    const nome = novo("span", "ramal-rotulo ramal-trilha-nome");
-    perfil.append(avatar, nome, novo("span", "ramal-trilha-seu-perfil", F.seuPerfil));
+    perfil.setAttribute("aria-haspopup", "dialog");
+    perfil.setAttribute("aria-controls", "perfil");
+    perfil.append(avatar);
     const copiarOCartao = () => {
       const inicial = porId("operador-inicial");
       avatar.replaceChildren(...(inicial ? [...inicial.childNodes].map((no) => no.cloneNode(true)) : []));
       if (inicial?.style.cssText !== undefined && avatar.style.cssText !== inicial.style.cssText) avatar.style.cssText = inicial.style.cssText;
       const texto = (porId("operador-nome")?.textContent ?? "").trim();
-      if (nome.textContent !== texto) nome.textContent = texto;
+      perfil.title = texto ? `${F.seuPerfil} · ${texto}` : F.seuPerfil;
       const rotuloDoBotao = F.abrirPerfil(texto || F.seuPerfil);
       if (perfil.getAttribute("aria-label") !== rotuloDoBotao) perfil.setAttribute("aria-label", rotuloDoBotao);
     };
     copiarOCartao();
     new MutationObserver(copiarOCartao).observe(quem, { subtree: true, childList: true, characterData: true, attributes: true });
     perfil.addEventListener("click", () => quem.click());
-    pe.append(perfil);
+    cabeca.append(perfil);
   }
-  trilha?.append(pe);
 
   // ---- a região `operador.barra`, na folha «Seu perfil» (decisão 3) ----
   //
@@ -485,7 +487,7 @@
     voltar.append(icone("M20 12H4m6-6-6 6 6 6"), document.createTextNode(F.voltar));
     salaDaChamada.append(voltar);
     bilhete.append(icone(FONE), infoDoBilhete, foraDaVoz, qualidade, salaDaChamada);
-    cabeca.append(bilhete);
+    cabeca.insertBefore(bilhete, cabeca.querySelector(".ramal-trilha-perfil"));
   }
   const nomeDe = (pessoa) =>
     typeof apelidoApresentado === "function" ? apelidoApresentado(pessoa.id, pessoa.nickname) : pessoa.nickname;
@@ -641,9 +643,10 @@
   CASCA.depoisDeDesenhar.push(porATelaCheia);
   cabecaDaChamada.append(tituloDaChamada, recolher, ampliar, telaCheia);
   painelDaSala.append(cabecaDaChamada);
-  // Abrir Pessoas pela trilha devolve o tamanho: a coluna mora na fileira da
-  // conversa.
-  trilha?.querySelector(".ramal-trilha-pessoas")?.addEventListener("click", () => porAmpliada(false), true);
+  // As três vistas da barra precisam da fileira que a ampliação ocupa.
+  for (const aba of [conversa, canais, pessoas]) {
+    aba.addEventListener("click", () => porAmpliada(false), true);
+  }
   // O Escape, com a chamada ampliada, devolve o tamanho antes de fechar a
   // chamada (no protótipo, o mesmo). O destaque do palco e a tela cheia têm o
   // Escape deles primeiro; uma caixa aberta também.

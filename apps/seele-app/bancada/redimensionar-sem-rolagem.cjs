@@ -12,7 +12,7 @@
 // UI real, IPC simulado, Chromium e WebKit; não é o app nativo (a prova no app
 // fica em `implementacao-2.0.7/desktop-redimensionar/`). Duas cenas de dados
 // fictícios, cada uma em chamada e fora, com banner e sem:
-//   - LISTA CURTA: 1 servidor no trilho, 3 canais, 3 salas (duas ocupadas),
+//   - LISTA CURTA: 1 servidor em Canais, 3 canais, 3 salas (duas ocupadas),
 //     4 membros;
 //   - LISTA LONGA: 12 servidores, 30 canais, 12 salas, 40 membros.
 // Nas duas o servidor tem os perfis oficiais, e a coluna mostra «Perfis».
@@ -21,7 +21,7 @@
 //   1. o documento e o corpo nunca rolam, em nenhum eixo;
 //   2. nada rola de lado, e nada tem barra fixa (`overflow: scroll`);
 //   3. nunca duas rolagens verticais uma dentro da outra;
-//   4. lista curta: trilho e coluna de canais não rolam em tamanho nenhum; a
+//   4. lista curta: barra e coluna de canais não rolam em tamanho nenhum; a
 //      faixa das salas não rola fora da moldura compacta (na compacta ela é,
 //      por decisão de 1777, uma faixa de 66 px com a sala em que se está
 //      primeiro); Membros não rola de 900 px de altura para cima (4 pessoas em
@@ -29,7 +29,7 @@
 //      lista e rolar é necessário). Em todo tamanho o último item de cada lista
 //      chega à vista;
 //   5. lista longa: cada lista rola só dentro dela, chega ao último item, e o
-//      que é fixo da área (Início e o pé do trilho, o título «Canais de texto»
+//      que é fixo da área (Início, perfil e as quatro abas, o título «Canais de texto»
 //      e, até a 2.0.7, o operador; o título «Salas de voz», o título de Membros) continua à
 //      vista com a lista no fim e no começo;
 //   6. na moldura compacta o nome do servidor, os controles da chamada
@@ -105,7 +105,7 @@ function cena({ lista, chamada, banner }) {
 
 // Devolve as rolagens da tela, as caixas e o que a regra 6 olha.
 function medir() {
-  const AREAS = [["trilho", ".trilha"], ["canais", ".painel-canais"], ["salas", ".ramal-voz"], ["membros", ".painel-pessoas"], ["conversa", "#lista-mensagens"]];
+  const AREAS = [["barra", ".ramal-trilha-pe"], ["canais", ".painel-canais"], ["salas", ".ramal-voz"], ["membros", ".painel-pessoas"], ["conversa", "#lista-mensagens"]];
   const areaDe = (el) => { for (const [n, s] of AREAS) if (el.closest(s)) return n; return "outra"; };
   const nome = (el) => (el.id ? "#" + el.id : el.tagName.toLowerCase() + (el.classList.length ? "." + [...el.classList].slice(0, 2).join(".") : ""));
   const visivel = (el) => { if (!el.getClientRects().length) return false; const cs = getComputedStyle(el); return cs.visibility !== "hidden" && cs.display !== "none"; };
@@ -146,8 +146,9 @@ function medir() {
   const caixa = (s) => { const el = document.querySelector(s); if (!el || !visivel(el)) return null; const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n)); };
   return {
     doc, rolam, lados, fixas, aninhadas, compacta,
-    caixas: { trilho: caixa(".trilha"), canais: caixa(".painel-canais"), salas: caixa(".ramal-voz"), membros: caixa(".painel-pessoas"), conversa: caixa("#lista-mensagens"), chamada: caixa("#painel-chamada") },
+    caixas: { barra: caixa(".ramal-trilha-pe"), canais: caixa(".painel-canais"), salas: caixa(".ramal-voz"), membros: caixa(".painel-pessoas"), conversa: caixa("#lista-mensagens"), chamada: caixa("#painel-chamada") },
     inteiros: Object.fromEntries([
+      ["#trilha-inicio"], [".ramal-trilha-perfil"], [".ramal-trilha-conversa"], [".linha-canais"], [".ramal-trilha-pessoas"], ["#trilha-configuracoes"],
       ["#tela-sessao .ramal-cabeca .canais-servidor-nome", "#menu-servidor-abrir"],
       // O microfone e o som de verdade (do núcleo) moram na faixa «Sua
       // chamada», em chamada e fora dela (2.0.7: o protótipo manda, e o bloco
@@ -166,21 +167,26 @@ function aoFim() {
   const rolante = (el, ate) => { for (let p = el.parentElement; p && p !== ate.parentElement; p = p.parentElement) { const cs = getComputedStyle(p); if (/auto|scroll|overlay/.test(cs.overflowY) && p.scrollHeight > p.clientHeight + 1) return p; } return null; };
   const dentro = (el, caixa) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= caixa.top - 1 && r.bottom <= caixa.bottom + 1 && r.top >= -0.5 && r.bottom <= innerHeight + 0.5; };
   const LISTAS = [
-    ["trilho", ".trilha", "#trilha-sessoes > li", ["#trilha-inicio", ".ramal-trilha-pe > button:not([hidden]):last-child"]],
-    // O pé da coluna era o operador; no protótipo a coluna termina nos canais
-    // (o perfil está no pé da trilha, cobrado acima).
+    // As duas listas dividem uma só rolagem. Verificar o último servidor
+    // no fim da coluna e também o último canal no fim da sua parte.
+    ["canais-servidores", ".paineis", "#trilha-sessoes > li", ["#trilha-inicio", ".ramal-trilha-perfil", ".ramal-trilha-conversa", ".linha-canais", ".ramal-trilha-pessoas", "#trilha-configuracoes"]],
     ["canais", ".painel-canais", "#lista-linhas > li", [".canais-rolagem > .canais-cabeca"]],
     ["salas", ".ramal-voz", "#lista-voice_rooms > li", [".ramal-voz .canais-cabeca"]],
     ["membros", ".painel-pessoas", "#lista-roster li", ["#titulo-pessoas"]],
   ];
   const falhas = [];
   for (const [area, sel, ultimoSel, fixosSel] of LISTAS) {
+    const aberta = document.getElementById("tela-sessao").dataset.canais === "abertos";
+    if (area === "canais-servidores" && !aberta) continue;
     const caixaDaArea = document.querySelector(sel);
     if (!visivel(caixaDaArea)) continue;
     const ultimo = [...document.querySelectorAll(ultimoSel)].filter(visivel).at(-1);
     if (!visivel(ultimo)) { falhas.push(`${area}: último item fora da tela`); continue; }
     const r = rolante(ultimo, caixaDaArea);
-    if (r) r.scrollTop = r.scrollHeight;
+    if (r) {
+      if (area === "canais" && aberta) r.scrollTop += ultimo.getBoundingClientRect().bottom - r.getBoundingClientRect().bottom;
+      else r.scrollTop = r.scrollHeight;
+    }
     const vista = (r ?? caixaDaArea).getBoundingClientRect();
     if (!dentro(ultimo, vista)) falhas.push(`${area}: o último item não chega à vista com a lista no fim`);
     else {
@@ -194,7 +200,10 @@ function aoFim() {
       if (ponta === "no começo" && r) r.scrollTop = 0;
       for (const f of fixosSel) {
         const el = document.querySelector(f);
-        if (!visivel(el)) continue;
+        if (!visivel(el)) {
+          if (area === "canais-servidores") falhas.push(`${area}: «${f}» sumiu da navegação`);
+          continue;
+        }
         const fr = el.getBoundingClientRect();
         const ok = fr.top >= daArea.top - 1 && fr.bottom <= daArea.bottom + 1 && fr.bottom <= innerHeight + 0.5 && fr.top >= -0.5;
         const alvo = ok && document.elementFromPoint(fr.left + fr.width / 2, fr.top + Math.min(fr.height / 2, 12));
@@ -213,8 +222,8 @@ function retratoDaTela() {
   const topo = (s) => document.querySelector(s)?.scrollTop ?? null;
   return JSON.stringify({
     canais: t.dataset.canais ?? null, pessoas: t.dataset.pessoas ?? null,
-    caixas: [".trilha", ".ramal-cabeca", ".ramal-voz", "#painel-chamada", ".painel-canais", ".painel-linha", ".painel-pessoas", "#form-mensagem"].map(caixa),
-    rolagens: [".trilha", ".canais-rolagem", ".ramal-voz", "#lista-roster"].map(topo),
+    caixas: [".ramal-trilha-pe", ".ramal-servidores", ".ramal-cabeca", ".ramal-voz", "#painel-chamada", ".painel-canais", ".painel-linha", ".painel-pessoas", "#form-mensagem"].map(caixa),
+    rolagens: [".ramal-trilha-pe", ".canais-rolagem", ".ramal-voz", "#lista-roster"].map(topo),
   });
 }
 
@@ -287,11 +296,10 @@ function retratoDaTela() {
               if (!chamada && s === "#painel-chamada-controles #operador-sair") continue;
               falhas.push(`${onde}: compacta: ${f}`);
             }
-            // As gavetas: até 900 px os canais, até 1240 px Membros; abrem, a
-            // lista longa chega ao fim lá dentro, e fecham sem deixar marca.
-            if (lista === "longa" && (w === 720 || w === 900 || w === 1240) && (h === 480 || h === 800)) {
+            // Os servidores saíram da coluna fixa. Abrir Canais também na
+            // janela larga e medir as listas curtas e longas nas duas pontas.
+            if ([720, 900, 1240, 1920].includes(w) && [480, 800].includes(h)) {
               for (const [abrir, fechar] of [["alternarCanais(true)", "alternarCanais(false)"], ["alternarPessoas(true)", "alternarPessoas(false)"]]) {
-                if (abrir.includes("Canais") && w > 900) continue;
                 await page.evaluate(abrir);
                 await page.waitForTimeout(50);
                 const g = await page.evaluate(medir);

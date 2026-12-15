@@ -15,6 +15,12 @@ const engines = require('./playwright.cjs');
         window.table = table; window.calls = []; window.delayIcon = false;
         window.__TAURI__ = { core: { invoke: async (cmd, args) => {
           calls.push({ cmd, args });
+          if (cmd === 'ver_sessao') {
+            table.sessoes = table.sessoes.map(s => ({ ...s, na_vista: s.carimbo.sessao === args.sessao }));
+            const escolhida = table.sessoes.find(s => s.na_vista);
+            table.snapshot = { ...table.snapshot, server: escolhida.nome };
+            return { carimbo: escolhida.carimbo, vista: 100 + args.sessao, snapshot: table.snapshot };
+          }
           if (cmd === 'snapshot' && window.delaySnapshot) { delaySnapshot = false; return new Promise(ok => window.finishSnapshot = ok); }
           if (cmd === 'icone_do_server' && delayIcon) { delayIcon = false; return new Promise(ok => window.finishIcon = ok); }
           return table[cmd] ?? null;
@@ -32,9 +38,14 @@ const engines = require('./playwright.cjs');
         $('tela-boot').hidden = true; $('tela-sessao').hidden = false;
         desenhar(r); await sincronizarIcone(r);
       }, retrato());
+      const canais = page.locator('.sessao-navegacao .linha-canais');
+      await canais.click();
       const icon = page.locator('#trilha-sessoes [data-sessao="1"] img');
       await icon.waitFor({ timeout: 3000 });
       assert.ok(await icon.isVisible());
+      const nomes = await page.locator('#trilha-sessoes button').evaluateAll(botoes =>
+        botoes.map(b => getComputedStyle(b, '::after').content.replace(/^"|"$/g, '')));
+      assert.deepEqual(nomes, ['Servidor 1', 'Servidor 2'], engine + ': o nome visível inclui o endereço ou o estado');
       const first = await icon.getAttribute('src');
       await page.evaluate(async () => { table.icone_do_server = icons[1]; r.icon_revision++; await sincronizarIcone(r); });
       assert.notEqual(await icon.getAttribute('src'), first);
@@ -67,7 +78,23 @@ const engines = require('./playwright.cjs');
       assert.notEqual(await page.locator('#trilha-sessoes [data-sessao="2"] img').getAttribute('src'), first);
       await page.evaluate(async () => { table.icone_do_server = null; await sincronizarIcone({ icon_revision: 3 }); });
       assert.equal(await page.locator('#trilha-sessoes [data-sessao="2"] img').count(), 0);
-      console.log(`${engine}: ícone E3, troca, revisão/cache, reconexão, remoção e resposta atrasada PASS`);
+      // O seletor continua funcionando com e sem ícone, inclusive na janela mínima.
+      await page.evaluate(() => { calls.length = 0; });
+      for (const [id, width, height] of [[1, 1280, 800], [2, 720, 480]]) {
+        await page.setViewportSize({ width, height });
+        if (await canais.getAttribute('aria-expanded') !== 'true') await canais.click();
+        const destino = page.locator(`#trilha-sessoes [data-sessao="${id}"]`);
+        assert.ok(await destino.isVisible());
+        await destino.click();
+        await page.waitForFunction(id => document.getElementById('canais-servidor-nome').textContent.includes('Servidor ' + id),
+          id, { timeout: 3000 });
+        assert.equal(await canais.getAttribute('aria-expanded'), 'false');
+        assert.equal(await page.locator('.ramal-trilha-conversa').getAttribute('aria-current'), 'page');
+      }
+      const trocas = await page.evaluate(() => calls.filter(c =>
+        ['ver_sessao', 'connect', 'disconnect', 'leave_voice_room'].includes(c.cmd)).map(c => [c.cmd, c.args?.sessao]));
+      assert.deepEqual(trocas, [['ver_sessao', 1], ['ver_sessao', 2]]);
+      console.log(`${engine}: ícone E3, troca por Canais, revisão/cache, reconexão, remoção e resposta atrasada PASS`);
     } finally { await browser.close(); }
   } } finally { server.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

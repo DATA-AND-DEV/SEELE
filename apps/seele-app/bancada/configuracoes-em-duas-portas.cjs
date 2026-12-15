@@ -6,7 +6,7 @@
 // A casca do desktop num Chromium do Playwright, com a ponte do Tauri simulada
 // (`telas.cjs`), a sessão desenhada como quem hospeda (o link da porta posto):
 //
-// 1. **a engrenagem junto ao nome abre a porta pessoal**: «Configurações», com
+// 1. **o botão Ajustes da barra abre a porta pessoal**: «Configurações», com
 //    os grupos deste dispositivo, dos MODs e do aplicativo, e sem ESTE SERVIDOR;
 // 2. **o nome do servidor abre o menu**, com os itens de quem hospeda
 //    (configurações do servidor, convidar, pedidos, cargos, MODs, meus
@@ -29,7 +29,7 @@
 // 8. **nunca duas engrenagens lado a lado**: um botão de configuração no pé da
 //    trilha (2.0.7; antes, no rodapé da coluna), e nenhum no cabeçalho;
 // 9. **os ícones do protótipo** (`Icon.tsx`): cada item do menu com o dele, em
-//    SVG de traço, e o botão de ajustes pessoais com o `sliders`;
+//    SVG de traço, e a engrenagem do Sleek em Ajustes;
 // 10. **o cabeçalho da coluna**: a sigla (ou a imagem) à esquerda do nome, e a
 //    linha de apoio sem IP à vista (pedido do dono de 04/12, a80045d3; a regra
 //    está em `apoioDoServidor`, camada-servidores.js) — «Seu servidor» quando
@@ -130,9 +130,7 @@ function lerATela() {
 
   // 8. uma engrenagem só, no rodapé
   let tela = await aba.evaluate(lerATela);
-  // 2.0.7 (o protótipo manda): a porta das configurações pessoais é a do pé
-  // da trilha; o bloco do operador, com a engrenagem, saiu da vista.
-  confere("uma engrenagem só, no pé da trilha, e nenhuma no cabeçalho",
+  confere("uma engrenagem só, na barra de navegação, e nenhuma no cabeçalho",
     tela.engrenagens.length === 1 && tela.engrenagens[0] === "trilha-configuracoes", tela);
   confere("o botão do menu fala pelo nome do servidor", tela.rotuloDoMenu === F.menuDe, tela);
 
@@ -218,14 +216,15 @@ function lerATela() {
       texto: b.querySelector(".menu-servidor-texto")?.textContent,
       nome: b.textContent.trim(),
     })),
-    ajustes: document.querySelector("#trilha-configuracoes svg.icone-ui path")?.getAttribute("d"),
+    ajustes: document.querySelector(".ramal-trilha-pe #trilha-configuracoes svg.icone-ui path")?.getAttribute("d"),
     configuracoes: document.querySelector("#menu-servidor-configuracoes svg.icone-ui path")?.getAttribute("d"),
   }));
   confere("cada item do menu tem o ícone do protótipo (traço, currentColor, escondido do leitor) e o texto",
     icones.itens.length >= 6 && icones.itens.every((i) => i.svgs === 1 && i.traco === "currentColor" && i.oculto === "true" && i.texto && i.nome === i.texto),
     icones);
-  confere("os ajustes pessoais e as configurações do servidor usam o sliders do protótipo",
-    icones.ajustes === SLIDERS && icones.configuracoes === SLIDERS, icones);
+  const ENGRENAGEM = "M3 8l2-3 3 1 2-3h4l2 3 3-1 2 3-2 3 2 3-2 4-3-1-2 3h-4l-2-3-3 1-2-4 2-3zM15 11.5a3 3 0 1 1-6 0 3 3 0 1 1 6 0";
+  confere("Ajustes usa a engrenagem do Sleek e as configurações do servidor mantêm os controles deslizantes",
+    icones.ajustes === ENGRENAGEM && icones.configuracoes === SLIDERS, icones);
   await aba.keyboard.press("ArrowDown");
   tela = await aba.evaluate(lerATela);
   confere("as setas andam pelo menu", tela.foco === "menu-servidor-convidar", tela);
@@ -476,7 +475,7 @@ function lerATela() {
     window.__retrato = { ...r, ...mudancas.retrato, voice_rooms: salas };
     desenhar(window.__retrato);
     // 2.0.7: no Ramal o canto do usuário é o do protótipo («lia / Seu
-    // perfil», no pé da trilha) e a linha do estado não está à vista; o que
+    // perfil», no alto à direita) e a linha do estado não está à vista; o que
     // se confere é o vocabulário que ela escreve.
     const linha = document.getElementById("operador-estado");
     return { texto: linha.textContent, embaixo: true };

@@ -62,11 +62,10 @@ const visivel = (page, seletor) => page.locator(seletor).first().isVisible();
           for (const secao of document.querySelectorAll('section.tela')) secao.hidden = true;
           document.getElementById('tela-sessao').hidden = false;
         });
-        // Na moldura do Ramal (2.0.7) a marca da sessão é a do alto da trilha,
-        // como no protótipo; a faixa da janela fica só com os botões dela. Uma
-        // marca só, como antes.
-        assert.equal(await visivel(novo.page, '#tela-sessao .trilha .ramal-marca .trilha-chama'), true, 'a sessão ficou sem a Chama no alto da trilha');
-        assert.equal(await visivel(novo.page, '#barra-janela .barra-assinatura'), false, 'duas marcas SEELE na sessão: a faixa repete a da trilha');
+        // Com a navegação do Sleek a única marca volta à faixa da janela.
+        assert.equal(await visivel(novo.page, '#barra-janela .barra-assinatura .barra-chama'), true, 'a sessão ficou sem a Chama');
+        assert.equal(await visivel(novo.page, '#barra-janela .barra-assinatura .barra-nome'), true, 'faltou SEELE na faixa');
+        assert.equal(await novo.page.locator('#tela-sessao .trilha-chama:visible, #barra-janela .barra-chama:visible').count(), 1, 'duas marcas SEELE na sessão');
         assert.notEqual(await linha(novo.page), 'rgba(0, 0, 0, 0)', 'na sessão a faixa perdeu a linha de baixo');
         assert.deepEqual(novo.erros, []);
         await novo.page.close();

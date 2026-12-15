@@ -9,7 +9,7 @@
 // 1. **com a grade fora da tela, o painel aparece** acima dos canais: «Conexão
 //    boa», a sala, o servidor, e os controles; o SAIR do operador continua à
 //    vista (peça do núcleo, §10). Na moldura do Ramal (2.0.7, o protótipo
-//    manda) não há bloco do operador à vista: o perfil fica no pé da trilha;
+//    manda) não há bloco do operador à vista: o perfil fica no alto à direita;
 // 2. **os botões são os do operador**: o microfone da faixa é o `botao-mudo`,
 //    que sobe para ela, e apertá-lo chama `set_muted` pelo caminho de sempre;
 // 3. **o nome da sala leva de volta à chamada**: a grade aparece, e a faixa
@@ -65,7 +65,7 @@ function lerOPainel() {
   const p = document.getElementById("painel-chamada");
   const painel = document.getElementById("painel-chamada");
   // Na moldura do Ramal (2.0.7) não há bloco do operador à vista: a faixa
-  // fica acima da coluna de canais, e o perfil no pé da trilha.
+  // fica acima da coluna de canais, e o perfil no alto à direita.
   const nomeAcima = painel.getBoundingClientRect().bottom <= document.querySelector("#tela-sessao .painel-canais").getBoundingClientRect().top + 1;
   const perfil = document.querySelector("#tela-sessao .ramal-trilha-perfil");
   return {
@@ -81,7 +81,9 @@ function lerOPainel() {
     // O microfone da faixa é o do operador, que sobe para ela (como o SAIR).
     mudoNaFaixa: painel.contains(document.getElementById("botao-mudo")) && visivel(document.getElementById("botao-mudo")),
     copiaDoMudoAVista: visivel(document.getElementById("painel-chamada-mudo")),
-    perfilNaTrilha: Boolean(perfil) && visivel(perfil) && perfil.closest(".trilha") !== null,
+    perfilNoAlto: visivel(perfil) && perfil.closest(".trilha .ramal-cabeca") !== null
+      && perfil.getBoundingClientRect().left > innerWidth / 2
+      && perfil.getBoundingClientRect().bottom <= painel.getBoundingClientRect().top,
     controlesDaGrade: visivel(document.getElementById("chamada-controles")),
     sairDoServidorNoMenu: Boolean(document.getElementById("menu-servidor-sair")),
     // O SAIR à vista no painel: na chamada desta sessão é o do operador, que
@@ -143,8 +145,8 @@ function lerOPainel() {
   // O SAIR do operador é do núcleo (§10): continua à vista com o painel.
   confere("o SAIR do operador continua à vista com o painel", p.fileira, p);
   confere("na chamada desta sessão, o SAIR do painel é o do operador, e não uma cópia", p.sairEhODoOperador, p);
-  confere("nada do painel se repete na área da pessoa: o bloco do operador não está à vista, e o perfil está no pé da trilha",
-    JSON.stringify(p.foraDoPainel) === JSON.stringify([]) && p.perfilNaTrilha, p);
+  confere("nada do painel se repete na área da pessoa: o bloco do operador não está à vista, e o perfil está no alto à direita",
+    JSON.stringify(p.foraDoPainel) === JSON.stringify([]) && p.perfilNoAlto, p);
   await aba.screenshot({ path: path.join(saida, "painel-aqui.png") });
   await aba.locator(".painel-canais").screenshot({ path: path.join(saida, "painel-coluna.png") });
 

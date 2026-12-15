@@ -1,25 +1,7 @@
-// **Na janela estreita, as portas das gavetas moram numa barra da grade.**
-//
-// O defeito (relatado pelo dono na 1.0.0, 13/11/2026, com captura): abaixo de
-// 1240 px a faixa de pessoas recolhe e ganha a porta «PESSOAS»; abaixo de 900,
-// a coluna de salas ganha a «SALAS E CANAIS». As duas apareciam soltas no canto
-// de cima e à esquerda, acima da trilha e dos painéis: pílulas de contorno fino
-// e texto apagado direto sobre o fundo preto, sem superfície e sem relação com
-// a grade — e a PESSOAS, do lado oposto ao da gaveta que ela abre.
-//
-// O que se quer, e o que esta bancada mede no DOM desenhado, em 900×1600,
-// 760×560 e 1100×800:
-//
-//   · a navegação é uma barra com a superfície dos painéis: o mesmo fundo, a
-//     mesma borda e o mesmo raio do painel da conversa;
-//   · ela está na grade: começa na borda esquerda da trilha, acaba na borda
-//     direita da telemetria (que, até 900 px, é a do painel da conversa), fica
-//     a um vão de grade dos painéis e inteira dentro da janela;
-//   · as portas têm a cor de um controle (texto `--seele-osso`, fundo e borda de
-//     controle), cabem na barra e ficam centradas nela;
-//   · cada porta fica do lado do que ela abre: SALAS E CANAIS encostada à
-//     esquerda, PESSOAS encostada à direita, em cima da gaveta de pessoas;
-//   · e continuam abrindo e fechando as gavetas.
+// A barra do Sleek usa a última linha da grade. Conferir a superfície, as
+// quatro partes iguais e o acesso às duas gavetas, inclusive com a coluna
+// de canais já aberta. No Ramal o painel da conversa é transparente e usa
+// o fundo da grade. O único filete da barra é o de cima.
 //
 //   PLAYWRIGHT=<playwright-core> node apps/seele-app/bancada/navegacao-estreita.cjs
 //
@@ -46,11 +28,14 @@ const medir = () => {
   const nav = document.querySelector(".sessao-navegacao");
   const conversa = document.querySelector(".paineis > .painel-linha");
   const estiloDaNav = getComputedStyle(nav);
-  // O que um controle veste, lido dos tokens de agora.
+  // Lê a paleta efetiva na sessão, onde claro e escuro se resolvem.
+  const grade = document.querySelector("#tela-sessao .paineis");
   const sonda = document.createElement("span");
-  sonda.style.cssText = "color: var(--seele-osso); background: var(--seele-controle); border: 1px solid var(--seele-controle-borda);";
-  document.body.append(sonda);
+  sonda.style.cssText = "color: var(--seele-ramal-secundario); border-top: 1px solid var(--seele-ramal-filete);";
+  grade.append(sonda);
   const controle = { cor: getComputedStyle(sonda).color, ...pele(sonda) };
+  sonda.style.color = document.documentElement.dataset.tema === "claro" ? "var(--seele-ramal-alerta)" : "var(--seele-ramal-acao)";
+  controle.ativa = getComputedStyle(sonda).color;
   sonda.remove();
 
   // O contraste do texto de uma porta contra o que está embaixo dela: o fundo
@@ -76,7 +61,7 @@ const medir = () => {
   };
 
   const portas = [...nav.querySelectorAll("button")].filter((b) => b.getClientRects().length).map((porta) => ({
-    classe: porta.className, texto: porta.textContent, caixa: caixa(porta),
+    classe: porta.className, texto: porta.textContent, caixa: caixa(porta), atual: porta.getAttribute("aria-current"),
     cor: getComputedStyle(porta).color, ...pele(porta), contraste: contraste(porta),
   }));
   return {
@@ -84,11 +69,8 @@ const medir = () => {
     nav: { visivel: nav.getClientRects().length > 0, caixa: caixa(nav), ...pele(nav),
       recuo: parseFloat(estiloDaNav.paddingLeft) + parseFloat(estiloDaNav.borderLeftWidth) },
     conversa: { caixa: caixa(conversa), ...pele(conversa) },
-    trilha: caixa(document.querySelector(".paineis > .trilha")),
-    // A borda direita da grade dos painéis: era a da telemetria, que desde a
-    // fidelidade ao protótipo da 2.0 fica recolhida («Detalhes técnicos»).
-    telemetria: caixa(document.querySelector("#tela-sessao .paineis")),
-    vaoDaGrade: parseFloat(getComputedStyle(document.querySelector("#tela-sessao .paineis")).columnGap),
+    grade: { caixa: caixa(grade), ...pele(grade) },
+    vaoDaGrade: parseFloat(getComputedStyle(grade).rowGap),
     controle, portas,
   };
 };
@@ -100,12 +82,11 @@ const dizer = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "number" 
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
   const browser = await chromium.launch({ headless: true });
   try {
-    for (const [largura, altura, esperadas] of [
-      [900, 1600, ["Salas e canais", "Pessoas"]],
-      [760, 560, ["Salas e canais", "Pessoas"]],
-      [1100, 800, ["Pessoas"]],
+    const esperadas = ["Conversa", "Canais", "Pessoas", "Ajustes"];
+    for (const tema of ["dark", "light"]) for (const [largura, altura] of [
+      [900, 1600], [760, 560], [1100, 800], [720, 480], [1280, 720],
     ]) {
-      const page = await browser.newPage({ viewport: { width: largura, height: altura } });
+      const page = await browser.newPage({ viewport: { width: largura, height: altura }, colorScheme: tema });
       page.setDefaultTimeout(10000);
       const erros = [];
       page.on("pageerror", (erro) => erros.push(String(erro)));
@@ -131,71 +112,76 @@ const dizer = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "number" 
       await page.waitForFunction(() => document.querySelectorAll("#lista-mensagens > li.mensagem").length >= 2);
       await page.evaluate(() => document.fonts.ready);
 
-      const onde = `${largura}×${altura}`;
+      const onde = `${tema} ${largura}×${altura}`;
       if (process.env.SEELE_PREVIEW_DIR) {
-        await page.screenshot({ path: path.join(process.env.SEELE_PREVIEW_DIR, `navegacao-${largura}x${altura}.png`) });
+        await page.screenshot({ path: path.join(process.env.SEELE_PREVIEW_DIR, `navegacao-${tema}-${largura}x${altura}.png`) });
       }
       const visto = await page.evaluate(medir);
       const dito = dizer(visto);
-      const { nav, conversa, trilha, telemetria, controle, portas } = visto;
-
-      // A cena é a do relato: as portas desta largura, e só elas.
+      const { nav, conversa, grade, controle, portas } = visto;
       assert.ok(nav.visivel, `${onde}: a navegação não apareceu: ${dito}`);
-      assert.deepEqual(portas.map((p) => p.texto), esperadas, `${onde}: as portas à vista não são as desta largura: ${dito}`);
+      assert.deepEqual(portas.map((p) => p.texto), esperadas, onde);
+      assert.deepEqual(portas.filter((p) => p.atual === "page").map((p) => p.texto), ["Conversa"], onde);
 
-      // 1. A superfície dos painéis.
-      assert.equal(nav.fundo, conversa.fundo, `${onde}: a navegação não tem o pano de fundo dos painéis (${nav.fundo}, e o painel da conversa tem ${conversa.fundo}): ${dito}`);
-      assert.equal(nav.borda, conversa.borda, `${onde}: a navegação não tem a borda dos painéis (${nav.borda}, e o painel tem ${conversa.borda}): ${dito}`);
-      assert.equal(nav.raio, conversa.raio, `${onde}: a navegação não tem o raio dos painéis (${nav.raio}, e o painel tem ${conversa.raio}): ${dito}`);
+      // 1. Mesmo fundo da grade, sem moldura de cartão.
+      assert.equal(nav.fundo, grade.fundo, onde);
+      assert.equal(nav.borda, controle.borda, onde);
+      assert.equal(nav.raio, conversa.raio, onde);
+      assert.equal(nav.raio, "0px", onde);
 
-      // 2. Na grade, e dentro da janela.
-      assert.ok(Math.abs(nav.caixa.left - trilha.left) <= 1, `${onde}: a navegação não começa na borda esquerda da trilha (${Math.round(nav.caixa.left)} e ${Math.round(trilha.left)}): ${dito}`);
-      assert.ok(Math.abs(nav.caixa.right - telemetria.right) <= 1, `${onde}: a navegação não acaba na borda direita da grade dos painéis (${Math.round(nav.caixa.right)} e ${Math.round(telemetria.right)}): ${dito}`);
-      if (largura <= 900) {
-        assert.ok(Math.abs(nav.caixa.right - conversa.caixa.right) <= 1, `${onde}: a navegação não acaba na borda direita do painel da conversa (${Math.round(nav.caixa.right)} e ${Math.round(conversa.caixa.right)}): ${dito}`);
-      }
-      assert.ok(Math.abs(conversa.caixa.top - nav.caixa.bottom - visto.vaoDaGrade) <= 1, `${onde}: a navegação não fica a um vão de grade (${visto.vaoDaGrade} px) dos painéis, e sim a ${Math.round(conversa.caixa.top - nav.caixa.bottom)}: ${dito}`);
-      assert.ok(nav.caixa.left >= 0 && nav.caixa.top >= 0 && nav.caixa.right <= largura && nav.caixa.bottom <= altura, `${onde}: a navegação sai da janela: ${dito}`);
+      // 2. De ponta a ponta, abaixo da conversa e dentro da janela.
+      assert.ok(Math.abs(nav.caixa.left - grade.caixa.left) <= 1, dito);
+      assert.ok(Math.abs(nav.caixa.right - grade.caixa.right) <= 1, dito);
+      assert.ok(Math.abs(nav.caixa.right - conversa.caixa.right) <= 1, dito);
+      assert.ok(Math.abs(nav.caixa.top - conversa.caixa.bottom - visto.vaoDaGrade) <= 1, dito);
+      assert.ok(Math.abs(nav.caixa.bottom - grade.caixa.bottom) <= 1, dito);
+      assert.ok(nav.caixa.left >= 0 && nav.caixa.top >= 0 && nav.caixa.right <= largura && nav.caixa.bottom <= altura, dito);
 
       // 3. As portas: a cor de um controle, dentro da barra, centradas nela.
       const meio = (c) => (c.top + c.bottom) / 2;
       for (const porta of portas) {
         const qual = `${onde}, «${porta.texto}»`;
-        assert.equal(porta.cor, controle.cor, `${qual}: o texto da porta não tem a cor de um controle (${porta.cor}, e o controle tem ${controle.cor}; contraste ${porta.contraste}:1): ${dito}`);
-        assert.equal(porta.fundo, controle.fundo, `${qual}: a porta não tem o fundo de um controle (${porta.fundo}): ${dito}`);
-        assert.equal(porta.borda, controle.borda, `${qual}: a porta não tem a borda de um controle (${porta.borda}): ${dito}`);
-        assert.ok(porta.caixa.height >= 40, `${qual}: a porta tem menos de 40 px de altura: ${dito}`);
+        assert.equal(porta.cor, porta.atual === "page" ? controle.ativa : controle.cor, qual);
+        assert.equal(porta.fundo, "rgba(0, 0, 0, 0)", qual);
+        assert.equal(porta.borda, `0px none ${porta.cor}`, qual);
+        assert.ok(porta.contraste >= 4.5, `${qual}: contraste ${porta.contraste}`);
+        assert.ok(porta.caixa.height >= 44, qual);
         assert.ok(porta.caixa.left >= nav.caixa.left + nav.recuo - 1 && porta.caixa.right <= nav.caixa.right - nav.recuo + 1
           && porta.caixa.top >= nav.caixa.top && porta.caixa.bottom <= nav.caixa.bottom, `${qual}: a porta sai da barra: ${dito}`);
         assert.ok(Math.abs(meio(porta.caixa) - meio(nav.caixa)) <= 1, `${qual}: a porta não está centrada na altura da barra: ${dito}`);
         assert.ok(porta.caixa.left >= 0 && porta.caixa.right <= largura, `${qual}: a porta sai da janela: ${dito}`);
       }
 
-      // 4. Cada porta do lado do que ela abre.
-      const pessoas = portas.find((p) => p.texto === "Pessoas");
-      const canais = portas.find((p) => p.texto === "Salas e canais");
-      assert.ok(Math.abs(pessoas.caixa.right - (nav.caixa.right - nav.recuo)) <= 1, `${onde}: a porta PESSOAS não encosta na borda direita da barra, que é o lado da gaveta dela (acaba em ${Math.round(pessoas.caixa.right)} de ${Math.round(nav.caixa.right)}): ${dito}`);
-      if (canais) {
-        assert.ok(Math.abs(canais.caixa.left - (nav.caixa.left + nav.recuo)) <= 1, `${onde}: a porta SALAS E CANAIS não encosta na borda esquerda da barra: ${dito}`);
-      }
+      // 4. O primeiro e o último encostam no recuo. Canais e Pessoas ocupam
+      // o segundo e o terceiro quartos, nos lados das suas gavetas.
+      const larguraDaAba = (nav.caixa.width - 2 * nav.recuo) / 4;
+      portas.forEach((p, i) => {
+        const esquerda = nav.caixa.left + nav.recuo + i * larguraDaAba;
+        assert.ok(Math.abs(p.caixa.left - esquerda) <= 1 && Math.abs(p.caixa.right - esquerda - larguraDaAba) <= 1, dito);
+      });
 
-      // 5. E elas continuam abrindo as gavetas; a de pessoas abre embaixo da porta dela.
+      // 5. Cada painel abre no seu lado e Esc o recolhe.
       await page.locator(".sessao-navegacao .linha-pessoas").click();
       assert.equal(await page.locator(".sessao-navegacao .linha-pessoas").getAttribute("aria-expanded"), "true", `${onde}: a porta PESSOAS não abriu a gaveta`);
       const gaveta = await page.locator(".painel-pessoas").evaluate((no) => { const r = no.getBoundingClientRect(); return { left: r.left, right: r.right, visivel: no.getClientRects().length > 0 }; });
-      const centro = (pessoas.caixa.left + pessoas.caixa.right) / 2;
-      assert.ok(gaveta.visivel && centro >= gaveta.left && centro <= gaveta.right, `${onde}: a porta PESSOAS (centro em ${Math.round(centro)}) não fica em cima da gaveta que ela abre (${Math.round(gaveta.left)}–${Math.round(gaveta.right)})`);
+      assert.ok(gaveta.visivel && Math.abs(gaveta.right - nav.caixa.right) <= 1 && gaveta.left > largura / 2, dito);
+      assert.equal(await page.locator(".sessao-navegacao [aria-current=page]").textContent(), "Pessoas", onde);
       if (process.env.SEELE_PREVIEW_DIR) {
-        await page.screenshot({ path: path.join(process.env.SEELE_PREVIEW_DIR, `navegacao-pessoas-abertas-${largura}x${altura}.png`) });
+        await page.screenshot({ path: path.join(process.env.SEELE_PREVIEW_DIR, `navegacao-pessoas-abertas-${tema}-${largura}x${altura}.png`) });
       }
       await page.keyboard.press("Escape");
       assert.equal(await page.locator(".sessao-navegacao .linha-pessoas").getAttribute("aria-expanded"), "false", `${onde}: Esc não fechou a gaveta de pessoas`);
-      if (canais) {
-        await page.locator(".sessao-navegacao .linha-canais").click();
-        assert.equal(await page.locator(".painel-canais").isVisible(), true, `${onde}: a porta SALAS E CANAIS não abriu a gaveta`);
-        await page.keyboard.press("Escape");
-        assert.equal(await page.locator(".sessao-navegacao .linha-canais").getAttribute("aria-expanded"), "false", `${onde}: Esc não fechou a gaveta de canais`);
-      }
+      const canais = page.locator(".sessao-navegacao .linha-canais");
+      await canais.click();
+      assert.equal(await canais.getAttribute("aria-current"), "page", onde);
+      assert.equal(await canais.getAttribute("aria-expanded"), "true", onde);
+      assert.equal(await page.locator(".painel-canais").isVisible(), true, onde);
+      const painel = await page.locator(".painel-canais").boundingBox();
+      assert.ok(Math.abs(painel.x - nav.caixa.left) <= 1 && painel.width < largura / 2, dito);
+      await page.keyboard.press("Escape");
+      assert.equal(await canais.getAttribute("aria-expanded"), "false", onde);
+      assert.equal(await page.locator(".painel-canais").isVisible(), largura > 900, onde);
+      assert.equal(await page.locator(".sessao-navegacao [aria-current=page]").textContent(), "Conversa", onde);
 
       assert.deepEqual(erros, [], `${onde}: a página lançou: ${erros.join(" | ")}`);
       console.log(`${onde}: barra ${Math.round(nav.caixa.left)}–${Math.round(nav.caixa.right)} × ${Math.round(nav.caixa.height)} px, fundo ${nav.fundo}, raio ${nav.raio}; ${portas.map((p) => `«${p.texto}» ${Math.round(p.caixa.left)}–${Math.round(p.caixa.right)}, contraste ${p.contraste}:1`).join("; ")}`);

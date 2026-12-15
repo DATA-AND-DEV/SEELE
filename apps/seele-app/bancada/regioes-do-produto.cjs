@@ -144,12 +144,14 @@ const REGIOES = [
       desenhar(r);
     }, retrato());
     await page.waitForSelector(".mensagens .corpo");
-    // Na moldura do Ramal (2.0.7, marco 2, decisão 6 do Leif) a coluna fixa
-    // dos membros sai da tela: o mesmo painel abre pela porta de Pessoas da
-    // trilha. Abre-se antes de ler; as afirmações são as mesmas.
-    if (await page.locator('#tela-sessao[data-moldura="ramal"]').count()) await page.click(".trilha .ramal-trilha-pessoas");
-
+    const ramal = await page.locator('#tela-sessao[data-moldura="ramal"]').count();
     for (const regiao of REGIOES) {
+      // Os servidores ficam em Canais e os membros em Pessoas. Um painel
+      // recolhe o outro. Medir cada região com os controles dela à vista.
+      if (ramal) {
+        const porta = page.locator(regiao.ponto === "redes" ? ".trilha .linha-canais" : ".trilha .ramal-trilha-pessoas");
+        if (await porta.getAttribute("aria-expanded") !== "true") await porta.click();
+      }
       // Uma região que lança não esconde as outras: a falha é dela, e a rodada
       // segue.
       const medido = await page.evaluate(async ({ ponto, conteiner, doProduto, teto, modo = "adicionar", alvoDoCanalAberto }) => {
