@@ -1225,7 +1225,11 @@ def persistencia_dita(pg: Page) -> list[str]:
             pg.add_style_tag(content="#tela-sessao { display: none !important; }")
         pg.evaluate(f"""() => {{
           const resposta = {json.dumps(resposta)};
-          navigator.storage.persist = resposta === 'sem-suporte' ? undefined : async () => resposta === 'concedida';
+          // O WebKit pode refazer o objeto StorageManager entre os dois gestos.
+          // Mantém a instância que recebeu a resposta do cenário até o reload.
+          const storage = navigator.storage;
+          Object.defineProperty(navigator, 'storage', {{ value: storage, configurable: true }});
+          storage.persist = resposta === 'sem-suporte' ? undefined : async () => resposta === 'concedida';
           if ({json.dumps(recusado)}) {{
             const recusar = () => {{ throw new DOMException('recusado', 'SecurityError'); }};
             Storage.prototype.getItem = recusar;
