@@ -137,26 +137,31 @@
   // 17 px do corpo do iOS. O produto não encolhe abaixo do padrão nem passa do
   // dobro. Fora do iOS a sonda não existe, e a escala fica 1.
 
-  function medirTextoDoSistema() {
-    const sonda = h("span", { "aria-hidden": "true" }, "x");
+  function acompanharTextoDoSistema() {
+    const sonda = h("span", { "aria-hidden": "true" });
     sonda.style.font = "-apple-system-body";
-    if (!sonda.style.font) return 1;
+    if (!sonda.style.font) return;
     sonda.style.position = "absolute";
     sonda.style.visibility = "hidden";
+    sonda.style.inset = "0 auto auto 0";
+    sonda.style.width = "1em";
+    sonda.style.height = "1em";
     document.body.append(sonda);
-    const tamanho = parseFloat(getComputedStyle(sonda).fontSize);
-    sonda.remove();
-    return Number.isFinite(tamanho) ? Math.min(Math.max(tamanho / 17, 1), 2) : 1;
+    function escrever() {
+      const tamanho = parseFloat(getComputedStyle(sonda).fontSize);
+      const escala = Number.isFinite(tamanho) ? Math.min(Math.max(tamanho / 17, 1), 2) : 1;
+      if (escala === 1) raiz.style.removeProperty("--cel-escala");
+      else raiz.style.setProperty("--cel-escala", String(escala));
+    }
+    escrever();
+    // O controle de tamanho do iOS também funciona com a página à vista.
+    // A sonda mede só a fonte do sistema, sem depender da escala que escreve.
+    new ResizeObserver(escrever).observe(sonda);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) escrever();
+    });
   }
-  function escrever() {
-    const escala = medirTextoDoSistema();
-    if (escala !== 1) raiz.style.setProperty("--cel-escala", String(escala));
-  }
-  escrever();
-  // Quem troca o tamanho do texto nos ajustes do aparelho volta para a página.
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) escrever();
-  });
+  acompanharTextoDoSistema();
 
   // ------------------------------------------------------------- o teclado
   //

@@ -1984,6 +1984,44 @@ fn as_telas_fora_do_servidor_respeitam_as_margens_do_sistema_no_app_nativo() {
     );
 }
 
+/// A escolha de texto grande não pode ficar presa quando a pessoa volta
+/// ao tamanho padrão. Rode o mesmo leitor do iOS com as duas notificações.
+#[test]
+fn a_escala_do_texto_volta_ao_padrao_sem_reabrir_o_celular() {
+    let fonte = trecho(
+        "celular-casca.js",
+        &ler("celular-casca.js"),
+        "function acompanharTextoDoSistema()",
+        "acompanharTextoDoSistema();",
+    );
+    rodar_no_node(
+        "tamanho de texto do iOS",
+        r#"
+const assert = require("node:assert/strict");
+let tamanho = 17, mudou, voltou;
+const valores = new Map();
+const sonda = { style: {} };
+const documento = {
+  body: { append: elemento => assert.equal(elemento, sonda) },
+  addEventListener: (evento, f) => { if (evento === "visibilitychange") voltou = f; },
+};
+require("node:vm").runInNewContext(require("fs").readFileSync(0, "utf8"), {
+  h: () => sonda, document: documento,
+  raiz: { style: { setProperty: (k,v) => valores.set(k,v), removeProperty: k => valores.delete(k) } },
+  getComputedStyle: () => ({ fontSize: tamanho + "px" }),
+  ResizeObserver: class { constructor(f) { mudou = f; } observe(e) { assert.equal(e, sonda); } },
+});
+const escala = () => Number(valores.get("--cel-escala") ?? 1);
+assert.equal(escala(), 1);
+tamanho = 42; mudou(); assert.equal(escala(), 2);
+tamanho = 17; voltou(); assert.equal(escala(), 1);
+tamanho = 22; voltou(); assert.equal(escala(), 22 / 17);
+tamanho = 15; mudou(); assert.equal(escala(), 1);
+"#,
+        &fonte,
+    );
+}
+
 /// Um tema pode trocar só uma cor. Todos os demais papéis da sessão, até
 /// os apelidos, precisam vir da Frequência, sem contaminar o resto do app.
 #[test]
