@@ -1561,6 +1561,15 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/perfis-de-quem-esta-fora.cjs
     uma_bancada node apps/seele-app/bancada/perfil-com-gif-grande.cjs
     uma_bancada node apps/seele-app/bancada/barra-da-mensagem.cjs
+    uma_bancada node apps/seele-app/bancada/canais-de-texto-ramal.cjs
+    uma_bancada node apps/seele-app/bancada/camera-na-pilula.cjs
+    uma_bancada node apps/seele-app/bancada/mods-na-folha-do-perfil.cjs
+    uma_bancada node apps/seele-app/bancada/perfil-como-o-prototipo.cjs
+    uma_bancada node apps/seele-app/bancada/redimensionar-sem-rolagem.cjs
+    uma_bancada node apps/seele-app/bancada/teclado-da-chamada.cjs
+    uma_bancada node apps/seele-app/bancada/celular-ramal-207.cjs
+    uma_bancada node apps/seele-app/bancada/tela-cheia-nativa.cjs
+    uma_bancada node apps/seele-app/bancada/tela-cheia-nativa.cjs --webkit
     uma_bancada node apps/seele-app/bancada/navegacao-estreita.cjs
     uma_bancada node apps/seele-app/bancada/notificacao-do-sistema.cjs
     uma_bancada node apps/seele-app/bancada/hotfix-0195.cjs
@@ -1577,6 +1586,7 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/visual-0174.cjs target/visual-0174-extras --extras
     uma_bancada node apps/seele-app/bancada/hospedagem-config-0174.cjs target/hospedagem-config-0174
     uma_bancada node apps/seele-app/bancada/area-util.cjs target/area-util --webkit
+    uma_bancada node apps/seele-app/bancada/jornadas-do-celular.cjs --mutantes
     uma_bancada node apps/seele-app/bancada/jornadas-do-celular.cjs target/jornadas-do-celular
     uma_bancada node apps/seele-app/bancada/cargos-pela-tela.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada
     uma_bancada node apps/seele-app/bancada/cargos-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada chromium playwright

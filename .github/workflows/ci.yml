@@ -841,6 +841,34 @@ jobs:
       - run: node apps/seele-app/bancada/barra-da-mensagem.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # Ramal 2.0.7, após a instalação dos dois motores de navegador.
+      - run: node apps/seele-app/bancada/canais-de-texto-ramal.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/camera-na-pilula.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/mods-na-folha-do-perfil.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/perfil-como-o-prototipo.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/redimensionar-sem-rolagem.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+      - run: node apps/seele-app/bancada/teclado-da-chamada.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+      - run: node apps/seele-app/bancada/celular-ramal-207.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/tela-cheia-nativa.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/tela-cheia-nativa.cjs --webkit
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # As portas das gavetas na janela estreita (1.0.1): uma barra com a
       # superfície dos painéis, na grade, com cada porta do lado do que ela abre.
       - run: node apps/seele-app/bancada/navegacao-estreita.cjs
@@ -917,8 +945,12 @@ jobs:
       # dependência do repositório: entra como o Playwright, sem manifesto e
       # com a versão fixa, e a bancada o acha pelo `node_modules`. ~10 min no
       # Mac (05/12); o prazo é três vezes isso. As capturas sobem como artefato.
-      - run: npm install --no-save axe-core@4.14.1
+      # A segunda instalação mantém o Playwright ao adicionar o axe.
+      - run: npm install --no-save playwright@1.62.1 axe-core@4.14.1
         if: ${{ !cancelled() }}
+      - run: node apps/seele-app/bancada/jornadas-do-celular.cjs --mutantes
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
       - run: node apps/seele-app/bancada/jornadas-do-celular.cjs target/jornadas-do-celular
         if: ${{ !cancelled() }}
         timeout-minutes: 30

@@ -345,9 +345,6 @@ mod tests {
     ///   deles, e não neste: a bancada recebe a pasta de cada um por argumento
     ///   (`<pasta-do-mod>`), e ainda pede o `servidor_da_bancada` e os dois
     ///   `.wasm` compilados. Roda à mão, a cada versão dos MODs.
-    /// - `tela-cheia-nativa.cjs` depende do servidor de fixture do projeto
-    ///   Xcode externo (porta 8733, ou --url). É executada na homologação
-    ///   nativa; não conta como teste executado pelo CI hermético.
     /// - `prova-da-nuvem.cjs` é a **prova** da voz e da tela pela nuvem (N1 do
     ///   plano de 02/12/2026): o caminho que ela responde é o SFU da Cloudflare
     ///   real, que precisa da credencial do dono, e nenhum teste automático
@@ -380,12 +377,11 @@ mod tests {
     ///   prova no CI: as metas preenchidas e a CSP no `pacote-web` (os testes
     ///   `a_pagina_sai_com_o_servico_oficial` e `cada_regra_reprova_o_que_ela_guarda`),
     ///   e entrar pela aba na `conta-na-pagina.cjs`.
-    const SEM_LUGAR: [&str; 9] = [
+    const SEM_LUGAR: [&str; 8] = [
         "rtc-eco-rodadas.cjs",
         "rtc-rede-local.cjs",
         "previa-ui-v2.cjs",
         "mods-oficiais-na-ui.cjs",
-        "tela-cheia-nativa.cjs",
         "prova-da-nuvem.cjs",
         "app-para-a-pagina-pela-nuvem.cjs",
         "conta-pelo-site.cjs",

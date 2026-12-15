@@ -406,8 +406,12 @@ const MUTANTES = {
   display: none;`, para: `#tela-server #server-contexto {
   display: block;`, so: "j6-audio" },
   "glossario-mods": { arquivo: "frases.js", de: `modsDesteServidor: "Jogos e ferramentas (mods)"`, para: `modsDesteServidor: "Mods deste servidor"`, so: "j6-ajustes" },
-  "letra-de-11": { arquivo: "celular-sessao.css", de: `.pastilha, .rotulo) {
-  font-size: calc(12px * var(--cel-escala));`, para: `.pastilha, .rotulo) {
+  // Na chamada do Ramal, a legenda visível é a de cada controle de voz.
+  // A pastilha da sessão anterior não aparece mais nesta cena.
+  "letra-de-11": { arquivo: "celular-ramal.css", de: `.voz-nucleo[data-sub]::after {
+  order: 2;
+  font-size: calc(12px * var(--cel-escala));`, para: `.voz-nucleo[data-sub]::after {
+  order: 2;
   font-size: calc(11px * var(--cel-escala));`, so: "j3-doca" },
   "membros": { arquivo: "celular-pessoas.js", de: "if (cartela) cartela.textContent = FRASES_DO_CELULAR.voz.abas.pessoas;", para: "void cartela;", so: "j8-pessoas" },
 };

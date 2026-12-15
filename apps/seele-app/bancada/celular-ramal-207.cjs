@@ -30,9 +30,9 @@ function cenario() {
   });
 }
 
-async function preparar(p, url) {
+async function preparar(p, url, { telaDoNavegador = false } = {}) {
   await p.route(/^https?:/, r => r.request().url().startsWith(url) ? r.continue() : r.abort());
-  await p.addInitScript(t => {
+  await p.addInitScript(({ t, telaDoNavegador }) => {
     window.dados = t;
     window.pedidos = [];
     new MutationObserver((_, o) => {
@@ -44,14 +44,14 @@ async function preparar(p, url) {
     window.__TAURI__ = {
       core: { invoke: async (nome, args) => {
         pedidos.push([nome, args]);
-        if (nome === "tela_cheia") return { modo: "pagina" };
+        if (nome === "tela_cheia") return telaDoNavegador ? trocarTelaCheiaDoNavegador(args.ligada) : { modo: "pagina" };
         return Object.hasOwn(dados, nome) ? structuredClone(dados[nome]) : null;
       } },
       app: { getVersion: async () => "2.0.7" },
       event: { listen: async () => () => {} },
       window: { getCurrentWindow: () => ({ onCloseRequested() {}, isMaximized: async () => false }) },
     };
-  }, cenario());
+  }, { t: cenario(), telaDoNavegador });
   await p.goto(url);
   await p.waitForFunction(() => typeof CELULAR !== "undefined" && CELULAR.ajudante("abrirAba"));
 }
@@ -159,7 +159,7 @@ async function ajustes(p) {
   await p.locator("#tela-server .server-faixa .cel-lugar-fechar").click();
 }
 
-async function video(p) {
+async function prepararPalco(p) {
   await p.evaluate(async () => {
     const f = dados.snapshot;
     f.transmissoes = [2, 3].map((de, i) => ({ de, tela: i + 1, e_minha: false, espectadores: 2, assistida: !i }));
@@ -174,6 +174,10 @@ async function video(p) {
     c.getContext("2d").fillRect(0, 0, c.width, c.height);
     botaoDeCinema(true);
   });
+}
+
+async function video(p) {
+  await prepararPalco(p);
   const cheia = p.locator("#cel-chamada-cheia");
   const girar = p.locator(".cel-cinema-girar");
   const sair = p.locator("#palco-sair-da-cheia");
@@ -202,7 +206,9 @@ async function video(p) {
   assert.equal(await p.evaluate(() => pedidos.filter(([n]) => n === "leave_voice_room").length), 0);
 }
 
-(async () => {
+module.exports = { preparar, entrar, prepararPalco };
+
+if (require.main === module) (async () => {
   const servidor = servir();
   await new Promise(ok => servidor.listen(0, "127.0.0.1", ok));
   try {

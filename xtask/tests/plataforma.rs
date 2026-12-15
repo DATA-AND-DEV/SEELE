@@ -97,6 +97,64 @@ fn arquivos_rust(pasta: &Path, achados: &mut Vec<PathBuf>) {
     }
 }
 
+/// O Tao declara cada árvore em `platform_impl/mod.rs`. O nome da pasta
+/// sozinho não serve de prova. Exigimos a declaração com o cfg do alvo e o
+/// caminho correspondente juntos. UIKit é exclusivo do iOS e AppKit do Mac.
+fn guarda_do_modulo(arquivo: &Path, import: &str, declaracoes: &str) -> bool {
+    let Some(alvo) = arquivo.iter().next().and_then(|parte| parte.to_str()) else {
+        return false;
+    };
+    let permitidos: &[&str] = match alvo {
+        "ios" => &["objc2", "objc2_foundation", "objc2_ui_kit"],
+        "macos" => &[
+            "objc2",
+            "objc2_foundation",
+            "objc2_app_kit",
+            "core_graphics",
+        ],
+        _ => return false,
+    };
+    if !permitidos
+        .iter()
+        .any(|nome| import.starts_with(&format!("use {nome}::")))
+    {
+        return false;
+    }
+    let cfg = format!("#[cfg(target_os = \"{alvo}\")]");
+    let caminho = format!("#[path = \"{alvo}/mod.rs\"]");
+    let linhas: Vec<_> = declaracoes.lines().map(str::trim).collect();
+    linhas
+        .windows(3)
+        .any(|tres| tres == [cfg.as_str(), caminho.as_str(), "mod platform;"])
+}
+
+#[test]
+fn a_guarda_de_uma_arvore_exige_alvo_caminho_e_import_corretos() {
+    let cfg = "#[cfg(target_os = \"ios\")]\n#[path = \"ios/mod.rs\"]\nmod platform;";
+    let ios = Path::new("ios/view.rs");
+    let mac = Path::new("macos/view.rs");
+    let kit = "use objc2_ui_kit::UIApplication;";
+    assert!(guarda_do_modulo(ios, kit, cfg));
+    assert!(!guarda_do_modulo(
+        ios,
+        "use objc2_app_kit::NSApplication;",
+        cfg
+    ));
+    assert!(!guarda_do_modulo(
+        ios,
+        kit,
+        &cfg.replacen("ios", "macos", 1)
+    ));
+    assert!(!guarda_do_modulo(
+        ios,
+        kit,
+        &cfg.replace("ios/mod", "macos/mod")
+    ));
+    assert!(!guarda_do_modulo(mac, "use objc2::runtime;", cfg));
+    assert!(!guarda_do_modulo(ios, "use windows_sys::Win32;", cfg));
+    assert!(!guarda_do_modulo(ios, kit, ""));
+}
+
 #[test]
 fn todo_import_de_plataforma_esta_dentro_de_um_cfg() {
     let raiz = raiz();
@@ -112,6 +170,9 @@ fn todo_import_de_plataforma_esta_dentro_de_um_cfg() {
         arquivos.len()
     );
 
+    let plataformas = raiz.join("apps/seele-app/celular/vendor/tao/src/platform_impl");
+    let declaracoes = std::fs::read_to_string(plataformas.join("mod.rs"))
+        .expect("ler as guardas de plataforma do Tao");
     let mut sem_guarda: Vec<String> = Vec::new();
 
     for arquivo in &arquivos {
@@ -168,7 +229,10 @@ fn todo_import_de_plataforma_esta_dentro_de_um_cfg() {
                 .any(|acima| acima.contains("#[cfg(") && acima.contains(plataforma))
                 || arquivo_inteiro_e_de_uma_plataforma
                     .iter()
-                    .any(|topo| topo.contains(plataforma));
+                    .any(|topo| topo.contains(plataforma))
+                || arquivo
+                    .strip_prefix(&plataformas)
+                    .is_ok_and(|parte| guarda_do_modulo(parte, cortada, &declaracoes));
 
             if !coberto {
                 let relativo = arquivo.strip_prefix(&raiz).unwrap_or(arquivo);
