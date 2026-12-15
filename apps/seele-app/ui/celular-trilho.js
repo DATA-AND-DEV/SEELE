@@ -363,7 +363,7 @@
     lugarDoInicio, lugaresDosServidores, lugarNovo, h("span", { class: "cel-lugar-respiro" }), lugarAmigos, lugarVoce);
 
   /** O nome curto do lugar: a primeira palavra, como o `curto` do protótipo. */
-  const curto = (nome) => (nome.trim().split(/\s+/)[0] ?? nome);
+  const curto = (nome) => nome.match(/\S+/)?.[0] ?? "";
 
   /**
    * A imagem do servidor: a da sessão, quando ela já esteve na vista; senão a

@@ -12317,6 +12317,7 @@ fn texto_de_script(script: &str) -> Vec<String> {
             i += 1;
             continue;
         }
+        let inicio = i;
         i += 1;
         let mut texto = String::new();
         while i < letras.len() {
@@ -12356,11 +12357,36 @@ fn texto_de_script(script: &str) -> Vec<String> {
             texto.push(letra);
             i += 1;
         }
-        if !parece_identificador(&texto) {
+        if !parece_identificador(&texto) && !lista_de_classes(&letras[..inicio], &texto) {
             achado.push(texto);
         }
     }
     achado
+}
+
+/// O `h` recebe `class` e o desenhista dos ícones recebe `classe`. Cada classe
+/// é um identificador, mesmo quando o atributo traz mais de uma, com espaços.
+fn lista_de_classes(antes: &[char], texto: &str) -> bool {
+    let campo: String = antes
+        .rsplit(|c| matches!(c, '{' | ',' | ';' | '}'))
+        .next()
+        .unwrap_or_default()
+        .iter()
+        .collect();
+    let chave = campo.trim_end().strip_suffix(':').map(str::trim);
+    matches!(chave, Some("class" | "classe"))
+        && texto.split_ascii_whitespace().all(parece_identificador)
+}
+
+#[test]
+fn o_glossario_distingue_as_classes_do_texto_do_mesmo_botao() {
+    let codigo = r#"h("button", { class: "cel-linha cel-modo", text: "Minha linha" },
+        CELULAR.icone("seta", { classe: "cel-icone cel-linha-seta" }))"#;
+    assert_eq!(texto_de_script(codigo), ["Minha linha"]);
+    assert_eq!(
+        texto_de_script(r#"h("span", { text: "cel-linha cel-modo" })"#),
+        ["cel-linha cel-modo"]
+    );
 }
 
 /// O texto que uma folha escreve: só o que `content:` desenha.
@@ -25854,14 +25880,14 @@ const h = (tag, props = {}, ...filhos) => {
 };
 const boot = new No("section");
 const soltos = {};
-const documento = {
+const documento = Object.assign(new EventTarget(), {
   documentElement: { dataset: { casca: "celular" } },
   // `tela-boot` é a raiz; as outras peças da página (a sessão, o aceite) são nós soltos.
   getElementById: (id) => (id === "tela-boot" ? boot : (soltos[id] ??= Object.assign(new No("div"), { id }))),
   querySelector: () => null,
   querySelectorAll: () => [],
   activeElement: null,
-};
+});
 const erros = [];
 const ctx = vm.createContext({
   console: { warn() {}, info() {}, log() {}, error(e) { erros.push(String(e)); } },
@@ -26153,11 +26179,11 @@ const guardado = {};
 const registrados = new Map();
 const ctx = carregarORtc({ consola: consolaEspia(consoles), guardado });
 Object.assign(ctx, {
-  document: {
+  document: Object.assign(new EventTarget(), {
     documentElement: { dataset: { casca: "celular" } },
     getElementById: (id) => (id === "tela-boot" ? boot : (soltos[id] ??= Object.assign(new No("div"), { id }))),
     querySelector: () => null, querySelectorAll: () => [], activeElement: null,
-  },
+  }),
   MutationObserver: class { observe() {} disconnect() {} },
   CELULAR: { h, registrar: (n, f) => registrados.set(n, f), ajudante: (n) => registrados.get(n) },
   CASCA: {},
