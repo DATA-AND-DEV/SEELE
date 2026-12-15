@@ -324,7 +324,15 @@ async function ordemDoFoco(aba, raiz, n = 40) {
       if (!a || a === document.body) return null;
       const dentro = document.querySelector(r).contains(a);
       const cs = getComputedStyle(a);
-      const anel = cs.outlineStyle === "auto" || (cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0) || (cs.boxShadow && cs.boxShadow !== "none");
+      let anel = cs.outlineStyle === "auto" || (cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0) || (cs.boxShadow && cs.boxShadow !== "none");
+      // No Ramal móvel o foco acompanha a caixa inteira de composição.
+      // Exigir um só contorno, sólido e visível, de no mínimo 3px nela.
+      if (a.matches(':root[data-casca="celular"] #form-mensagem #campo-mensagem')) {
+        const caixa = a.closest(".compor-caixa:focus-within");
+        const contorno = caixa && getComputedStyle(caixa);
+        anel = !anel && caixa?.checkVisibility() && contorno.outlineStyle === "solid"
+          && parseFloat(contorno.outlineWidth) >= 3 && contorno.outlineColor !== "rgba(0, 0, 0, 0)";
+      }
       return { nome: (dentro ? "" : "FORA:") + (a.id || (a.textContent || a.getAttribute("aria-label") || a.tagName).trim().slice(0, 28)), anel: Boolean(anel) };
     }, raiz);
     if (!id) continue;
