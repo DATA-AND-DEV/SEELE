@@ -1771,9 +1771,16 @@ bateria() {
     etapa_da_bateria "um vetor de teste não está versionado, e um clone limpo não o terá." \
         "Rode «cargo xtask check-vetores» e leia: ele diz qual arquivo falta." \
         cargo xtask check-vetores
+    # Como no CI, -D warnings se aplica aos pacotes do workspace. RUSTFLAGS
+    # também promovia os avisos de dependências externas por caminho (Tao,
+    # excluído no Cargo.toml) e parava antes de verificar o aplicativo.
+    # Manter a checagem padrão e cobrir também os recursos opcionais da entrega.
     etapa_da_bateria "o clippy reprovou." \
-        "Rode «cargo clippy --workspace --all-targets»." \
-        env RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets
+        "Rode «cargo clippy --workspace --all-targets -- -D warnings»." \
+        cargo clippy --workspace --all-targets -- -D warnings
+    etapa_da_bateria "o clippy reprovou com todos os recursos." \
+        "Rode «cargo clippy --workspace --all-targets --all-features -- -D warnings»." \
+        cargo clippy --workspace --all-targets --all-features -- -D warnings
     # Em série: a bateria de conformidade sobe servidores de verdade e disputa
     # portas consigo mesma em paralelo. Ela passa em série, e um release não é
     # lugar de conviver com instabilidade conhecida.
