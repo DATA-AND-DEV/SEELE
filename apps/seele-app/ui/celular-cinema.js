@@ -159,7 +159,7 @@
   async function sair() {
     await trocarCinema(false);
     esconder();
-    const cheia = $("cel-chamada-cheia");
+    const cheia = CELULAR.ajudante?.("botaoTelaCheia");
     (cheia?.getClientRects().length ? cheia : $("palco-cheia"))?.focus();
   }
 

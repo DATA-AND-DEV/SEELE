@@ -585,5 +585,6 @@
   });
 
   CELULAR.registrar("controleDeMicrofone", mudo);
+  CELULAR.registrar("botaoTelaCheia", cheia);
   CELULAR.registrar("abrirAba", abrirAba);
 })();

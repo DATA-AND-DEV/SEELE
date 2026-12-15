@@ -73,6 +73,7 @@
   // `composicao-0174.js`), que sai da vista no celular (`celular-ramal.css`
   // § 10). Nenhuma frase nova. A composição carrega depois deste arquivo:
   // o título é trocado quando o documento termina de carregar.
+  CASCA.inicioCompacto = true;
   const intitularOInicio = () => {
     const contexto = document.querySelector("#tela-boot .inicio-contexto");
     const titulo = document.querySelector("#tela-boot .inicio-introducao h1");

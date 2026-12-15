@@ -3654,14 +3654,20 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
 }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-topo .boot-simbolo { width: 32px; height: 36px; }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-topo .boot-nome {
-  font: 500 12px/1.2 var(--seele-ui);
+  font-weight: 500;
+  font-size: 12px;
+  line-height: 1.2;
+  font-family: var(--seele-ui);
   letter-spacing: .04em;
   color: var(--seele-ramal-secundario);
 }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-topo .boas-vindas-titulo {
   margin: 0;
   color: var(--seele-ramal-texto);
-  font: 700 30px/1.08 var(--seele-display);
+  font-weight: 700;
+  font-size: 30px;
+  line-height: 1.08;
+  font-family: var(--seele-display);
   letter-spacing: -.035em;
 }
 #tela-boot#tela-boot[data-moldura="ramal"] > .boot-caixa:not(.area) {
@@ -3696,7 +3702,10 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
   flex: 1 1 55ch;
   max-width: 81ch;
   color: var(--seele-ramal-secundario);
-  font: 400 14px/1.5 var(--seele-ui);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  font-family: var(--seele-ui);
 }
 #tela-boot#tela-boot[data-moldura="ramal"] .boas-vindas-acoes { gap: 8px; margin: 0; }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-colunas, #tela-boot#tela-boot[data-moldura="ramal"] .boot-coluna {
@@ -3718,12 +3727,18 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
   padding: 0 0 7px;
   margin: 0;
   border-bottom: 1px solid var(--seele-ramal-borda);
-  font: 700 22px/1.18 var(--seele-display);
+  font-weight: 700;
+  font-size: 22px;
+  line-height: 1.18;
+  font-family: var(--seele-display);
   letter-spacing: -.02em;
   color: var(--seele-ramal-texto);
 }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-coluna .nota {
-  font: 400 14px/1.4 var(--seele-ui);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.4;
+  font-family: var(--seele-ui);
   color: var(--seele-ramal-secundario);
 }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-esq #boot-servidores-vazio { margin: 10px 0 0; }
@@ -3764,13 +3779,19 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
 }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidor-texto { display: flex; align-items: baseline; flex-flow: row wrap; gap: 4px 12px; }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidor-nome, #tela-boot#tela-boot[data-moldura="ramal"] .ramal-entrada-nome {
-  font: 650 15px/1.3 var(--seele-ui);
+  font-weight: 650;
+  font-size: 15px;
+  line-height: 1.3;
+  font-family: var(--seele-ui);
   color: var(--seele-ramal-texto);
   letter-spacing: 0;
 }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-esq :is(.servidor-sub, .servidor-endereco, .servidor-visto) {
   color: var(--seele-ramal-secundario);
-  font: 400 13px/1.4 var(--seele-ui);
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 1.4;
+  font-family: var(--seele-ui);
 }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidor-entrar { color: var(--seele-ramal-marca-canal); }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidor-esquecer {
@@ -3814,7 +3835,10 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
   margin: 0;
   max-width: none;
   color: var(--seele-ramal-secundario);
-  font: 400 14px/1.4 var(--seele-ui);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.4;
+  font-family: var(--seele-ui);
 }
 #tela-boot#tela-boot[data-moldura="ramal"] .inicio-hospedar > .boot-saidas:has(#botao-hospedar) {
   grid-column: 2;
@@ -3824,7 +3848,10 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
 }
 #tela-boot#tela-boot[data-moldura="ramal"] .ramal-terminal {
   width: fit-content;
-  font: 500 13px/1.5 var(--seele-ui);
+  font-weight: 500;
+  font-size: 13px;
+  line-height: 1.5;
+  font-family: var(--seele-ui);
   color: var(--seele-ramal-secundario);
   order: 3;
 }
@@ -3838,12 +3865,21 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
 }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-centro :is(#boot-codigo-titulo, #boot-amigos-titulo) {
   color: var(--seele-ramal-texto);
-  font: 650 15px/1.4 var(--seele-ui);
+  font-weight: 650;
+  font-size: 15px;
+  line-height: 1.4;
+  font-family: var(--seele-ui);
   text-transform: none;
   letter-spacing: 0;
 }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-codigo .perfil-sala-codigo { width: auto; display: flex; gap: 8px; background: none; padding: 0; }
-#tela-boot#tela-boot[data-moldura="ramal"] .boot-centro #boot-codigo-estado { color: var(--seele-ramal-sucesso); font: 500 13px/1.45 var(--seele-ui); }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-centro #boot-codigo-estado {
+  color: var(--seele-ramal-sucesso);
+  font-weight: 500;
+  font-size: 13px;
+  line-height: 1.45;
+  font-family: var(--seele-ui);
+}
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-centro #boot-amigos { flex: none; gap: 6px; }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-centro #boot-amigos-form {
   display: flex;
@@ -3873,7 +3909,10 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
   color: var(--seele-ramal-texto);
   border: 1px solid var(--seele-ramal-forte);
   border-radius: 5px;
-  font: 400 14px/1.4 var(--seele-ui);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.4;
+  font-family: var(--seele-ui);
 }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-caixa .perfil-sala-codigo input { width: 25ch; font-family: var(--seele-mono); }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-caixa input::placeholder { color: var(--seele-ramal-secundario); opacity: 1; }
@@ -3889,7 +3928,10 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
   border: 1px solid var(--seele-ramal-forte);
   background: var(--seele-ramal-painel);
   box-shadow: none;
-  font: 600 14px/1.3 var(--seele-ui);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.3;
+  font-family: var(--seele-ui);
   letter-spacing: 0;
   text-transform: none;
   color: var(--seele-ramal-texto);
@@ -3940,16 +3982,19 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
   #tela-boot#tela-boot[data-moldura="ramal"] .boot-topo .ramal-rotulo { font-size: 13px; }
 }
 
-:root:has(#tela-sessao[data-moldura="ramal"]) :is(#entrar-mais, #servidores) { background: var(--seele-ramal-veu); }
-:root:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar) :is(.area-cabeca, .area-barra) {
+body:has(#tela-sessao[data-moldura="ramal"]) :is(#entrar-mais, #servidores) { background: var(--seele-ramal-veu); }
+body:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar) :is(.area-cabeca, .area-barra) {
   padding: 16px 24px;
 }
-:root:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar) .area-cabeca .boot-titulo {
-  font: 700 30px/1.15 var(--seele-display);
+body:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar) .area-cabeca .boot-titulo {
+  font-weight: 700;
+  font-size: 30px;
+  line-height: 1.15;
+  font-family: var(--seele-display);
   color: var(--seele-ramal-texto);
   letter-spacing: -.035em;
 }
-:root:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar) .hospedagem-etapa {
+body:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar) .hospedagem-etapa {
   margin: 0 0 4px;
   color: var(--seele-ramal-secundario);
   font-size: 13px;

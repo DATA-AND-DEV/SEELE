@@ -192,7 +192,7 @@ function vestirOBanner(botao) {
   if (!faixa) return;
   // O Início compacto só mostra o ícone e o nome. A faixa volta na lista
   // completa. Brilho e carimbo precisam ficar onde a pessoa os vê.
-  const compacto = document.documentElement.dataset.casca === "celular" && botao.closest("#boot-servidores");
+  const compacto = CASCA.inicioCompacto && botao.closest("#boot-servidores");
   const mostra = !compacto && faixa.dataset.carregado !== undefined && efeitoDosOutrosLigado("banner");
   if (faixa.hidden === !mostra) return;
   faixa.hidden = !mostra;

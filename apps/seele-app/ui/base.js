@@ -694,6 +694,7 @@ const CASCA = Object.seal({
   vestirASala: (item, sala) => vestirASalaComoItem(item, sala),
   dizerFalhaDaTela: (frase) => anunciar(frase),
   esperaNoAparelho: false,
+  inicioCompacto: false,
   entrouNoServidor: () => {},
 });
 
