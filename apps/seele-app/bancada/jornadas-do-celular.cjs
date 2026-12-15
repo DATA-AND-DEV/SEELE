@@ -32,7 +32,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { servir, respostas, retrato } = require("./telas.cjs");
+const { servir, respostas, retrato, isolarEncontro } = require("./telas.cjs");
 const pw = require("./playwright.cjs");
 
 const arg = (n) => process.argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
@@ -478,29 +478,6 @@ async function axeNa(aba, fonteDoAxe) {
   return aba.evaluate(async () => {
     const r = await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } });
     return r.violations.map((v) => `axe ${v.id}: ${v.nodes.length} · ${v.nodes.slice(0, 4).map((n) => n.target.join(" ")).join(" | ")}`);
-  });
-}
-
-// Ao lado do WASM de produção a página web abre o recebimento de chamadas
-// sozinha. A origem aleatória da bancada não é a origem pública do SEELE.
-// O encontro é local como as outras pontes desta bancada. Nada se registra
-// fora da máquina. A prova de rede com o servidor real é chamada-web.cjs.
-async function isolarEncontro(contexto, origem, erros) {
-  await contexto.route("https://**/*", async (rota) => {
-    const pedido = rota.request();
-    if (pedido.url() === "https://rendzvous.seele.sh/chamada/1") {
-      const headers = { "access-control-allow-origin": origem };
-      if (pedido.method() === "GET") {
-        return rota.fulfill({ headers, json: { Desafio: { epoca: Array(32).fill(7), agora: Math.floor(Date.now() / 1000) } } });
-      }
-      if (pedido.method() === "POST") {
-        const { operacao } = pedido.postDataJSON();
-        if (operacao?.Registrar || operacao === "Revogar") return rota.fulfill({ headers, json: "Ok" });
-        if (operacao?.Buscar) return rota.fulfill({ headers, json: { Eventos: { eventos: [], cursor: operacao.Buscar.cursor } } });
-      }
-    }
-    erros.push("saída de rede inesperada na jornada: " + pedido.method() + " " + new URL(pedido.url()).origin);
-    return rota.abort();
   });
 }
 

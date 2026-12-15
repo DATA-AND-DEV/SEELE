@@ -47,7 +47,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { servir, respostas } = require("./telas.cjs");
+const { isolarEncontro, servir, respostas } = require("./telas.cjs");
 const { origemDoProduto } = require("./origem-do-produto.cjs");
 const { cabecalhosDaOrigem } = require("./cabecalhos-da-origem.cjs");
 const chromium = require("./playwright.cjs").chromium();
@@ -392,6 +392,7 @@ async function naPaginaLarga(navegador, url) {
   const pagina = await contexto.newPage();
   const erros = [];
   pagina.on("pageerror", (erro) => erros.push(String(erro)));
+  await isolarEncontro(contexto, new URL(url).origin, erros);
   await pagina.addInitScript(() => localStorage.setItem("seele.casca", "larga"));
   await pagina.goto(url);
   await pagina.waitForFunction(() => typeof conectar === "function" && typeof criarIdentidadeDoNavegador === "function"

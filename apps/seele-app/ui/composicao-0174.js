@@ -80,7 +80,9 @@
     // via por que não entrou. Agora ficam logo abaixo do campo; e, se a
     // tentativa foi por uma linha da lista de servidores, logo abaixo da lista.
     // Os mesmos nós (ids, ouvintes e estado), só em outro lugar.
-    if (celular) {
+    // Na página larga, o código e os amigos também podiam empurrar o
+    // diagnóstico e a senha para fora da janela.
+    if (celular || larga) {
       const desfecho = document.createElement("div");
       desfecho.className = "inicio-desfecho";
       for (const id of ["boot-erro", "boot-teste-de-conexao", "boot-senha"]) {
