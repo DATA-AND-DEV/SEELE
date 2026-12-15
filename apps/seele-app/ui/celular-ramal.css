@@ -17,6 +17,19 @@
  *   5 as seções · 6 as salas · 7 os canais · 8 o seu cartão
  */
 
+/* A barra de estado do Android tem ícones claros (MainActivity). A faixa
+   acompanha o trilho inclusive quando Ajustes ou uma folha clara o cobrem.
+   Só pinta o espaço reservado pelo sistema, sem aumentar o recuo das telas. */
+:root[data-casca="celular"][data-nativo="android"]::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--cel-seguro-topo);
+  background: var(--seele-ramal-trilho);
+  pointer-events: none;
+  z-index: 50;
+}
+
 /* ==== 1. A aba do servidor é a página inteira ====
    A gaveta de 305 px por cima da conversa sai: a tela do servidor ocupa a
    largura, como no protótipo. A conversa não fica atrás (o véu e o X da gaveta

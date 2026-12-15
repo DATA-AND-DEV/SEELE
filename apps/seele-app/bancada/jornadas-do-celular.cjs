@@ -379,6 +379,12 @@ const CENAS = [
       r.setProperty("--nativo-seguro-esq", deitado ? "51.8px" : "0px"); document.documentElement.dataset.nativo = "android";`,
     confere: `
       const deitado = innerWidth > innerHeight, alto = deitado ? 28.2 : 51.8, esq = deitado ? 51.8 : 0;
+      const barra = getComputedStyle(document.documentElement, "::before");
+      const trilho = document.querySelector(".cel-trilho");
+      exige(barra.position === "fixed" && barra.top === "0px" && barra.pointerEvents === "none" &&
+        Math.abs(parseFloat(barra.height) - alto) < 0.5, "a faixa do relógio do Android não acompanha o recuo do sistema");
+      exige(trilho && barra.backgroundColor === getComputedStyle(trilho).backgroundColor &&
+        barra.backgroundColor !== "rgba(0, 0, 0, 0)", "a barra do Android perdeu o fundo do trilho");
       const topo = [...document.querySelectorAll("#tela-sessao .cel-topo > *, #tela-sessao .linha-barra")].filter(vis);
       exige(topo.length && topo.every((e) => e.getBoundingClientRect().top >= alto - 0.5), "o alto da tela fica embaixo da barra de status do Android");
       // Sem as abas de baixo (2.0.7, fatia B), o pé da sessão é a barra «Sua
@@ -406,6 +412,7 @@ const MUTANTES = {
   "fim-quadrados": { arquivo: "celular-sessao.css", de: `#tela-fim .fim-simbolo {
   display: none;`, para: `#tela-fim .fim-simbolo {
   display: block;`, so: "j8-fim" },
+  "relogio-sem-fundo": { arquivo: "celular-ramal.css", de: ':root[data-casca="celular"][data-nativo="android"]::before', para: ':root[data-casca="celular"][data-nativo="inexistente"]::before', so: "j8-margens-do-app" },
   "margens-so-env": { arquivo: "celular-base.css", de: "--cel-seguro-topo: max(env(safe-area-inset-top, 0px), var(--nativo-seguro-topo, 0px));", para: "--cel-seguro-topo: env(safe-area-inset-top, 0px);", so: "j8-margens-do-app" },
   "recusado-sem-caminho": { arquivo: "celular-entrada.js", de: "return PALAVRAS.desfechos.recusadoSemFrase;", para: "return PALAVRAS.desfechos.recusado;", so: "j1-recusado" },
   "sem-voce-no-trilho": { arquivo: "celular-trilho.js", de: "lugarDoInicio, lugaresDosServidores, lugarNovo, h(\"span\", { class: \"cel-lugar-respiro\" }), lugarAmigos, lugarVoce);", para: "lugarDoInicio, lugaresDosServidores, lugarNovo, h(\"span\", { class: \"cel-lugar-respiro\" }), lugarAmigos);", so: "j2-inicio" },
