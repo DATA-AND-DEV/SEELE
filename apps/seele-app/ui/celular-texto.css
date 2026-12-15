@@ -1302,6 +1302,9 @@
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] :is(.boot-topo, .boot-caixa) :is(.ramal-inicio-novo, .botao, .botao-fantasma),
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-colunas .boot-saidas :is(#botao-conectar, #botao-hospedar),
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-caixa #boot-amigos-form .botao-fantasma { font-size: max(12px, calc(14px * var(--cel-escala))); }
+@media (min-width: 950px) and (max-height: 800px) {
+  :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"]:has(#boot-amigos-lista > li) .boot-coluna .boot-painel-titulo { font-size: max(12px, calc(19px * var(--cel-escala))); }
+}
 @media (max-width: 800px), (max-height: 600px) {
   :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-coluna .boot-painel-titulo { font-size: max(12px, calc(19px * var(--cel-escala))); }
 }

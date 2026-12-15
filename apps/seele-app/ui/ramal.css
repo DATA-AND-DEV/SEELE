@@ -3941,6 +3941,40 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
   color: var(--seele-ramal-texto);
   text-shadow: none;
 }
+/* Os amigos seguem as linhas do Início. O painel antigo enfileirava os
+   botões sob o nome mesmo quando havia mais de mil pixels disponíveis. */
+#tela-boot#tela-boot[data-moldura="ramal"] #boot-amigos-lista { gap: 0; }
+#tela-boot#tela-boot[data-moldura="ramal"] #boot-amigos .amigo-cartao {
+  border: 0;
+  border-bottom: 1px solid var(--seele-ramal-borda);
+  border-radius: 0;
+  background: transparent;
+  padding: 5px 0;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] #boot-amigos .amigo-avatar { border-radius: 50%; }
+#tela-boot#tela-boot[data-moldura="ramal"] #boot-amigos .amigo-nome { width: 100%; max-width: none; }
+#tela-boot#tela-boot[data-moldura="ramal"] #boot-amigos .amigo-codigo { color: var(--seele-ramal-secundario); }
+#tela-boot#tela-boot[data-moldura="ramal"] #boot-amigos .amigo-acoes button { min-height: 36px; border-radius: 5px; }
+@media (min-width: 950px) {
+  #tela-boot#tela-boot[data-moldura="ramal"] #boot-amigos .amigo-cartao {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+    grid-template-areas: "avatar texto acoes";
+  }
+  #tela-boot#tela-boot[data-moldura="ramal"] #boot-amigos .amigo-texto {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    gap: 12px;
+    align-items: center;
+  }
+  #tela-boot#tela-boot[data-moldura="ramal"] #boot-amigos .amigo-detalhe { flex-direction: row; }
+}
+@media (min-width: 950px) and (max-height: 800px) {
+  #tela-boot#tela-boot[data-moldura="ramal"]:has(#boot-amigos-lista > li) > .boot-topo { padding-block: 6px; }
+  #tela-boot#tela-boot[data-moldura="ramal"]:has(#boot-amigos-lista > li) > .boot-caixa:not(.area) { padding-block: 10px; gap: 12px; }
+  #tela-boot#tela-boot[data-moldura="ramal"]:has(#boot-amigos-lista > li) .boot-colunas { gap: 10px; }
+  #tela-boot#tela-boot[data-moldura="ramal"]:has(#boot-amigos-lista > li) .inicio-conectar { margin-top: 10px; }
+  #tela-boot#tela-boot[data-moldura="ramal"]:has(#boot-amigos-lista > li) .boot-coluna .boot-painel-titulo { font-size: 19px; padding-bottom: 4px; }
+}
 @media (min-width: 950px) {
   /* Sem amigos, a explicação e os campos cabem na mesma linha, inclusive
      no computador de 1280 × 720. Com lista, ela ocupa a largura inteira. */
