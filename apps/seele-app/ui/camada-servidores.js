@@ -190,7 +190,10 @@ function vestirOSelo(botao) {
 function vestirOBanner(botao) {
   const faixa = botao.querySelector(":scope > .servidor-banner");
   if (!faixa) return;
-  const mostra = faixa.dataset.carregado !== undefined && efeitoDosOutrosLigado("banner");
+  // O Início compacto só mostra o ícone e o nome. A faixa volta na lista
+  // completa. Brilho e carimbo precisam ficar onde a pessoa os vê.
+  const compacto = document.documentElement.dataset.casca === "celular" && botao.closest("#boot-servidores");
+  const mostra = !compacto && faixa.dataset.carregado !== undefined && efeitoDosOutrosLigado("banner");
   if (faixa.hidden === !mostra) return;
   faixa.hidden = !mostra;
   if (mostra) botao.dataset.banner = "";
@@ -670,7 +673,7 @@ function linhaDoServidor(conhecido, aberta = null) {
   esquecer.type = "button";
   esquecer.dataset.esquecer = conhecido.alvo;
   esquecer.title = `esquecer ${nome}`;
-  esquecer.setAttribute("aria-label", `Esquecer ${nome}`);
+  esquecer.setAttribute("aria-label", `Remover ${nome} da lista`);
   item.append(esquecer);
   return item;
 }

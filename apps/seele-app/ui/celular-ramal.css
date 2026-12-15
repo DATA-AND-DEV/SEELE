@@ -736,8 +736,17 @@
   outline: 3px solid var(--seele-ramal-foco);
   outline-offset: -3px;
 }
-:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-banner {
-  display: none;
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-linha:is(.premium, [data-selo$="beta"]) {
+  overflow: hidden;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-linha[data-selo$="beta"] {
+  padding-bottom: 15px;
+}
+:root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-carimbo {
+  margin-top: 2px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
 }
 :root[data-casca="celular"] #tela-boot#tela-boot #boot-servidores .servidor-sigla {
   position: static;

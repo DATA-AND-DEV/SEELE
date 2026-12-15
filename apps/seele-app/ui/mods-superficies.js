@@ -594,6 +594,7 @@ class SuperficieDeMod {
       this.raiz.dataset.lado = this.lado;
       const largura = Math.min(Math.max(Number(descricao?.tamanho?.largura) || 300, 200), 640);
       this.raiz.style.setProperty("flex", `0 0 ${largura}px`);
+      this.raiz.style.setProperty("--largura-pedida", `${largura}px`);
     } else {
       this.raiz = elemento("div", "superficie-de-mod aviso-de-mod");
       this.raiz.setAttribute("role", "status");

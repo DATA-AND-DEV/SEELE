@@ -6448,6 +6448,14 @@ const FRASES_DO_OUTRO_APARELHO = Object.freeze({
  */
 const FRASES_DO_RAMAL = Object.freeze({
   inicio: "Início",
+  entrada: Object.freeze({
+    meusServidores: "Meus servidores",
+    porConvite: "Entrar por convite",
+    endereco: "Endereço, código ou link",
+    nesteComputador: "Neste computador",
+    preparar: "Prepare um servidor para sua comunidade.",
+    terminal: "Pelo terminal",
+  }),
   navegacao: "Navegação do servidor",
   semNome: "Servidor sem nome",
   conversa: "Conversa",

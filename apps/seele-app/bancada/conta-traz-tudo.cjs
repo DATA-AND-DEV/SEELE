@@ -272,9 +272,8 @@ async function rodar(motor, tipo, pagina0, servico, conta, { celular = false, po
     const ctx = await navegador.newContext(celular
       ? { viewport: { width: 390, height: 844 }, isMobile: motor === "chromium", hasTouch: true }
       : { viewport: { width: 1440, height: 900 } });
-    // **O celular** (junção 2.0.7, pedido do coordenador): a mesma volta na
-    // casca do celular, entrando pelo «Entrar» do alto do início
-    // (`#cel-entrar-conta`, design-celular) e não pela engrenagem.
+    // O Ramal leva a conta para Você e o código para Amigos. Entrar
+    // pelas ações à vista, sem clicar nos comandos escondidos da base.
     if (celular) await ctx.addInitScript(() => localStorage.setItem("seele.casca", "celular"));
     // Nada sai da máquina: só a página e o serviço, e o ponto de encontro das
     // chamadas desviado para o de bancada quando o caso o abre (`pontoAberto`).
@@ -308,7 +307,8 @@ async function rodar(motor, tipo, pagina0, servico, conta, { celular = false, po
 
     if (celular) {
       assert.equal(await pagina.evaluate(() => document.documentElement.dataset.casca), "celular", `${nome}: a casca não é a do celular`);
-      await pagina.click("#cel-entrar-conta");
+      await pagina.click("#cel-lugar-voce");
+      await pagina.click('#cel-lugar-folha [data-linha="conta"]');
     } else {
       await pagina.evaluate(() => abrirServer("tela-boot"));
       await pagina.click("#secao-conta-web");
@@ -382,15 +382,23 @@ async function rodar(motor, tipo, pagina0, servico, conta, { celular = false, po
     const tudo = Date.now();
     console.log(`conta-traz-tudo: ${nome}: 3. o amigo da conta na tela inicial`);
     if (celular) {
-      // O «Entrar» do alto passou a dizer «Conta».
+      // O comando comum passou de «Entrar» para «Conta».
       const rotulo = await pagina.evaluate(() => document.getElementById("cel-entrar-conta").textContent.trim());
       assert.equal(rotulo, "Conta", `${nome}: o botão do alto do início não virou «Conta»: «${rotulo}»`);
       // E o que chegou está à vista no início do celular, não só no DOM.
       const visivel = await pagina.evaluate(() => ({
-        perfil: document.getElementById("boot-perfil")?.checkVisibility() ?? false,
+        perfil: document.querySelector("#cel-lugar-voce .cel-lugar-avatar[data-com-retrato] img")?.checkVisibility() ?? false,
         lista: [...document.querySelectorAll("#boot-servidores-lista > li")].filter((li) => li.checkVisibility()).length,
       }));
       assert.ok(visivel.perfil && visivel.lista === 3, `${nome}: o perfil e os servidores da conta não estão à vista: ${JSON.stringify(visivel)}`);
+      await pagina.click("#cel-lugar-voce");
+      const voce = pagina.locator('#cel-lugar-folha [data-lugar="voce"]');
+      assert.equal(await voce.locator('.cel-linha-pessoa b').innerText(), conta.perfil.nome_exibido);
+      assert.ok(await voce.locator('.cel-lugar-avatar-grande img').isVisible());
+      await pagina.click("#cel-lugar-folha .cel-lugar-fechar");
+      await pagina.click("#cel-lugar-amigos");
+      await pagina.waitForSelector("#boot-codigo", { state: "visible" });
+      assert.ok(await pagina.locator('#boot-amigos-lista .amigo-nome').first().isVisible());
     }
 
     // 4. O SEU CÓDIGO no navegador: sem o ponto de encontro, sem tom de erro.
@@ -440,8 +448,8 @@ async function rodar(motor, tipo, pagina0, servico, conta, { celular = false, po
       console.log(`conta-traz-tudo: ${nome}: 5. o ponto voltou e, ${((Date.now() - voltou) / 1000).toFixed(1)} s depois, «${FRASE_RECEBENDO}» sem tocar no botão`);
     }
     if (capturas && volta !== "relogio") {
-      // O app rola dentro do contêiner da inicial: volta ao alto pelo botão da conta (ou o perfil).
-      await pagina.locator(celular ? "#cel-entrar-conta" : "#boot-perfil").scrollIntoViewIfNeeded();
+      if (celular) await pagina.click("#cel-lugar-folha .cel-lugar-fechar");
+      await pagina.locator(celular ? "#cel-lugar-voce" : "#boot-perfil").scrollIntoViewIfNeeded();
       if (celular) await pagina.screenshot({ path: path.join(capturas, `celular-inicio-com-a-conta-390-${motor}.png`), fullPage: true });
       else await pagina.screenshot({ path: path.join(capturas, `${motor}-tela-inicial.png`) });
     }

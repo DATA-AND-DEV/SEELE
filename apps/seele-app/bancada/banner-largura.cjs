@@ -12,7 +12,8 @@
 // # O que ela mede
 //
 // Em 1280, 1920 e 2560 px (e no celular, 390×844), no Chromium e no WebKit,
-// o cartão com banner:
+// o cartão com banner. No celular o Início do Ramal exibe linhas sem a
+// faixa. Ali medimos também o cartão na folha dos servidores, onde ela aparece:
 //
 // 1. a faixa tem a largura do cartão (a caixa de dentro da borda, ±1 px);
 // 2. a altura dela é min(largura / 3, 128) (±1 px), a mesma do espaço que o
@@ -126,8 +127,8 @@ async function pagina(browser, porta, largura) {
 }
 
 /** As medidas do cartão com banner: a caixa de dentro da borda, a faixa, a imagem. */
-async function medir(page) {
-  return page.locator('#boot-servidores-lista li').first().locator('.servidor-linha').evaluate((cartao) => {
+async function medir(linha) {
+  return linha.locator('.servidor-linha').evaluate((cartao) => {
     const faixa = cartao.querySelector(':scope > .servidor-banner');
     const img = faixa.querySelector('img');
     const c = cartao.getBoundingClientRect();
@@ -158,14 +159,24 @@ const perto = (a, b, msg) => assert.ok(Math.abs(a - b) <= 1, `${msg}: ${a.toFixe
         for (const largura of [1280, 1920, 2560, 390]) {
           const { page, erros, contexto } = await pagina(browser, porta, largura);
           try {
-            const cartao = page.locator('#boot-servidores-lista li').first();
+            let cartao = page.locator('#boot-servidores-lista li').first();
+            if (largura === 390) {
+              const inicio = await medir(cartao);
+              assert.equal(inicio.faixa.altura, 0, 'o Início compacto exibe a faixa');
+              assert.equal(inicio.reservado, 8, 'a linha compacta reservou espaço para a faixa');
+              assert.ok(inicio.cartao.largura > 0 && inicio.cartao.x + inicio.cartao.largura <= largura);
+              assert.ok(await cartao.locator('.servidor-nome').isVisible());
+              await page.evaluate(() => abrirServidores());
+              cartao = page.locator('#servidores-lista li').first();
+              await cartao.locator('.servidor-banner img').waitFor({ state: 'visible', timeout: 4000 });
+            }
             await cartao.scrollIntoViewIfNeeded();
             const arquivo = path.join(PASTA, `cartao-${nome}-${largura}-${SUFIXO}.png`);
             await cartao.screenshot({ path: arquivo });
             if (largura === 2560 && nome === 'chromium') {
               await page.screenshot({ path: path.join(PASTA, `inicial-${nome}-${largura}-${SUFIXO}.png`) });
             }
-            const m = await medir(page);
+            const m = await medir(cartao);
             console.log(`${nome} ${largura}: cartão ${m.cartao.largura.toFixed(1)} · faixa ${m.faixa.largura.toFixed(1)}×${m.faixa.altura.toFixed(1)} · reservado ${m.reservado.toFixed(1)} · img ${m.img.largura.toFixed(1)}×${m.img.altura.toFixed(1)}`);
             if (SO_CAPTURAR) continue;
             try {

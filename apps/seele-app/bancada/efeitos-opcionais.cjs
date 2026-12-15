@@ -495,7 +495,8 @@ async function rodar(motor, browser, porta) {
   {
     const { page, erros, contexto } = await abrir(browser, porta, { largura: 390, celular: true });
     assert.equal(await page.evaluate(() => document.documentElement.dataset.casca), 'celular', `${motor}: a casca não é a do celular`);
-    await page.click('#botao-server');
+    await page.click('#cel-lugar-voce');
+    await page.click('.cel-lugar-corpo[data-lugar="voce"] [data-linha="ajustes"]');
     await page.waitForTimeout(200);
     await page.click('#secao-aparencia');
     await page.waitForSelector('#painel-aparencia:not([hidden])');
@@ -509,7 +510,8 @@ async function rodar(motor, browser, porta) {
         return { id: c.id, ligado: c.checked, alvo: Math.round(caixa.height), largo: caixa.right <= innerWidth + 0.5 };
       });
       return {
-        primeiro: cartoes[0]?.querySelector('.aparencia-nome')?.textContent ?? null,
+        primeiro: cartoes[0]?.querySelector('.cel-cores legend')?.textContent ?? null,
+        temas: [...cartoes[0].querySelectorAll('.cel-cores input:enabled')].map(c => c.value).sort(),
         depoisDosCartoes: cartoes.every((c) => c.compareDocumentPosition(bloco) & Node.DOCUMENT_POSITION_FOLLOWING),
         blocoNaoRenomeado: !bloco.matches('.aparencia-cartao'),
         aVista: bloco.checkVisibility(),
@@ -517,6 +519,7 @@ async function rodar(motor, browser, porta) {
       };
     });
     assert.equal(visto.primeiro, 'Cores do SEELE', `${motor} celular: o primeiro cartão da Aparência: ${JSON.stringify(visto)}`);
+    assert.deepEqual(visto.temas, ['claro', 'escuro', 'sistema']);
     assert.ok(visto.depoisDosCartoes && visto.blocoNaoRenomeado, `${motor} celular: os efeitos não vêm depois dos cartões renomeados: ${JSON.stringify(visto)}`);
     assert.ok(visto.aVista, `${motor} celular: o bloco dos efeitos não está à vista na Aparência`);
     for (const nome of ['brilho', 'carimbo', 'moldura', 'selo', 'banner']) {

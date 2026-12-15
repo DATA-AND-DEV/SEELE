@@ -75,6 +75,57 @@
     return svg;
   };
 
+  // ---- Início do computador ----
+  // A composição comum já criou e ligou os campos de convite, a agenda e a
+  // hospedagem. Preservar os nós mantém os rascunhos, o foco e as mensagens
+  // de erro. A ordem de leitura e de Tab é a das linhas do Ramal.
+  function montarInicio() {
+    const boot = porId("tela-boot");
+    const marca = boot?.querySelector(".boot-marca-texto");
+    const conectar = boot?.querySelector(".inicio-conectar");
+    const hospedar = boot?.querySelector(".boot-dir");
+    if (!marca || !conectar || !hospedar) return;
+    const texto = F.entrada;
+    boot.dataset.moldura = "ramal";
+    const titulo = porId("boas-vindas-titulo");
+    const boasVindas = titulo.closest(".boas-vindas");
+    boasVindas.setAttribute("aria-label", titulo.textContent);
+    boasVindas.removeAttribute("aria-labelledby");
+    const cabecalho = novo("div", "boot-marca-texto");
+    titulo.textContent = F.inicio;
+    cabecalho.append(marca.querySelector(".boot-nome"), titulo);
+    marca.replaceWith(cabecalho);
+
+    const adicionar = novo("button", "ramal-inicio-novo");
+    adicionar.type = "button";
+    adicionar.setAttribute("aria-haspopup", "dialog");
+    adicionar.append(icone("M12 4v16M4 12h16"), rotulo(F.novoServidor));
+    adicionar.addEventListener("click", () => abrirEntrarEmMaisUm(adicionar));
+    boot.querySelector(".boot-marca").after(adicionar);
+    porId("boot-perfil").setAttribute("aria-labelledby", "boot-perfil-inicial boot-perfil-nome boot-perfil");
+
+    const servidores = boot.querySelector(".boot-esq");
+    servidores.querySelector(".boot-painel-titulo").textContent = texto.meusServidores;
+    servidores.append(conectar);
+    conectar.prepend(novo("h2", "boot-painel-titulo", F.novoServidor));
+    const rotuloDoCampo = conectar.querySelector(".campo");
+    const campo = rotuloDoCampo.querySelector("input");
+    campo.placeholder = texto.endereco;
+    rotuloDoCampo.replaceChildren(novo("span", "ramal-entrada-nome", texto.porConvite), campo);
+    conectar.append(porId("boot-erro"), porId("boot-teste-de-conexao"), porId("boot-senha"));
+
+    servidores.after(hospedar);
+    const painel = hospedar.querySelector(".boot-painel-titulo");
+    painel.textContent = hospedar.querySelector(".boot-hospedar-titulo").textContent;
+    const apoio = hospedar.querySelector(".boot-hospedar-frase");
+    apoio.replaceChildren(novo("b", "ramal-entrada-nome", texto.nesteComputador), novo("span", "", texto.preparar));
+    const terminal = hospedar.querySelector(".boot-terminal");
+    const detalhes = novo("details", "ramal-terminal");
+    terminal.replaceWith(detalhes);
+    detalhes.append(novo("summary", "", texto.terminal), terminal);
+  }
+  montarInicio();
+
   // Mesmos comandos do diretório, com os sinais do Ramal.
   porId("perfis-diretorio-editar")?.prepend(glifo("lapis"));
   porId("perfis-diretorio-voltar")?.prepend(icone("M20 12H4m6-6-6 6 6 6"));

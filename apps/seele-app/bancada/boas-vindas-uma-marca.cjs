@@ -51,6 +51,25 @@ const visivel = (page, seletor) => page.locator(seletor).first().isVisible();
         assert.equal(await linha(novo.page), 'rgba(0, 0, 0, 0)', 'a faixa vazia ainda risca o alto da entrada');
         assert.equal(await visivel(novo.page, '#boas-vindas-comecar'), true, 'sem nome, «Começar» sumiu');
         assert.equal(await visivel(novo.page, '#boas-vindas-palavras'), true, 'sem nome, «Já tenho as 24 palavras» sumiu');
+        // O Ramal da entrada usa linhas, na mesma ordem visual e de teclado.
+        assert.equal(await novo.page.locator('#boas-vindas-titulo').innerText(), 'Início');
+        const secoes = await novo.page.locator('#tela-boot[data-moldura="ramal"] .boot-colunas > .boot-coluna:visible')
+          .evaluateAll(nos => nos.map(no => {
+            const { x, y, bottom } = no.getBoundingClientRect();
+            return { x, y, bottom };
+          }));
+        assert.ok(secoes.length >= 2);
+        for (const [i, secao] of secoes.entries()) {
+          assert.equal(secao.x, secoes[0].x);
+          if (i) assert.ok(secao.y >= secoes[i - 1].bottom);
+        }
+        const adicionar = novo.page.locator('.ramal-inicio-novo');
+        await adicionar.focus();
+        await adicionar.press('Enter');
+        await novo.page.locator('#entrar-mais').waitFor({ state: 'visible' });
+        await novo.page.keyboard.press('Escape');
+        await novo.page.locator('#entrar-mais').waitFor({ state: 'hidden' });
+        assert.equal(await adicionar.evaluate(e => e === document.activeElement), true);
         // Escolher o nome (o que o «Seu perfil» grava) e redesenhar o rodapé tira as duas.
         await novo.page.evaluate(async () => {
           window.__tabela.apelido_local = 'Alex';

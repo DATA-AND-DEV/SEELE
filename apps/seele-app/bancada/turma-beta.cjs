@@ -145,7 +145,8 @@ const lerAMoldura = (page, id) => page.evaluate((id) => {
   abrirPerfilDaPessoa(id);
   const foto = document.querySelector(`.perfil-cartao[data-pessoa="${id}"] .perfil-cartao-foto`);
   const estilo = foto ? getComputedStyle(foto) : null;
-  return { efeito: foto?.dataset.efeito ?? null, animacao: estilo?.animationName ?? null, anel: estilo?.boxShadow ?? '' };
+  const violeta = estilo?.getPropertyValue('--seele-violeta').trim().toUpperCase();
+  return { efeito: foto?.dataset.efeito ?? null, animacao: estilo?.animationName ?? null, anel: estilo?.boxShadow ?? '', violeta };
 }, id);
 
 async function conferirAPrisma(browser, porta, largura) {
@@ -168,7 +169,11 @@ async function conferirAPrisma(browser, porta, largura) {
     assert.equal(molduras.lia.efeito, 'aurora', `${onde}: a Prisma da Lia (Premium sem turma) não virou Aurora`);
     if (reduzido) {
       assert.equal(molduras.rafa.animacao, 'none', `${onde}: a Prisma anima com o movimento reduzido`);
-      assert.match(molduras.rafa.anel, /rgb\(180, 167, 255\)/, `${onde}: parada, a Prisma perdeu o anel violeta`);
+      // Mesmo no movimento reduzido, o traço de 4px usa o violeta do tema ativo.
+      const tons = { '#593A78': '89, 58, 120', '#DEC2EF': '222, 194, 239', '#B4A7FF': '180, 167, 255' };
+      const rgb = tons[molduras.rafa.violeta];
+      assert.ok(rgb, `${onde}: violeta desconhecido: ${molduras.rafa.violeta}`);
+      assert.ok(molduras.rafa.anel.includes(`rgb(${rgb}) 0px 0px 0px 4px`), `${onde}: parada, a Prisma perdeu o anel violeta: ${molduras.rafa.anel}`);
     } else {
       assert.equal(molduras.rafa.animacao, 'perfil-prisma', `${onde}: a Prisma não anima`);
     }
@@ -283,7 +288,7 @@ async function conferirOCarimbo(browser, porta, largura, selos, esperado, nome) 
       noBanner: Boolean(carimbo?.closest('.servidor-banner')),
       noTexto: Boolean(carimbo?.closest('.servidor-texto')),
       barras: Boolean(linha.querySelector(':scope > .servidor-barras')),
-      dentro: caixa ? caixa.left >= cartao.left && caixa.right <= cartao.right && caixa.top >= cartao.top && caixa.bottom <= cartao.bottom : null,
+      dentro: caixa ? caixa.width > 0 && caixa.height > 0 && caixa.left >= cartao.left && caixa.right <= cartao.right && caixa.top >= cartao.top && caixa.bottom <= cartao.bottom : null,
       anima: carimbo ? carimbo.getAnimations().length > 0 : null,
     };
   }));
@@ -295,8 +300,9 @@ async function conferirOCarimbo(browser, porta, largura, selos, esperado, nome) 
       assert.equal(c.barras, true, `${onde}: sem as barras de teste`);
       assert.equal(c.dentro, true, `${onde}: o carimbo sai do cartão`);
       assert.equal(c.anima, false, `${onde}: o carimbo se mexe`);
-      assert.equal(c.noBanner, quer === 'banner', `${onde}: o carimbo no lugar errado`);
-      assert.equal(c.noTexto, quer === 'cartao', `${onde}: sem banner, o carimbo fora do texto`);
+      const naFaixa = quer === 'banner' && largura >= 600;
+      assert.equal(c.noBanner, naFaixa, `${onde}: o carimbo no lugar errado`);
+      assert.equal(c.noTexto, !naFaixa, `${onde}: sem banner, o carimbo fora do texto`);
     } else {
       assert.equal(c.carimbo, null, `${onde}: carimbo sem selo da turma`);
       assert.equal(c.barras, false, `${onde}: barras sem selo da turma`);

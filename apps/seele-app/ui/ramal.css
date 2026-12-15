@@ -39,6 +39,8 @@
    «Seu perfil» e a ficha da pessoa também ficam fora da sessão. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"],
 :root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server,
+#tela-boot[data-moldura="ramal"] > .boot-caixa,
+:root:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar, #entrar-mais, #servidores),
 :root:has(#tela-sessao[data-moldura="ramal"]) #ficha-pessoa#ficha-pessoa:has(.perfil-resumo),
 :root:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil {
   --seele-negro-absoluto: var(--seele-ramal-fundo);
@@ -118,6 +120,8 @@
    nem o espelho do MOD nem `data-avisos` reescrevem. */
 :root[data-tema="claro"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"],
 :root[data-tema="claro"]:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server,
+:root[data-tema="claro"]:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar, #entrar-mais, #servidores),
+:root[data-tema="claro"] #tela-boot[data-moldura="ramal"] > .boot-caixa,
 :root[data-tema="claro"]:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil {
   --nucleo-fundo: var(--seele-ramal-claro-fundo);
   --nucleo-painel: var(--seele-ramal-claro-painel);
@@ -253,7 +257,17 @@
 /* A última coluna só precisa de espaço com um painel de MOD aberto.
    Sem ele, o recuo da faixa acima tiraria 18 px da borda direita. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis:has(> .palco-de-paineis:not([hidden])) {
-  --ramal-coluna-mod: auto;
+  --ramal-coluna-mod: fit-content(44vw);
+}
+/* No WebKit o tamanho de conteúdo de uma superfície com contenção pode
+   ser zero. A coluna recebe a largura pedida pelo painel, até o limite da
+   tela. Mais de um painel se percorre na própria faixa, sem cortar a tela. */
+#tela-sessao[data-moldura="ramal"] .paineis > .palco-de-paineis {
+  overflow: auto;
+}
+#tela-sessao[data-moldura="ramal"] .palco-de-paineis > :is(.painel-de-mod, .folha-de-mod) {
+  width: var(--largura-pedida);
+  max-width: 100%;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-canais="abertos"] .paineis { --ramal-coluna-canais: 268px; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis {
@@ -1882,6 +1896,12 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
    botões de 4 px do «Sua chamada». Só `background-color` nos cartões: a capa
    e a cor do perfil moram na `.capa-camada`, por cima. `#chamada-grade` duas
    vezes vence as regras do palco (`palco-da-chamada.css`, 4 ids). */
+/* A barra inferior ocupa parte da altura da janela. Em janelas menores
+   devolvemos as margens da grade ao vídeo em destaque. */
+@media (max-width: 1200px), (max-height: 680px) {
+  #tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) #vista-chamada .vista-chamada-barra { padding-block: 6px 2px; }
+  #tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) #vista-chamada #chamada-grade { padding-block: 6px; }
+}
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .vista-chamada-barra .chamada-nome {
   color: var(--seele-ramal-texto);
   font-weight: 800;
@@ -3108,7 +3128,10 @@ body[data-cinema="sim"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal
   left: 38px;
   z-index: 2;
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao[data-video] .chamada-cartao-abrir { padding-left: 6px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao[data-video] .chamada-cartao-abrir {
+  padding-inline: 4px 6px;
+  column-gap: 4px;
+}
 
 /* A câmera de outra pessoa: o selo cobre a pílula; o clique leva ao palco. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao > .chamada-cartao-selo {
@@ -3604,3 +3627,330 @@ body:has(#tela-sessao[data-moldura="ramal"]) #ficha-pessoa .perfis-editar-o-seu 
 #ficha-pessoa .perfil-resumo .perfil-cartao-nome { display: none; }
 #ficha-pessoa .perfil-resumo .perfil-cartao-capa { margin-top: 14px; }
 #ficha-pessoa .perfil-resumo .perfil-cartao-apelido { font-size: 14px; }
+
+/* ==== Início. A mesma lista do Ramal antes de entrar no servidor. ====
+   O topo e o retrato conservam a capa personalizada. No restante da
+   janela, as ações ficam alinhadas ao fim de cada linha. */
+body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela,
+#tela-boot#tela-boot[data-moldura="ramal"] {
+  background: var(--seele-ramal-fundo);
+  color: var(--seele-ramal-texto);
+  font-family: var(--seele-ui);
+}
+#tela-boot#tela-boot[data-moldura="ramal"] > .boot-topo {
+  flex: none;
+  padding: 12px 24px;
+  margin: 0;
+  gap: 12px;
+  border-bottom: 1px solid var(--seele-ramal-borda);
+  background: var(--seele-ramal-fundo);
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-topo .boot-marca-texto {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 0;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-topo .boot-simbolo { width: 32px; height: 36px; }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-topo .boot-nome {
+  font: 500 12px/1.2 var(--seele-ui);
+  letter-spacing: .04em;
+  color: var(--seele-ramal-secundario);
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-topo .boas-vindas-titulo {
+  margin: 0;
+  color: var(--seele-ramal-texto);
+  font: 700 30px/1.08 var(--seele-display);
+  letter-spacing: -.035em;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] > .boot-caixa:not(.area) {
+  flex: 1 0 auto;
+  margin: 0;
+  padding: 24px;
+  gap: 24px;
+  width: 100%;
+  max-width: none;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boas-vindas-arte,
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-painel-rotulo,
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-hospedar-titulo { display: none; }
+#tela-boot#tela-boot[data-moldura="ramal"]:has(#boot-servidores-vazio:not([hidden])) .boas-vindas {
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  background: none;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boas-vindas-texto {
+  width: 100%;
+  max-width: none;
+  display: flex;
+  flex-flow: row wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 24px;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boas-vindas-lead {
+  margin: 0;
+  flex: 1 1 55ch;
+  max-width: 81ch;
+  color: var(--seele-ramal-secundario);
+  font: 400 14px/1.5 var(--seele-ui);
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boas-vindas-acoes { gap: 8px; margin: 0; }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-colunas, #tela-boot#tela-boot[data-moldura="ramal"] .boot-coluna {
+  display: flex;
+  flex: none;
+  flex-flow: column nowrap;
+  gap: 20px;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+  border-radius: 0;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-coluna { gap: 0; }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-painel-cabeca { margin: 0; padding: 0; }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-coluna .boot-painel-titulo {
+  padding: 0 0 7px;
+  margin: 0;
+  border-bottom: 1px solid var(--seele-ramal-borda);
+  font: 700 22px/1.18 var(--seele-display);
+  letter-spacing: -.02em;
+  color: var(--seele-ramal-texto);
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-coluna .nota {
+  font: 400 14px/1.4 var(--seele-ui);
+  color: var(--seele-ramal-secundario);
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-esq #boot-servidores-vazio { margin: 10px 0 0; }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidores-lista { display: flex; flex-direction: column; gap: 0; }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidores-lista > li {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  border-bottom: 1px solid var(--seele-ramal-filete);
+  min-width: 0;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidores-lista .servidor-linha {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  width: auto;
+  gap: 10px;
+  padding: 6px 4px;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: var(--seele-ramal-texto);
+}
+/* Com capa, o terço é medido só na coluna da linha. O botão de remover
+   fica no segundo trilho, sem cobrir o nome ou alterar essa altura. */
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidores-lista > li:has(> .servidor-linha[data-banner]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidores-lista .servidor-linha[data-banner] {
+  padding-top: min(33.333%, 128px);
+  align-items: flex-start;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidor-sigla:not([data-com-imagem="sim"]) {
+  color: var(--seele-ramal-selecao-texto);
+  background: var(--seele-ramal-selecao);
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidor-texto { display: flex; align-items: baseline; flex-flow: row wrap; gap: 4px 12px; }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidor-nome, #tela-boot#tela-boot[data-moldura="ramal"] .ramal-entrada-nome {
+  font: 650 15px/1.3 var(--seele-ui);
+  color: var(--seele-ramal-texto);
+  letter-spacing: 0;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-esq :is(.servidor-sub, .servidor-endereco, .servidor-visto) {
+  color: var(--seele-ramal-secundario);
+  font: 400 13px/1.4 var(--seele-ui);
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidor-entrar { color: var(--seele-ramal-marca-canal); }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidor-esquecer {
+  position: static;
+  opacity: 1;
+  transform: none;
+  flex-shrink: 0;
+  color: var(--seele-ramal-secundario);
+  margin: 0;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .inicio-conectar { margin: 22px 0 0; gap: 0; }
+#tela-boot#tela-boot[data-moldura="ramal"] .inicio-conectar-linha { align-items: center; gap: 10px; padding-top: 8px; }
+#tela-boot#tela-boot[data-moldura="ramal"] .inicio-conectar .campo {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 20px;
+  margin: 0;
+  min-width: 0;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .inicio-conectar .campo input { min-width: 0; flex: 1; }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-saidas { margin: 0; padding: 0; gap: 8px; }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-dir .inicio-hospedar {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .inicio-hospedar > * { grid-column: 1 / -1; }
+#tela-boot#tela-boot[data-moldura="ramal"] .inicio-hospedar .boot-hospedar-frase {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  align-items: baseline;
+  grid-column: 1;
+  margin: 0;
+  max-width: none;
+  color: var(--seele-ramal-secundario);
+  font: 400 14px/1.4 var(--seele-ui);
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .inicio-hospedar > .boot-saidas:has(#botao-hospedar) {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: end;
+  order: 0;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .ramal-terminal {
+  width: fit-content;
+  font: 500 13px/1.5 var(--seele-ui);
+  color: var(--seele-ramal-secundario);
+  order: 3;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .ramal-terminal summary { cursor: pointer; min-height: 24px; }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-centro { gap: 8px; }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-centro #boot-codigo:not([hidden]) {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-centro :is(#boot-codigo-titulo, #boot-amigos-titulo) {
+  color: var(--seele-ramal-texto);
+  font: 650 15px/1.4 var(--seele-ui);
+  text-transform: none;
+  letter-spacing: 0;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-codigo .perfil-sala-codigo { width: auto; display: flex; gap: 8px; background: none; padding: 0; }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-centro #boot-codigo-estado { color: var(--seele-ramal-sucesso); font: 500 13px/1.45 var(--seele-ui); }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-centro #boot-amigos { flex: none; gap: 6px; }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-centro #boot-amigos-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 0;
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-amigos-campo { gap: 4px; }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-amigos-campo-rotulo { color: var(--seele-ramal-secundario); }
+#tela-boot#tela-boot[data-moldura="ramal"] .ramal-icone {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+/* O campo cresce entre o nome e a ação. Os botões continuam com pelo
+   menos 32px mesmo quando não há texto, como a engrenagem da sessão. */
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-caixa :is(.campo, .boot-amigos-campo, .perfil-sala-codigo) input,
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-caixa #boot-amigos-form input {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  background: var(--seele-ramal-painel);
+  color: var(--seele-ramal-texto);
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 5px;
+  font: 400 14px/1.4 var(--seele-ui);
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-caixa .perfil-sala-codigo input { width: 25ch; font-family: var(--seele-mono); }
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-caixa input::placeholder { color: var(--seele-ramal-secundario); opacity: 1; }
+#tela-boot#tela-boot[data-moldura="ramal"] :is(.boot-topo, .boot-caixa) :is(.ramal-inicio-novo, .botao, .botao-fantasma),
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-colunas .boot-saidas :is(#botao-conectar, #botao-hospedar),
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-caixa #boot-amigos-form .botao-fantasma {
+  width: auto;
+  min-height: 36px;
+  flex: none;
+  padding: 6px 13px;
+  gap: 6px;
+  border-radius: 5px;
+  border: 1px solid var(--seele-ramal-forte);
+  background: var(--seele-ramal-painel);
+  box-shadow: none;
+  font: 600 14px/1.3 var(--seele-ui);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--seele-ramal-texto);
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .ramal-inicio-novo { display: inline-flex; align-items: center; }
+:root[data-tema="claro"] #tela-boot[data-moldura="ramal"] .boot-perfil[data-contorno="cor"] #boot-perfil-nome {
+  color: var(--seele-ramal-texto);
+  text-shadow: none;
+}
+@media (min-width: 950px) {
+  /* Sem amigos, a explicação e os campos cabem na mesma linha, inclusive
+     no computador de 1280 × 720. Com lista, ela ocupa a largura inteira. */
+  #tela-boot#tela-boot[data-moldura="ramal"] .boot-centro #boot-amigos:not([hidden]):has(#boot-amigos-vazia:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(154px, auto) minmax(0, 1fr);
+    gap: 3px 16px;
+    align-items: center;
+  }
+  #tela-boot#tela-boot[data-moldura="ramal"] #boot-amigos:has(#boot-amigos-vazia:not([hidden])) > * { grid-column: 1 / -1; }
+  #tela-boot#tela-boot[data-moldura="ramal"] #boot-amigos:has(#boot-amigos-vazia:not([hidden])) > :is(#boot-amigos-titulo, #boot-amigos-vazia) { grid-column: 1; }
+  #tela-boot#tela-boot[data-moldura="ramal"] #boot-amigos:has(#boot-amigos-vazia:not([hidden])) > #boot-amigos-form {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+}
+#tela-boot#tela-boot[data-moldura="ramal"] :is(.boot-topo, .boot-caixa) button:not(:disabled, .boot-perfil):hover,
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidores-lista .servidor-linha:hover {
+  background: var(--seele-ramal-pressionado);
+  color: var(--seele-ramal-texto);
+}
+#tela-boot#tela-boot[data-moldura="ramal"] :is(input, button, summary):focus-visible {
+  outline: 2px solid var(--seele-ramal-foco);
+  outline-offset: 2px;
+}
+@media (max-width: 800px), (max-height: 600px) {
+  #tela-boot#tela-boot[data-moldura="ramal"] > .boot-topo { padding: 8px 14px; }
+  #tela-boot#tela-boot[data-moldura="ramal"] > .boot-caixa:not(.area) { padding: 14px; gap: 14px; }
+  #tela-boot#tela-boot[data-moldura="ramal"] .boot-colunas { gap: 14px; }
+  #tela-boot#tela-boot[data-moldura="ramal"] .inicio-conectar { margin-top: 14px; }
+  #tela-boot#tela-boot[data-moldura="ramal"] .boot-coluna .boot-painel-titulo { font-size: 19px; padding-bottom: 5px; }
+}
+@media (max-width: 600px) {
+  #tela-boot#tela-boot[data-moldura="ramal"] .inicio-conectar .campo { flex-direction: column; align-items: stretch; gap: 5px; }
+  #tela-boot#tela-boot[data-moldura="ramal"] .inicio-conectar-linha { align-items: end; }
+  #tela-boot#tela-boot[data-moldura="ramal"] .boot-dir .inicio-hospedar { display: flex; flex-direction: column; align-items: stretch; }
+  #tela-boot#tela-boot[data-moldura="ramal"] .boot-codigo .perfil-sala-codigo { flex-wrap: wrap; max-width: 100%; }
+  #tela-boot#tela-boot[data-moldura="ramal"] .boot-caixa .perfil-sala-codigo input { max-width: 100%; }
+  #tela-boot#tela-boot[data-moldura="ramal"] .boot-topo .ramal-rotulo { font-size: 13px; }
+}
+
+:root:has(#tela-sessao[data-moldura="ramal"]) :is(#entrar-mais, #servidores) { background: var(--seele-ramal-veu); }
+:root:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar) :is(.area-cabeca, .area-barra) {
+  padding: 16px 24px;
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar) .area-cabeca .boot-titulo {
+  font: 700 30px/1.15 var(--seele-display);
+  color: var(--seele-ramal-texto);
+  letter-spacing: -.035em;
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar) .hospedagem-etapa {
+  margin: 0 0 4px;
+  color: var(--seele-ramal-secundario);
+  font-size: 13px;
+}

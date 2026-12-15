@@ -39,24 +39,36 @@ const pw = require('./playwright.cjs');
   const mobile=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   await mobile.addInitScript(()=>localStorage.setItem('seele.casca','celular'));
   await mobile.goto(`http://127.0.0.1:${server.address().port}`);
-  // **O início do celular é a caixa de `#tela-boot`** desde a 0.18 (`celular-entrada.css`: `.cel-entrada[data-inicio]` sai e a
-  // `.boot-caixa` entra; na 0.19, o painel «Conectar»). A `.cel-entrada` fica para a «ENTRAR EM» e o colar de um link. A promessa é a
-  // mesma: o caminho para entrar está à vista, o campo aceita o link e o CONECTAR cabe na janela, a 390 e a 320.
-  await mobile.locator('#tela-boot .inicio-conectar').waitFor({state:'visible'});
+  // A barra do Ramal abre o campo do convite. O caminho até ele, o campo
+  // e a ação de conferir precisam caber na tela nas duas larguras.
+  const novo=mobile.locator('#cel-lugar-novo');
+  await novo.waitFor({state:'visible'});
+  const dentro=async(alvo,w,h)=>{
+   await alvo.scrollIntoViewIfNeeded();
+   const r=await alvo.boundingBox();
+   assert.ok(r && r.y>=0 && r.y+r.height<=h+1 && r.x>=0 && r.x+r.width<=w+1,JSON.stringify(r));
+  };
+  await dentro(novo,390,844);
   assert.equal(await mobile.locator('.cel-entrada').isVisible(),false,'o início mostra a seção da ENTRAR EM');
-  const campo=mobile.locator('#tela-boot .inicio-conectar input');
-  const conectar=mobile.getByRole('button',{name:'Conectar',exact:true});
+  const campo=mobile.locator('#entrar-mais-campo');
+  const conectar=mobile.getByRole('button',{name:'Conferir convite',exact:true});
+  await novo.click();
   await conectar.waitFor({state:'visible'});
+  await dentro(campo,390,844);
+  await dentro(conectar,390,844);
+  await mobile.locator('#adicionar-fechar').click();
+  await mobile.locator('#entrar-mais').waitFor({state:'hidden'});
   await mobile.waitForTimeout(200);
   assert.equal(await mobile.evaluate(()=>document.querySelector('#tela-boot').scrollWidth<=innerWidth+1),true,'o início rola de lado a 390');
   if(pasta) await mobile.screenshot({path:path.join(pasta,`${engine}-web-mobile.png`)});
   await mobile.setViewportSize({width:320,height:568});
   await mobile.waitForTimeout(200);
   assert.equal(await mobile.evaluate(()=>document.querySelector('#tela-boot').scrollWidth<=innerWidth+1),true,'o início rola de lado a 320');
-  for(const alvo of [campo,conectar]){
-   await alvo.scrollIntoViewIfNeeded();
-   const r=await alvo.boundingBox();assert.ok(r && r.y>=0&&r.y+r.height<=568&&r.x>=0&&r.x+r.width<=321,JSON.stringify(r));
-  }
+  await dentro(novo,320,568);
+  await novo.click();
+  await conectar.waitFor({state:'visible'});
+  await dentro(campo,320,568);
+  await dentro(conectar,320,568);
   await campo.fill('seele://exemplo.br:8383');
   assert.equal(await campo.inputValue(),'seele://exemplo.br:8383','o campo do início não aceita o link');
   if(pasta) await mobile.screenshot({path:path.join(pasta,`${engine}-web-colar-320.png`)});

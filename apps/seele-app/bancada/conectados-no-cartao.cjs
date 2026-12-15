@@ -152,6 +152,8 @@ function cartoes(page) {
       sessao: linha?.dataset.sessao ?? null,
       texto: li.innerText.replace(/\s+/g, ' ').trim(),
       conectado: Boolean(li.querySelector('.servidor-conectado')),
+      endereco: li.querySelector('.servidor-endereco')?.textContent,
+      removerVisivel: Boolean(li.querySelector('.servidor-esquecer')?.getClientRects().length),
       entrar: li.querySelector('.servidor-entrar')?.textContent ?? null,
       botoes: [...li.querySelectorAll('button')].map((b) => (b.getAttribute('aria-label') || b.textContent).trim()),
       remover: Boolean(li.querySelector('.servidor-esquecer')),
@@ -185,14 +187,26 @@ function cartoes(page) {
               for (const [quem, n] of [['Esquiz0boys', '1'], ['Teste', '2'], ['Clube', '3']]) {
                 const c = por[quem];
                 assert.equal(c.sessao, n, `o cartão de ${quem} não é o da sessão ${n}`);
-                assert.ok(c.conectado && /conectado/.test(c.texto), `o cartão de ${quem} não diz «conectado»: ${c.texto}`);
+                assert.ok(c.conectado, `a sessão de ${quem} não está marcada como conectada`);
+                if (largura === 390) {
+                  // Nas linhas abertas do Ramal a ação é Ver, sem Remover nem
+                  // o endereço à vista. O botão inteiro ainda abre a sessão.
+                  const sigla = quem === 'Clube' ? 'CL ' : '';
+                  assert.equal(c.texto, `${sigla}${quem} Sessão aberta Ver`);
+                  assert.equal(c.removerVisivel, false);
+                } else {
+                  assert.match(c.texto, /conectado/, `o cartão de ${quem} não diz «conectado»: ${c.texto}`);
+                  assert.equal(c.removerVisivel, quem !== 'Clube');
+                }
                 assert.equal(c.entrar, 'Abrir →', `o botão do cartão conectado de ${quem} não é «Abrir →»: ${c.entrar}`);
                 assert.equal(c.remover, quem !== 'Clube', `o REMOVER do cartão de ${quem} está errado: ${JSON.stringify(c.botoes)}`);
               }
-              assert.match(por.Esquiz0boys.texto, /seele:\/\/esquiz0boys/, 'o cartão pelo código não diz o seele://');
+              assert.match(por.Esquiz0boys.endereco, /seele:\/\/esquiz0boys/);
+              if (largura !== 390) assert.match(por.Esquiz0boys.texto, /seele:\/\/esquiz0boys/, 'o cartão pelo código não diz o seele://');
               const casa = por.Casa;
               assert.ok(!casa.sessao && !casa.conectado && casa.remover, `o cartão sem sessão mudou: ${JSON.stringify(casa)}`);
               assert.equal(casa.entrar, 'Abrir →');
+              assert.equal(casa.removerVisivel, true);
               assert.equal(await page.locator('#boot-servidores-lista .servidor-desconectar, #boot-servidores-lista [data-desconectar]').count(), 0, 'um DESCONECTAR voltou ao cartão');
               for (const c of lidos) {
                 assert.doesNotMatch(c.texto, /Voltar|Desconectar/i, `«Voltar» ou «Desconectar» no cartão: ${c.texto}`);

@@ -1103,8 +1103,8 @@ const MEDIDOR = `
     }
     assert.ok(!medidas.rolagemX && !medidas.caixaRola, `a entrada rola na horizontal: ${JSON.stringify(medidas)}`);
 
-    // A entrada v2 em largura total, em quatro janelas: as colunas lado a lado
-    // onde cabem, nada sobreposto, nada fora da janela, e cada botão visível.
+    // As mesmas seções agora são linhas do Ramal, na mesma ordem nas quatro
+    // janelas. Nada sobreposto ou fora da largura útil, cada botão acessível.
     const visivelE = (s) => entrada.evaluate((x) => window.__visivel(x), s);
     // Na janela estreita a página rola: leva o elemento à vista antes de medir.
     const visivelNaPagina = (s) => entrada.evaluate((x) => { document.querySelector(x)?.scrollIntoView({ block: "center" }); return window.__visivel(x); }, s);
@@ -1113,23 +1113,22 @@ const MEDIDOR = `
       return { c, esq: r.left, dir: r.right, topo: r.top, base: r.bottom };
     }));
     const sobrepoe = (a, b) => a.esq < b.dir - 1 && b.esq < a.dir - 1 && a.topo < b.base - 1 && b.topo < a.base - 1;
-    for (const [rotulo, largura, altura, lado] of [["1920x1080", 1920, 1080, 2], ["1280x800", 1280, 800, 2], ["1000x760", 1000, 760, 2], ["celular-390x844", 390, 844, 1]]) {
+    for (const [rotulo, largura, altura] of [["1920x1080", 1920, 1080], ["1280x800", 1280, 800], ["1000x760", 1000, 760], ["celular-390x844", 390, 844]]) {
       await entrada.setViewportSize({ width: largura, height: altura });
       await entrada.waitForTimeout(450);
       const cs = await colunas();
       for (let i = 0; i < cs.length; i += 1) for (let j = i + 1; j < cs.length; j += 1) {
         assert.ok(!sobrepoe(cs[i], cs[j]), `(v2 ${rotulo}) as colunas ${cs[i].c} e ${cs[j].c} se sobrepõem: ${JSON.stringify(cs)}`);
       }
-      // **Colunas pela borda esquerda, e não pelo topo da primeira** (0.19): o
-      // CONECTAR desceu para o pé da coluna (`49758837`, «o campo de conectar
-      // no pé»), e o topo dele já não é o de coluna nenhuma. Conta-se quantas
-      // bordas esquerdas diferentes os blocos à vista têm.
+      assert.deepEqual(cs.filter(x => x.dir > x.esq).sort((a, b) => a.topo - b.topo).map(x => x.c),
+        ["#boot-servidores", ".inicio-conectar", ".inicio-hospedar", "#boot-codigo", "#boot-amigos"],
+        `(Ramal ${rotulo}) falta uma seção ou a ordem dessas linhas mudou`);
       const bordas = [];
       for (const c of cs.filter((x) => x.dir - x.esq > 0)) {
         if (!bordas.some((e) => Math.abs(e - c.esq) < 4)) bordas.push(c.esq);
       }
       const lateral = bordas.length;
-      assert.equal(lateral, lado, `(v2 ${rotulo}) esperava ${lado} coluna(s) lado a lado e achou ${lateral}: ${JSON.stringify(cs)}`);
+      assert.equal(lateral, 1, `(Ramal ${rotulo}) as seções perderam o alinhamento: ${JSON.stringify(cs)}`);
       assert.ok(!(await entrada.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)), `(v2 ${rotulo}) a entrada rola na horizontal`);
       for (const [quem, seletor] of Object.entries({
         "a lista de SERVIDORES": "#boot-servidores-lista button", "Conectar": "#botao-conectar", "o código": "#boot-codigo-valor",
