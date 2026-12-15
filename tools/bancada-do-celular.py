@@ -476,9 +476,12 @@ NUCLEO = r"""
     return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
   const razao = (a, b) => { const [x, y] = [luz(rgb(a)), luz(rgb(b))].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
   const out = {};
-  for (const id of ["voz-mudo", "voz-surdo", "voz-sair", "cel-selo-seguro", "cel-aba-ajustes", "cel-linha-mods"]) {
+  for (const id of ["voz-mudo", "voz-surdo", "voz-sair", "cel-selo-seguro", "cel-lugar-voce", "cel-linha-mods"]) {
     const el = document.getElementById(id);
-    if (!el || el.closest("[hidden]")) continue;
+    // O que não está na tela não tem borda contra nada: com a barra «Sua
+    // chamada» recolhida (2.0.7, marco 3), o SOM e o SAIR só existem na chamada
+    // aberta, e é lá (caso `chamada`) que o núcleo deles é medido.
+    if (!el || el.closest("[hidden]") || !el.checkVisibility()) continue;
     const s = getComputedStyle(el);
     let em = el.parentElement;
     while (em && /rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(em).backgroundColor)) em = em.parentElement;
@@ -703,10 +706,28 @@ def entrada(pg: Page) -> list[str]:
         return { caixa: v('#tela-boot > .boot-caixa'), campo: v('#tela-boot .inicio-conectar input'), campoAlto: alto('#tela-boot .inicio-conectar input'),
                  conectar: !!conectar?.checkVisibility() && r.bottom <= innerHeight && r.right <= innerWidth, conectarAlto: Math.round(r?.height ?? 0),
                  celular: v('.cel-entrada'), vaza: document.documentElement.scrollWidth > innerWidth }; }""")
+    # **O convite entra pela folha «Novo servidor»** (marco 2 da 2.0.7, «o
+    # protótipo manda»): o Início tem «Entrar por convite», com 44, e ela abre
+    # a folha com o campo e o «Conferir convite», os dois com 44.
+    por_convite = ".cel-inicio-novo .cel-linha"
+    if exigir_toque(pg, por_convite, falhas):
+        pg.wait_for_timeout(300)
+        inicio = pg.evaluate("""(linha) => {
+            const v = (s) => { const e = document.querySelector(s); return !!e && e.checkVisibility(); };
+            const alto = (s) => Math.round(document.querySelector(s)?.getBoundingClientRect().height ?? 0);
+            const r = document.getElementById('entrar-mais-entrar')?.getBoundingClientRect();
+            return { caixa: v('#tela-boot > .boot-caixa'), linhaAlta: alto(linha), folha: v('#entrar-mais'),
+                     campo: v('#entrar-mais-campo'), campoAlto: alto('#entrar-mais-campo'),
+                     conectar: v('#entrar-mais-entrar') && r.bottom <= innerHeight && r.right <= innerWidth, conectarAlto: Math.round(r?.height ?? 0),
+                     celular: v('.cel-entrada'), vaza: document.documentElement.scrollWidth > innerWidth }; }""", por_convite)
+        tocar(pg, "#adicionar-fechar")
+        pg.wait_for_timeout(200)
+    else:
+        inicio.update(linhaAlta=0, folha=False)
     if not inicio["caixa"] or inicio["celular"]:
         falhas.append(f"o início do celular não é a caixa da entrada (o painel «Conectar»): {inicio}")
-    if not inicio["campo"] or not inicio["conectar"] or min(inicio["campoAlto"], inicio["conectarAlto"]) < 44:
-        falhas.append(f"o início não tem o campo do link e o CONECTAR à vista, com 44: {inicio}")
+    if not inicio["folha"] or not inicio["campo"] or not inicio["conectar"] or min(inicio["linhaAlta"], inicio["campoAlto"], inicio["conectarAlto"]) < 44:
+        falhas.append(f"o «Entrar por convite» do início não abre a folha com o campo e o «Conferir convite» à vista, com 44: {inicio}")
     if inicio["vaza"]:
         falhas.append("o início do celular rola de lado")
 
@@ -767,7 +788,13 @@ def engrenagem_do_inicio(pg: Page) -> list[str]:
     pg.wait_for_timeout(100)
     pg.set_viewport_size(tamanho)
     pg.wait_for_timeout(100)
-    if not exigir_toque(pg, "#botao-server", falhas):
+    # **Ajustes pelo lugar «Você»** (marco 2 da 2.0.7, «o protótipo manda»): a
+    # faixa do alto com a engrenagem deu lugar ao trilho; a linha «Ajustes» da
+    # folha «Você» aperta a mesma engrenagem.
+    if not exigir_toque(pg, "#cel-lugar-voce", falhas):
+        return falhas
+    pg.wait_for_timeout(300)
+    if not exigir_toque(pg, '.cel-lugar-corpo[data-lugar="voce"] [data-linha="ajustes"]', falhas):
         return falhas
     pg.wait_for_timeout(300)
     camada = pg.evaluate("""() => {
@@ -794,6 +821,73 @@ def engrenagem_do_inicio(pg: Page) -> list[str]:
             inicio: !!document.getElementById('tela-boot')?.checkVisibility() })""")
         if depois["camada"] or not depois["inicio"]:
             falhas.append(f"o «‹ INÍCIO» não fecha CONFIGURAÇÕES de volta ao início: {depois}")
+    return falhas
+
+
+def inicio_sem_texto_tecnico(pg: Page) -> list[str]:
+    """**A tela inicial fala com quem usa** (sessao-android, 3): o servidor que
+    não respondeu é dito em palavras de todo dia, logo abaixo do campo onde se
+    colou o convite, e o aviso dos dados deste aparelho não mostra caminho de
+    arquivo, que fica em «Detalhes técnicos», fechado.
+
+    Era o que as capturas do app de Android mostravam: «Recuperei os dados
+    locais de /data/data/…/identity.key pela cópia de recuperação.» no meio do
+    início, e «O servidor não respondeu. Confira o link e as permissões de
+    rede; o dono do servidor confere se ele está ligado e se a porta dele está
+    liberada no roteador.» em vermelho no pé da tela, depois do código e dos
+    amigos, longe do campo do convite."""
+    falhas = []
+    tecnico = re.compile(r"roteador|porta|permiss|firewall|/data/|identity\.key|\.recuperacao", re.I)
+    # O aviso dos dados locais, com a frase do núcleo (que leva o caminho).
+    pg.evaluate("""async () => {
+        SEELE_RESPOSTAS.avisos_dos_dados_locais = [
+            "Recuperei os dados locais de /data/data/tech.datadev.seele/files/seele/identity.key pela cópia de recuperação."];
+        if (typeof mostrarAvisosDosDadosLocais === "function") {
+            mostrarAvisosDosDadosLocais(document.getElementById("boot-dados-locais"), SEELE_RESPOSTAS.avisos_dos_dados_locais);
+        } else {
+            const p = document.getElementById("boot-dados-locais");
+            p.textContent = SEELE_RESPOSTAS.avisos_dos_dados_locais.join(" "); p.hidden = false;
+        }
+    }""")
+    aviso = pg.evaluate("""() => {
+        const a = document.getElementById("boot-dados-locais");
+        const detalhes = a.querySelector("details");
+        return { visivel: a.checkVisibility(), texto: a.innerText, fechado: !!detalhes && !detalhes.open,
+                 tecnicoGuardado: !!detalhes && detalhes.textContent.includes("identity.key") };
+    }""")
+    if not aviso["visivel"] or tecnico.search(aviso["texto"]):
+        falhas.append(f"o aviso dos dados locais mostra texto técnico à vista: {aviso['texto']!r}")
+    if not aviso["fechado"] or not aviso["tecnicoGuardado"]:
+        falhas.append(f"o caminho do arquivo não está em «Detalhes técnicos», fechado: {aviso}")
+    # O servidor que não respondeu, pelo campo do convite: desde o marco 2 da
+    # 2.0.7 («o protótipo manda») ele mora na folha «Novo servidor», aberta
+    # pelo «Entrar por convite» do Início, e a recusa volta a ele.
+    pg.evaluate("""() => { SEELE_RESPOSTAS.connect = { __recusa: "SemResposta" }; }""")
+    if not exigir_toque(pg, ".cel-inicio-novo .cel-linha", falhas):
+        return falhas
+    pg.wait_for_timeout(300)
+    campo = "#entrar-mais-campo"
+    pg.fill(campo, "10.0.2.2:7801")
+    if not exigir_toque(pg, "#entrar-mais-entrar", falhas):
+        return falhas
+    pg.wait_for_timeout(800)
+    if not exigir_toque(pg, "#adicionar-previa-entrar", falhas):
+        return falhas
+    pg.wait_for_timeout(1500)
+    erro = pg.evaluate("""() => {
+        const e = document.getElementById("entrar-mais-erro");
+        const c = document.getElementById("entrar-mais-campo").getBoundingClientRect();
+        const r = e.getBoundingClientRect();
+        return { visivel: e.checkVisibility(), texto: e.innerText, distancia: Math.round(r.top - c.bottom),
+                 noConectar: !!e.closest("#entrar-mais") };
+    }""")
+    if not erro["visivel"]:
+        falhas.append(f"a recusa «SemResposta» não apareceu na tela inicial: {erro}")
+        return falhas
+    if tecnico.search(erro["texto"]) or "não respondeu" not in erro["texto"]:
+        falhas.append(f"o servidor que não respondeu é dito em texto técnico: {erro['texto']!r}")
+    if not erro["noConectar"] or not 0 <= erro["distancia"] <= 160:
+        falhas.append(f"o erro da entrada não fica logo abaixo do campo do convite (a {erro['distancia']} px dele): {erro}")
     return falhas
 
 
@@ -1264,7 +1358,9 @@ MUDO_ALCANCAVEL = """() => { const b = document.getElementById('voz-mudo').getBo
 
 def queda(pg: Page) -> list[str]:
     """A queda (spec §2.5; specs/07). **Na design-celular ela voltou a ser uma
-    faixa no alto** (b9c3425b, D12), logo abaixo do topo e na largura inteira:
+    faixa no alto** (b9c3425b, D12), logo abaixo do topo e na largura inteira;
+    **na 2.0.7 (fatia E) ela desce e fica presa em cima da faixa de voz**, como
+    no protótipo (`queda`), ainda abaixo do topo e na largura inteira:
     o título e a frase de que a conversa continua, sem a conta regressiva, o
     enlace e as tentativas (quem perdeu o sinal quer saber se volta, e não ver
     um cronômetro). A faixa não pega o toque: a conversa embaixo continua ao
@@ -1282,7 +1378,7 @@ def queda(pg: Page) -> list[str]:
         const topo = document.querySelector('.cel-topo')?.getBoundingClientRect();
         const meio = [innerWidth / 2, b.top + b.height / 2];
         return { visivel: camada.checkVisibility(), caixa: [Math.round(b.top), Math.round(b.width)],
-                 abaixoDoTopo: !!topo && b.top >= topo.bottom - 1 && b.bottom < innerHeight / 3,
+                 emCimaDaFaixa: !!topo && b.top >= topo.bottom - 1 && Math.abs(b.bottom - voz.top) <= 1,
                  pegaOToque: !!document.elementFromPoint(...meio)?.closest('#bateria'),
                  frase: aVista('.bateria-frase'),
                  conta: aVista('#bateria-conta'), tentativas: aVista('#bateria-tentativas'), titulo: aVista('.bateria-nome'),
@@ -1291,8 +1387,8 @@ def queda(pg: Page) -> list[str]:
                      document.querySelector('.voz-celular .voz-sala-quem'), document.querySelector('.voz-celular')),
                  vaza: document.documentElement.scrollWidth > innerWidth }; }""")
     largura = pg.evaluate("innerWidth")
-    if not v["visivel"] or not v["abaixoDoTopo"] or v["caixa"][1] < largura - 1:
-        falhas.append(f"a queda não é a faixa no alto, abaixo do topo, em largura cheia: {v['caixa']} numa tela de {largura}")
+    if not v["visivel"] or not v["emCimaDaFaixa"] or v["caixa"][1] < largura - 1:
+        falhas.append(f"a queda não é a faixa presa em cima da faixa de voz, em largura cheia: {v['caixa']} numa tela de {largura}")
     for parte in ("titulo", "frase"):
         if not v[parte]:
             falhas.append(f"com a queda, {parte} não fica à vista acima da faixa de voz")
@@ -1420,6 +1516,10 @@ def previa_recolhida(pg: Page) -> list[str]:
     falhas = []
     pg.evaluate(MOD_DE_PE)
     tema = TEMAS["papel"]
+    # A sessão abre na aba do servidor (2.0.7, fatia 1): o campo da mensagem
+    # está na CONVERSA, aberta antes como a pessoa abriria.
+    pg.evaluate("CELULAR.ajudante('abrirAba')('conversa')")
+    pg.wait_for_timeout(300)
     pg.evaluate("document.getElementById('campo-mensagem').focus()")
     pg.evaluate(DIALOGO_COM_PREVIA, tema)
     pg.wait_for_timeout(300)
@@ -1554,6 +1654,10 @@ def previa_do_tema(pg: Page) -> list[str]:
     frase = pg.evaluate("FRASES_DO_CELULAR.folhas.seloDaPrevia")
     foco = ("document.activeElement?.closest('.cel-selo-da-previa button, .dialogo-de-mod, #campo-mensagem')"
             "?.textContent.trim().slice(0, 40) ?? document.activeElement?.tagName")
+    # A sessão abre na aba do servidor (2.0.7, fatia 1): o campo da mensagem
+    # está na CONVERSA, aberta antes como a pessoa abriria.
+    pg.evaluate("CELULAR.ajudante('abrirAba')('conversa')")
+    pg.wait_for_timeout(300)
     pg.evaluate("document.getElementById('campo-mensagem').focus()")
     pg.evaluate(DIALOGO_COM_PREVIA, tema)
     pg.wait_for_timeout(300)
@@ -1750,12 +1854,31 @@ def exigir_toque(pg: Page, seletor: str, falhas: list[str]) -> bool:
 
 def ir_para_aba(pg: Page, aba: str, falhas: list[str]) -> bool:
     """Vai à aba como uma pessoa iria: com a CHAMADA aberta, as abas estão
-    escondidas, e primeiro se recolhe a CHAMADA pela faixa."""
+    escondidas, e primeiro se recolhe a CHAMADA pelo «Recolher» do alto dela
+    (a barra «Sua chamada» dá lugar aos controles: 2.0.7, marco 3)."""
     if pg.evaluate("document.getElementById('tela-sessao').hasAttribute('data-chamada')"):
-        if not exigir_toque(pg, "#voz .voz-sala", falhas):
+        if not exigir_toque(pg, "#cel-chamada-recolher", falhas):
             return False
         pg.wait_for_timeout(200)
-    return exigir_toque(pg, f"#cel-aba-{aba}", falhas)
+    # **Sem as abas de baixo** (2.0.7, fatia B; o protótipo não as tem): a tela
+    # do servidor é a raiz, e cada lugar tem o seu caminho a partir dela — a
+    # CONVERSA pelo canal aberto, PESSOAS pela ferramenta «Pessoas», AJUSTES
+    # por Você › Ajustes no trilho. Fora da raiz, o ‹ do alto volta a ela.
+    if pg.evaluate("document.getElementById('tela-sessao').dataset.aba") != "servidor":
+        if not exigir_toque(pg, "#cel-voltar-ao-servidor", falhas):
+            return False
+        pg.wait_for_timeout(150)
+    if aba == "servidor":
+        return True
+    if aba == "conversa":
+        canal = "#lista-linhas button.linha.aberto" if pg.locator("#lista-linhas button.linha.aberto").count() else "#lista-linhas button[data-linha]"
+        return exigir_toque(pg, canal, falhas)
+    if aba == "pessoas":
+        return exigir_toque(pg, "#cel-ferramenta-pessoas", falhas)
+    if not exigir_toque(pg, "#cel-lugar-voce", falhas):
+        return False
+    pg.wait_for_timeout(150)
+    return exigir_toque(pg, "#cel-lugar-folha [data-linha='ajustes']", falhas)
 
 
 AS_ENTRADAS_DA_SALA = """(guardar) => {
@@ -1783,6 +1906,10 @@ def salas_pelo_id(pg: Page) -> list[str]:
     if not ir_para_aba(pg, "servidor", falhas):
         return falhas
     pg.wait_for_timeout(300)
+    # O ENTRAR MUDO mora na espiada da sala (2.0.7, fatia B; protótipo
+    # `renderRamo`): aberta como a pessoa abriria, com um toque na linha.
+    exigir_toque(pg, "#lista-voice_rooms > li:has(button[data-voice_room][data-dentro='nao']) .cel-ramal-corpo[aria-expanded='false']", falhas)
+    pg.wait_for_timeout(200)
     antes = pg.evaluate(AS_ENTRADAS_DA_SALA, True)
     if not antes["entrar"] or not antes["mudo"]:
         falhas.append(f"não há uma sala de fora com o ENTRAR e o ENTRAR MUDO: a conferência não vale: {antes}")
@@ -1878,7 +2005,7 @@ O_DIALOGO_NO_CELULAR = """(seletor) => {
            fracao: Math.round(r.height / (fimAcimaDoPe - s.top) * 1000) / 1000,
            sessaoAcima: !!acima && !!acima.closest('#tela-sessao') && !acima.closest('.camada-de-mod') && !acima.closest('[inert]'),
            mudo: toca(document.getElementById('voz-mudo')),
-           aba: toca(document.getElementById('cel-aba-ajustes')),
+           aba: toca(document.getElementById('cel-lugar-voce')),
            rodape: rr ? { noFim: Math.abs(rr.bottom - r.bottom) <= 2, acimaDoPe: rr.bottom <= fimAcimaDoPe + 1,
                           topo: Math.round(rr.top),
                           botoes: [...rodape.querySelectorAll('button')].map((b) => [b.textContent.trim(), Math.round(b.getBoundingClientRect().height), toca(b)]) } : null,
@@ -2236,21 +2363,22 @@ def faixa_de_voz(pg: Page) -> list[str]:
             const conversa = s.querySelector('.paineis > .painel-linha');
             const veu = s.querySelector('.paineis > .cel-gaveta-veu');
             return { aba: s.dataset.aba,
-                     atual: [...document.querySelectorAll('.cel-aba[aria-current="page"]')].map((b) => b.dataset.aba),
+                     abas: !!document.querySelector('.cel-abas')?.checkVisibility(),
                      visiveis: Object.entries(paineis).filter(([, sel]) => visivel(sel)).map(([a]) => a),
                      conversaInerte: !!conversa?.inert,
                      veu: !!veu && getComputedStyle(veu).display !== 'none' && veu.getBoundingClientRect().width > 0 };
         }""", paineis)
-        if estado["aba"] != aba or estado["atual"] != [aba]:
-            falhas.append(f"o toque em {aba.upper()} deu data-aba={estado['aba']!r} e aria-current em {estado['atual']}")
-        # **A aba CANAIS é a gaveta do protótipo aprovado** (Interface 2.0): a
-        # conversa fica atrás, à vista e escurecida, mas inerte e coberta pelo
-        # véu, que a fecha. Fora da aba SERVIDOR, só o painel da aba.
-        esperado = ["servidor", "conversa"] if aba == "servidor" else [aba] if aba in paineis else []
+        if estado["aba"] != aba or estado["abas"]:
+            falhas.append(f"o caminho até {aba.upper()} deu data-aba={estado['aba']!r}, com as abas de baixo à vista: {estado['abas']}")
+        # **A aba do servidor é a página inteira** (2.0.7, fatia 1, protótipo
+        # do celular aprovado em 11/12): a gaveta de 305 px sai, e com ela o
+        # véu e a conversa à vista atrás. A conversa continua inerte enquanto
+        # a aba é a do servidor. Fora dela, só o painel da aba.
+        esperado = [aba] if aba in paineis else []
         if estado["visiveis"] != esperado:
             falhas.append(f"na aba {aba.upper()}, os painéis visíveis são {estado['visiveis']}, e não {esperado}")
-        if aba == "servidor" and (not estado["conversaInerte"] or not estado["veu"]):
-            falhas.append(f"com a gaveta aberta, a conversa atrás não está inerte e coberta pelo véu: {estado}")
+        if aba == "servidor" and (not estado["conversaInerte"] or estado["veu"]):
+            falhas.append(f"na aba SERVIDOR, a conversa não está inerte ou o véu da gaveta antiga continua à vista: {estado}")
         if aba != "servidor" and estado["conversaInerte"]:
             falhas.append(f"na aba {aba.upper()}, a conversa ficou inerte depois de a gaveta fechar")
 
@@ -2283,11 +2411,22 @@ def faixa_de_voz(pg: Page) -> list[str]:
                 falhas.append(f"o #aviso-audio não fica logo acima da faixa, dentro da tela: {visto}")
     pg.evaluate("SEELE_QUADRO.abertura_do_audio = 'aberto'")
 
+    # **A barra «Sua chamada»** (2.0.7, marco 3; protótipo `renderBarra`):
+    # recolhida, só o MUDO à vista; a seta abre os outros controles num toque,
+    # e o SAIR mora só ali.
+    recolhida = pg.evaluate("""(() => { const v = (id) => !!document.getElementById(id)?.checkVisibility();
+        return { mudo: v('voz-mudo'), surdo: v('voz-surdo'), sair: v('voz-sair') }; })()""")
+    if recolhida != {"mudo": True, "surdo": False, "sair": False}:
+        falhas.append(f"a barra recolhida não mostra só o MUDO: {recolhida}")
     pg.evaluate("window.__SEELE_CHAMADAS.length = 0")
+    exigir_toque(pg, "#voz .voz-sala", falhas)
+    pg.wait_for_timeout(200)
     exigir_toque(pg, "#voz-sair", falhas)
     pg.wait_for_timeout(300)
     if "leave_voice_room" not in pg.evaluate("window.__SEELE_CHAMADAS"):
         falhas.append("o toque no SAIR não chamou leave_voice_room")
+    if pg.evaluate("document.getElementById('tela-sessao').hasAttribute('data-chamada')"):
+        exigir_toque(pg, "#cel-chamada-recolher", falhas)
 
     pg.evaluate("SEELE_QUADRO.voice_rooms.forEach((s) => { s.occupied_by_us = false; })")
     esperar_quadro(pg)
@@ -2371,25 +2510,48 @@ def aba_servidor(pg: Page) -> list[str]:
     })()""")
     ir_para_aba(pg, "servidor", falhas)
     esperar_quadro(pg)
+    # A espiada de cada sala (2.0.7, fatia B; protótipo `renderRamo`): um toque
+    # na linha abre quem está, o «Conectar mudo», renomear e apagar.
+    fechadas = pg.locator("#lista-voice_rooms .cel-ramal-corpo[aria-expanded='false']")
+    for _ in range(8):
+        if not fechadas.count():
+            break
+        fechadas.first.click()
+        pg.wait_for_timeout(100)
+    # Abrir as espiadas rola a coluna até elas; a medida do trilho é com a
+    # coluna no alto, como a tela abre.
+    pg.evaluate("""(() => { for (let e = document.getElementById('lista-voice_rooms'); e; e = e.parentElement) e.scrollTop = 0; })()""")
+    pg.wait_for_timeout(100)
 
     visto = pg.evaluate("""(() => {
         const visivel = (e) => !!e && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0;
         const topo = document.querySelector('.cel-topo');
         const selo = topo?.querySelector('.cel-selo-seguro');
-        const trilha = document.querySelector('.paineis > .trilha');
+        // **O trilho de lugares** (marco 2 da 2.0.7, «o protótipo manda»): a
+        // trilha deitada do desktop deu lugar a ele, no alto da sessão.
+        const trilha = document.querySelector('#tela-sessao > .cel-trilho');
         const salas = {};
         for (const li of document.querySelectorAll('#lista-voice_rooms > li')) {
             const ir = li.querySelector('button[data-voice_room]');
-            const nome = li.querySelector('.voice_room-nome');
+            const nome = li.querySelector('.cel-ramal-nome');
+            const marcas = [...li.querySelectorAll('.cel-ramal-ocupa > :is(.cel-marca, .cel-ramal-cheia, .cel-ramal-senha)')]
+                .map((m) => m.textContent.trim().replace(/ · .*/, ''));
             salas[nome.textContent] = {
-                marcas: [...li.querySelectorAll('.cel-marca')].map((m) => m.textContent.trim()),
-                entrarAtivo: !!ir && !ir.disabled,
-                mudo: !!li.querySelector('.cel-entrar-mudo'),
-                nomeEhBotao: nome.tagName === 'BUTTON',
+                marcas,
+                entrarAtivo: !!ir && !ir.disabled && visivel(ir) && ir.getBoundingClientRect().height >= 44,
+                mudo: visivel(li.querySelector('.cel-entrar-mudo')),
+                // O nome-botão de renomear continua no documento (2.0.7, fatia C);
+                // à vista, ele mora em Servidor › Salas e canais (conferido abaixo).
+                nomeEhBotao: !!li.querySelector('button.voice_room-nome'),
             };
         }
         const fora = [...document.querySelectorAll('.painel-canais .cel-fora')].filter(visivel);
-        const gestao = ['#nova-voice_room', '#nova-linha', '.voice_room-apagar', '.linha-controles']
+        // Criar continua no «+» de cada seção; renomear e apagar saíram das
+        // linhas (2.0.7, fatia C: o protótipo não os põe nelas) e são
+        // conferidos em Servidor › Salas e canais, logo abaixo.
+        const gestao = ['#nova-voice_room', '#nova-linha']
+            .filter((s) => [...document.querySelectorAll('.painel-canais ' + s)].some(visivel));
+        const nasLinhas = ['.voice_room-apagar', '.voice_room-renomear', '.cel-ramo-renomear', '.linha-controles', '.linha-apagar', '.linha-renomear']
             .filter((s) => [...document.querySelectorAll('.painel-canais ' + s)].some(visivel));
         // O nome do servidor mora no cabeçalho da gaveta, no alto dela e acima
         // das listas (protótipo aprovado, `.ss-sidehead`); o topo segura o selo.
@@ -2400,11 +2562,29 @@ def aba_servidor(pg: Page) -> list[str]:
             nomeNaGaveta: visivel(nomeNaGaveta) && nomeNaGaveta.getBoundingClientRect().bottom <= listas.getBoundingClientRect().top
                 ? nomeNaGaveta.textContent : null,
             selo: selo ? [selo.textContent, selo.dataset.padrao] : null,
-            trilha: visivel(trilha) && trilha.hasAttribute('data-rola-de-lado')
+            trilha: visivel(trilha) && ['auto', 'scroll'].includes(getComputedStyle(trilha).overflowX)
+                && !!trilha.querySelector('.cel-lugar-servidor[aria-current="page"]')
                 && trilha.getBoundingClientRect().bottom <= document.querySelector('#lista-voice_rooms').getBoundingClientRect().top + 1,
-            salas, fora: fora.map((p) => p.textContent), gestao,
+            salas, fora: fora.map((p) => p.textContent), gestao, nasLinhas,
         };
     })()""")
+    # **Servidor › Salas e canais** (2.0.7, fatia C): o caminho novo de
+    # renomear e apagar. Cada linha diz o nome e as ações que o desktop oferece.
+    canais_na_tela = pg.evaluate("[...document.querySelectorAll('#lista-linhas .linha-rotulo')].map((e) => e.textContent)")
+    gestao_na_folha = {}
+    renomear_abre = False
+    if tocar(pg, "#cel-ferramenta-servidor") and tocar(pg, '.cel-lugar-corpo[data-lugar="servidor"] [data-item="salas-e-canais"]'):
+        gestao_na_folha = pg.evaluate("""(() => Object.fromEntries([...document.querySelectorAll('.cel-lugar-corpo[data-lugar="salas-e-canais"] .cel-gestao-linha')]
+            .filter((l) => l.getBoundingClientRect().height > 0)
+            .map((l) => [l.querySelector('.cel-gestao-nome').textContent,
+                         [...l.querySelectorAll('button')].filter((b) => !b.disabled && b.getBoundingClientRect().height >= 44).map((b) => b.textContent.trim())])))()""")
+        if tocar(pg, '.cel-lugar-corpo[data-lugar="salas-e-canais"] button[aria-label="Renomear PONTE"]'):
+            pg.wait_for_timeout(200)
+            renomear_abre = pg.evaluate("(() => { const n = document.getElementById('nomear'); return !!n && !n.hidden && n.getBoundingClientRect().height > 0; })()")
+            pg.keyboard.press("Escape")
+            pg.wait_for_timeout(200)
+        else:
+            pg.keyboard.press("Escape")
     if not visto["topo"]:
         falhas.append("a aba SERVIDOR não tem o topo à vista")
     if not visto["nomeNaGaveta"] or "TÓQUIO-3" not in visto["nomeNaGaveta"]:
@@ -2414,7 +2594,7 @@ def aba_servidor(pg: Page) -> list[str]:
     if not visto["selo"] or "TÓQUIO-3" not in visto["selo"][0] or visto["selo"][1] != "Verified":
         falhas.append(f"o selo da conexão diz {visto['selo']}")
     if not visto["trilha"]:
-        falhas.append("a trilha não é uma faixa deitada, marcada para rolar de lado, acima das salas")
+        falhas.append("o trilho de lugares não é uma faixa deitada, que rola de lado, acima das salas, com o servidor marcado")
     esperadas = {"PONTE": ["Você está aqui"], "OFICINA": ["Cheia"], "SILÊNCIO": ["Pede senha"], "PALCO": []}
     for nome, marcas in esperadas.items():
         sala = visto["salas"].get(nome)
@@ -2431,11 +2611,25 @@ def aba_servidor(pg: Page) -> list[str]:
         # design-celular (f52807ed): o nome é o botão de renomear.
         if not sala["nomeEhBotao"]:
             falhas.append(f"o nome de {nome} não é o botão de renomear, para quem administra")
+        elif "Renomear" not in gestao_na_folha.get(nome, []):
+            falhas.append(f"Servidor › Salas e canais não oferece Renomear para {nome}: {gestao_na_folha.get(nome)}")
     if visto["fora"]:
         falhas.append(f"a aba SERVIDOR ainda diz que salas e canais são do computador: {visto['fora']}")
-    faltam = [s for s in ['#nova-voice_room', '#nova-linha', '.voice_room-apagar', '.linha-controles'] if s not in visto["gestao"]]
+    faltam = [s for s in ['#nova-voice_room', '#nova-linha'] if s not in visto["gestao"]]
+    # Apagar cada sala, e renomear e apagar cada canal: na folha (antes, os
+    # mesmos botões nas linhas: `.voice_room-apagar` e `.linha-controles`).
+    for nome in esperadas:
+        if "Apagar" not in gestao_na_folha.get(nome, []):
+            faltam.append(f"Apagar {nome}")
+    for canal in canais_na_tela:
+        if gestao_na_folha.get(canal) != ["Renomear", "Apagar"]:
+            faltam.append(f"Renomear e Apagar #{canal}")
     if faltam:
         falhas.append(f"para quem administra, falta a gestão de salas e canais: {faltam}")
+    if visto["nasLinhas"]:
+        falhas.append(f"renomear e apagar continuam nas linhas das salas e dos canais: {visto['nasLinhas']}")
+    if not renomear_abre:
+        falhas.append("o Renomear da folha não abre a escolha do nome de PONTE (o botão do desktop)")
 
     def chamadas():
         return pg.evaluate("window.__SEELE_HISTORICO.map(([c, a]) => [c, a])")
@@ -2490,6 +2684,43 @@ def aba_servidor(pg: Page) -> list[str]:
     return falhas
 
 
+def teclado_do_nativo(pg: Page) -> list[str]:
+    """**O teclado do app de Android não esconde a caixa de escrever**
+    (sessao-android, achado no emulador).
+
+    O app desenha de ponta a ponta, e nesse modo o Android não encolhe a janela
+    quando o teclado abre: o `visualViewport` segue com a altura inteira, a
+    sessão não ganhava o `data-teclado` e a caixa de escrever ficava atrás do
+    teclado. A altura dele chega pela ponte do nativo
+    (`seele:celular-teclado`, de `ponte-celular.js`), que aqui o caso emite
+    como o Android emitiria, com o foco no campo."""
+    falhas = []
+    tecla = 336
+    if not ir_para_aba(pg, "conversa", falhas):
+        return falhas
+    pg.focus("#campo-mensagem")
+    pg.evaluate("(a) => document.dispatchEvent(new CustomEvent('seele:celular-teclado', { detail: { altura: a } }))", tecla)
+    pg.wait_for_timeout(300)
+    aberto = pg.evaluate("""() => {
+        const s = document.getElementById("tela-sessao"), f = document.getElementById("form-mensagem").getBoundingClientRect();
+        return { teclado: s.hasAttribute("data-teclado"), pe: Math.round(f.bottom), alto: innerHeight,
+                 abas: !!document.querySelector(".cel-abas")?.checkVisibility() };
+    }""")
+    limite = aberto["alto"] - tecla
+    if not aberto["teclado"] or aberto["pe"] > limite + 1 or aberto["pe"] < limite - 60:
+        falhas.append(f"com o teclado do nativo aberto ({tecla} px), a caixa de escrever não fica logo acima dele: {aberto}")
+    if aberto["abas"]:
+        falhas.append(f"com o teclado aberto, as abas continuam à vista: {aberto}")
+    pg.evaluate("() => document.dispatchEvent(new CustomEvent('seele:celular-teclado', { detail: { altura: 0 } }))")
+    pg.wait_for_timeout(300)
+    fechado = pg.evaluate("""() => ({ teclado: document.getElementById("tela-sessao").hasAttribute("data-teclado"),
+        pe: Math.round(document.getElementById("tela-sessao").getBoundingClientRect().bottom), alto: innerHeight })""")
+    if fechado["teclado"] or abs(fechado["pe"] - fechado["alto"]) > 1:
+        falhas.append(f"com o teclado fechado, a sessão não volta à altura inteira: {fechado}")
+    pg.locator("#campo-mensagem").blur()
+    return falhas
+
+
 def aba_conversa(pg: Page) -> list[str]:
     """A aba CONVERSA (Tarefa 6): a conversa do desktop no tamanho do polegar.
 
@@ -2497,7 +2728,7 @@ def aba_conversa(pg: Page) -> list[str]:
     e as medidas leem: a placa de alerta dela é do núcleo.
     """
     falhas = []
-    tocar(pg, "#cel-aba-conversa")
+    ir_para_aba(pg, "conversa", [])
 
     def feitas(cmd):
         return pg.evaluate(f"window.__SEELE_HISTORICO.filter(([c]) => c === '{cmd}').map(([, a]) => a)")
@@ -2606,7 +2837,7 @@ def aba_conversa(pg: Page) -> list[str]:
 def aba_pessoas(pg: Page) -> list[str]:
     """A aba PESSOAS (Tarefa 7): a lista do desktop, e a folha de cada pessoa."""
     falhas = []
-    tocar(pg, "#cel-aba-pessoas")
+    ir_para_aba(pg, "pessoas", [])
     pg.wait_for_timeout(200)
     linhas = pg.evaluate("""(() => [...document.querySelectorAll('#lista-roster li.pessoa')].map((li) => {
         const visivel = (e) => !!e && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0;
@@ -2729,21 +2960,28 @@ def chamada(pg: Page) -> list[str]:
             falhas.append(f"a CHAMADA não cobre a sessão entre o topo e a faixa: {v}, topo {t}, faixa {z}")
     # **A fileira da telemetria saiu na 0.18** (`5dfe9c59`, de propósito: a
     # sessão do celular não tem mais o rodapé dela). As abas saem, e a faixa
-    # desce ao pé: o MUDO fica na mesma coluna e com o mesmo tamanho, e a faixa
-    # fica acima da barra de gestos (que as medidas do aparelho conferem).
-    if visto["mudo"] is None or mudo_antes is None or visto["mudo"][0] != mudo_antes[0] or visto["mudo"][2:] != mudo_antes[2:]:
-        falhas.append(f"o MUDO mudou de coluna ou de tamanho com a CHAMADA: {mudo_antes} → {visto['mudo']}")
+    # desce ao pé, acima da barra de gestos (que as medidas do aparelho
+    # conferem). **A barra «Sua chamada»** (2.0.7, marco 3): aberta, ela dá
+    # lugar à grade dos controles do protótipo, e o MUDO, o SOM e o SAIR
+    # ficam à vista nela, com 44 ou mais.
+    controles = pg.evaluate("""(() => ['voz-mudo', 'voz-surdo', 'voz-sair'].map((id) => { const e = document.getElementById(id);
+        const r = e?.getBoundingClientRect(); return !!e && e.checkVisibility() && r.width >= 44 && r.height >= 44; }))()""")
+    if mudo_antes is None or controles != [True, True, True]:
+        falhas.append(f"o MUDO, o SOM e o SAIR não ficam à vista, com 44, na CHAMADA aberta: antes {mudo_antes}, agora {controles}")
     if visto["abas"] is not None:
         falhas.append(f"com a CHAMADA aberta, as abas continuam à vista: {visto['abas']}")
     z = visto["voz"]
     if z is None or (abas_antes and z[1] + z[3] > abas_antes[1] + abas_antes[3]):
         falhas.append(f"a faixa desceu além do pé das abas: faixa {z}, abas {abas_antes}")
-    if "Minimizar" not in visto["sala"]:
-        falhas.append(f"na CHAMADA, a faixa diz «{visto['sala']}», e não Minimizar")
+    recolher = pg.evaluate("(() => { const b = document.getElementById('cel-chamada-recolher'); return b && b.checkVisibility() && b.getBoundingClientRect().height >= 44 ? b.textContent.trim() : null; })()")
+    if recolher != "Recolher":
+        falhas.append(f"na CHAMADA, o alto não diz «Recolher» num alvo de 44: {recolher!r}")
 
     # **Cada tela é um quadro da grade** (protótipo aprovado da 2.0; pedido do
     # dono em 03/12/2026): com duas transmissões e uma na imagem, a outra é um
-    # quadro com o nome de quem compartilha e o VER TELA, nas duas colunas. A
+    # quadro com o nome de quem compartilha e o VER TELA. **Na 2.0.7 (fatia E)**
+    # a grade tem três colunas, como o protótipo (`renderTela`): a outra tela é
+    # um ladrilho de uma coluna em «Trocar de tela». A
     # fileira de escolha continua no DOM (é ela que volta quando não se vê
     # nenhuma, com o PARAR DE VER), mas some enquanto há imagem.
     palco = pg.evaluate("""(() => {
@@ -2751,9 +2989,10 @@ def chamada(pg: Page) -> list[str]:
         const outra = document.querySelector('#chamada-grade > .chamada-quadro-outra');
         return { escolha: [...document.querySelectorAll('#palco-escolha button')].map((b) => [b.textContent.trim(), alto(b)]),
                  outra: outra ? [outra.querySelector('.chamada-quadro-rotulo').textContent.trim(), alto(outra.querySelector('.chamada-quadro-acao')),
-                                 Math.round(outra.getBoundingClientRect().width), Math.round(document.getElementById('palco-quadro').getBoundingClientRect().width)] : null,
+                                 Math.round(outra.getBoundingClientRect().width),
+                                 Math.round((document.getElementById('palco-quadro').getBoundingClientRect().width - 2 * parseFloat(getComputedStyle(document.getElementById('chamada-grade')).columnGap)) / 3)] : null,
                  quem: document.getElementById('palco-quem').textContent.trim(),
-                 controles: ['#palco-mudo', '#palco-volume', '#palco-parar-de-assistir'].map((s) => [s, alto(document.querySelector(s))]),
+                 controles: ['#cel-som-da-tela', '#palco-parar-de-assistir'].map((s) => [s, alto(document.querySelector(s))]),
                  colunas: getComputedStyle(document.getElementById('chamada-grade')).gridTemplateColumns.split(' ').length };
     })()""")
     if len(palco["escolha"]) != 3 or "Parar de ver" not in palco["escolha"][-1][0]:
@@ -2773,12 +3012,25 @@ def chamada(pg: Page) -> list[str]:
         if alto is None or alto < 44:
             falhas.append(f"o VER TELA do quadro da outra tela tem {alto} de altura, e não 44")
         if abs(largura - do_palco) > 1:
-            falhas.append(f"o quadro da outra tela não tem a largura do palco: {largura} × {do_palco}")
+            falhas.append(f"o quadro da outra tela não tem a largura de uma coluna da grade: {largura} × {do_palco}")
     for seletor, alto in palco["controles"]:
         if alto is None or alto < 44:
             falhas.append(f"{seletor} no palco tem {alto} de altura, e não 44")
-    if palco["colunas"] != 2:
-        falhas.append(f"a grade da CHAMADA tem {palco['colunas']} colunas, e não 2")
+    # O SILENCIAR e o volume do palco (fatia E, o protótipo `somTela`) estão na
+    # folha «Som da tela», aberta pelo botão do palco; lá, com 44 ou mais.
+    if not tocar(pg, "#cel-som-da-tela"):
+        falhas.append("não há «Som da tela» à vista no palco")
+    else:
+        pg.wait_for_timeout(150)
+        na_folha = pg.evaluate("""['#cel-som-da-tela-silenciar', '#cel-som-da-tela-volume'].map((s) => { const e = document.querySelector(s);
+            return [s, e && e.checkVisibility() ? Math.round(e.getBoundingClientRect().height) : null]; })""")
+        for seletor, alto in na_folha:
+            if alto is None or alto < 44:
+                falhas.append(f"{seletor} na folha «Som da tela» tem {alto} de altura, e não 44")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(150)
+    if palco["colunas"] != 3:
+        falhas.append(f"a grade da CHAMADA tem {palco['colunas']} colunas, e não 3")
 
     if not tocar(pg, "#chamada-grade > li[data-pessoa='juli']"):
         falhas.append("não há cartão de juli à vista na grade")
@@ -2786,7 +3038,7 @@ def chamada(pg: Page) -> list[str]:
         falhas.append("o toque no cartão de juli não abriu a folha dela")
     pg.keyboard.press("Escape")
 
-    tocar(pg, "#voz .voz-sala")
+    tocar(pg, "#cel-chamada-recolher")
     esperar_quadro(pg)
     fechada = pg.evaluate("[document.getElementById('vista-chamada').hidden, document.getElementById('tela-sessao').hasAttribute('data-chamada')]")
     if fechada != [True, False]:
@@ -2999,6 +3251,11 @@ def menu_do_servidor(pg: Page) -> list[str]:
     portas são a aba AJUSTES, e o menu leva a ela, com a lista inteira, em vez
     de abrir a camada solta por cima da aba SERVIDOR. Sem permissão para mudar o
     servidor, ele oferece só o que se pode usar.
+
+    **2.0.7, fatia C (Leif, 12/12):** o ⌄ do alto saiu; o caminho é um só, a
+    ferramenta «Servidor» sob o nome, com a folha que tem os itens do menu, a
+    mesma regra de quem vê cada um e o mesmo fazer. Nenhum item some: a folha
+    tem todos os que `ITENS_DO_MENU_DO_SERVIDOR` mostra.
     """
     falhas = []
     # O duble permite tudo; sem a permissão de mudar o servidor, primeiro.
@@ -3008,28 +3265,37 @@ def menu_do_servidor(pg: Page) -> list[str]:
     esperar_quadro(pg)
     ler_menu = """(() => {
         const visivel = (e) => !!e && !e.closest('[hidden]') && e.getBoundingClientRect().height > 0;
+        const folha = document.getElementById('cel-lugar-folha');
         return {
-            botao: visivel(document.getElementById('menu-servidor-abrir')),
-            menu: visivel(document.getElementById('menu-servidor')),
-            itens: [...document.querySelectorAll('#menu-servidor .menu-servidor-item')].filter(visivel).map((b) => b.id),
+            seta: visivel(document.getElementById('menu-servidor-abrir')),
+            botao: visivel(document.getElementById('cel-ferramenta-servidor')),
+            menu: visivel(folha) && folha.dataset.lugar === 'servidor',
+            itens: [...document.querySelectorAll('.cel-lugar-corpo[data-lugar="servidor"] [data-item^="menu-servidor-"]')].filter(visivel).map((b) => b.dataset.item),
+            regra: ITENS_DO_MENU_DO_SERVIDOR.filter((i) => i.mostra()).map((i) => i.id),
         };
     })()"""
-    pg.click("#menu-servidor-abrir")
+    pg.click("#cel-ferramenta-servidor")
     visto = pg.evaluate(ler_menu)
+    if visto["seta"]:
+        falhas.append("o ⌄ do menu antigo continua à vista no alto do servidor")
     if not visto["botao"] or not visto["menu"]:
-        falhas.append(f"o nome do servidor não abre o menu na aba SERVIDOR: {visto}")
+        falhas.append(f"a ferramenta «Servidor» não abre a folha do servidor: {visto}")
     if "menu-servidor-configuracoes" in visto["itens"] or "menu-servidor-sair" not in visto["itens"]:
-        falhas.append(f"sem permissão, o menu oferece {visto['itens']}")
+        falhas.append(f"sem permissão, a folha oferece {visto['itens']}")
+    if visto["itens"] != visto["regra"]:
+        falhas.append(f"a folha não tem os itens do menu: {visto['itens']}, e o menu mostraria {visto['regra']}")
     pg.keyboard.press("Escape")
     # Com permissão para mudar o nome e a imagem.
     pg.evaluate("SEELE_QUADRO.may_customise_server = true")
     esperar_quadro(pg)
-    pg.click("#menu-servidor-abrir")
+    pg.click("#cel-ferramenta-servidor")
     visto = pg.evaluate(ler_menu)
     if "menu-servidor-configuracoes" not in visto["itens"]:
         falhas.append(f"com permissão, falta «Configurações do servidor»: {visto['itens']}")
         return falhas
-    pg.click("#menu-servidor-configuracoes")
+    if visto["itens"] != visto["regra"]:
+        falhas.append(f"com permissão, a folha não tem os itens do menu: {visto['itens']}, e o menu mostraria {visto['regra']}")
+    pg.click('.cel-lugar-corpo[data-lugar="servidor"] [data-item="menu-servidor-configuracoes"]')
     pg.wait_for_timeout(500)
     depois = pg.evaluate("""(() => {
         const visivel = (e) => !!e && !e.closest('[hidden]') && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0;
@@ -3106,11 +3372,15 @@ def aba_ajustes(pg: Page) -> list[str]:
             falhas.append(f"HOSPEDAR UM SERVIDOR não leva a quem baixa o app: {fora[0]['link']}")
         voltar()
 
-    # Tocar de novo na aba AJUSTES volta à raiz.
+    # Você › Ajustes de novo volta à raiz (o toque de novo na aba AJUSTES, que
+    # saiu com as abas de baixo: 2.0.7, fatia B).
     if abrir("secao-aparencia"):
-        exigir_toque(pg, "#cel-aba-ajustes", falhas)
+        exigir_toque(pg, "#cel-lugar-voce", falhas)
+        pg.wait_for_timeout(150)
+        exigir_toque(pg, "#cel-lugar-folha [data-linha='ajustes']", falhas)
+        pg.wait_for_timeout(150)
         if pg.evaluate("document.getElementById('tela-server').getAttribute('data-cel-pagina')") != "lista":
-            falhas.append("tocar de novo na aba AJUSTES não voltou à raiz")
+            falhas.append("Você › Ajustes de novo não voltou à raiz")
 
     if abrir("secao-audio"):
         modos = pg.evaluate("[...document.querySelectorAll('#painel-audio .server-modo')].filter((b) => getComputedStyle(b).display !== 'none').map((b) => [b.dataset.modo, b.querySelector('.server-modo-nome').textContent])")
@@ -3373,22 +3643,21 @@ MOD_DE_PE = """() => {
 }"""
 
 def modal_deixa_a_faixa(pg: Page, nome: str, seletor: str) -> list[str]:
-    """Com um modal de MOD aberto (o diálogo, a página imersiva), a faixa e as
-    abas continuam acordadas: a pilha de inércia da F3 (682f39ba) pergunta ao
-    `CELULAR.acordadosNoModal()`. O SEGURE fala, o SOM troca, AJUSTES abre, e o
-    SAIR recebe o toque; o Tab fica dentro da superfície. O SAIR não é
-    apertado: sair da sala tiraria a faixa das superfícies seguintes."""
+    """Com um modal de MOD aberto (o diálogo, a página imersiva), a faixa e o
+    caminho de AJUSTES continuam acordados: a pilha de inércia da F3 (682f39ba)
+    pergunta ao `CELULAR.acordadosNoModal()`. O SEGURE fala e o Tab fica dentro
+    da superfície; a barra «Sua chamada» abre num toque (2.0.7, marco 3), o SOM
+    troca e o SAIR recebe o toque; o voltar do aparelho a recolhe; AJUSTES abre
+    por Você › Ajustes (2.0.7, fatia B). O SAIR não é apertado: sair da sala
+    tiraria a faixa das superfícies seguintes."""
     falhas = []
-    estado = pg.evaluate("""() => { const centro = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); };
-        return { faixa: !document.querySelector('.voz-celular').closest('[inert]'), abas: !document.querySelector('.cel-abas').closest('[inert]'),
-                 conversa: !!document.getElementById('lista-mensagens').closest('[inert]'),
-                 sair: !!centro('voz-sair')?.closest('#voz-sair') }; }""")
-    if not estado["faixa"] or not estado["abas"]:
-        falhas.append(f"com {nome} na tela, a faixa ou as abas ficam inertes: {estado}")
+    estado = pg.evaluate("""() => ({ faixa: !document.querySelector('.voz-celular').closest('[inert]'),
+        trilho: !document.getElementById('cel-trilho').closest('[inert]'),
+        conversa: !!document.getElementById('lista-mensagens').closest('[inert]') })""")
+    if not estado["faixa"] or not estado["trilho"]:
+        falhas.append(f"com {nome} na tela, a faixa ou o trilho ficam inertes: {estado}")
     if not estado["conversa"]:
         falhas.append(f"com {nome} na tela, a conversa por trás não fica inerte")
-    if not estado["sair"]:
-        falhas.append(f"com {nome} na tela, o SAIR da faixa não recebe o toque")
     pg.evaluate("window.__SEELE_HISTORICO.length = 0")
     centro = pg.evaluate("(() => { const b = document.getElementById('voz-mudo').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()")
     pg.mouse.move(*centro)
@@ -3396,15 +3665,8 @@ def modal_deixa_a_faixa(pg: Page, nome: str, seletor: str) -> list[str]:
     pg.wait_for_timeout(250)
     pg.mouse.up()
     pg.wait_for_timeout(150)
-    tocar(pg, "#voz-surdo")
-    pg.wait_for_timeout(150)
-    tocar(pg, "#voz-surdo")
-    pg.wait_for_timeout(150)
-    feitos = pg.evaluate("window.__SEELE_HISTORICO.map(([c]) => c)")
-    if "set_talking" not in feitos:
-        falhas.append(f"com {nome} na tela, segurar o SEGURE não fala: {feitos}")
-    if feitos.count("set_total_isolation") < 2:
-        falhas.append(f"com {nome} na tela, o SOM da faixa não troca: {feitos}")
+    if "set_talking" not in pg.evaluate("window.__SEELE_HISTORICO.map(([c]) => c)"):
+        falhas.append(f"com {nome} na tela, segurar o SEGURE não fala")
     # O Tab, a partir de dentro: seis vezes, e o foco não sai da superfície.
     pg.evaluate("(s) => [...document.querySelectorAll(s)].at(-1)?.querySelector('button, [tabindex]')?.focus()", seletor)
     fora = []
@@ -3414,11 +3676,36 @@ def modal_deixa_a_faixa(pg: Page, nome: str, seletor: str) -> list[str]:
             fora.append(pg.evaluate("document.activeElement?.id || document.activeElement?.className || document.activeElement?.tagName"))
     if fora:
         falhas.append(f"com {nome} na tela, o Tab sai da superfície: {fora}")
-    tocar(pg, "#cel-aba-ajustes")
+    # A barra recolhida abre num toque, e o SOM e o SAIR ficam nela, acordados.
+    pg.evaluate("window.__SEELE_HISTORICO.length = 0")
+    if not tocar(pg, "#voz .voz-sala"):
+        falhas.append(f"com {nome} na tela, a barra «Sua chamada» não abre")
+    pg.wait_for_timeout(200)
+    sair = pg.evaluate("""() => { const b = document.getElementById('voz-sair').getBoundingClientRect();
+        return !!document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest('#voz-sair')
+            && !document.getElementById('voz-sair').closest('[inert]'); }""")
+    if not sair:
+        falhas.append(f"com {nome} na tela, o SAIR da faixa não recebe o toque")
+    tocar(pg, "#voz-surdo")
+    pg.wait_for_timeout(150)
+    tocar(pg, "#voz-surdo")
+    pg.wait_for_timeout(150)
+    feitos = pg.evaluate("window.__SEELE_HISTORICO.map(([c]) => c)")
+    if feitos.count("set_total_isolation") < 2:
+        falhas.append(f"com {nome} na tela, o SOM da faixa não troca: {feitos}")
+    # O voltar do aparelho recolhe a chamada aberta (o «Recolher» dela mora na
+    # vista da chamada, que o modal deixa inerte).
+    pg.evaluate("history.back()")
+    pg.wait_for_timeout(300)
+    if pg.evaluate("document.getElementById('tela-sessao').hasAttribute('data-chamada')"):
+        falhas.append(f"com {nome} na tela, o voltar do aparelho não recolhe a chamada aberta")
+    # AJUSTES por Você › Ajustes: o trilho e a folha ficam acordados no modal.
+    tocar(pg, "#cel-lugar-voce")
+    pg.wait_for_timeout(200)
+    tocar(pg, "#cel-lugar-folha [data-linha='ajustes']")
     pg.wait_for_timeout(300)
     if pg.evaluate("document.getElementById('tela-sessao').dataset.aba") != "ajustes":
-        falhas.append(f"com {nome} na tela, AJUSTES não abre")
-    ir_para_aba(pg, "conversa", falhas)
+        falhas.append(f"com {nome} na tela, AJUSTES não abre por Você › Ajustes")
     return falhas
 
 
@@ -3448,11 +3735,11 @@ def superficies_de_mod(pg: Page) -> list[str]:
     medir = """(seletor) => {
         const caixa = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)]; };
         const sup = [...document.querySelectorAll(seletor)].filter((e) => getComputedStyle(e).display !== 'none').at(-1);
-        const pe = [...document.querySelectorAll('#tela-sessao > .voz-celular, #tela-sessao > .cel-abas')].map((e) => e.getBoundingClientRect().top);
+        const pe = [...document.querySelectorAll('#tela-sessao > .voz-celular, #tela-sessao > .cel-abas')].filter((e) => e.checkVisibility()).map((e) => e.getBoundingClientRect().top);
         const centro = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); };
         const sair = sup?.querySelector('.superficie-de-mod-sair');
         return { superficie: sup ? caixa(sup) : null, pe: Math.min(...pe),
-                 mudo: centro('voz-mudo')?.closest('#voz-mudo') !== null, ajustes: centro('cel-aba-ajustes')?.closest('#cel-aba-ajustes') !== null,
+                 mudo: centro('voz-mudo')?.closest('#voz-mudo') !== null, ajustes: centro('cel-lugar-voce')?.closest('#cel-lugar-voce') !== null,
                  sair: sair ? Math.round(sair.getBoundingClientRect().height) : null };
     }"""
     for nome, descricao, seletor in SUPERFICIES_DE_MOD:
@@ -3479,6 +3766,11 @@ def superficies_de_mod(pg: Page) -> list[str]:
             falhas += modal_deixa_a_faixa(pg, nome, seletor)
         pg.evaluate("(id) => __pedirAoProduto({ tipo: 'superficie-fechar', superficie: id })", descricao["id"])
         pg.wait_for_timeout(200)
+        # De AJUSTES de volta à CONVERSA, já sem o modal: com ele, o ‹ do alto
+        # fica atrás do véu (2.0.7, fatia B).
+        if pg.evaluate("document.getElementById('tela-sessao').dataset.aba") != "conversa":
+            ir_para_aba(pg, "conversa", falhas)
+            pg.wait_for_timeout(200)
     # Uma pilha de folhas: só a de cima aparece, e ela continua acima do pé.
     for id_ in ("f1", "f2"):
         pg.evaluate("(id) => __pedirAoProduto({ tipo: 'superficie-criar', descricao: { id, tipo: 'folha', titulo: 'FOLHA ' + id } })", id_)
@@ -3956,20 +4248,22 @@ def tela_larga(pg: Page) -> list[str]:
 
     **A coluna de 480 px no meio saiu na 0.17** (`fec5e0c4`, `celular-sessao.css`:
     «a coluna estreita centrada que o dono recusou»): a sessão usa a superfície
-    inteira, e o que fica limitado é o grupo das quatro abas (cada alvo até
-    160 px, no meio) e o parágrafo. AJUSTES abre na largura da sessão."""
+    inteira, e o que fica limitado é o grupo dos atalhos sob o nome do servidor
+    (cada alvo até 160 px; eram as quatro abas de baixo até a 2.0.7, fatia B,
+    que as tirou como o protótipo) e o parágrafo. AJUSTES abre na largura da
+    sessão."""
     falhas = []
     largura = pg.evaluate("innerWidth")
     caixa = "(s) => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }"
     sessao = pg.evaluate(caixa, "#tela-sessao")
     if sessao != [0, largura]:
         falhas.append(f"#tela-sessao não usa a superfície inteira: {sessao} numa tela de {largura}")
-    abas = pg.evaluate("""() => [...document.querySelectorAll('.cel-aba')].map((a) => { const r = a.getBoundingClientRect();
-        return [Math.round(r.left), Math.round(r.width)]; })""")
-    if len(abas) != 4 or any(w > 161 for _, w in abas):
-        falhas.append(f"as abas não são quatro alvos de até 160: {abas}")
-    elif abs(abas[0][0] - (largura - (abas[-1][0] + abas[-1][1]))) > 1:
-        falhas.append(f"o grupo das abas não está no meio: {abas}")
+    ir_para_aba(pg, "servidor", falhas)
+    atalhos = pg.evaluate("""() => [...document.querySelectorAll('.cel-ferramenta')].filter((a) => a.checkVisibility()).map((a) => { const r = a.getBoundingClientRect();
+        return [a.id, Math.round(r.width), Math.round(r.height)]; })""")
+    ids = [i for i, _, _ in atalhos]
+    if not {"cel-ferramenta-pessoas", "cel-ferramenta-servidor"} <= set(ids) or any(w > 161 or w < 44 or h < 44 for _, w, h in atalhos):
+        falhas.append(f"os atalhos sob o nome não são alvos de 44 a 160: {atalhos}")
     ir_para_aba(pg, "ajustes", falhas)
     pg.wait_for_timeout(500)
     camada = pg.evaluate(caixa, "#tela-server")
@@ -4406,6 +4700,8 @@ CASOS: dict[str, Caso] = {
     "entrada": Caso(levar=entrada, entrar=False, raiz="#tela-boot"),
     # A engrenagem do início depois de um `resize` (hotfix da 0.19.1).
     "engrenagem-do-inicio": Caso(levar=engrenagem_do_inicio, entrar=False, medir=False),
+    "teclado-do-nativo": Caso(levar=teclado_do_nativo, medir=False, http=True),
+    "inicio-sem-texto-tecnico": Caso(levar=inicio_sem_texto_tecnico, entrar=False, medir=False, http=True),
     "entrada-desfechos": Caso(levar=entrada_desfechos, entrar=False, medir=False, http=True),
     # D-celular-3: a impressão conferida, com as frases da entrada direta, só no celular.
     "entrada-direta": Caso(levar=entrada_direta, entrar=False, medir=False),
@@ -4523,6 +4819,10 @@ def main() -> int:
     argumentos = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     argumentos.add_argument("saida", type=pathlib.Path)
     argumentos.add_argument("--so", default=None, help="g3, ou o nome de um caso de CASOS")
+    # Os casos rodam no Chromium (o motor do WebView do Android e do WebView2);
+    # `--motor webkit` os repete no WebKit (o do Safari do iPhone e do
+    # WKWebView), para o que precisa valer nos dois.
+    argumentos.add_argument("--motor", choices=("chromium", "webkit"), default="chromium")
     opcoes = argumentos.parse_args()
     if opcoes.so and opcoes.so != "g3" and opcoes.so not in CASOS:
         argumentos.error(f"não há caso {opcoes.so!r}; os casos são: g3, {', '.join(CASOS)}")
@@ -4535,7 +4835,7 @@ def main() -> int:
             falhas += g3(p, opcoes.saida, temporaria / "g3")
         casos = {k: v for k, v in CASOS.items() if opcoes.so in (None, k)}
         if casos:
-            navegador = p.chromium.launch()
+            navegador = getattr(p, opcoes.motor).launch()
             for nome, caso in casos.items():
                 falhas += rodar_caso(navegador, temporaria / "casos", opcoes.saida, nome, caso)
             navegador.close()

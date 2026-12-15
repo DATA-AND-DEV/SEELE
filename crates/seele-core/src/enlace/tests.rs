@@ -2599,7 +2599,7 @@ fn a_bomba_so_nasce_quando_o_server_da_nome_a_transmissao() {
 
     // O servidor respondeu, e a transmissão ganhou nome.
     let mut canal = None;
-    motor.nascer_a_tela(ScreenId(7), |origem, eventos, _, _| {
+    motor.nascer_a_tela(ScreenId(7), |origem, eventos, _, _, _| {
         canal = Some((origem, eventos));
     });
 
@@ -2678,7 +2678,7 @@ async fn do_pedido_guardado_ao_quadro_lido_do_outro_lado() {
     // A mesma forma da produção: uma tarefa própria, porque escoar dura o
     // que a transmissão durar.
     let mut escoando = None;
-    motor.nascer_a_tela(tela, |origem, mut eventos, _, _| {
+    motor.nascer_a_tela(tela, |origem, mut eventos, _, _, _| {
         escoando = Some(tokio::spawn(async move {
             escoadouro.escoar(tela, origem, &mut eventos).await
         }));
@@ -2724,7 +2724,7 @@ fn sem_pedido_guardado_um_nome_de_transmissao_nao_liga_nada() {
     // tela.
     let mut motor = motor_de_teste();
     let mut chamou = false;
-    motor.nascer_a_tela(ScreenId(1), |_, _, _, _| chamou = true);
+    motor.nascer_a_tela(ScreenId(1), |_, _, _, _, _| chamou = true);
     assert!(!chamou, "ligou uma bomba que ninguém pediu");
     assert!(motor.tela_viva.is_none());
 }
@@ -2759,7 +2759,7 @@ async fn uma_transmissao_que_cai_acaba_de_verdade_e_o_motor_diz_por_que() {
     ));
     // O canal fica na mão do teste: quem escoa, aqui, é ninguém.
     let mut canal = None;
-    motor.nascer_a_tela(ScreenId(9), |_, eventos, _, leitura| {
+    motor.nascer_a_tela(ScreenId(9), |_, eventos, _, leitura, _| {
         canal = Some((eventos, leitura));
     });
     let leitura = canal.as_ref().expect("quem escoa não foi chamado").1;

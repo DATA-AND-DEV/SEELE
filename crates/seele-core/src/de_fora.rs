@@ -1,4 +1,5 @@
-//! **A imagem que chega já codificada, de fora deste processo**: a câmera.
+//! **A imagem que chega já codificada, de fora deste processo**: a câmera, e a
+//! tela do celular.
 //!
 //! # Por que existe
 //!
@@ -33,11 +34,24 @@
 //! quadro que chegue antes de as fatias acabarem **não é descartado**: as
 //! fatias que faltam saem na frente dele, porque descartar um quadro que o
 //! codificador de fora já produziu quebraria a predição do seguinte.
+//!
+//! # A tela do celular: a mesma porta, com origem e som
+//!
+//! No Android quem captura a tela é o sistema (MediaProjection) e quem a
+//! codifica é o codificador de hardware; o que chega aqui é igual ao da
+//! câmera. Duas diferenças, e só elas: a abertura declara
+//! [`ScreenSource::Monitor`] (quem assiste vê uma tela, não uma câmera), e há
+//! **som** — o dos outros apps, já sem a voz da chamada (quem garante é a
+//! captura, ver `TelaDoCelular.kt`). O som chega em PCM, mono a 48 kHz, por
+//! [`EntradaDeFora::som`], e sai daqui codificado pelo mesmo Opus de som de
+//! tela da bomba ([`seele_audio::codec::VoiceEncoder::para_som_de_tela`]), no
+//! mesmo [`EventoDaBomba::Som`]. [`canal_de_fora_da_tela`] abre esse par.
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use seele_proto::screen::ScreenSource;
 use seele_video::codec::Resolucao;
 use tokio::sync::mpsc as canal;
 
@@ -114,6 +128,7 @@ enum Controle {
 #[derive(Debug, Clone)]
 pub struct EntradaDeFora {
     quadros: canal::UnboundedSender<(bool, Vec<u8>)>,
+    som: Option<canal::UnboundedSender<Vec<f32>>>,
     na_fila: Arc<AtomicUsize>,
     recusados: Arc<AtomicU64>,
 }
@@ -162,6 +177,18 @@ impl EntradaDeFora {
         Ok(antes + 1)
     }
 
+    /// Entrega som da tela: PCM mono a 48 kHz, em qualquer tamanho de pedaço.
+    ///
+    /// `false` quando não há para onde ir: a transmissão acabou, ou este par
+    /// não tem som (o da câmera, [`canal_de_fora`]). Sem fila com teto: o som é
+    /// 192 KiB por segundo e quem o tira daqui é uma tarefa que não espera
+    /// pela rede (o pacote codificado entra no mesmo canal dos quadros).
+    pub fn som(&self, amostras: Vec<f32>) -> bool {
+        self.som
+            .as_ref()
+            .is_some_and(|som| som.send(amostras).is_ok())
+    }
+
     /// Quantos quadros foram recusados por fila cheia desde o começo.
     #[must_use]
     pub fn recusados(&self) -> u64 {
@@ -175,8 +202,10 @@ impl EntradaDeFora {
 #[derive(Debug)]
 pub struct QuadrosDeFora {
     quadros: canal::UnboundedReceiver<(bool, Vec<u8>)>,
+    som: Option<canal::UnboundedReceiver<Vec<f32>>>,
     na_fila: Arc<AtomicUsize>,
     medidas: (u16, u16),
+    origem: ScreenSource,
 }
 
 impl QuadrosDeFora {
@@ -186,6 +215,13 @@ impl QuadrosDeFora {
     pub const fn medidas(&self) -> (u16, u16) {
         self.medidas
     }
+
+    /// O que a abertura declara: [`ScreenSource::Camera`] para a câmera,
+    /// [`ScreenSource::Monitor`] para a tela do celular.
+    #[must_use]
+    pub const fn origem(&self) -> ScreenSource {
+        self.origem
+    }
 }
 
 /// O par: por onde os quadros entram, e o que o pedido de transmissão leva.
@@ -194,18 +230,43 @@ impl QuadrosDeFora {
 /// do fluxo as declara, e quem assiste arma o decodificador por elas.
 #[must_use]
 pub fn canal_de_fora(largura: u16, altura: u16) -> (EntradaDeFora, QuadrosDeFora) {
+    par_de_fora(largura, altura, ScreenSource::Camera, false)
+}
+
+/// O par da **tela do celular**: a abertura diz [`ScreenSource::Monitor`], e
+/// há por onde mandar o som ([`EntradaDeFora::som`]).
+#[must_use]
+pub fn canal_de_fora_da_tela(largura: u16, altura: u16) -> (EntradaDeFora, QuadrosDeFora) {
+    par_de_fora(largura, altura, ScreenSource::Monitor, true)
+}
+
+fn par_de_fora(
+    largura: u16,
+    altura: u16,
+    origem: ScreenSource,
+    com_som: bool,
+) -> (EntradaDeFora, QuadrosDeFora) {
     let (manda, recebe) = canal::unbounded_channel();
+    let (manda_som, recebe_som) = if com_som {
+        let (manda, recebe) = canal::unbounded_channel();
+        (Some(manda), Some(recebe))
+    } else {
+        (None, None)
+    };
     let na_fila = Arc::new(AtomicUsize::new(0));
     (
         EntradaDeFora {
             quadros: manda,
+            som: manda_som,
             na_fila: Arc::clone(&na_fila),
             recusados: Arc::new(AtomicU64::new(0)),
         },
         QuadrosDeFora {
             quadros: recebe,
+            som: recebe_som,
             na_fila,
             medidas: (largura, altura),
+            origem,
         },
     )
 }
@@ -251,7 +312,9 @@ pub type LigadaDeFora = (AlcaDeFora, canal::Receiver<EventoDaBomba>, PedidoDeCha
 ///
 /// `intervalo` é o de um quadro, na cadência de quem codifica: é o passo em
 /// que as fatias de um quadro-chave saem. `sinal` é chamado da tarefa, a cada
-/// coisa que quem codifica precisa saber ([`SinalParaFora`]).
+/// coisa que quem codifica precisa saber ([`SinalParaFora`]). `com_som` é a
+/// escolha da pessoa («incluir áudio»): sem ela, ou num par sem som, o som que
+/// chegar é largado sem codificar.
 ///
 /// Tem de ser chamada de dentro de um runtime do `tokio`: a tarefa nasce aqui.
 #[must_use]
@@ -259,8 +322,16 @@ pub fn ligar_de_fora(
     quadros: QuadrosDeFora,
     teto: Teto,
     intervalo: Duration,
+    com_som: bool,
     sinal: impl Fn(SinalParaFora) + Send + 'static,
 ) -> LigadaDeFora {
+    let codificador_do_som = if com_som && quadros.som.is_some() {
+        seele_audio::codec::VoiceEncoder::para_som_de_tela()
+            .inspect_err(|erro| tracing::warn!(%erro, "o codificador do som da tela não abriu"))
+            .ok()
+    } else {
+        None
+    };
     let (manda_controle, recebe_controle) = canal::unbounded_channel();
     let (manda_evento, recebe_evento) = canal::channel(CAPACIDADE_DO_CANAL);
     let (pedido_de_chave, ordens) = PedidoDeChave::de_fora();
@@ -277,6 +348,8 @@ pub fn ligar_de_fora(
         no_ar: false,
         fatias_devidas: 0,
         espera_chave: true,
+        codificador_do_som,
+        sobra: Vec::new(),
     }));
     (
         AlcaDeFora {
@@ -310,6 +383,10 @@ struct Cadenciador {
     /// sobrou de antes de uma parada seria o primeiro do fluxo novo: fica de
     /// fora, e quem codifica ouve o pedido de chave.
     espera_chave: bool,
+    /// O Opus do som da tela, quando há som e a pessoa o quer.
+    codificador_do_som: Option<seele_audio::codec::VoiceEncoder>,
+    /// O som que ainda não fecha um quadro de 20 ms.
+    sobra: Vec<f32>,
 }
 
 impl Cadenciador {
@@ -410,6 +487,35 @@ impl Cadenciador {
         true
     }
 
+    /// Som que chegou de fora: corta em quadros de 20 ms, codifica e manda, como
+    /// o `escoar_som` da bomba. Silêncio exato não viaja.
+    async fn som(&mut self, amostras: Vec<f32>) -> bool {
+        let Some(codificador) = self.codificador_do_som.as_mut() else {
+            return true;
+        };
+        if !self.no_ar {
+            self.sobra.clear();
+            return true;
+        }
+        self.sobra.extend(amostras);
+        let mut pacotes = Vec::new();
+        while self.sobra.len() >= seele_audio::FRAME_SAMPLES {
+            let quadro: Vec<f32> = self.sobra.drain(..seele_audio::FRAME_SAMPLES).collect();
+            if quadro.iter().all(|amostra| *amostra == 0.0) {
+                continue;
+            }
+            if let Ok(pacote) = codificador.encode(&quadro) {
+                pacotes.push(pacote);
+            }
+        }
+        for pacote in pacotes {
+            if self.saida.send(EventoDaBomba::Som(pacote)).await.is_err() {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Os pedidos de quem escoa: só o de quadro-chave interessa a quem está de
     /// fora. As confirmações são da bomba, que segura o próprio codificador.
     fn ouvir_quem_escoa(&self) {
@@ -423,8 +529,16 @@ impl Cadenciador {
     }
 }
 
-/// O laço: os quadros de fora, o controle de quem tem a conexão, e o relógio
-/// das fatias.
+/// O próximo pedaço de som, ou nunca, para um par sem som.
+async fn proximo_som(som: &mut Option<canal::UnboundedReceiver<Vec<f32>>>) -> Option<Vec<f32>> {
+    match som.as_mut() {
+        Some(som) => som.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// O laço: os quadros de fora, o som, o controle de quem tem a conexão, e o
+/// relógio das fatias.
 async fn cadenciar(mut estado: Cadenciador) {
     let primeiro = estado.teto;
     let abriu = match primeiro {
@@ -453,6 +567,14 @@ async fn cadenciar(mut estado: Cadenciador) {
                 Some((chave, bytes)) => estado.quadro(chave, bytes).await,
                 // Quem empurrava largou a entrada: não vem mais quadro.
                 None => false,
+            },
+            amostras = proximo_som(&mut estado.quadros.som) => match amostras {
+                Some(amostras) => estado.som(amostras).await,
+                // Sem mais som: a imagem segue.
+                None => {
+                    estado.quadros.som = None;
+                    true
+                }
             },
             _ = relogio.tick() => {
                 if estado.fatias_devidas > 0 {
@@ -489,9 +611,15 @@ mod tests {
         let (entrada, quadros) = canal_de_fora(1280, 720);
         let sinais: Sinais = Arc::default();
         let para = Arc::clone(&sinais);
-        let ligada = ligar_de_fora(quadros, teto, Duration::from_millis(33), move |sinal| {
-            para.lock().unwrap().push(sinal);
-        });
+        let ligada = ligar_de_fora(
+            quadros,
+            teto,
+            Duration::from_millis(33),
+            false,
+            move |sinal| {
+                para.lock().unwrap().push(sinal);
+            },
+        );
         (entrada, ligada, sinais)
     }
 
@@ -500,6 +628,76 @@ mod tests {
             .await
             .expect("a transmissão de fora não disse nada em cinco segundos")
             .expect("o canal fechou antes do fim")
+    }
+
+    /// **A tela do celular abre como tela, e o som dela sai em Opus** pelo
+    /// mesmo canal dos quadros; silêncio exato não sai. A câmera não tem som.
+    #[tokio::test(start_paused = true)]
+    async fn a_tela_de_fora_declara_monitor_e_manda_o_som_codificado() {
+        let (camera, quadros_da_camera) = canal_de_fora(640, 360);
+        assert_eq!(quadros_da_camera.origem(), ScreenSource::Camera);
+        assert!(
+            !camera.som(vec![0.1; 960]),
+            "a câmera não tem por onde mandar som"
+        );
+
+        let (entrada, quadros) = canal_de_fora_da_tela(1280, 720);
+        assert_eq!(quadros.origem(), ScreenSource::Monitor);
+        let (alca, mut eventos, _chave) = ligar_de_fora(
+            quadros,
+            Teto::Bps(2_000_000),
+            Duration::from_millis(33),
+            true,
+            |_| {},
+        );
+        assert!(matches!(
+            proximo(&mut eventos).await,
+            EventoDaBomba::Fluxo { .. }
+        ));
+
+        // 40 ms de silêncio exato e 40 ms de um tom: só o tom vira pacote.
+        assert!(entrada.som(vec![0.0; 2 * seele_audio::FRAME_SAMPLES]));
+        let tom: Vec<f32> = (0..2 * seele_audio::FRAME_SAMPLES)
+            .map(|i| 0.3 * (2.0 * std::f32::consts::PI * 1700.0 * i as f32 / 48_000.0).sin())
+            .collect();
+        assert!(entrada.som(tom));
+        let mut pacotes = 0;
+        while pacotes < 2 {
+            match proximo(&mut eventos).await {
+                EventoDaBomba::Som(pacote) => {
+                    assert!(!pacote.is_empty());
+                    pacotes += 1;
+                }
+                outro => panic!("esperava som, veio {outro:?}"),
+            }
+        }
+        alca.parar();
+        assert_eq!(proximo(&mut eventos).await, EventoDaBomba::Fim(None));
+    }
+
+    /// **Sem «incluir áudio», o som da tela não é codificado.**
+    #[tokio::test(start_paused = true)]
+    async fn sem_som_escolhido_o_som_da_tela_nao_sai() {
+        let (entrada, quadros) = canal_de_fora_da_tela(1280, 720);
+        let (alca, mut eventos, _chave) = ligar_de_fora(
+            quadros,
+            Teto::Bps(2_000_000),
+            Duration::from_millis(33),
+            false,
+            |_| {},
+        );
+        assert!(matches!(
+            proximo(&mut eventos).await,
+            EventoDaBomba::Fluxo { .. }
+        ));
+        assert!(entrada.som(vec![0.3; 4 * seele_audio::FRAME_SAMPLES]));
+        entrada.quadro(true, vec![9]).unwrap();
+        // O próximo evento é o quadro: nenhum som passou na frente dele.
+        assert!(matches!(
+            proximo(&mut eventos).await,
+            EventoDaBomba::Quadro(_)
+        ));
+        alca.parar();
     }
 
     /// **O fluxo abre antes do primeiro quadro, com as medidas de quem

@@ -135,6 +135,12 @@ aparelho-de-mentira = ["seele-audio/aparelho-de-mentira"]
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.29", default-features = false, features = ["signal"] }
 
+# **No Android, também a trava de arquivo** (`arquivo_local::travar_arquivo`):
+# a `std` não implementa o `File::lock` lá, e o kernel tem o mesmo `flock`. O
+# mesmo `nix`, mais a feature `fs`; zero crate novo.
+[target.'cfg(target_os = "android")'.dependencies]
+nix = { version = "0.29", default-features = false, features = ["signal", "fs"] }
+
 # **E no Windows, pela tarefa** (decisão W3 de
 # `2026-10-31-api-8-windows-decisoes.md`): o filho entra num *Job Object* com
 # `KILL_ON_JOB_CLOSE`, e parar mata a tarefa. **Zero crate novo no

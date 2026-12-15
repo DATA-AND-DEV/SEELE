@@ -2246,6 +2246,11 @@
 
 /* Caminho local completo no aviso de recuperação, sem sair da janela. */
 #boot-dados-locais { overflow-wrap: anywhere; }
+#boot-dados-locais > p { margin: 0; }
+#boot-dados-locais > details { margin-top: 4px; }
+#boot-dados-locais summary { cursor: pointer; min-height: 24px; }
+/* O que o núcleo disse, com o caminho do arquivo: para quem ajuda, e menor. */
+#boot-dados-locais .boot-dados-locais-tecnico { margin: 4px 0 0; font-size: 0.9em; opacity: 0.85; }
 
 /* **As três colunas em janela média** (1101 a 1500 px, o caso medido foi
    1280×720): a coluna do meio fica com uns 330 px, e na fileira única o seu

@@ -87,9 +87,10 @@
   }).observe(camada, { attributes: true, attributeFilter: ["hidden", "data-porta"] });
 
   // A tela fechada por outro caminho (o Escape do desktop) devolve a pessoa à
-  // conversa, e não a uma aba vazia.
+  // tela do servidor, a raiz da sessão sem as abas (2.0.7, fatia B), e não a
+  // uma aba vazia.
   new MutationObserver(() => {
-    if (camada.hidden && sessao.dataset.aba === "ajustes") CELULAR.ajudante("abrirAba")("conversa");
+    if (camada.hidden && sessao.dataset.aba === "ajustes") CELULAR.ajudante("abrirAba")("servidor");
   }).observe(camada, { attributes: true, attributeFilter: ["hidden"] });
 
   // **Aberta pela engrenagem do início**, a camada não tem a aba que a fecha:
@@ -131,6 +132,10 @@
       sairDoVoltar = null;
     }
   }).observe(camada, { attributes: true, attributeFilter: ["data-cel-pagina", "hidden"] });
+
+  // Você › Ajustes, o caminho de AJUSTES sem as abas de baixo (2.0.7, fatia
+  // B), também abre na raiz, como o toque de novo na aba abria.
+  CELULAR.registrar("ajustesNaRaiz", () => camada.setAttribute("data-cel-pagina", "lista"));
 
   // Tocar de novo na aba AJUSTES volta à raiz. Na captura, o ouvinte vê a aba
   // de antes do toque; o da troca de aba, no mesmo botão, vem depois.
@@ -355,15 +360,62 @@
   }
   CELULAR.registrar("abrirConta", abrirConta);
   // No alto do início, ao lado da engrenagem: ENTRAR (ou CONTA, já dentro).
-  const entrarNaConta = h("button", { id: "cel-entrar-conta", class: "botao-fantasma cel-entrar-conta", type: "button", onclick: abrirConta },
+  //
+  // **De quem é a conta.** No navegador, a da página (`contaDaPagina`, de
+  // `conta-web.js`, com a lembrada retomada em `contaRetomada`); no app
+  // nativo, a do app, que só a ponte lê (`CELULAR_NATIVO.contaAberta`). Até a
+  // 2.0.7 o app lia a da página, que lá nunca está aberta: o iPhone do dono
+  // dizia «Entrar» com a conta dentro (relato de 07/12).
+  //
+  // **Lendo, o botão não diz nada** (`data-conta="lendo"`): ocupa o lugar,
+  // invisível e fora do toque e do leitor de tela, até a resposta. Nem
+  // «Entrar» piscando para quem tem conta, nem «Conta» antes da hora. Sem
+  // resposta (o disco do app recusou), CONTA: abre a mesma seção, que diz o
+  // que houve, e não afirma «fora» a quem pode estar dentro.
+  const entrarNaConta = h("button", { id: "cel-entrar-conta", class: "botao-fantasma cel-entrar-conta", type: "button", onclick: abrirConta, "data-conta": "lendo" },
     PALAVRAS.entrarNaConta);
   document.getElementById("botao-server").before(entrarNaConta);
-  function desenharEntrarNaConta() {
-    const dentro = typeof contaDaPagina === "function" && contaDaPagina().ler().estado === "dentro";
-    porOTexto(entrarNaConta, dentro ? PALAVRAS.conta : PALAVRAS.entrarNaConta);
+  const naPagina = typeof PONTE_NO_LUGAR_DO_TAURI !== "undefined" && PONTE_NO_LUGAR_DO_TAURI;
+  async function lerAConta() {
+    if (naPagina) {
+      if (typeof contaDaPagina !== "function") return "fora";
+      const conta = contaDaPagina();
+      if (typeof contaRetomada !== "undefined") await contaRetomada;
+      return conta.ler().estado === "dentro" ? "dentro" : "fora";
+    }
+    const lerNoApp = globalThis.CELULAR_NATIVO?.contaAberta;
+    if (typeof lerNoApp !== "function") return "fora";
+    try {
+      return (await lerNoApp()) ? "dentro" : "fora";
+    } catch {
+      return "indefinida";
+    }
   }
+  let leitura = 0;
+  async function desenharEntrarNaConta() {
+    const minha = ++leitura;
+    const estado = await lerAConta();
+    // Uma leitura mais nova já respondeu, ou vai responder: a velha não pinta.
+    if (minha !== leitura) return;
+    porOTexto(entrarNaConta, estado === "fora" ? PALAVRAS.entrarNaConta : PALAVRAS.conta);
+    if (entrarNaConta.dataset.conta !== estado) {
+      entrarNaConta.dataset.conta = estado;
+      document.dispatchEvent(new CustomEvent("seele:celular-conta-lida", { detail: { estado } }));
+    }
+  }
+  CELULAR.registrar("estadoDaConta", () => entrarNaConta.dataset.conta);
+  // A conta da página avisa a cada mudança; a do app, quando CONFIGURAÇÕES ›
+  // CONTA entra, sai ou troca de pessoa (`pintarConta`, `camada-conta.js`),
+  // quando a espera longa do Rust traz mudança (a ponte), e na volta do app à
+  // frente (a sessão pode ter vencido com ele no fundo).
   document.addEventListener("seele:conta-web", desenharEntrarNaConta);
-  document.addEventListener("DOMContentLoaded", desenharEntrarNaConta);
+  document.addEventListener("seele:servidores-da-conta", desenharEntrarNaConta);
+  document.addEventListener("seele:celular-conta", desenharEntrarNaConta);
+  document.addEventListener("seele:celular-vista", (evento) => {
+    if (evento.detail?.estado === "frente") desenharEntrarNaConta();
+  });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", desenharEntrarNaConta);
+  else desenharEntrarNaConta();
 
   // Em três cartões de vidro (Cel-ajustes.dc), na mesma ordem de sempre: a
   // conta, o aparelho e o servidor; o que a página faz e não faz; e a saída.

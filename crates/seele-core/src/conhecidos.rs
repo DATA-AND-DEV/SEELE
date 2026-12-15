@@ -800,7 +800,8 @@ pub(crate) fn ao_lado(caminho: &Path, sufixo: &str) -> PathBuf {
 /// trocado a cada gravação ([`trocar_privado`]), e uma trava nele ficaria
 /// presa no arquivo velho.
 ///
-/// `File::lock` é o `flock` no Unix e o `LockFileEx` no Windows: vale entre
+/// `File::lock` é o `flock` no Unix e o `LockFileEx` no Windows (no Android,
+/// o `flock` pelo `nix`: [`crate::arquivo_local::travar_arquivo`]): vale entre
 /// dois processos e entre duas aberturas no mesmo processo, e sai quando o
 /// arquivo fecha. Num sistema sem trava de arquivo a gravação segue sem ela, e
 /// o `seele.log` diz.
@@ -820,7 +821,7 @@ pub(crate) fn travar(caminho: &Path) -> Result<Option<std::fs::File>> {
     let arquivo = opcoes
         .open(&trava)
         .with_context(|| format!("não consegui abrir {}", trava.display()))?;
-    match arquivo.lock() {
+    match crate::arquivo_local::travar_arquivo(&arquivo) {
         Ok(()) => Ok(Some(arquivo)),
         Err(erro) if erro.kind() == std::io::ErrorKind::Unsupported => {
             tracing::warn!(

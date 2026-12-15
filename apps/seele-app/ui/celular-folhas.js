@@ -87,23 +87,37 @@
       h("div", { class: "cel-folha-corpo" }, ...corpo));
   }
 
+  const ICONE_DA_ACAO = { responder: "voltar", copiar: "copiar", editar: "ajustes", apagar: "lixo", remover: "lixo", midia: "foto", arquivo: "arquivo" };
+
   /** Uma folha só com ações: cada uma fecha a folha e faz o que diz. */
-  function folhaDeAcoes(id, titulo, antes, acoes) {
+  function folhaDeAcoes(id, titulo, antes, acoes, { escopo = null } = {}) {
     let fechar = null;
-    const botoes = acoes.map(({ texto, dados, classe = "botao-fantasma", fazer }) =>
-      h("button", {
-        class: classe,
+    const botoes = acoes.map(({ texto, dados, classe = "botao-fantasma", fazer }) => {
+      // O ícone do protótipo ao lado de cada ação (2.0.7, fatia C), pela ação.
+      const icone = ICONE_DA_ACAO[dados?.acao ?? dados?.escolha] ?? null;
+      const perigo = dados?.acao === "apagar" || dados?.acao === "remover";
+      return h("button", {
+        class: perigo ? `${classe} cel-folha-perigo` : classe,
         type: "button",
         dataset: dados,
         onclick: () => {
           fechar();
           fazer();
         },
-      }, texto));
-    fechar = abrirFolha(
-      folha(id, titulo, ...antes, h("div", { class: "cel-folha-acoes" }, botoes)),
-      () => fechar(),
-    );
+      }, icone ? CELULAR.icone(icone, { classe: "cel-icone cel-folha-icone" }) : null, icone ? h("span", { text: texto }) : texto);
+    });
+    const secao = folha(id, titulo, ...antes, h("div", { class: "cel-folha-acoes" }, botoes));
+    // **O alto das folhas do protótipo** (2.0.7, fatia C; `folhas.js`): o
+    // escopo pequeno sobre o título, e FECHAR à direita.
+    if (escopo) {
+      const cabeca = secao.querySelector(".cel-folha-cabeca");
+      const escopoNo = h("small", { id: `${id}-escopo`, class: "cel-folha-escopo", text: escopo });
+      cabeca.prepend(h("div", { class: "cel-folha-titulos" }, escopoNo, cabeca.querySelector(".cel-folha-titulo")));
+      cabeca.append(h("button", { class: "cel-folha-fechar", type: "button", onclick: () => fechar() },
+        CELULAR.icone("fechar"), PALAVRAS.fechar));
+      secao.setAttribute("aria-describedby", escopoNo.id);
+    }
+    fechar = abrirFolha(secao, () => fechar());
     botoes[0]?.focus();
   }
 
@@ -169,7 +183,7 @@
     // pergunta antes (design-celular, 05/12: o celular modera).
     if (!propria && podeRemoverDosOutros) acoes.push({ texto: PALAVRAS.removerDeOutro, dados: { acao: "remover" }, fazer: remover });
     const antes = [h("p", { class: "cel-folha-nota cel-folha-citacao", text: texto })];
-    folhaDeAcoes("cel-folha-mensagem", PALAVRAS.mensagemDe(autor, hora), antes, acoes);
+    folhaDeAcoes("cel-folha-mensagem", PALAVRAS.mensagem, antes, acoes, { escopo: PALAVRAS.mensagemDe(autor, hora) });
   }
 
   // ----------------------------------------------------- a folha da pessoa
@@ -228,7 +242,7 @@
     folhaDeAcoes("cel-folha-anexar", PALAVRAS.anexar, [], [
       { texto: PALAVRAS.midia, dados: { escolha: "midia" }, fazer: () => escolher("midia") },
       { texto: PALAVRAS.arquivo, dados: { escolha: "arquivo" }, fazer: () => escolher("arquivo") },
-    ]);
+    ], { escopo: PALAVRAS.anexarEscopo });
   }
 
   // --------------------------------------------------- a folha de uma frase

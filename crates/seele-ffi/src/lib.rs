@@ -5056,6 +5056,93 @@ impl Connection {
         pedido
     }
 
+    /// Começa a transmitir **a tela do celular**: quadros que o sistema captura
+    /// e o codificador de hardware codifica (MediaProjection + MediaCodec, no
+    /// Android), mais o som dos outros apps.
+    ///
+    /// É o caminho da câmera ([`Self::compartilhar_camera`]) com duas
+    /// diferenças: a abertura declara [`seele_core::ScreenSource::Monitor`] —
+    /// quem assiste vê uma tela —, e há som, por
+    /// [`Self::som_da_tela_de_fora`], quando a pessoa escolheu incluí-lo. Os
+    /// quadros entram por [`Self::quadro_da_camera`] (a mesma porta, porque a
+    /// tela de fora entra no lugar da câmera, como a do sistema), e os pedidos
+    /// de quadro-chave e de banda saem pelos mesmos `Camera*` do fluxo de
+    /// eventos.
+    ///
+    /// # Errors
+    ///
+    /// [`ConnectionError::NotConnected`] sem sessão;
+    /// [`ConnectionError::CameraBadSize`] para medidas que a abertura recusaria.
+    pub fn compartilhar_tela_de_fora(
+        &self,
+        largura: u32,
+        altura: u32,
+        limites: LimitesDeTela,
+    ) -> Result<(), ConnectionError> {
+        let comecou = self.comecar_a_tela_de_fora(largura, altura, limites);
+        self.shared
+            .gravar_pedido_da_tela(comecou.is_ok().then_some(limites));
+        comecou
+    }
+
+    fn comecar_a_tela_de_fora(
+        &self,
+        largura: u32,
+        altura: u32,
+        limites: LimitesDeTela,
+    ) -> Result<(), ConnectionError> {
+        if self.protocolo_negociado() == 0 {
+            return Err(ConnectionError::NotConnected);
+        }
+        let (largura, altura) =
+            medidas_de_fora(largura, altura, seele_core::ScreenSource::Monitor)?;
+        let (entrada, quadros) = seele_core::de_fora::canal_de_fora_da_tela(largura, altura);
+        if let Ok(mut camera) = self.shared.camera.lock() {
+            *camera = Some(entrada);
+        }
+        let pedido = self.command(Command::ShareScreen {
+            pedido: Box::new(seele_core::PedidoDeTela::DeFora(quadros)),
+            limites: limites_da_tela_de_fora(limites),
+        });
+        if pedido.is_err() {
+            self.shared.largar_a_camera();
+        }
+        pedido
+    }
+
+    /// **O que o codificador de hardware faz com a tela do celular**: a mesma
+    /// conta da câmera ([`Self::codificacao_da_camera`]), com os limites de
+    /// tela — o teto de resolução e de cadência é o que a pessoa escolheu, e
+    /// não o de 720p a 30 da câmera.
+    #[must_use]
+    pub fn codificacao_da_tela_de_fora(
+        &self,
+        largura: u32,
+        altura: u32,
+        limites: LimitesDeTela,
+    ) -> CodificacaoDaCamera {
+        codificacao_da_tela_de_fora(largura, altura, limites)
+    }
+
+    /// Entrega som da tela do celular: amostras intercaladas de `canais`
+    /// canais a `taxa` Hz. Vira mono a 48 kHz aqui (a média dos canais, e a
+    /// troca de taxa quando não é 48 kHz) e vai ao codificador de som da tela.
+    ///
+    /// `false` quando não há transmissão de tela de fora para recebê-lo.
+    pub fn som_da_tela_de_fora(&self, amostras: &[f32], taxa: u32, canais: u16) -> bool {
+        let Some(entrada) = self
+            .shared
+            .camera
+            .lock()
+            .ok()
+            .and_then(|camera| camera.clone())
+        else {
+            return false;
+        };
+        let mono = mono_a_48k(amostras, taxa, canais);
+        mono.is_empty() || entrada.som(mono)
+    }
+
     /// **O que a casca manda o codificador dela fazer com esta câmera**: as
     /// medidas, a cadência, o teto de banda e o codec.
     ///
@@ -5915,19 +6002,89 @@ pub fn codificacao_da_camera(
     }
 }
 
-/// As medidas de uma câmera, como o cabeçalho de abertura as aceita.
-///
-/// A régua é a do fio (`ScreenHeader::check`), perguntada aqui para que a
-/// recusa seja uma resposta na mão de quem chamou, e não um fluxo que não abre
-/// depois de a sala já ter ouvido que há uma transmissão.
-fn medidas_da_camera(largura: u32, altura: u32) -> Result<(u16, u16), ConnectionError> {
+/// A conta de [`Connection::codificacao_da_tela_de_fora`], fora da conexão.
+#[must_use]
+pub fn codificacao_da_tela_de_fora(
+    largura: u32,
+    altura: u32,
+    limites: LimitesDeTela,
+) -> CodificacaoDaCamera {
+    let do_nucleo = limites_da_tela_de_fora(limites);
+    let fonte = (
+        usize::try_from(largura).unwrap_or(0),
+        usize::try_from(altura).unwrap_or(0),
+    );
+    let (mut l, mut a) = seele_core::medidas_para(do_nucleo.resolucao, fonte.0, fonte.1);
+    if fonte.0 > 0 && fonte.1 > 0 && fonte.1 < a {
+        (l, a) = ((fonte.0 / 2 * 2).max(2), (fonte.1 / 2 * 2).max(2));
+    }
+    CodificacaoDaCamera {
+        codec: CODEC_DA_CAMERA,
+        largura: u32::try_from(l).unwrap_or(u32::MAX),
+        altura: u32::try_from(a).unwrap_or(u32::MAX),
+        quadros: do_nucleo.cadencia.hz(),
+        banda_bps: do_nucleo
+            .banda_bps
+            .unwrap_or_else(|| teto_de_banda_da_camera(do_nucleo.resolucao)),
+    }
+}
+
+/// Os limites da tela do celular, como o núcleo os lê: os da tela (resolução,
+/// cadência, prioridade e som que a pessoa escolheu), com **o teto de banda da
+/// câmera**, pela razão que [`limites_da_camera`] dá: um codificador de
+/// hardware gasta o que lhe derem, e sem teto a sonda o deixa encher a fila.
+fn limites_da_tela_de_fora(limites: LimitesDeTela) -> seele_core::LimitesDeTela {
+    let mut do_nucleo = limites_do_nucleo(limites);
+    do_nucleo.banda_bps = seele_core::degraus::banda_da_camera(
+        do_nucleo.banda_bps,
+        Some(teto_de_banda_da_camera(do_nucleo.resolucao)),
+    );
+    do_nucleo
+}
+
+/// Amostras intercaladas para mono a 48 kHz: a média dos canais e, fora de
+/// 48 kHz, a troca de taxa linear (o som da tela não é medida, e o Android
+/// entrega 48 kHz nos aparelhos de hoje). Vazio para canais ou taxa zero.
+fn mono_a_48k(amostras: &[f32], taxa: u32, canais: u16) -> Vec<f32> {
+    let canais = usize::from(canais);
+    if canais == 0 || taxa == 0 {
+        return Vec::new();
+    }
+    let mono: Vec<f32> = amostras
+        .chunks_exact(canais)
+        .map(|quadro| quadro.iter().sum::<f32>() / canais as f32)
+        .collect();
+    if taxa == 48_000 || mono.is_empty() {
+        return mono;
+    }
+    let passo = f64::from(taxa) / 48_000.0;
+    let quantos = (mono.len() as f64 / passo) as usize;
+    (0..quantos)
+        .map(|i| {
+            let onde = i as f64 * passo;
+            let antes = onde.floor() as usize;
+            let fracao = (onde - onde.floor()) as f32;
+            let a = mono.get(antes).copied().unwrap_or(0.0);
+            let b = mono.get(antes + 1).copied().unwrap_or(a);
+            a + (b - a) * fracao
+        })
+        .collect()
+}
+
+/// As medidas de uma transmissão de fora, como o cabeçalho de abertura as
+/// aceita para esta origem.
+fn medidas_de_fora(
+    largura: u32,
+    altura: u32,
+    source: seele_core::ScreenSource,
+) -> Result<(u16, u16), ConnectionError> {
     let (Ok(largura), Ok(altura)) = (u16::try_from(largura), u16::try_from(altura)) else {
         return Err(ConnectionError::CameraBadSize);
     };
     seele_core::ScreenHeader {
         version: seele_core::SCREEN_HEADER_VERSION,
         screen: seele_core::ScreenId(0),
-        source: seele_core::ScreenSource::Camera,
+        source,
         codec: seele_core::ScreenCodec::H264Baseline,
         width: largura,
         height: altura,
@@ -5935,6 +6092,15 @@ fn medidas_da_camera(largura: u32, altura: u32) -> Result<(u16, u16), Connection
     .check()
     .map_err(|_| ConnectionError::CameraBadSize)?;
     Ok((largura, altura))
+}
+
+/// As medidas de uma câmera, como o cabeçalho de abertura as aceita.
+///
+/// A régua é a do fio (`ScreenHeader::check`), perguntada aqui para que a
+/// recusa seja uma resposta na mão de quem chamou, e não um fluxo que não abre
+/// depois de a sala já ter ouvido que há uma transmissão.
+fn medidas_da_camera(largura: u32, altura: u32) -> Result<(u16, u16), ConnectionError> {
+    medidas_de_fora(largura, altura, seele_core::ScreenSource::Camera)
 }
 
 /// Os limites de uma câmera, como o núcleo os lê.

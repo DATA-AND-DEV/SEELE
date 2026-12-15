@@ -698,3 +698,70 @@ fn a_codificacao_da_camera_e_a_mesma_no_aplicativo_e_no_navegador() {
         }
     }
 }
+
+/// **A tela do celular** (`compartilhar_tela_de_fora`): os quadros entram pela
+/// mesma porta da câmera, e quem está na sala recebe uma abertura que diz
+/// **tela**, com os mesmos bytes — a partir do primeiro quadro-chave, mesmo o
+/// que sai antes de alguém pedir para assistir.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tela_de_fora_chega_como_tela_a_quem_esta_na_sala() -> Result<()> {
+    let _vaga = vaga::minha();
+    let (endereco, daemon) = servidor().await?;
+    let casas = (tempfile::tempdir()?, tempfile::tempdir()?);
+    let (assiste, olhos_de_quem_assiste) = entrar(endereco, casas.0.path(), "assiste").await;
+    let (mostra, olhos_de_quem_mostra) = entrar(endereco, casas.1.path(), "mostra").await;
+    sentar(&assiste).await;
+    sentar(&mostra).await;
+
+    let mut pedidos = limites();
+    pedidos.com_som = true;
+    mostra
+        .compartilhar_tela_de_fora(640, 1424, pedidos)
+        .expect("o pedido da tela não saiu");
+    assert!(
+        ate(PRAZO, || !olhos_de_quem_mostra.aberturas().is_empty()).await,
+        "o fluxo da tela não abriu do lado de quem transmite: {:?}",
+        olhos_de_quem_mostra.vistos()
+    );
+    let (tela, largura, altura, tipo) = olhos_de_quem_mostra.aberturas()[0];
+    assert_eq!((largura, altura, tipo), (640, 1424, ScreenKind::Monitor));
+
+    // Os quadros saem logo, como os do codificador do celular: ninguém pediu
+    // para assistir ainda, e a única tela da sala é assistida sem clique.
+    let entraram = empurrar(&mostra, 0x30, 8).await;
+    assert!(
+        ate(PRAZO, || olhos_de_quem_assiste.quadros(tela).len()
+            >= entraram.len())
+        .await,
+        "os quadros da tela não chegaram a quem assiste: chegaram {} de {}; eventos {:?}",
+        olhos_de_quem_assiste.quadros(tela).len(),
+        entraram.len(),
+        olhos_de_quem_assiste.vistos()
+    );
+    assert_eq!(
+        olhos_de_quem_assiste.aberturas(),
+        vec![(tela, 640, 1424, ScreenKind::Monitor)]
+    );
+    assert_eq!(olhos_de_quem_assiste.quadros(tela), entraram);
+    assert!(
+        olhos_de_quem_mostra.quadros(tela).is_empty(),
+        "quem mostra a tela do celular recebeu os próprios quadros de volta"
+    );
+    // O pedido de quem assiste volta a quem codifica, como na câmera.
+    let antes = olhos_de_quem_mostra.pedidos_de_chave(tela);
+    assiste.pedir_quadro_chave(tela).expect("pedir a chave");
+    assert!(
+        ate(PRAZO, || olhos_de_quem_mostra.pedidos_de_chave(tela)
+            > antes)
+        .await,
+        "o pedido de quadro-chave não chegou a quem codifica a tela do celular"
+    );
+
+    mostra.parar_de_compartilhar().expect("parar");
+    assert!(
+        ate(PRAZO, || olhos_de_quem_assiste.fechadas().contains(&tela)).await,
+        "quem assiste não viu a tela fechar"
+    );
+    daemon.shutdown();
+    Ok(())
+}

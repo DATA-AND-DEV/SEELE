@@ -9,7 +9,7 @@
 //   tem Shift+Enter (P8, `CASCA.enterEnvia`);
 // - as ações sobre uma mensagem (responder, editar, remover) saem do lado da
 //   hora e vão para a folha dela, aberta por um toque;
-// - o `+` abre a folha ANEXAR;
+// - o clipe abre a folha ANEXAR (o `+` até a 2.0.6);
 // - o nome do canal é texto: renomear é pelo SEELE no computador.
 
 "use strict";
@@ -34,7 +34,7 @@
     type: "button",
     "aria-label": PALAVRAS.anexar,
     onclick: () => CELULAR.ajudante("folhaDeAnexar")(() => doDesktop("botao-anexar").click()),
-  }, CELULAR.icone("mais"));
+  }, CELULAR.icone("clipe"));
   doDesktop("form-mensagem").prepend(anexar);
   // O ENVIAR com o avião de papel do protótipo; a seta do desktop fica no
   // botão, escondida (`celular-sessao.css`).

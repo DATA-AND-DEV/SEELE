@@ -1261,8 +1261,10 @@ pub enum PedidoDeTela {
         /// Monitor ou janela, para o cabeçalho de abertura (§3.6).
         origem: seele_proto::screen::ScreenSource,
     },
-    /// A câmera: quadros H.264 que a casca codifica e empurra por
-    /// [`crate::de_fora::EntradaDeFora`]. Sem módulo e sem captura deste lado.
+    /// A câmera, ou a tela do celular: quadros H.264 que a casca codifica e
+    /// empurra por [`crate::de_fora::EntradaDeFora`]. Sem módulo e sem captura
+    /// deste lado; a origem que a abertura declara vem do par
+    /// ([`crate::de_fora::QuadrosDeFora::origem`]).
     DeFora(crate::de_fora::QuadrosDeFora),
 }
 
@@ -1272,7 +1274,7 @@ impl PedidoDeTela {
     pub const fn origem(&self) -> seele_proto::screen::ScreenSource {
         match self {
             Self::DoSistema { origem, .. } => *origem,
-            Self::DeFora(_) => seele_proto::screen::ScreenSource::Camera,
+            Self::DeFora(quadros) => quadros.origem(),
         }
     }
 }

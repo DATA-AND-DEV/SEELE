@@ -417,8 +417,10 @@
         campoDaSenha && [h("label", { class: "cel-entrada-campo", for: "cel-entrada-senha" }, rotulo(f.senha)), campoDaSenha,
           h("p", { class: "cel-entrada-nota", id: "cel-entrada-senha-nota", text: f.senhaNota })],
         podeEntrar && !naPortaria && (estado === "pronto" || estado === "numa-aba") && h("p", { class: "cel-entrada-nota", text: f.primeiraEntrada }),
-        // Quem tem conta entra nela daqui, e a conta traz o resto (D1).
-        podeEntrar && !naPortaria && h("p", { class: "cel-entrada-conta" }, f.temConta, " ",
+        // Quem tem conta entra nela daqui, e a conta traz o resto (D1). Só
+        // para quem está fora dela: com a conta aberta, ou ainda sendo lida,
+        // a pergunta não aparece (`linhaDaContaAVista`).
+        podeEntrar && !naPortaria && h("p", { class: "cel-entrada-conta", hidden: !linhaDaContaAVista() }, f.temConta, " ",
           h("button", { class: "cel-entrada-link", type: "button", onclick: () => CELULAR.ajudante("abrirConta")?.() }, f.entrarNaConta)),
         naAba && !naPortaria && avisoDoEstado,
         ficha && h("details", { class: "cel-entrada-detalhes" }, h("summary", { text: f.detalhes }), ficha),
@@ -429,6 +431,20 @@
     if (desfecho?.erro === "apelido-tomado") campo?.focus();
     if (campoDaSenha) campoDaSenha.focus();
   }
+
+  /**
+   * **«Já tem conta no SEELE? Entrar na conta»** só para quem está fora da
+   * conta: o estado é o que o alto do início leu (`estadoDaConta`, de
+   * `celular-ajustes.js`), e a linha acompanha quando ele muda com o convite
+   * aberto. Sem quem leia (fora da casca), a linha fica, como antes.
+   */
+  function linhaDaContaAVista() {
+    const lido = CELULAR.ajudante("estadoDaConta")?.();
+    return lido === undefined || lido === "fora";
+  }
+  document.addEventListener("seele:celular-conta-lida", () => {
+    for (const linha of document.querySelectorAll(".cel-entrada-conta")) linha.hidden = !linhaDaContaAVista();
+  });
 
   /**
    * A recusa da ponte enquanto a sessão pelo navegador (a 2.6 da F4) não

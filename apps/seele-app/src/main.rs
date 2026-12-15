@@ -25,12 +25,23 @@
 // lado, e uma falha ali é falha do teste e não do produto. Mesma linha, mesma
 // razão, que a de `seele-video`.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+// **Este arquivo também é a raiz da biblioteca do celular** (o pacote
+// `seele-celular`, em `celular/`, que o Tauri mobile carrega como `cdylib` no
+// Android e `staticlib` no iOS). Fora do Android e do iOS aquele pacote não
+// tem o que compilar, e o `build.rs` dele liga esta marca para o crate sair
+// vazio: o `cargo build --workspace` do computador não compila este arquivo
+// duas vezes. O binário do desktop nunca a recebe.
+#![cfg(not(seele_celular_vazio))]
 
 // O aviso antes de atualizar para outra linha de servidor (E4 da 0.17). É
 // do compat-validation, como o bloco do atualizador abaixo (fronteiras.md, §7).
 mod atualizador;
 mod cargos;
 mod catalogo;
+// O casco do Android e do iOS: a marca da casca, o serviço da chamada e as
+// permissões da voz. Ver `celular/LEIA-ME.md`.
+#[cfg(mobile)]
+mod celular;
 // **O executor de MODs do cliente em QuickJS — experimento de bancada.**
 //
 // Etapa E1: o Worker de `blob:` não satisfaz o contrato — a sonda releu, num
@@ -1256,6 +1267,10 @@ impl<R: tauri::Runtime> EventListener for Bridge<R> {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(*reason);
         }
+        // A tela do celular: o pedido de quadro-chave e a banda vão ao
+        // codificador do Android antes de a janela ouvir.
+        #[cfg(mobile)]
+        celular::ao_evento_da_sessao(&self.app, &event);
         // A failed emit means the window is gone, which is not worth a log channel
         // per event during shutdown.
         let _ = self.app.emit(EVENT_CHANNEL, carga);
@@ -10282,15 +10297,22 @@ fn esquecer_aceite_de_mods(app: AppHandle, alvo: String) -> Result<(), FalhaNoMo
 /// [`mods::FalhaAoInstalarMod`], uma variante por motivo.
 #[tauri::command]
 async fn instalar_mod(app: AppHandle) -> Result<Option<String>, mods::FalhaAoInstalarMod> {
+    #[cfg(desktop)]
     use tauri_plugin_dialog::DialogExt as _;
 
-    let (envia, mut recebe) = tauri::async_runtime::channel(1);
+    let (envia, mut recebe) =
+        tauri::async_runtime::channel::<Option<tauri_plugin_dialog::FilePath>>(1);
+    #[cfg(desktop)]
     app.dialog()
         .file()
         .set_title("Escolha a pasta do MOD")
         .pick_folder(move |escolha| {
             let _ = envia.try_send(escolha);
         });
+    // No celular não há seletor de pasta: ninguém responde, e a espera abaixo
+    // ouve «nada escolhido», como quando a pessoa cancela.
+    #[cfg(mobile)]
+    drop(envia);
 
     let Some(Some(escolha)) = recebe.recv().await else {
         return Ok(None);
@@ -12629,10 +12651,23 @@ fn tela_cheia(app: AppHandle, ligada: bool) -> Result<(), String> {
         tracing::debug!(ligada, "não há janela para pôr em tela cheia");
         return Ok(());
     };
-    janela.set_fullscreen(ligada).map_err(|erro| {
+    trocar_a_tela_cheia(&janela, ligada).map_err(|erro| {
         tracing::debug!(%erro, ligada, "a janela não trocou de modo");
         "Não foi possível alterar a tela cheia da janela.".to_owned()
     })
+}
+
+/// A tela cheia do sistema, no computador.
+#[cfg(desktop)]
+fn trocar_a_tela_cheia(janela: &tauri::WebviewWindow, ligada: bool) -> tauri::Result<()> {
+    janela.set_fullscreen(ligada)
+}
+
+/// No celular a janela já ocupa a tela inteira: não há o que trocar.
+#[cfg(mobile)]
+#[allow(clippy::unnecessary_wraps)]
+fn trocar_a_tela_cheia(_janela: &tauri::WebviewWindow, _ligada: bool) -> tauri::Result<()> {
+    Ok(())
 }
 
 /// Anota o nome e a imagem do servidor na lista de visitados.
@@ -16192,7 +16227,23 @@ fn girar_o_log(arquivo: &std::path::Path) {
     let _ = std::fs::rename(arquivo, &anterior);
 }
 
+/// A entrada do Tauri mobile: o Android e o iOS chamam a função daqui, e não
+/// o `main`, ao abrir o app. Num módulo próprio porque o atributo gera funções
+/// exportadas (a do JNI, a do Xcode) que não levam documentação.
+#[cfg(mobile)]
+#[allow(missing_docs)]
+pub mod entrada_do_celular {
+    #[tauri::mobile_entry_point]
+    pub fn celular() {
+        super::main();
+    }
+}
+
 fn main() {
+    // No celular não há `HOME` onde escrever: a pasta de dados é decidida
+    // antes do log, que é a primeira coisa a precisar dela.
+    #[cfg(mobile)]
+    celular::assentar_a_pasta();
     // A validação pode usar o mesmo app final com WebView sem persistência.
     // A pasta nativa também precisa ser explícita e absoluta; recusar antes
     // de abrir o log evita tocar o perfil padrão numa invocação incompleta.
@@ -16240,7 +16291,8 @@ fn main() {
          seele_video=info,seele_audio=info,seele_server=info,seele_proto=info,\
          seele_encontro=info,seele_lancador=info,seele_motor=info,seele_enlace=info,\
          seele_repasse=info,seele_conta=info,seele_nuvem=info,\
-         seele_sessao=info,seele_voz=info"
+         seele_sessao=info,seele_voz=info,\
+         seele_celular=info,tauri_plugin_seele_celular=info"
             .into()
     });
     match arquivo_de_log() {
@@ -16383,6 +16435,9 @@ fn main() {
                 } else {
                     janela
                 };
+                // A marca da casca do celular, antes da primeira pintura.
+                #[cfg(mobile)]
+                let janela = janela.initialization_script(celular::marca_da_casca());
                 janela.build()?;
             }
 
@@ -16401,6 +16456,15 @@ fn main() {
             // O registro local de cada chamada: o vigia que grava, uma vez por
             // segundo, a voz de quem está numa sala (`registro_de_chamada.rs`).
             registro_de_chamada::iniciar(app.handle());
+
+            // A ponte com o sistema do celular, e o vigia que liga o serviço
+            // da chamada quando há voz. Registrado aqui, e não no `Builder`,
+            // porque o plugin só existe na dependência do casco.
+            #[cfg(mobile)]
+            {
+                app.handle().plugin(tauri_plugin_seele_celular::init())?;
+                celular::iniciar(app.handle());
+            }
 
             // **Os pacotes do layout antigo, levados uma vez.**
             //
@@ -16535,6 +16599,16 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(mobile)]
+            celular::celular_permissoes,
+            #[cfg(mobile)]
+            celular::celular_pedir_permissoes,
+            #[cfg(mobile)]
+            celular::celular_abrir_ajustes,
+            #[cfg(mobile)]
+            celular::celular_margens,
+            #[cfg(mobile)]
+            celular::celular_mostrar_tela,
             abrir_no_navegador,
             abrir_o_teste_de_rede,
             previa_de_link,

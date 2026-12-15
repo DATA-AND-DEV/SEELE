@@ -129,6 +129,9 @@
 <link rel="stylesheet" href="celular-sessao.css">
 <link rel="stylesheet" href="celular-folhas.css">
 <link rel="stylesheet" href="celular-entrada.css">
+<!-- A tela do servidor no Ramal v5 (2.0.7, celular): a última do celular, sobre as
+     que ela redesenha. Inerte sem a marca, como as outras. -->
+<link rel="stylesheet" href="celular-ramal.css">
 <link rel="stylesheet" href="larga-base.css">
 <link rel="stylesheet" href="palco-da-chamada.css">
 <link rel="stylesheet" href="acessibilidade.css">
@@ -478,7 +481,7 @@
       `conhecidos`), e cada linha entra pelo mesmo `irParaOServidor`.
       Desenhado por `camada-servidores.js`.
     -->
-    <p id="boot-dados-locais" class="nota" role="alert" hidden></p>
+    <div id="boot-dados-locais" class="nota" role="alert" hidden></div>
     <section id="boot-servidores" class="boot-servidores" aria-labelledby="boot-servidores-titulo">
       <span id="boot-servidores-titulo" class="rotulo">Servidores</span>
       <p id="boot-servidores-vazio" class="nota" hidden>Você ainda não entrou em nenhum servidor.</p>
@@ -7268,6 +7271,13 @@
 <script src="mods-contribuicoes.js"></script>
 <script src="base.js"></script>
 <!--
+  A ponte do casco nativo do celular (Android e iOS): as permissões da voz e os
+  avisos do sistema (o botão da notificação, o microfone cortado, o app no
+  fundo). Depois de base.js, de quem usa o `invocarNaJanela`. Fora do app
+  nativo ela carrega e não faz nada.
+-->
+<script src="ponte-celular.js"></script>
+<!--
   O executor dos MODs no navegador (ADR 0057): o mesmo motor do desktop, num
   Worker de um `iframe` opaco. Na carga ele só declara, nas duas cascas: o
   `iframe` nasce na primeira subida de um MOD pelo `executorNoNavegador`, que o
@@ -7425,6 +7435,8 @@
 <script src="celular-cinema.js"></script>
 <script src="celular-microfone.js"></script>
 <script src="celular-entrada.js"></script>
+<script src="celular-ramal.js"></script>
+<script src="celular-trilho.js"></script>
 <script src="larga-casca.js"></script>
 <!-- CONTA-WEB-INICIO -->
 <script src="conta-web.js"></script>

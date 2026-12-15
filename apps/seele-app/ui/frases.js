@@ -1117,6 +1117,7 @@ function fraseDeErro(erro, apelido, deOnde) {
   // frase da página, que não acusa ninguém. Ver o ramo de objeto, abaixo.
   if (erro === "ConexaoSeguraNaoVerificada") return FRASES_DO_TRANSPORTE.falha.ImpressaoDiferente;
   if (erro === "SemResposta") {
+    if (typeof CELULAR === "object" && CELULAR !== null) return FRASES_DO_CELULAR.semResposta;
     const ambiente = ambienteDasInstrucoes();
     const orientacao = {
       web: "Confira o link e as permissões de rede deste navegador; o dono do servidor confere se ele está ligado.",
@@ -4021,8 +4022,83 @@ const SERVIDOR_ANTIGO = Object.freeze({
 });
 
 const FRASES_DO_CELULAR = Object.freeze({
+  // **O que o celular diz quando não alcança o servidor** (sessao-android, 3).
+  // A frase do desktop nomeia as duas máquinas que podem calar o caminho (a
+  // permissão de rede local, a porta no roteador), e é certa para quem
+  // hospeda; no celular quem lê quase sempre é quem foi convidado, e não tem
+  // roteador nem porta a conferir. O diagnóstico continua a um toque, no
+  // TESTAR A CONEXÃO logo abaixo, que leva o caminho inteiro ao dono.
+  semResposta: "O servidor não respondeu.\nEle pode estar desligado agora. Tente de novo daqui a pouco; se continuar, avise o dono do servidor.",
+  // **Os dados deste aparelho** (`avisos_dos_dados_locais`): a frase para
+  // gente, e o caminho do arquivo só em «Detalhes técnicos», fechado.
+  dadosLocais: Object.freeze({
+    recuperados: "Alguns dados deste aparelho estavam incompletos e foram refeitos pela cópia de segurança. Nada se perdeu.",
+    preservados: "Alguns dados deste aparelho não abriram. Eles foram guardados como estavam: não desinstale o app antes de recuperá-los.",
+    detalhes: "Detalhes técnicos",
+  }),
   // A tela do fim, no celular (design-celular, D8).
   fim: Object.freeze({ voltarAoInicio: "Voltar ao início", entrarDeNovo: "Entrar de novo" }),
+  // **O trilho de lugares e o Início do protótipo** (2.0.7, marco 2; decisão
+  // do Alexandre de 11/12: «o protótipo manda»). Só o que o protótipo do
+  // celular escreve (`portfolio-design-2026-12-11/celular/app.js` e
+  // `folhas.js`), na mesma palavra; o resto vem das frases de sempre.
+  trilho: Object.freeze({
+    lugares: "Lugares",
+    inicio: "Início",
+    novo: "Novo",
+    novoServidor: "Novo servidor",
+    amigos: "Amigos",
+    voce: "Você",
+    voceRotulo: "Você: perfil e ajustes",
+    servidoresAbertos: "Servidores abertos",
+    sessaoAberta: "Sessão aberta",
+    suaChamada: (sala) => `Sua chamada · ${sala}`,
+    // A linha de um servidor fechado, como a do protótipo («Da sua conta · sem
+    // imagem · visto há 2 dias»): cada parte só quando é verdade.
+    daSuaConta: "Da sua conta",
+    semImagem: "sem imagem",
+    vistoHa: (n, unidade) => {
+      if (unidade === "agora") return "visto agora há pouco";
+      const nomes = { dia: ["dia", "dias"], hora: ["hora", "horas"], minuto: ["minuto", "minutos"] }[unidade];
+      return `visto há ${n} ${n === 1 ? nomes[0] : nomes[1]}`;
+    },
+    sobreOServidor: (partes) => partes.join(" · "),
+    ver: "Ver",
+    entrarPorConvite: "Entrar por convite",
+    entrarPorConviteSub: "Código, endereço ou link",
+    hospedar: "Hospedar",
+    hospedarExplica: "Hospedar fica no computador: o servidor roda na máquina de quem hospeda. No celular, você entra pelo convite e guarda os servidores aqui.",
+    comoHospedar: "Como hospedar",
+    comoHospedarSub: "O que fazer no computador",
+    // A folha «Novo servidor»: o `+` de sempre (`#entrar-mais`), vestido de folha.
+    conviteRotulo: "Convite, endereço ou código",
+    conviteDica: "Cole o link inteiro, um endereço, o código do servidor ou o código de uma pessoa (para ligar).",
+    conferirConvite: "Conferir convite",
+    entrarEm: (nome) => `Entrar em ${nome}`,
+    criarUmServidorSeu: "Criar um servidor seu",
+    criarNota: "O servidor funciona num computador, que fica ligado enquanto as pessoas usam.",
+    comoCriarNoComputador: "Como criar no computador",
+    // A folha «Hospedar»: os passos no computador.
+    passos: Object.freeze([
+      "No computador, abra o SEELE e vá a Início › Hospedar.",
+      "Dê um nome e escolha Criar e hospedar.",
+      "Em Convidar, copie o convite e mande para o celular.",
+    ]),
+    amigosEscopo: "Sua agenda, neste aparelho",
+    adicionarAosAmigos: "Adicionar aos amigos",
+    codigoDaPessoa: "Código da pessoa",
+    nomeNaAgenda: "Nome na sua agenda",
+    seuPerfil: "Seu perfil",
+    seuPerfilSub: "Nome, foto, cor, status e bio",
+    ajustes: "Ajustes",
+    ajustesSub: "Conta, áudio, aparência, avisos, MODs",
+    conta: "Conta",
+    contaSub: "entrar e sair",
+    sobreEAjuda: "Sobre e ajuda",
+    sobreEAjudaSub: "Palavras, teclas e apoio",
+    fechar: "Fechar",
+    voltar: "Voltar",
+  }),
   // O microfone de quem joga no celular (design-celular, jornada 3;
   // `celular-microfone.js`). Sem jargão: «o celular desligou», e o porquê em
   // palavras de todo dia.
@@ -4066,8 +4142,13 @@ const FRASES_DO_CELULAR = Object.freeze({
     sair: "Sair",
     // Mostrar a tela, só no app nativo que pode (design-celular; t19c): o
     // pedido do sistema vem depois do toque, e o rótulo diz para quem vai.
+    // No ar, o mesmo botão para (botao-tela-android); enquanto o aviso do
+    // Android está aberto, ele espera a resposta da pessoa.
     tela: "Tela",
     mostrarTela: "Mostrar a sua tela para a sala",
+    pararTelaCurto: "Parar",
+    pararTela: "Parar de mostrar a sua tela",
+    telaEsperando: "Esperando você responder ao aviso do celular",
     salaDeVoz: (nome) => `Sala de voz ${nome}`,
     // A chamada noutro servidor (Interface 2.0): a faixa diz onde, e o toque
     // leva até lá.
@@ -4092,8 +4173,43 @@ const FRASES_DO_CELULAR = Object.freeze({
     sinal: (n) => `sinal ${n}`,
     // Com o enlace caído (spec §2.5), no lugar de quem fala.
     reconectando: "Sem som. Reconectando…",
-    recolher: "Minimizar",
+    recolher: "Recolher",
     recolherChamada: "Recolher a chamada e voltar à conversa",
+    // **A barra «Sua chamada» do protótipo** (2.0.7, marco 3; `app.js`,
+    // `renderBarra` e `renderControles`; `folhas.js`, `modos`, `camera` e
+    // `compartilhar`). Recolhida: a sala, quem transmite e o microfone; a seta
+    // abre os outros controles, e o Sair fica num lugar só.
+    suaChamada: "Sua chamada",
+    ligado: "Ligado",
+    desligado: "Desligado",
+    transmite: (quem) => `${quem} transmite`,
+    telas: (n) => `${n} telas`,
+    detalhe: (partes) => partes.filter(Boolean).join(" · "),
+    voltarAChamada: (sala, detalhe) => `Voltar à chamada: ${sala}, ${detalhe}`,
+    camera: "Câmera",
+    soNoComputador: "Só no computador",
+    cameraSoNoComputador: "Por enquanto, ligar a câmera só pelo computador. No celular dá para ver a câmera dos outros.",
+    modos: "Modos",
+    modosDoMicrofone: "Modos do microfone",
+    modoAoFalarExplica: "O microfone liga sozinho quando você fala",
+    modoSegurarExplica: "O microfone liga só enquanto o dedo está em «Segure para falar»",
+    modosNota: "Muda na hora. Sensibilidade, microfone e medidor ficam em Ajustes › Áudio.",
+    compartilharTela: "Compartilhar tela",
+    compartilharSoNoComputador: "Compartilhar a tela só pelo computador.",
+    sairDaSalaCurto: "Sair da sala",
+    controlesDaChamada: "Sua chamada",
+    // **A chamada aberta do protótipo** (2.0.7, fatia E; `app.js`,
+    // `renderChamada`, e `folhas.js`, `somTela`): a linha de quantos e do que
+    // se transmite, os títulos «Na sala» e «Trocar de tela», e a folha do som
+    // da tela, que aperta o Silenciar e o volume do palco de sempre.
+    participantes: (n) => (n === 1 ? "1 participante" : `${n} participantes`),
+    semTransmissao: "sem transmissão",
+    naSalaTitulo: "Na sala",
+    trocarDeTela: "Trocar de tela",
+    somDaTela: "Som da tela",
+    silenciarATela: "Silenciar a tela",
+    volumeDaTela: "Volume da tela",
+    somDaTelaNota: "Só o som da transmissão. A voz das pessoas não muda.",
   }),
   servidor: Object.freeze({
     // O selo do topo (núcleo de confiança): o nome do servidor com o ponto da
@@ -4118,6 +4234,34 @@ const FRASES_DO_CELULAR = Object.freeze({
     fecharCanais: "Fechar canais",
     canaisDeTexto: "Canais de texto",
     personalizarPerfil: "Tocar para mudar o seu perfil",
+    // A tela do servidor sem abas (2.0.7, fatia B; protótipo `renderMapa`): as
+    // ferramentas sob o nome, as salas com a espiada, e o voltar ao servidor.
+    ferramentas: "Ferramentas do servidor",
+    pessoas: "Pessoas",
+    convidar: "Convidar",
+    mods: "MODs",
+    servidor: "Servidor",
+    configuracoesDoServidor: "Configurações do servidor",
+    salas: (n) => (n === 1 ? "1 sala" : `${n} salas`),
+    lugares: (n) => (n === 0 ? "Vazia" : n === 1 ? "1 pessoa" : `${n} pessoas`),
+    cheiaCom: (n, limite) => `Cheia · ${n}/${limite}`,
+    conectar: "Conectar",
+    conectarA: (sala) => `Conectar a ${sala}`,
+    verSala: "Ver sala",
+    verSalaDe: (sala) => `Ver sala ${sala}`,
+    espiando: (sala) => `Espiando · ${sala}`,
+    naSala: (sala) => `Na sala · ${sala}`,
+    lugaresDe: (n, limite) => `${n} de ${limite} lugares`,
+    conectarMudo: "Conectar mudo",
+    conectarMudoA: (sala) => `Conectar mudo a ${sala}, sem microfone`,
+    renomear: "Renomear",
+    voltarAo: (servidor) => `Voltar a ${servidor || "o servidor"}`,
+    // A gestão das salas e dos canais na folha «Servidor» (2.0.7, fatia C;
+    // protótipo `folhas.js`, «Salas e canais»): fora das linhas.
+    salasECanais: "Salas e canais",
+    salasECanaisSub: "Renomear e apagar",
+    salasDeVoz: "Salas de voz",
+    apagar: "Apagar",
   }),
   conversa: Object.freeze({
     escrever: (canal) => `Escrever em #${canal}`,
@@ -4135,6 +4279,9 @@ const FRASES_DO_CELULAR = Object.freeze({
     agoraNao: "Agora não",
     fechar: "Fechar",
     mensagemDe: (quem, hora) => `${quem} · ${hora}`,
+    // O título das folhas da conversa (2.0.7, fatia C; protótipo `folhas.js`).
+    mensagem: "Mensagem",
+    anexarEscopo: "Uma foto, um vídeo ou um arquivo",
     copiar: "Copiar o texto",
     responder: "Responder",
     editarMinha: "Editar minha mensagem",
@@ -4171,9 +4318,11 @@ const FRASES_DO_CELULAR = Object.freeze({
     nomeLivre: "Seu perfil fica neste aparelho e é o mesmo em todos os servidores. O nome que aparece pode mudar de um servidor para outro.",
     perfilAquiNota: "Seu perfil fica guardado neste aparelho. Se ele se perder, o SEELE cria outro, e cada servidor vai precisar liberar seus acessos de novo.",
     // **O que o celular não faz** (design-celular, 05/12, regra do dono): só
-    // hospedar. Mostrar a tela depende do aparelho: o Android nativo mostra
-    // quando a ponte diz `podeMostrarTela`; o iPhone ainda não; o navegador do
-    // celular não deixa. Moderar, salas, canais, cargos e MODs são do celular.
+    // hospedar. Mostrar a tela depende do aparelho: o app de Android mostra
+    // (a ponte diz `podeMostrarTela`, botao-tela-android), e aí a linha some;
+    // no app do iPhone ainda não (a captura de outros apps é da conta paga da
+    // Apple); o navegador do celular não deixa. Moderar, salas, canais,
+    // cargos e MODs são do celular.
     foraDoCelular: "O que o celular não faz",
     foraDoCelularSub: "Criar um servidor seu",
     baixar: "Baixar o SEELE para computador",
@@ -4182,8 +4331,8 @@ const FRASES_DO_CELULAR = Object.freeze({
         hospedar: ["Criar um servidor seu", "O servidor funciona num computador, que fica ligado enquanto as pessoas usam. Entrar, conversar, falar, moderar e cuidar das salas e dos canais dá pelo celular.", true],
       })],
       ...(podeMostrarTela ? [] : [["Neste celular", Object.freeze({
-        tela: ["Mostrar a sua tela", plataforma
-          ? "Neste celular, mostrar a tela chega numa próxima versão. A tela dos outros você vê normalmente."
+        tela: ["Mostrar a sua tela", plataforma === "ios"
+          ? "No iPhone, o SEELE ainda não mostra a sua tela. A tela dos outros você vê normalmente."
           : "O navegador do celular não deixa mostrar a tela. A tela dos outros você vê normalmente."],
       })]]),
     ]),

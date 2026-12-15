@@ -73,6 +73,31 @@
     }
     if (dica) dica.remove();
     esquerda.prepend(conectar);
+    // **O desfecho mora perto de onde se tentou entrar** (sessao-android, 3).
+    // No celular a linha vermelha da entrada (`#boot-erro`) e o que ela
+    // oferece (o TESTAR A CONEXÃO, a senha do servidor) ficavam no pé da tela
+    // inicial, depois do código e dos amigos: quem colou o convite no alto não
+    // via por que não entrou. Agora ficam logo abaixo do campo; e, se a
+    // tentativa foi por uma linha da lista de servidores, logo abaixo da lista.
+    // Os mesmos nós (ids, ouvintes e estado), só em outro lugar.
+    if (celular) {
+      const desfecho = document.createElement("div");
+      desfecho.className = "inicio-desfecho";
+      for (const id of ["boot-erro", "boot-teste-de-conexao", "boot-senha"]) {
+        const no = document.getElementById(id);
+        if (no) desfecho.append(no);
+      }
+      conectar.append(desfecho);
+      const listaDeServidores = document.getElementById("boot-servidores-lista");
+      const levarPara = (onde) => { if (desfecho.previousElementSibling !== onde) onde.after(desfecho); };
+      listaDeServidores?.addEventListener("click", (evento) => {
+        if (evento.target.closest("button[data-esquecer]")) return;
+        levarPara(listaDeServidores);
+      }, true);
+      const voltarAoCampo = () => { if (desfecho.parentElement !== conectar) conectar.append(desfecho); };
+      conectar.addEventListener("click", voltarAoCampo, true);
+      conectar.addEventListener("keydown", voltarAoCampo, true);
+    }
   }
   const sessao = document.getElementById("tela-sessao");
   const lista = document.getElementById("lista-mods-navegacao");

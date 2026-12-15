@@ -107,6 +107,31 @@ const nativo = (pode, microfone = "concedida") => `globalThis.CELULAR_NATIVO = {
   permissoes: async () => ({ microfone: "${microfone}" }), pedirPermissoes: async () => ({ microfone: "concedida" }), abrirAjustes: async () => { window.__abriuAjustes = true; } };
   document.documentElement.dataset.nativo = "android";`;
 
+// Ajudantes dos `passos`: tocar num botão à vista (o primeiro que casa e está
+// à vista, como um dedo acharia) e esperar.
+const PASSOS_NA_PAGINA = `
+  const $$clica = (s) => { const b = [...document.querySelectorAll(s)].find((e) => e.checkVisibility?.({ checkVisibilityCSS: true })); if (!b) throw new Error("nada à vista para tocar: " + s); b.click(); };
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));`;
+
+// As margens do iPhone 16 Pro Max em pé (62 pt no alto, 34 no pé), pela
+// variável que o casco escreve (`--nativo-seguro-*`): o `env()` do Chromium
+// da bancada é 0.
+const MARGENS_DO_16_PRO_MAX = `const r = document.documentElement.style;
+  r.setProperty("--nativo-seguro-topo", "62px"); r.setProperty("--nativo-seguro-pe", "34px");`;
+// Um «voltar» à vista, abaixo da barra do alto, com o alvo de 44 × 44, e o
+// ponto do meio dele é ele mesmo (nada por cima).
+const VOLTAR_LIVRE = (seletor, barra) => `{
+  const v = [...document.querySelectorAll("${seletor}")].find(vis);
+  const q = v?.getBoundingClientRect();
+  exige(v, "nenhum ${seletor} à vista");
+  if (v) {
+    exige(q.top >= ${barra} - 0.5, "${seletor} começa a " + Math.round(q.top) + " px, debaixo da barra do sistema (${barra})");
+    exige(q.width >= 44 && q.height >= 44, "${seletor} tem " + Math.round(q.width) + "×" + Math.round(q.height) + ", menos que 44×44");
+    const no = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+    exige(no && v.contains(no), "o toque no meio de ${seletor} cai em outro elemento: " + (no?.className || no?.tagName));
+  }
+}`;
+
 // Ajudantes que rodam na página, antes do `confere`.
 const NA_PAGINA = `
   const vis = (e) => !!e && e.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 0;
@@ -149,8 +174,11 @@ const CENAS = [
   // 2. Conta.
   { nome: "j2-inicio", jornada: 2, web: true, passos: comServidores,
     confere: `
-      const entrar = $("#cel-entrar-conta");
-      exige(vis(entrar) && texto(entrar) === "Entrar", "o início não tem «Entrar» no alto");
+      // **A conta mora em «Você»** (marco 2 da 2.0.7, «o protótipo manda»): o
+      // trilho tem «Você», e a folha dele tem a linha «Conta».
+      const voce = $("#cel-lugar-voce");
+      exige(vis(voce) && voce.getBoundingClientRect().height >= 44, "o início não tem «Você» no trilho, com 44");
+      exige(!!$('.cel-lugar-corpo[data-lugar="voce"] [data-linha="conta"]'), "a folha «Você» não tem a linha «Conta»");
       const servidores = $("#boot-servidores"), amigos = $("#boot-amigos");
       if (vis(servidores) && vis(amigos)) exige(servidores.getBoundingClientRect().top < amigos.getBoundingClientRect().top, "os amigos vêm antes dos servidores");
       for (const nome of document.querySelectorAll("#boot-servidores-lista .servidor-nome")) exige(nome.scrollWidth <= nome.clientWidth + 1 && nome.scrollHeight <= nome.clientHeight + 1, "o nome do servidor está cortado: " + texto(nome));
@@ -160,6 +188,58 @@ const CENAS = [
       const botao = $("#boot-servidores-lista button[data-esquecer]");
       exige(botao && botao.dataset.celConfirmar === "sim" && texto(botao) === "Tocar para confirmar", "o primeiro toque em REMOVER não pede confirmação");
       exige(document.querySelectorAll("#boot-servidores-lista > li").length === 2, "o primeiro toque em REMOVER já tirou o servidor");` },
+  // **A conta do app no alto do início** (relato do dono, 2.0.7 no iPhone:
+  // «Entrar» com a conta já dentro). A ponte de verdade (`ponte-celular.js`,
+  // com `data-nativo`), e a conta do app pelo `conta_estado` do duble:
+  // dentro, lendo (a resposta não chega), fora, a volta de CONTA e a saída.
+  { nome: "j2-inicio-app-com-conta", jornada: 2, nativo: "ios", inicio: true, contaDoApp: { entrou: true },
+    confere: `
+      const b = $("#cel-entrar-conta");
+      // O botão de sempre continua dizendo o estado (é ele que a linha «Conta»
+      // de «Você» aperta); desde o marco 2 ele não fica à vista no alto.
+      exige(b && b.textContent.trim() === "Conta" && b.dataset.conta === "dentro", "com a conta do app aberta, o botão da conta não diz «Conta»: «" + b?.textContent.trim() + "» (" + b?.dataset.conta + ")");` },
+  { nome: "j2-inicio-app-lendo", jornada: 2, nativo: "ios", inicio: true, contaDoApp: { entrou: true, atraso: 60000 },
+    confere: `
+      const b = $("#cel-entrar-conta");
+      exige(b && b.dataset.conta === "lendo" && !vis(b), "com a conta ainda sendo lida, o alto do início já diz «" + texto(b) + "»");` },
+  { nome: "j2-inicio-app-sem-conta", jornada: 2, nativo: "ios", inicio: true, contaDoApp: { entrou: false },
+    confere: `
+      const b = $("#cel-entrar-conta");
+      exige(b && b.textContent.trim() === "Entrar" && b.dataset.conta === "fora", "sem a conta do app, o botão da conta não diz «Entrar»: «" + b?.textContent.trim() + "»");` },
+  { nome: "j2-volta-da-conta-app", jornada: 2, conta: true, nativo: "ios", inicio: true, contaDoApp: { entrou: true }, espera: 600,
+    passos: `$$clica("#cel-lugar-voce"); await espera(300); $$clica('.cel-lugar-corpo[data-lugar="voce"] [data-linha="conta"]'); await espera(700);
+      window.__contaAberta = !document.getElementById("conta-aberta").hidden && !document.getElementById("painel-conta").hidden;
+      $$clica(".cel-ajustes-voltar"); await espera(300); $$clica(".cel-ajustes-ao-inicio");`,
+    confere: `
+      exige(window.__contaAberta === true, "«Conta» no início não abriu a conta aberta");
+      const b = $("#cel-entrar-conta");
+      exige($("#tela-server").hidden && vis($("#cel-lugar-voce")) && b && b.textContent.trim() === "Conta", "de volta da conta ao início, o início não está à vista com a conta dentro: «" + b?.textContent.trim() + "»");` },
+  { nome: "j2-sair-da-conta-app", jornada: 2, conta: true, nativo: "ios", inicio: true, contaDoApp: { entrou: true }, espera: 600,
+    passos: `$$clica("#cel-lugar-voce"); await espera(300); $$clica('.cel-lugar-corpo[data-lugar="voce"] [data-linha="conta"]'); await espera(700); $$clica("#conta-sair"); await espera(500);
+      $$clica(".cel-ajustes-voltar"); await espera(300); $$clica(".cel-ajustes-ao-inicio");`,
+    confere: `
+      const b = $("#cel-entrar-conta");
+      exige(window.__contaDoApp?.entrou === false, "a cena não saiu da conta (o «Sair» não chegou ao duble)");
+      exige($("#tela-server").hidden && vis($("#cel-lugar-voce")) && b && b.textContent.trim() === "Entrar" && b.dataset.conta === "fora", "depois de sair da conta, o botão da conta não volta a «Entrar»: «" + b?.textContent.trim() + "»");` },
+  // **O «‹ Ajustes» de CONTA fora da barra do sistema** (relato do dono,
+  // 2.0.7, iPhone 16 Pro Max: 62 pt no alto e 34 no pé). Aberta pelo início, a
+  // camada é a tela inteira; dentro do servidor, mora abaixo do topo dela, e o
+  // recuo não pode valer duas vezes. Cada «voltar» à vista, abaixo da barra,
+  // com 44 × 44 e o toque no meio dele caindo nele.
+  { nome: "j2-conta-do-inicio-margens", jornada: 2, conta: true, nativo: "ios", inicio: true, contaDoApp: { entrou: false }, espera: 600,
+    passos: MARGENS_DO_16_PRO_MAX + `$$clica("#cel-lugar-voce"); await espera(300); $$clica('.cel-lugar-corpo[data-lugar="voce"] [data-linha="conta"]'); await espera(700);`,
+    confere: VOLTAR_LIVRE(".cel-ajustes-voltar", 62) + `
+      const titulo = [...document.querySelectorAll("#tela-server .server-titulo")].find(vis);
+      exige(titulo && titulo.getBoundingClientRect().top >= 62, "o título da seção fica debaixo da barra do sistema");` },
+  { nome: "j2-ajustes-do-inicio-margens", jornada: 2, nativo: "ios", inicio: true, contaDoApp: { entrou: false }, espera: 600,
+    passos: MARGENS_DO_16_PRO_MAX + `$$clica("#cel-lugar-voce"); await espera(300); $$clica('.cel-lugar-corpo[data-lugar="voce"] [data-linha="ajustes"]'); await espera(500);`,
+    confere: VOLTAR_LIVRE(".cel-ajustes-ao-inicio", 62) },
+  { nome: "j2-conta-no-servidor-margens", jornada: 2, conta: true, nativo: "ios", contaDoApp: { entrou: true }, resposta: { messages: CONVERSA }, espera: 900,
+    passos: MARGENS_DO_16_PRO_MAX + `await espera(200); CELULAR.ajudante('abrirConta')();`,
+    confere: VOLTAR_LIVRE(".cel-ajustes-voltar", 62) + `
+      // O topo da sessão já desconta a barra: o recuo da camada é 0 aqui.
+      const recuo = getComputedStyle($("#tela-server")).paddingTop;
+      exige(parseFloat(recuo) === 0, "dentro do servidor o recuo da barra vale duas vezes: a camada recua " + recuo + " abaixo do topo da sessão");` },
   { nome: "j2-conta-pelo-inicio", jornada: 2, web: true, conta: true, passos: `document.getElementById('cel-entrar-conta')?.click();`, espera: 900,
     confere: `exige(vis($("#painel-conta-web")), "«Entrar» no início não abre a conta");` },
   { nome: "j2-conta-no-servidor", jornada: 2, conta: true, resposta: { messages: CONVERSA }, passos: `CELULAR.ajudante('abrirConta')();`, espera: 900,
@@ -170,20 +250,31 @@ const CENAS = [
       exige($(".cel-ajustes-lista li:first-child #secao-conta, .cel-ajustes-lista > li:first-child .server-secao#secao-conta") !== null, "a conta não é a primeira dos ajustes");` },
 
   // 3. Voz enquanto joga.
-  { nome: "j3-canais", jornada: 3, retrato: { voice_rooms: [{ id: 1, name: "Sala principal", limit: 8, password_required: false, occupied_by_us: false, channel: 1, people: [], sync: null }, { id: 2, name: "Squad", limit: 4, password_required: false, occupied_by_us: false, channel: 2, people: [{ id: 2, nickname: "Lia", speaking: true, muted: false }] }] }, passos: `CELULAR.ajudante('abrirAba')('servidor');`,
+  { nome: "j3-canais", jornada: 3, retrato: { voice_rooms: [{ id: 1, name: "Sala principal", limit: 8, password_required: false, occupied_by_us: false, channel: 1, people: [], sync: null }, { id: 2, name: "Squad", limit: 4, password_required: false, occupied_by_us: false, channel: 2, people: [{ id: 2, nickname: "Lia", speaking: true, muted: false }] }] }, passos: `CELULAR.ajudante('abrirAba')('servidor'); await new Promise(r=>setTimeout(r,200)); document.querySelector("#lista-voice_rooms .cel-ramal-corpo")?.click();`,
     confere: `
-      const entrar = [...document.querySelectorAll(".cel-entrar-chamada")].filter(vis);
-      exige(entrar.length >= 1 && /Entrar na chamada/.test(texto(entrar[0])), "a sala de voz não diz «Entrar na chamada» escrito");
-      exige([...document.querySelectorAll(".cel-entrar-mudo")].some((b) => vis(b) && /Mudo/.test(texto(b))), "falta «Mudo» escrito ao lado de entrar");` },
-  { nome: "j3-doca", jornada: 3, resposta: { messages: CONVERSA },
+      // A tela do servidor do protótipo (2.0.7, fatia B): cada sala diz «Conectar»
+      // escrito, e o «Conectar mudo» está a um toque, na espiada da sala.
+      const salas = [...document.querySelectorAll("#lista-voice_rooms > li")];
+      exige(salas.length >= 2 && salas.every((li) => { const b = li.querySelector("button[data-voice_room]"); return vis(b) && /Conectar/.test(texto(b)) && b.getBoundingClientRect().height >= 44; }), "uma sala de voz não diz «Conectar» escrito, num alvo de 44");
+      exige([...document.querySelectorAll(".cel-entrar-mudo")].some((b) => vis(b) && /Conectar mudo/.test(texto(b)) && b.getBoundingClientRect().height >= 44), "falta «Conectar mudo» escrito a um toque, na espiada da sala");` },
+  // A barra «Sua chamada» (2.0.7, marco 3): recolhida, só o MUDO à vista, e a
+  // seta abre os outros controles num toque; o SAIR mora num lugar só, a
+  // chamada aberta. Os controles com a palavra são conferidos com ela aberta.
+  { nome: "j3-barra", jornada: 3, resposta: { messages: CONVERSA },
+    confere: `
+      exige(vis($("#voz-mudo")) && texto($("#voz-mudo .voz-palavra")).length > 0, "o MUDO não fica à vista, com a palavra, na barra recolhida");
+      const abre = $("#voz .voz-sala"); exige(vis(abre) && abre.getBoundingClientRect().height >= 44, "a barra recolhida não abre os controles num toque de 44");
+      exige(!vis($("#voz-sair")), "o SAIR aparece também na barra recolhida: ele mora só na chamada aberta");` },
+  { nome: "j3-doca", jornada: 3, resposta: { messages: CONVERSA }, espera: 400,
+    passos: `document.querySelector("#voz .voz-sala").click();`,
     confere: `
       for (const id of ["voz-mudo", "voz-surdo", "voz-sair"]) exige(vis($("#" + id)) && texto($("#" + id + " .voz-palavra")).length > 0, "o controle " + id + " não tem a palavra à vista");
       exige(!vis($("#voz-tela")), "a TELA aparece sem o app nativo poder mostrar a tela");` },
   { nome: "j3-permissao", jornada: 3, retrato: { voice_rooms: [{ id: 1, name: "Sala principal", limit: 8, password_required: false, occupied_by_us: false, channel: 1, people: [], sync: null }] },
-    passos: nativo(false, "pergunta") + `CELULAR.ajudante('abrirAba')('servidor'); await new Promise(r=>setTimeout(r,300)); document.querySelector('.cel-entrar-chamada')?.click();`, espera: 600,
+    passos: nativo(false, "pergunta") + `CELULAR.ajudante('abrirAba')('servidor'); await new Promise(r=>setTimeout(r,300)); document.querySelector('#lista-voice_rooms button[data-voice_room][data-dentro="nao"]')?.click();`, espera: 600,
     confere: `exige(vis($("#cel-folha-microfone")) && /pedir o microfone/.test(texto($("#cel-folha-microfone"))), "a primeira sala não explica o microfone antes do pedido do sistema");` },
   { nome: "j3-negado", jornada: 3, retrato: { voice_rooms: [{ id: 1, name: "Sala principal", limit: 8, password_required: false, occupied_by_us: false, channel: 1, people: [], sync: null }] },
-    passos: nativo(false, "negada") + `CELULAR.ajudante('abrirAba')('servidor'); await new Promise(r=>setTimeout(r,300)); document.querySelector('.cel-entrar-chamada')?.click();`, espera: 600,
+    passos: nativo(false, "negada") + `CELULAR.ajudante('abrirAba')('servidor'); await new Promise(r=>setTimeout(r,300)); document.querySelector('#lista-voice_rooms button[data-voice_room][data-dentro="nao"]')?.click();`, espera: 600,
     confere: `
       const folha = $("#cel-folha-microfone");
       exige(vis(folha) && /Abrir ajustes do celular/.test(texto(folha)) && /Entrar só ouvindo/.test(texto(folha)), "o microfone bloqueado não oferece os ajustes do celular e entrar só ouvindo");` },
@@ -224,7 +315,7 @@ const CENAS = [
 
   // 5. Tela (só no nativo que pode).
   { nome: "j5-tela-no-nativo", jornada: 5, resposta: { messages: CONVERSA }, espera: 400,
-    passos: nativo(true) + `document.getElementById("operador-vista").hidden = false; CASCA.depoisDeDesenhar.forEach((f) => f(desenhado));`,
+    passos: nativo(true) + `document.getElementById("operador-vista").hidden = false; CASCA.depoisDeDesenhar.forEach((f) => f(desenhado)); document.querySelector("#voz .voz-sala").click();`,
     confere: `exige(vis($("#voz-tela")), "o app nativo que pode mostrar a tela não tem o botão TELA");` },
 
   // 6. Ajustes, perfil e aparência.
@@ -270,7 +361,13 @@ const CENAS = [
       const deitado = innerWidth > innerHeight, alto = deitado ? 28.2 : 51.8, esq = deitado ? 51.8 : 0;
       const topo = [...document.querySelectorAll("#tela-sessao .cel-topo > *, #tela-sessao .linha-barra")].filter(vis);
       exige(topo.length && topo.every((e) => e.getBoundingClientRect().top >= alto - 0.5), "o alto da tela fica embaixo da barra de status do Android");
-      const abas = $(".cel-abas"); exige(vis(abas) && innerHeight - abas.getBoundingClientRect().bottom >= 0 && [...abas.querySelectorAll("button, a")].every((b) => b.getBoundingClientRect().bottom <= innerHeight - 24 + 0.5), "as abas ficam embaixo da barra de navegação do Android");
+      // Sem as abas de baixo (2.0.7, fatia B), o pé da sessão é a barra «Sua
+      // chamada», ou a coluna quando não há chamada: nada tocável embaixo da
+      // barra de navegação do Android.
+      const voz = $("#tela-sessao > .voz-celular");
+      const conteudo = (e) => e.getBoundingClientRect().bottom - parseFloat(getComputedStyle(e).paddingBottom);
+      const pe = vis(voz) ? [...voz.querySelectorAll("button")].filter(vis) : [$("#tela-sessao .paineis")];
+      exige(pe.length && pe.every((e) => (vis(voz) ? e.getBoundingClientRect().bottom : conteudo(e)) <= innerHeight - 24 + 0.5), "o pé da sessão fica embaixo da barra de navegação do Android");
       exige([...document.querySelectorAll("#tela-sessao button")].filter(vis).every((b) => b.getBoundingClientRect().left >= esq - 0.5), "deitado, um botão fica embaixo do recorte da câmera");` },
 ];
 
@@ -291,7 +388,14 @@ const MUTANTES = {
   display: block;`, so: "j8-fim" },
   "margens-so-env": { arquivo: "celular-base.css", de: "--cel-seguro-topo: max(env(safe-area-inset-top, 0px), var(--nativo-seguro-topo, 0px));", para: "--cel-seguro-topo: env(safe-area-inset-top, 0px);", so: "j8-margens-do-app" },
   "recusado-sem-caminho": { arquivo: "celular-entrada.js", de: "return PALAVRAS.desfechos.recusadoSemFrase;", para: "return PALAVRAS.desfechos.recusado;", so: "j1-recusado" },
-  "sem-entrar-no-inicio": { arquivo: "celular-ajustes.js", de: `document.getElementById("botao-server").before(entrarNaConta);`, para: "void entrarNaConta;", so: "j2-inicio" },
+  "sem-voce-no-trilho": { arquivo: "celular-trilho.js", de: "lugarDoInicio, lugaresDosServidores, lugarNovo, h(\"span\", { class: \"cel-lugar-respiro\" }), lugarAmigos, lugarVoce);", para: "lugarDoInicio, lugaresDosServidores, lugarNovo, h(\"span\", { class: \"cel-lugar-respiro\" }), lugarAmigos);", so: "j2-inicio" },
+  // O defeito do iPhone da 2.0.7: o app lia a conta da página, e não a dele.
+  "conta-da-pagina-no-app": { arquivo: "celular-ajustes.js", de: `const lerNoApp = globalThis.CELULAR_NATIVO?.contaAberta;`, para: "const lerNoApp = null;", so: "j2-inicio-app-com-conta" },
+  // («entrar-enquanto-le» saiu no marco 2 da 2.0.7: o botão da conta não fica
+  // mais à vista no alto do início, e não há o que piscar enquanto ela é lida.)
+  "conta-nao-rele-ao-sair": { arquivo: "celular-ajustes.js", de: `document.addEventListener("seele:servidores-da-conta", desenharEntrarNaConta);`, para: "", so: "j2-sair-da-conta-app" },
+  "ajustes-sem-recuo": { arquivo: "celular-sessao.css", de: "padding: max(0px, calc(var(--cel-seguro-topo) - var(--cel-ajustes-topo, 0px))) 0 max(0px, calc(var(--cel-seguro-pe) - var(--cel-ajustes-pe, 0px)));", para: "padding: 0;", so: "j2-conta-do-inicio-margens" },
+  "recuo-dobrado": { arquivo: "celular-sessao.css", de: "padding: max(0px, calc(var(--cel-seguro-topo) - var(--cel-ajustes-topo, 0px))) 0 max(0px, calc(var(--cel-seguro-pe) - var(--cel-ajustes-pe, 0px)));", para: "padding: var(--cel-seguro-topo) 0 0;", so: "j2-conta-no-servidor-margens" },
   "remover-de-uma-vez": { arquivo: "celular-entrada.js", de: `if (!esquecer || esquecer.dataset.celConfirmar === "sim") return;`, para: "return;", so: "j2-remover-armado" },
   "microfone-cortado-calado": { arquivo: "celular-microfone.js", de: "porOEscondido(faixa, !naSala);", para: "porOEscondido(faixa, true);", so: "j3-cortado" },
   "sem-folha-da-permissao": { arquivo: "celular-microfone.js", de: `if (estado === "concedida") entrarDeVerdade(botao);`, para: "entrarDeVerdade(botao);", so: "j3-permissao" },
@@ -431,25 +535,45 @@ async function rodar() {
                 const foto = retrato(cena.retrato ?? {});
                 t.snapshot = foto;
                 t.ler_anexo = PNG_1PX;
-                await aba.addInitScript(({ tabela, foto }) => {
+                await aba.addInitScript(({ tabela, foto, nativo, conta }) => {
                   window.__retrato = foto;
-                  new MutationObserver((_, o) => { if (!document.documentElement) return; document.documentElement.dataset.casca = "celular"; o.disconnect(); }).observe(document, { childList: true });
-                  window.__TAURI__ = { core: { invoke: async (cmd) => (Object.hasOwn(tabela, cmd) ? structuredClone(tabela[cmd]) : null) },
+                  new MutationObserver((_, o) => {
+                    if (!document.documentElement) return;
+                    document.documentElement.dataset.casca = "celular";
+                    // O app nativo: a marca que o Rust põe antes da primeira pintura.
+                    if (nativo) document.documentElement.dataset.nativo = nativo;
+                    o.disconnect();
+                  }).observe(document, { childList: true });
+                  // A conta do app (`contaDoApp`): o `conta_estado` responde o
+                  // que ela é agora (depois de `atraso` ms, se houver), e o
+                  // `conta_sair` a fecha, como o Rust.
+                  const viva = conta ? { entrou: conta.entrou } : null;
+                  window.__contaDoApp = viva;
+                  const telaDaConta = () => ({ estado: { url: "https://contas.exemplo", url_padrao: true, email: viva.entrou ? "teste@exemplo.com" : null, entrou: viva.entrou, aparelho: "iPhone de teste", codigo: viva.entrou ? "AAAA" : null, sincronizado_em: null }, arquivadas: [], servidores: [], troca: null });
+                  window.__TAURI__ = { core: { invoke: async (cmd) => {
+                    if (viva && cmd === "conta_estado") {
+                      if (conta.atraso) await new Promise((r) => setTimeout(r, conta.atraso));
+                      return telaDaConta();
+                    }
+                    if (viva && cmd === "conta_sair") { viva.entrou = false; return telaDaConta(); }
+                    return Object.hasOwn(tabela, cmd) ? structuredClone(tabela[cmd]) : null;
+                  } },
                     event: { listen: async () => () => {} },
                     window: { getCurrentWindow: () => ({ onCloseRequested: () => {}, isMaximized: async () => false }) } };
-                }, { tabela: t, foto });
+                }, { tabela: t, foto, nativo: cena.nativo ?? null, conta: cena.contaDoApp ?? null });
               }
               await aba.goto(url, { waitUntil: "domcontentloaded", timeout: 15000 });
               await aba.waitForTimeout(900);
-              if (!cena.web) {
+              if (!cena.web && !cena.inicio) {
                 await aba.evaluate(`for (const s of document.querySelectorAll("section.tela")) s.hidden = true;
                   document.getElementById("tela-sessao").hidden = false; window.desenhar(window.__retrato);
                   if (typeof sincronizarMensagens === "function") sincronizarMensagens(99);`);
                 await aba.waitForTimeout(500);
               } else {
+                // Também no início do app (`inicio`): a entrada desenhada.
                 await aba.waitForFunction(() => typeof CELULAR !== "undefined" && CELULAR.ajudante("entrada"), null, { timeout: 8000 });
               }
-              if (cena.passos) await aba.evaluate(`(async () => { ${cena.passos} })()`);
+              if (cena.passos) await aba.evaluate(`(async () => { ${PASSOS_NA_PAGINA} ${cena.passos} })()`);
               await aba.waitForTimeout(cena.espera ?? 700);
               if (cena.confere) falhas.push(...await aba.evaluate(`(() => { ${NA_PAGINA} ${cena.confere}; return falhas; })()`));
               // `--mostrar=<seletor>`: o HTML do nó, para investigar uma reprovação.

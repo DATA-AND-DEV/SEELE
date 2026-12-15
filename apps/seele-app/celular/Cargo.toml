@@ -1,0 +1,67 @@
+[package]
+name = "seele-celular"
+description = "O casco nativo do celular (Android e iOS): o mesmo app do desktop, compilado como biblioteca para o Tauri mobile."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# **O mesmo `src/main.rs` do desktop, e não uma cópia.** O Tauri mobile carrega
+# o app como biblioteca (`cdylib` no Android, `staticlib` no Xcode), e o
+# `seele-app` é um binário. Um `[lib]` dentro do próprio `seele-app` obrigaria
+# o build do computador a compilar e ligar o arquivo duas vezes; um pacote ao
+# lado, com a raiz apontada para o mesmo arquivo, deixa o desktop como está e
+# põe no celular os mesmos 322 comandos que a interface já chama. O que só
+# existe no computador (atualizador, tecla global) fica atrás de `cfg(desktop)`
+# no próprio arquivo, com um substituto em `src/celular/`.
+#
+# `cargo tauri android|ios` roda nesta pasta: o `tauri.conf.json` daqui serve a
+# mesma `ui/` e guarda os projetos gerados em `gen/android` e `gen/apple`.
+[lib]
+name = "seele_celular"
+path = "../src/main.rs"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+aparelho-de-mentira = ["seele-ffi/aparelho-de-mentira"]
+
+# As do `seele-app`, nas mesmas versões (o motivo de cada uma está lá), menos a
+# `tauri-plugin-global-shortcut`, que não existe no celular (não há tecla). O
+# atualizador entra só porque o `main.rs` o nomeia: compila no celular e não
+# instala nada lá (o celular se atualiza pelo .apk ou pela loja).
+[dependencies]
+seele-ffi = { path = "../../../crates/seele-ffi" }
+seele-server = { path = "../../../crates/seele-server" }
+seele-lancador = { path = "../../../crates/seele-lancador" }
+seele-motor = { path = "../../../crates/seele-motor" }
+rusqlite = { version = "0.41", features = ["bundled"] }
+tar = "0.4"
+flate2 = "1"
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.151"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2.7"
+tauri-plugin-notification = "~2.4"
+tauri-plugin-updater = { version = "2.10", default-features = false, features = [
+    "rustls-tls",
+] }
+reqwest = { version = "0.13", default-features = false, features = [
+    "rustls-no-provider",
+] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+tokio = { version = "1.53.1", features = ["net", "rt", "macros", "sync", "time", "signal"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.20", features = ["env-filter"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+zeroize = "1.9.0"
+# A ponte com o sistema: o serviço da chamada no Android e a sessão de áudio no
+# iOS. Um plugin local, porque Kotlin e Swift só entram no Tauri por plugin.
+tauri-plugin-seele-celular = { path = "plugin" }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[lints]
+workspace = true

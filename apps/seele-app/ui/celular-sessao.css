@@ -2555,10 +2555,18 @@
  * servidor não a alcança, como no desktop: ela é filha de `body`, e o tema mora
  * em `#tela-sessao`. */
 
+/* **As barras do sistema.** Dentro do servidor a camada mora entre o topo da
+   sessão e a faixa (`--cel-ajustes-topo|pe`, `celular-ajustes.js`), que já
+   descontam as barras. Aberta do início (a engrenagem, ou «Entrar»/«Conta»),
+   ela é a tela inteira (as medidas não existem, e valem 0): sem desconto, o
+   «‹ Ajustes» de uma seção ficava debaixo do relógio, sem toque (relato do
+   dono, iPhone 16 Pro Max, 2.0.7; no Android, `android/03`). O recuo é o que a
+   barra passa da borda da camada: a barra inteira na tela cheia, nada entre o
+   topo e a faixa. Para a lista e para cada seção, e a rolagem fica abaixo. */
 :root[data-casca="celular"] #tela-server {
   top: var(--cel-ajustes-topo, 0px);
   bottom: var(--cel-ajustes-pe, 0px);
-  padding: 0;
+  padding: max(0px, calc(var(--cel-seguro-topo) - var(--cel-ajustes-topo, 0px))) 0 max(0px, calc(var(--cel-seguro-pe) - var(--cel-ajustes-pe, 0px)));
   background-color: var(--seele-negro-absoluto);
   background-image: none;
 }
@@ -2607,16 +2615,19 @@
   display: none;
 }
 
+/* Abaixo da barra pelo recuo da camada (acima), e não por margem própria. */
 :root[data-casca="celular"] #tela-server .cel-ajustes-ao-inicio {
   align-self: flex-start;
-  min-height: 44px;
-  margin-top: var(--cel-seguro-topo, 0px);
 }
 
+/* Os dois «voltar» do alto com o alvo inteiro de 44 × 44 (o da seção tinha a
+   altura da letra). */
 :root[data-casca="celular"] :is(.cel-ajustes-voltar, .cel-ajustes-ao-inicio) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: var(--cel-alvo);
+  min-height: var(--cel-alvo);
   padding: 0 8px;
   color: var(--seele-laranja-nerv);
   background: none;
@@ -3431,6 +3442,13 @@
   color: var(--seele-laranja-claro);
   border-color: color-mix(in srgb, var(--seele-laranja-nerv) 45%, transparent);
   white-space: nowrap;
+}
+
+/* Enquanto a conta é lida (`celular-ajustes.js`), o botão guarda o lugar e não
+   diz nada: nem «Entrar» piscando para quem já está dentro, nem «Conta» antes
+   da hora. `visibility` o tira também do toque e do leitor de tela. */
+:root[data-casca="celular"] #tela-boot .cel-entrar-conta[data-conta="lendo"] {
+  visibility: hidden;
 }
 
 /* ---- o microfone cortado pelo celular (`celular-microfone.js`, D7)

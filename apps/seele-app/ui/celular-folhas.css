@@ -326,8 +326,15 @@
    atrás para desfocar. */
 :root[data-casca="celular"] #tela-sessao .camada-de-mod[data-modal="sim"] {
   backdrop-filter: none;
+  /* **Abaixo do trilho** (2.0.7, fatia B): sem as abas de baixo, o caminho
+     de AJUSTES (Você › Ajustes) mora no trilho, que o modal deixa acordado e
+     fora do véu (`CELULAR.acordadosNoModal`); o diálogo começa embaixo dele,
+     pelo recorte que o `mods-superficies.js` mede, e não por baixo do furo. */
+  padding-top: var(--recorte-cima, 0px);
 }
 :root[data-casca="celular"] #tela-sessao .camada-de-mod[data-modal="sim"] > .dialogo-de-mod {
+  /* A área segura de cima já fica acima do trilho. */
+  padding-top: max(0px, var(--cel-seguro-topo) - var(--recorte-cima, 0px));
   min-height: 0;
   border: 0;
   border-radius: 0;
@@ -810,3 +817,65 @@
 /* A entrada «Perfis» do celular mora em AJUSTES; na aba SERVIDOR fica só o
    aviso gentil da pendência da migração. */
 :root[data-casca="celular"] #lista-perfis-navegacao > li:first-child { display: none; }
+
+/* ------------------------------- as margens do sistema nas camadas, no app nativo
+
+   O app de Android desenha de ponta a ponta: a barra do sistema (relógio,
+   bateria) e a de gestos ficam por cima da página (`--cel-seguro-*`, de
+   `celular-base.css`). As camadas de tela cheia (portaria, perfil, ajuda,
+   moderar, cargos…) se centram ou se esticam na janela inteira, e a caixa
+   delas subia até debaixo do relógio: o perfil a 12 px do alto, a portaria a
+   16, e qualquer uma alta a 12 ou 24 (medido em 412 × 915 com 52/24).
+
+   Uma regra para todas, e não uma por camada: a borda transparente da altura
+   de cada barra tira a faixa dela do lugar onde a caixa se centra ou se estica;
+   o véu (`::before`) desce por baixo das barras, para a página atrás continuar
+   escurecida ali; e a caixa não passa do que sobra (`max-height: 100%`), a
+   rolagem dela continua por dentro. A ficha da pessoa escurece pelo próprio
+   fundo, que já pinta a borda. Só com `[data-nativo]`: no navegador do celular
+   a página vive abaixo da barra do navegador, e nada muda.
+
+   A lista são as camadas `fixed` de tela cheia filhas do `<body>`; o
+   `banner`, a `bateria`, os `tuneis` e as `maquinas` moram na sessão e não
+   cobrem a tela. */
+:root[data-casca="celular"][data-nativo] #portaria,
+:root[data-casca="celular"][data-nativo] #porta,
+:root[data-casca="celular"][data-nativo] #servidores,
+:root[data-casca="celular"][data-nativo] #entrar-mais,
+:root[data-casca="celular"][data-nativo] #recorte,
+:root[data-casca="celular"][data-nativo] #perfil,
+:root[data-casca="celular"][data-nativo] #ficha-pessoa,
+:root[data-casca="celular"][data-nativo] #nomear,
+:root[data-casca="celular"][data-nativo] #ajuda,
+:root[data-casca="celular"][data-nativo] #compartilhar,
+:root[data-casca="celular"][data-nativo] #mods-aceite,
+:root[data-casca="celular"][data-nativo] #travessia,
+:root[data-casca="celular"][data-nativo] #refazer-tela,
+:root[data-casca="celular"][data-nativo] #maquina-aceite,
+:root[data-casca="celular"][data-nativo] #hospedando,
+:root[data-casca="celular"][data-nativo] #sair-da-espera,
+:root[data-casca="celular"][data-nativo] #outro-aparelho,
+:root[data-casca="celular"][data-nativo] #moderar,
+:root[data-casca="celular"][data-nativo] #cargos {
+  border-top: var(--cel-seguro-topo) solid transparent;
+  border-bottom: var(--cel-seguro-pe) solid transparent;
+}
+
+:root[data-casca="celular"][data-nativo] :is(#portaria, #porta, #servidores, #entrar-mais, #recorte, #perfil, #nomear, #ajuda, #compartilhar, #mods-aceite, #travessia, #refazer-tela, #maquina-aceite, #hospedando, #sair-da-espera, #outro-aparelho, #moderar, #cargos)::before {
+  top: calc(-1 * var(--cel-seguro-topo));
+  bottom: calc(-1 * var(--cel-seguro-pe));
+}
+
+:root[data-casca="celular"][data-nativo] :is(#portaria, #porta, #servidores, #entrar-mais, #recorte, #perfil, #ficha-pessoa, #nomear, #ajuda, #compartilhar, #mods-aceite, #travessia, #refazer-tela, #maquina-aceite, #hospedando, #sair-da-espera, #outro-aparelho, #moderar, #cargos) > * {
+  max-height: 100%;
+}
+
+/* As folhas de baixo: a mais alta para abaixo da barra do sistema, e não a
+   12 ou 24 px do alto da tela. */
+:root[data-casca="celular"][data-nativo] .cel-folha {
+  max-height: calc(100% - 24px - var(--cel-seguro-topo));
+}
+
+:root[data-casca="celular"][data-nativo] .cel-folha-alta {
+  top: calc(12px + var(--cel-seguro-topo));
+}

@@ -876,14 +876,34 @@ function trazerAsAparenciasPublicas() {
   return aparenciasPublicasEmVoo;
 }
 
+/**
+ * **O aviso dos dados deste aparelho, para gente** (sessao-android, 3): a
+ * frase de quem usa, e as do núcleo (com o caminho do arquivo) só dentro de
+ * «Detalhes técnicos», fechado. O núcleo diz «Recuperei…» quando a cópia de
+ * segurança valeu, e «Não consegui ler…» quando nenhuma valeu
+ * (`seele_core::arquivo_local`).
+ */
+function mostrarAvisosDosDadosLocais(onde, avisos) {
+  const frases = FRASES_DO_CELULAR.dadosLocais;
+  const perdidos = avisos.some((aviso) => !String(aviso).startsWith("Recuperei"));
+  const frase = document.createElement("p");
+  frase.textContent = perdidos ? frases.preservados : frases.recuperados;
+  const detalhes = document.createElement("details");
+  const resumo = document.createElement("summary");
+  resumo.textContent = frases.detalhes;
+  const tecnico = document.createElement("p");
+  tecnico.className = "boot-dados-locais-tecnico";
+  tecnico.textContent = avisos.join(" ");
+  detalhes.append(resumo, tecnico);
+  onde.replaceChildren(frase, detalhes);
+  onde.hidden = false;
+}
+
 async function avisarDadosLocais() {
   if (PONTE_NO_LUGAR_DO_TAURI) return;
   try {
     const avisos = await invoke("avisos_dos_dados_locais");
-    if (avisos?.length) {
-      $("boot-dados-locais").textContent = avisos.join(" ");
-      $("boot-dados-locais").hidden = false;
-    }
+    if (avisos?.length) mostrarAvisosDosDadosLocais($("boot-dados-locais"), avisos);
   } catch (falha) { console.warn("dados locais:", falha); }
 }
 // Preferências e perfis podem terminar de abrir depois da lista de servidores.

@@ -861,3 +861,63 @@
 :root[data-casca="celular"] #tela-boot .boot-esq > #boot-amigos {
   order: 3;
 }
+
+/* ------------------------- as margens do sistema fora do servidor, no app nativo
+
+   O app de Android desenha de ponta a ponta: a barra do sistema (relógio,
+   bateria) e a de gestos ficam por cima da página, e o casco escreve as medidas
+   delas em `--nativo-seguro-*`, lidas por `--cel-seguro-*` (`celular-base.css`).
+   A sessão, a portaria, o convite («ENTRAR EM»), a espera, o fim e as folhas já
+   as leem; a tela inicial e as de hospedar não, e desenhavam o logo, o «?», o
+   «Entrar» e a engrenagem debaixo do relógio (`release-abriu.png`, 2.0.7).
+
+   Só com `[data-nativo]`: no navegador do celular a página vive abaixo da barra
+   do navegador, e o `env(safe-area-inset-*)` segue como era. */
+
+/* A tela inicial rola inteira (`#tela-boot` com `overflow-y: auto`), e a marca
+   rola junto. A faixa do topo é o primeiro item da coluna e fica parada no alto,
+   no fundo da tela: no começo ela empurra a marca para baixo do relógio, e ao
+   rolar o que sobe passa por baixo dela, e não por baixo do relógio. Só no
+   início: na «ENTRAR EM» quem reserva o topo é a `.cel-entrada-marca`. */
+:root[data-casca="celular"][data-nativo] #tela-boot:has(.cel-entrada[data-inicio])::before {
+  content: "";
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  flex: 0 0 var(--cel-seguro-topo);
+  background: var(--seele-negro-absoluto);
+}
+
+/* E o fim do conteúdo, rolado até o fim, para acima da barra de gestos. */
+:root[data-casca="celular"][data-nativo] #tela-boot:has(.cel-entrada[data-inicio])::after {
+  content: "";
+  flex: 0 0 var(--cel-seguro-pe);
+}
+
+/* As telas de hospedar: o título no alto e o «Voltar» no pé. */
+:root[data-casca="celular"][data-nativo] #tela-servidores,
+:root[data-casca="celular"][data-nativo] #tela-preparar {
+  padding-top: var(--cel-seguro-topo);
+  padding-bottom: var(--cel-seguro-pe);
+}
+
+:root[data-casca="celular"][data-nativo] #tela-antes-de-hospedar {
+  padding-top: calc(8px + var(--cel-seguro-topo));
+  padding-bottom: calc(8px + var(--cel-seguro-pe));
+}
+
+/* O desfecho de uma entrada (a linha vermelha, o TESTAR A CONEXÃO, a senha do
+   servidor) logo abaixo de onde se tentou: o campo do CONECTAR ou a lista de
+   servidores (`composicao-0174.js`). */
+:root[data-casca="celular"] #tela-boot .inicio-desfecho {
+  display: grid;
+  gap: 8px;
+}
+
+:root[data-casca="celular"] #tela-boot .inicio-desfecho:has(> :not([hidden])) {
+  margin-top: 12px;
+}
+
+:root[data-casca="celular"] #tela-boot .inicio-desfecho > #boot-erro {
+  margin: 0;
+}
