@@ -124,7 +124,8 @@
     const pusInerte = Boolean(tela) && !tela.inert;
     if (pusInerte) tela.inert = true;
     camada.hidden = false;
-    aberta = { tipo, antes, tela, pusInerte, sairDoVoltar: null };
+    const devolverRecepcao = tipo === "amigos" ? receberNaAgenda() : null;
+    aberta = { tipo, antes, tela, pusInerte, sairDoVoltar: null, devolverRecepcao };
     aberta.sairDoVoltar = CELULAR.ajudante("empilhar")(() => {
       if (aberta) aberta.sairDoVoltar = null;
       fecharFolha();
@@ -136,9 +137,10 @@
   /** Fecha a folha; `trocando`, quando outra (ou outra camada) toma o lugar dela. */
   function fecharFolha({ trocando = false } = {}) {
     if (!aberta) return;
-    const { antes, tela, pusInerte, sairDoVoltar } = aberta;
+    const { antes, tela, pusInerte, sairDoVoltar, devolverRecepcao } = aberta;
     aberta = null;
     camada.hidden = true;
+    devolverRecepcao?.();
     if (pusInerte && tela) tela.inert = false;
     sairDoVoltar?.();
     if (!trocando && antes?.isConnected) antes.focus();
@@ -172,6 +174,19 @@
   // `camada-sala.js`), que saem do corpo do Início. Mudam de lugar depois de o
   // `composicao-0174.js` montar o Início (ele roda depois desta casca).
   const corpoDosAmigos = corpoDa("amigos");
+
+  // A mesma caixa de «Receber ligações» nos dois lugares. Mantém os eventos
+  // e os anúncios da sala mesmo que o estado mude com a agenda aberta.
+  function receberNaAgenda() {
+    const estado = doDesktop("boot-codigo-estado");
+    const rotulo = doDesktop("perfil-receber")?.closest("label");
+    if (!estado || !rotulo || !document.documentElement.dataset.nativo) return;
+    const lugar = document.createComment("perfil-receber");
+    rotulo.replaceWith(lugar);
+    estado.before(rotulo);
+    return () => lugar.replaceWith(rotulo);
+  }
+
   // Mantém o campo de apelido e os botões com seus ouvintes. Remover fica
   // nas opções da pessoa, fora da zona de toque de Ligar.
   const listaAmigos = doDesktop("boot-amigos-lista");

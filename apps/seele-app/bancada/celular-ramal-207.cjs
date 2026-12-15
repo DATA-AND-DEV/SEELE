@@ -17,6 +17,8 @@ function cenario() {
   return respostas({
     snapshot: foto, plataforma: "outro", messages: [], saidas: [], microfones: [],
     pacotes_no_cache: [], aceites_de_mods: [],
+    meu_codigo: "7Q2K-4TFA-9M", amigos: [], contatos_da_agenda: [],
+    estado_da_sala: { estado: "NoAr", registro: { registro: "Registrado" }, firewall: null },
     mods_instalados: [{
       id: "teste/placar", hash: "a".repeat(64), version: "1.0.0", client: true, api: 8,
       enabled: false, reach: ["Aparência"],
@@ -68,6 +70,35 @@ async function entrar(p) {
     $("aviso-fone").hidden = true;
   });
   await p.locator(".cel-procurar").waitFor();
+}
+
+async function agenda(p) {
+  const caixa = p.locator("#perfil-receber");
+  const agenda = p.locator("#cel-lugar-amigos");
+  const onde = () => caixa.evaluate(el => el.closest("#perfil-sala, #boot-codigo")?.id);
+  const pedidos = () => p.evaluate(() => window.pedidos.filter(([n]) => n === "receber_ligacoes").map(([, a]) => a.receber));
+  assert.equal(await onde(), "perfil-sala");
+  const original = await caixa.elementHandle();
+  await agenda.click();
+  await caixa.waitFor();
+  assert.equal(await onde(), "boot-codigo");
+  const alvo = await caixa.boundingBox();
+  assert(alvo.width >= 44 && alvo.height >= 44);
+  assert(await caixa.isChecked());
+  assert.deepEqual(await pedidos(), []);
+  await caixa.uncheck();
+  assert.deepEqual(await pedidos(), [false]);
+  await p.keyboard.press("Escape");
+  assert.equal(await onde(), "perfil-sala");
+  assert.equal(await caixa.isChecked(), false);
+  await agenda.click();
+  assert.equal(await caixa.isChecked(), false);
+  await caixa.focus();
+  await p.keyboard.press("Space");
+  await p.locator("#cel-lugar-folha .cel-lugar-fechar").click();
+  assert.equal(await onde(), "perfil-sala");
+  assert(await original.evaluate(el => el === document.getElementById("perfil-receber") && el.checked));
+  assert.deepEqual(await pedidos(), [false, true]);
 }
 
 async function salas(p) {
@@ -299,7 +330,7 @@ if (require.main === module) (async () => {
         p.setDefaultTimeout(15000);
         await preparar(p, "http://127.0.0.1:" + servidor.address().port + "/");
         await entrar(p);
-        for (const conferir of [salas, ajustes, video, tecladoEAmpliacao]) {
+        for (const conferir of [agenda, salas, ajustes, video, tecladoEAmpliacao]) {
           await conferir(p);
           assert.deepEqual(erros, []);
           console.log(motor, conferir.name, "ok");
