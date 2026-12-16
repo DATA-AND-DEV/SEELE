@@ -2762,6 +2762,63 @@ function desenharMensagens() {
 }
 
 /**
+ * O teclado, a saída da tela cheia e o rascunho com mais linhas encolhem
+ * a conversa mesmo sem chegar uma mensagem. As duas interfaces do Ramal
+ * acompanham o fim só para quem já estava nele.
+ */
+function acompanharLeituraDaConversa() {
+  const historico = $("lista-mensagens");
+  if (!historico) return;
+  let acompanhar = true;
+  let largura = 0;
+  let altura = 0;
+  let topo = 0;
+  let inicioOculto = null;
+  let realceDeixado = null;
+  const campoBusca = $("campo-busca");
+  const realceAtual = () => campoBusca?.value ? historico.querySelector(".realce-atual") : null;
+  const aparece = alvo => {
+    const lista = historico.getBoundingClientRect();
+    const marca = alvo.getBoundingClientRect();
+    return marca.top >= lista.top - 1 && marca.bottom <= lista.bottom + 1;
+  };
+  const lembrarLeitura = () => {
+    // No WebKit, a rolagem da medida anterior pode chegar já na nova.
+    // Não a confunda com alguém subindo para ler, nem meça a vista oculta.
+    if (!altura || historico.clientHeight !== altura || historico.clientWidth !== largura) return;
+    topo = historico.scrollTop;
+    acompanhar = historico.scrollHeight - altura - topo <= 1;
+    // Se a pessoa rolou para ler outro trecho, não a puxe de volta.
+    const alvo = realceAtual();
+    realceDeixado = alvo && !aparece(alvo) ? alvo : null;
+  };
+  historico.addEventListener("scroll", lembrarLeitura, { passive: true });
+  new ResizeObserver(() => {
+    altura = historico.clientHeight;
+    largura = historico.clientWidth;
+    if (!altura) {
+      inicioOculto = historico.querySelector("[data-mensagem-id]");
+      return;
+    }
+    // A busca pode encontrar a palavra no mesmo quadro em que a barra
+    // encolhe a conversa. A ocorrência escolhida tem prioridade sobre o fim.
+    const alvo = realceAtual();
+    if (alvo && alvo !== realceDeixado) {
+      if (!aparece(alvo)) alvo.scrollIntoView({ block: "center" });
+    } else if (acompanhar) {
+      historico.scrollTop = historico.scrollHeight;
+    } else if (inicioOculto && historico.scrollTop === 0 &&
+               inicioOculto === historico.querySelector("[data-mensagem-id]")) {
+      // O WebKit pode zerar a rolagem ao esconder a conversa. Só recupere
+      // a posição se a lista ainda começa pela mesma mensagem.
+      historico.scrollTop = topo;
+    }
+    inicioOculto = null;
+    lembrarLeitura();
+  }).observe(historico);
+}
+
+/**
  * Parte o corpo em pedaços aceso e apagado.
  *
  * Recebe os intervalos prontos do Rust: com dobramento de acento e de caixa o

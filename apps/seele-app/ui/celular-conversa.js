@@ -25,6 +25,7 @@
   const PALAVRAS = FRASES_DO_CELULAR.conversa;
 
   CASCA.enterEnvia = false;
+  acompanharLeituraDaConversa();
 
   // ----------------------------------------------------------- o compositor
 

@@ -2873,7 +2873,9 @@
   border-top: 1px solid var(--cel-b-borda);
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao #form-mensagem .compor-caixa {
-  min-height: var(--cel-alvo);
+  /* Ao medir o rascunho, mantenha a altura anterior e a borda de 2 px.
+     Uma linha a menos por um instante já faz o WebKit subir a conversa. */
+  min-height: max(var(--cel-alvo), calc(var(--altura-em-medicao, 0px) + 2px));
   margin-left: 48px;
   padding: 0 0 0 10px;
   background: var(--cel-b-campo);

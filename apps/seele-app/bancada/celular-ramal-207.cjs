@@ -368,6 +368,88 @@ async function tecladoEAmpliacao(p) {
   }
 }
 
+// O teclado encolhe a área da conversa sem chegar nenhuma mensagem. A mesma
+// lista acompanha quem estava no fim e respeita a leitura de quem subiu.
+async function leituraComTeclado(navegador, servidor) {
+  const { abrir } = require("./mesa-de-texto.cjs");
+  const { pagina, contexto, erros } = await abrir(navegador, servidor, {
+    celular: true, largura: 390, altura: 844,
+  });
+  try {
+    const campo = pagina.locator("#campo-mensagem");
+    const lista = pagina.locator("#lista-mensagens");
+    const medir = () => lista.evaluate(async no => {
+      for (let i = 0; i < 3; i++) await new Promise(ok => requestAnimationFrame(ok));
+      const ultima = no.querySelector('[data-mensagem-id="48"]');
+      const caixa = no.getBoundingClientRect();
+      return { topo: no.scrollTop, altura: no.clientHeight, limite: no.scrollHeight - no.clientHeight,
+        excede: ultima.getBoundingClientRect().bottom - caixa.bottom };
+    });
+    const teclado = async altura => {
+      await pagina.evaluate(altura => document.dispatchEvent(new CustomEvent("seele:celular-teclado",
+        { detail: { altura } })), altura);
+      return medir();
+    };
+    const noFim = ({ topo, limite, excede }) => {
+      assert(limite > 0 && Math.abs(topo - limite) <= 1 && excede <= 1,
+        "a última mensagem ficou " + (limite - topo) + " px abaixo da conversa");
+    };
+    await pagina.evaluate(async () => {
+      const primeira = mesa.mensagens[0];
+      mesa.mensagens = Array.from({ length: 48 }, (_, i) => ({
+        ...primeira, id: i + 1, body: "Linha " + (i + 1), at_seconds: primeira.at_seconds + i * 200,
+      }));
+      await sincronizarMensagens(48);
+    });
+    await lista.evaluate(no => { no.scrollTop = no.scrollHeight; });
+    const inteira = await medir();
+    noFim(inteira);
+    await campo.focus();
+    const reduzida = await teclado(345);
+    assert(reduzida.altura > 0 && reduzida.altura < inteira.altura - 150);
+    noFim(reduzida);
+    await campo.fill("primeira\nsegunda\nterceira");
+    noFim(await medir());
+    // O campo mede o conteúdo a cada tecla, mesmo sem ganhar outra linha.
+    for (const tecla of ["a", "Backspace", "Enter", "b"]) {
+      await campo.press(tecla);
+      noFim(await medir());
+    }
+    noFim(await teclado(0));
+    await lista.evaluate(no => { no.scrollTop = 230; });
+    assert.equal((await medir()).topo, 230);
+    assert.equal((await teclado(345)).topo, 230);
+    await campo.press("a");
+    assert.equal((await medir()).topo, 230);
+    assert.equal((await teclado(0)).topo, 230);
+
+    // A ocorrência realçada continua visível sob o teclado. Se a pessoa
+    // rolar de propósito para longe dela, a escolha da pessoa prevalece.
+    await campo.fill("");
+    await pagina.evaluate(async () => {
+      await alternarBusca(true);
+      const termo = "Linha 27";
+      document.getElementById("campo-busca").value = termo;
+      const atual = { message: 26, start: 0, end: termo.length };
+      desenharBusca({ casamentos: [atual], atual, ordinal: 0, posicao: 1, total: 1 });
+    });
+    const cheia = await medir();
+    const pequena = await teclado(340);
+    assert(pequena.altura > 0 && pequena.altura < cheia.altura - 100);
+    const realce = lista.locator("mark.realce-atual");
+    assert.equal(await realce.innerText(), "Linha 27");
+    assert(await realce.evaluate(el => {
+      const marca = el.getBoundingClientRect();
+      const caixa = el.closest("#lista-mensagens").getBoundingClientRect();
+      return marca.top >= caixa.top - 1 && marca.bottom <= caixa.bottom + 1;
+    }), "o teclado encobriu a ocorrência atual");
+    await lista.evaluate(no => { no.scrollTop = 112; });
+    assert.equal((await medir()).topo, 112);
+    assert.equal((await teclado(0)).topo, 112);
+    assert.deepEqual(erros, []);
+  } finally { await contexto.close(); }
+}
+
 module.exports = { preparar, entrar, prepararPalco };
 
 if (require.main === module) (async () => {
@@ -388,6 +470,8 @@ if (require.main === module) (async () => {
           assert.deepEqual(erros, []);
           console.log(motor, conferir.name, "ok");
         }
+        await leituraComTeclado(navegador, servidor);
+        console.log(motor, "leituraComTeclado ok");
       } finally {
         await navegador.close();
       }
