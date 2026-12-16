@@ -828,6 +828,43 @@
     enviar.replaceChildren(seta, rotulo(enviar.textContent.trim()), novo("span", "ramal-salvar", F.salvar));
   }
 
+  // Ao sair da tela cheia ou aumentar o rascunho, a lista pode encolher
+  // sem uma nova mensagem. Acompanhe o fim só para quem já estava nele.
+  const historico = porId("lista-mensagens");
+  if (historico) {
+    let acompanhar = true;
+    let largura = 0;
+    let altura = 0;
+    let topo = 0;
+    let inicioOculto = null;
+    const lembrarLeitura = () => {
+      // No WebKit, a rolagem da medida anterior pode chegar já na nova.
+      // Não a confunda com alguém subindo para ler, nem meça a vista oculta.
+      if (!altura || historico.clientHeight !== altura || historico.clientWidth !== largura) return;
+      topo = historico.scrollTop;
+      acompanhar = historico.scrollHeight - altura - topo <= 1;
+    };
+    historico.addEventListener("scroll", lembrarLeitura, { passive: true });
+    new ResizeObserver(() => {
+      altura = historico.clientHeight;
+      largura = historico.clientWidth;
+      if (!altura) {
+        inicioOculto = historico.querySelector("[data-mensagem-id]");
+        return;
+      }
+      if (acompanhar) {
+        historico.scrollTop = historico.scrollHeight;
+      } else if (inicioOculto && historico.scrollTop === 0 &&
+                 inicioOculto === historico.querySelector("[data-mensagem-id]")) {
+        // O WebKit pode zerar a rolagem ao esconder a conversa. Só recupere
+        // a posição se a lista ainda começa pela mesma mensagem.
+        historico.scrollTop = topo;
+      }
+      inicioOculto = null;
+      lembrarLeitura();
+    }).observe(historico);
+  }
+
   // ---- o tema do servidor (MOD) sobre a moldura ----
   //
   // O tema de um MOD escreve as cores dele no estilo de `#tela-sessao`, nos

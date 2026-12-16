@@ -81,6 +81,71 @@ async function conferir(navegador, servidor, largura, altura, tema) {
   }
 }
 
+// O topo da janela do Mac usa 32 px. Ao sair da tela cheia, já não
+// cabem todas as falas, mesmo sem chegar uma mensagem nova.
+async function conferirRolagem(navegador, servidor) {
+  const { pagina, contexto, erros } = await abrir(navegador, servidor, { largura: 1440, altura: 868 });
+  try {
+    const lista = pagina.locator("#lista-mensagens");
+    const medir = () => lista.evaluate(async no => {
+      // Aguarda tanto o evento de rolagem como a nova medida da lista.
+      for (let i = 0; i < 3; i++) await new Promise(ok => requestAnimationFrame(ok));
+      return { topo: no.scrollTop, limite: no.scrollHeight - no.clientHeight };
+    });
+    const redimensionar = async (width, height) => {
+      await pagina.setViewportSize({ width, height });
+      return medir();
+    };
+    const preencher = async quantidade => {
+      await pagina.evaluate(async n => {
+        const primeira = mesa.mensagens[0];
+        mesa.mensagens = Array.from({ length: n }, (_, i) => ({
+          ...primeira, id: i + 1, body: "Linha " + (i + 1),
+        }));
+        await sincronizarMensagens(n);
+      }, quantidade);
+      await lista.evaluate(no => { no.scrollTop = no.scrollHeight; });
+      return medir();
+    };
+    const exigirFim = ({ topo, limite }) => {
+      assert.ok(limite > 0, "o controle precisa de um histórico que role");
+      assert.ok(Math.abs(limite - topo) <= 1, "a última mensagem ficou " + (limite - topo) + " px abaixo da janela");
+    };
+
+    exigirFim(await preencher(14));
+    assert.equal((await redimensionar(1590, 1050)).limite, 0);
+    exigirFim(await redimensionar(1440, 868));
+    exigirFim(await redimensionar(720, 448));
+    exigirFim(await redimensionar(1440, 868));
+
+    exigirFim(await preencher(52));
+    exigirFim(await redimensionar(1590, 1050));
+    exigirFim(await redimensionar(1440, 868));
+    const campo = pagina.locator("#campo-mensagem");
+    await campo.fill("uma\nduas\ntrês");
+    exigirFim(await medir());
+
+    // Quem subiu para ler continua na mesma altura, inclusive ao voltar
+    // de uma vista que escondeu a conversa.
+    await lista.evaluate(no => { no.scrollTop = 230; });
+    assert.equal((await medir()).topo, 230);
+    await campo.fill("");
+    assert.equal((await medir()).topo, 230);
+    const sessao = pagina.locator("#tela-sessao");
+    await sessao.evaluate(no => { no.hidden = true; });
+    assert.equal((await medir()).limite, 0);
+    await sessao.evaluate(no => { no.hidden = false; });
+    assert.equal((await redimensionar(1440, 720)).topo, 230);
+    assert.equal((await redimensionar(1440, 890)).topo, 230);
+    await lista.evaluate(no => { no.scrollTop = no.scrollHeight; });
+    exigirFim(await medir());
+    exigirFim(await redimensionar(1440, 720));
+    assert.deepEqual(erros, []);
+  } finally {
+    await contexto.close();
+  }
+}
+
 (async () => {
   const servidor = servir();
   await new Promise(ok => servidor.listen(0, "127.0.0.1", ok));
@@ -88,6 +153,8 @@ async function conferir(navegador, servidor, largura, altura, tema) {
     for (const motor of ["chromium", "webkit"]) {
       const navegador = await motores[motor]().launch({ headless: true });
       try {
+        await conferirRolagem(navegador, servidor);
+        console.log(motor, "· tela cheia, rascunho e posição de leitura OK");
         for (const [largura, altura, tema] of [[1280, 720, "claro"], [1440, 900, "escuro"], [720, 480, "escuro"]]) {
           await conferir(navegador, servidor, largura, altura, tema);
           console.log(motor, largura, altura, tema, "· grade, menção, edição, busca e canal vazio OK");
