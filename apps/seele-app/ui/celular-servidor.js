@@ -37,6 +37,23 @@
   const topo = h("header", { class: "cel-topo" }, h("p", { class: "cel-topo-sobre" }, selo), titulo);
   sessao.append(topo);
 
+  // O teclado pode reduzir o selo a duas linhas. Só acrescente uma parada de
+  // Tab se houver algo para rolar. Ao mudar a conexão, revele o aviso no fim
+  // do nome, sem reposicionar a cada quadro nem impedir a leitura do começo.
+  function ajustarLeituraDoSelo() {
+    if (sessao.hasAttribute("data-teclado") && sessao.dataset.aba === "conversa"
+        && selo.scrollHeight > selo.clientHeight) {
+      selo.tabIndex = 0;
+      selo.scrollTop = selo.dataset.padrao === "Verified" ? 0 : selo.scrollHeight;
+    } else {
+      selo.removeAttribute("tabindex");
+    }
+  }
+  new ResizeObserver(ajustarLeituraDoSelo).observe(selo);
+  new MutationObserver(ajustarLeituraDoSelo).observe(selo, {
+    attributeFilter: ["data-padrao"], childList: true, characterData: true, subtree: true,
+  });
+
   function desenharTopo() {
     // Depois de cada quadro, e quase sempre com o mesmo a dizer: só o que mudou.
     porOTexto(selo, PALAVRAS.selo(nomeDoDesktop.textContent.trim(), subDoDesktop.dataset.padrao));

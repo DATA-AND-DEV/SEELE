@@ -160,6 +160,128 @@
   margin: 0 0 8px;
 }
 :root[data-casca="celular"] #form-busca .cel-busca-trecho:empty { display: none; }
+
+/* O nome pode ter mais linhas que a conversa quando o teclado está
+   aberto. A indicação da conexão permanece legível e o resto rola. */
+:root[data-casca="celular"] #tela-sessao[data-aba="conversa"][data-teclado] .cel-topo-sobre {
+  flex-wrap: nowrap;
+}
+:root[data-casca="celular"] #tela-sessao[data-aba="conversa"][data-teclado] .cel-selo-seguro {
+  min-width: 0;
+  max-height: calc(2.3em + 4px);
+  line-height: 1.15;
+  align-items: flex-start;
+  overflow-y: auto;
+  border-radius: 8px;
+}
+:root[data-casca="celular"] #tela-sessao[data-aba="conversa"][data-teclado] .cel-selo-seguro::before {
+  margin-top: calc(.575em - 3px);
+}
+:root[data-casca="celular"] .cel-selo-seguro:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+/* No telefone deitado, a conexão e a sala de voz cabem lado a lado.
+   O nome longo do servidor continua legível com rolagem no cabeçalho. */
+@media (min-width: 560px) and (max-height: 480px) {
+  :root[data-casca="celular"] #tela-sessao[data-aba="conversa"][data-teclado]:not([data-chamada]):has(> #voz:not([hidden])) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  :root[data-casca="celular"] #tela-sessao[data-aba="conversa"][data-teclado]:not([data-chamada]):has(> #voz:not([hidden])) > * { grid-column: 1 / -1; }
+  :root[data-casca="celular"] #tela-sessao[data-aba="conversa"][data-teclado]:not([data-chamada]):has(> #voz:not([hidden])) > .cel-topo {
+    grid-area: 1 / 1;
+    min-width: 0;
+    padding-right: 6px;
+    max-height: max(68px, var(--cel-visivel) - 74px);
+    padding-block: 2px;
+    overflow-y: auto;
+  }
+  :root[data-casca="celular"] #tela-sessao[data-aba="conversa"][data-teclado]:not([data-chamada]):has(> #voz:not([hidden])) > #voz {
+    grid-area: 1 / 2;
+    min-width: 0;
+    padding-left: 8px;
+  }
+  :root[data-casca="celular"] #tela-sessao[data-aba="conversa"][data-teclado]:not([data-chamada]):has(> #voz:not([hidden])) > .paineis { grid-row: 2; }
+}
+
+/* Se o teclado e a chamada deixam pouca altura, o nome do canal pode
+   rolar com a conversa. O selo da conexão e o mudo continuam no alto. */
+:root[data-casca="celular"] #tela-sessao[data-aba="conversa"][data-teclado] #vista-conversa {
+  container: conversa-digitando / size;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@container conversa-digitando (max-height: 280px) {
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #form-mensagem #campo-mensagem {
+    max-height: max(var(--cel-alvo), 1lh + 8px, 100cqh - 128px);
+    padding-block: 4px;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #form-busca:not([hidden]) {
+    max-height: max(66px, 100cqh - 76px);
+    grid-template-columns: minmax(0, 1fr) repeat(3, var(--cel-alvo));
+    grid-template-rows: var(--cel-alvo) auto auto;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #form-busca #campo-busca {
+    grid-area: 1 / 1 / 2 / 2;
+    min-height: var(--cel-alvo);
+  }
+  :root[data-casca="celular"] #form-busca :is(#busca-anterior, #busca-proxima) { grid-row: 1; }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #form-busca > button {
+    padding: 0;
+    display: grid;
+    place-items: center;
+  }
+  :root[data-casca="celular"] #form-busca :is(#busca-anterior, #busca-proxima) svg {
+    width: 22px;
+    height: 22px;
+  }
+  :root[data-casca="celular"] #form-busca #busca-contador { grid-column: 1 / -1; }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #form-busca #busca-fechar {
+    grid-area: 1 / 4;
+  }
+  :root[data-casca="celular"] #form-busca :is(label, .cel-busca-titulo, #busca-fechar > span) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@container conversa-digitando (max-height: 155px) {
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa > .linha-barra {
+    min-height: var(--cel-alvo);
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa :is(.linha-barra-cerquilha, #linha-nome) {
+    font-size: calc(18px * var(--cel-escala));
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #lista-mensagens {
+    padding-block: 0;
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #form-busca:not([hidden]) {
+    padding-block: 5px;
+    max-height: max(56px, 100cqh - 60px);
+  }
+}
+/* Quando a chamada e o teclado dividem a tela deitada, canal e
+   compositor podem ficar na mesma fileira, com a lupa junto do nome. */
+@container conversa-digitando (min-width: 560px) and (max-height: 155px) {
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa > .linha-barra {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 33%;
+    padding-right: 4px;
+    border-right: 1px solid var(--seele-ramal-borda);
+  }
+  :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa > :not(.linha-barra) {
+    margin-left: 33%;
+  }
+}
+
 :root[data-casca="celular"] #form-busca mark { background: var(--seele-ramal-selecao); color: var(--seele-ramal-selecao-texto); }
 
 :root[data-casca="celular"] #moderar.camada-moderar[data-cel-mensagem] {

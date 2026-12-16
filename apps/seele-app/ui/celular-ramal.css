@@ -1608,6 +1608,30 @@
   color: var(--seele-ramal-secundario);
 }
 
+/* Com o teclado, inclusive em paisagem ou com letra ampliada, o cabeçalho
+   e o formulário rolam juntos. Um título fixo pode tomar toda a altura. */
+:root[data-casca="celular"] :is(#entrar-mais, #cel-lugar-camada)[data-teclado] {
+  top: var(--cel-visivel-topo, 0px);
+  bottom: auto;
+  height: var(--cel-visivel);
+}
+:root[data-casca="celular"] #cel-lugar-camada[data-teclado] .cel-lugar-folha {
+  display: block;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+:root[data-casca="celular"] #cel-lugar-camada[data-teclado] .cel-lugar-corpo {
+  overflow: visible;
+}
+:root[data-casca="celular"] :is(#entrar-mais, #cel-lugar-camada)[data-teclado] input {
+  scroll-margin-block: 6px;
+}
+:root[data-casca="celular"] #entrar-mais[data-teclado] .adicionar-cabeca,
+:root[data-casca="celular"] #entrar-mais[data-teclado] #adicionar-previa .adicionar-acoes {
+  position: static;
+  flex-shrink: 0;
+}
+
 /* -- Novo: a janela «Adicionar um servidor» de sempre, vestida de folha -- */
 :root[data-casca="celular"] #entrar-mais#entrar-mais {
   align-items: stretch;

@@ -180,20 +180,43 @@
   // (`ponte-celular.js`, evento `seele:celular-teclado`); no navegador e no
   // iOS fica em zero e vale o `visualViewport`.
   let tecladoDoNativo = 0;
-  function acompanharOTeclado() {
+  // Novo e Amigos são janelas independentes do Início e da sessão.
+  const folhasDoTeclado = "#entrar-mais, #cel-lugar-camada";
+  function acompanharOTeclado(evento) {
     const campo = document.activeElement;
     const escrevendo = !!campo && (campo.tagName === "TEXTAREA" || campo.tagName === "INPUT");
     // Contra a altura da raiz, e não a da janela: no Safari do iOS o
     // `innerHeight` encolhe junto com o teclado (medido no iOS 27: 714 sem ele,
     // 384 com ele, e o `clientHeight` da raiz em 714 nos dois).
     const altura = Math.min(vista.height, raiz.clientHeight - tecladoDoNativo);
-    const aberto = escrevendo && altura < raiz.clientHeight - 120;
-    for (const tela of telasDoTeclado) {
+    // Um toque no botão tira o foco do campo antes do clique. Se a tela
+    // crescer nesse intervalo, o toque erra o alvo. Espere o teclado sumir.
+    // Desconte o zoom para não confundir a ampliação com o teclado.
+    const encolheu = tecladoDoNativo > 120 || vista.height * vista.scale < raiz.clientHeight - 120;
+    const aberto = encolheu && (escrevendo || sessao.hasAttribute("data-teclado"));
+    for (const tela of [...telasDoTeclado, ...document.querySelectorAll(folhasDoTeclado)]) {
       tela.toggleAttribute("data-teclado", aberto);
       if (aberto) {
         tela.style.setProperty("--cel-visivel", `${altura}px`);
         tela.style.setProperty("--cel-visivel-topo", `${vista.offsetTop}px`);
       }
+    }
+    // Depois do foco e de cada mudança de altura, sem desfazer a rolagem manual.
+    const folha = escrevendo && campo.closest(folhasDoTeclado);
+    const conversa = aberto && escrevendo && campo.matches("#campo-mensagem, #campo-busca");
+    if ((folha || conversa) && evento?.type !== "scroll") {
+      requestAnimationFrame(() => {
+        if (campo !== document.activeElement) return;
+        // Sem teclado, o título de Novo volta a ficar preso no alto. O
+        // convite é o primeiro campo e não pode ficar por baixo dele.
+        if (!aberto && campo.id === "entrar-mais-campo") folha.querySelector(".adicionar-caixa").scrollTop = 0;
+        // Ao reduzir uma caixa de várias linhas, revele o cursor se ficou
+        // no fim, sem deslocar quem está corrigindo o começo da mensagem.
+        if (campo.id === "campo-mensagem" && campo.selectionStart === campo.value.length) {
+          campo.scrollTop = campo.scrollHeight;
+        }
+        campo.scrollIntoView({ block: "nearest", inline: "nearest" });
+      });
     }
   }
   if (vista) {

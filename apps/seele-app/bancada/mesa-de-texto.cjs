@@ -274,6 +274,11 @@ async function noComputador(navegador, servidor, motor, medida) {
   // ---- 2. a citação de uma resposta
   assert.equal(await texto(pagina, `${mensagem(3)} .mensagem-citacao-autor`), "Alex");
   assert.equal(await texto(pagina, `${mensagem(3)} .mensagem-citacao-corpo`), "Combinado. Levo o desvio antigo.");
+  const citada = pagina.locator(mensagem(3)).getByRole("button", {
+    name: "Alex Combinado. Levo o desvio antigo.", exact: true,
+  });
+  assert.equal(await citada.count(), 1, "a citação deve se chamar como está escrita");
+  assert.match(await citada.getAttribute("aria-description"), /ir para a mensagem de Alex/);
   assert.equal(await texto(pagina, `${mensagem(4)} .mensagem-citacao-ausente`), "mensagem anterior");
   assert.equal(await pagina.locator(`${mensagem(1)} :is(.mensagem-citacao, .mensagem-citacao-ausente)`).count(), 0);
   // Uma fileira só, cortada: a citação nunca é mais alta que uma fileira de texto.

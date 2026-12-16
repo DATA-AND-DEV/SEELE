@@ -368,6 +368,49 @@ async function tecladoEAmpliacao(p) {
   }
 }
 
+// Novo e Amigos são janelas fora da sessão. Mesmo que o Android não mude
+// o tamanho da página, o teclado nunca deve cobrir o campo em edição.
+async function folhasComTeclado(p) {
+  await p.setViewportSize({ width: 412, height: 914 });
+  await p.reload();
+  await p.waitForFunction(() => typeof CELULAR !== "undefined" && CELULAR.ajudante("abrirLugar"));
+  await p.evaluate(async () => {
+    await document.fonts.ready;
+    document.documentElement.style.setProperty("--nativo-seguro-topo", "48px");
+    await recarregarSessoes();
+    await desenharServidores();
+  });
+  const conferir = async (id, teclado) => {
+    const medida = await p.locator("#" + id).evaluate(async (campo, altura) => {
+      document.dispatchEvent(new CustomEvent("seele:celular-teclado", { detail: { altura } }));
+      for (let i = 0; i < 3; i++) await new Promise(ok => requestAnimationFrame(ok));
+      const r = campo.getBoundingClientRect();
+      const limite = document.documentElement.clientHeight - altura;
+      const visivel = [r.top + 2, r.bottom - 2].every(y => document.elementFromPoint(r.left + r.width / 2, y) === campo);
+      return { foco: document.activeElement === campo, topo: r.top, fim: r.bottom, limite, visivel };
+    }, teclado);
+    assert(medida.foco && medida.visivel && medida.topo >= 47 && medida.fim <= medida.limite + 1,
+      id + " encoberto ou sem foco, teclado " + teclado + " px · " + JSON.stringify(medida));
+  };
+  await p.locator("#cel-lugar-novo").tap();
+  const convite = p.locator("#entrar-mais-campo");
+  await convite.fill("192.0.2.83:8383");
+  await conferir("entrar-mais-campo", 338);
+  await p.evaluate(() => { dados.ler_entrada = { Endereco: "192.0.2.83:8383" }; });
+  await p.locator("#entrar-mais-entrar").tap();
+  await p.locator("#adicionar-previa-entrar").waitFor();
+  await p.evaluate(() => document.dispatchEvent(new CustomEvent("seele:celular-teclado", { detail: { altura: 0 } })));
+  await p.locator("#adicionar-fechar").tap();
+  await p.setViewportSize({ width: 320, height: 568 });
+  await p.evaluate(() => document.documentElement.style.setProperty("--cel-escala", "2"));
+  await p.locator("#cel-lugar-amigos").tap();
+  for (const id of ["boot-amigo-codigo", "boot-amigo-nome"]) {
+    await p.locator("#" + id).focus();
+    for (const altura of [281, 319, 0]) await conferir(id, altura);
+  }
+  await p.locator("#cel-lugar-folha .cel-lugar-fechar").tap();
+}
+
 // O teclado encolhe a área da conversa sem chegar nenhuma mensagem. A mesma
 // lista acompanha quem estava no fim e respeita a leitura de quem subiu.
 async function leituraComTeclado(navegador, servidor) {
@@ -450,6 +493,75 @@ async function leituraComTeclado(navegador, servidor) {
   } finally { await contexto.close(); }
 }
 
+// Tocar nos botões desvia o foco do campo antes do clique. Conferir o que
+// recebeu o toque, sem permitir que o navegador role a tela em nosso lugar.
+async function toquesComTeclado(navegador, servidor) {
+  const { abrir } = require("./mesa-de-texto.cjs");
+  const { pagina: p, contexto, erros } = await abrir(navegador, servidor, { celular: true, largura: 412, altura: 914 });
+  const teclado = altura => p.evaluate(async altura => {
+    document.dispatchEvent(new CustomEvent("seele:celular-teclado", { detail: { altura } }));
+    for (let i = 0; i < 3; i++) await new Promise(ok => requestAnimationFrame(ok));
+  }, altura);
+  try {
+    const campo = p.locator("#campo-mensagem");
+    const busca = p.locator("#campo-busca");
+    for (const [width, height, ime, escala] of [[412, 914, 338, 1], [320, 568, 281, 2], [568, 320, 177, 2]]) {
+      await p.setViewportSize({ width, height });
+      const topo = height > width ? 48 : 0;
+      await p.evaluate(async ({ escala, topo }) => {
+        const estilo = document.documentElement.style;
+        estilo.setProperty("--cel-escala", String(escala));
+        estilo.setProperty("--nativo-seguro-topo", topo + "px");
+        mesa.retrato.server = "Oficina dos viajantes e da exploração de mapas na serra";
+        mesa.retrato.link_state = "Unverified";
+        await atualizar();
+      }, { escala, topo });
+      const visivel = async id => {
+        const r = await p.locator("#" + id).evaluate(no => {
+          const r = no.getBoundingClientRect();
+          const x = r.left + r.width / 2;
+          const livre = [r.top + 2, r.bottom - 2].every(y => no.contains(document.elementFromPoint(x, y)));
+          return { x, y: r.top + r.height / 2, topo: r.top, fim: r.bottom, livre };
+        });
+        assert(r.livre && r.topo >= topo - 1 && r.fim <= height - ime + 1,
+          id + " fora da área visível em " + width + " × " + height + " · " + JSON.stringify(r));
+        return r;
+      };
+      const tocar = async id => {
+        const { x, y } = await visivel(id);
+        await p.touchscreen.tap(Math.round(x), Math.round(y));
+      };
+      const mensagem = "Rascunho " + width;
+      await campo.fill(mensagem);
+      await teclado(ime);
+      await visivel("campo-mensagem");
+      const selo = await p.locator("#cel-selo-seguro").evaluate(no => ({
+        rola: no.scrollHeight > no.clientHeight, tab: no.tabIndex,
+        falta: no.scrollHeight - no.clientHeight - no.scrollTop,
+      }));
+      assert.equal(selo.tab, selo.rola ? 0 : -1, "selo rolável sem acesso pelo teclado");
+      assert(selo.falta < 2, "o final do aviso de conexão ficou escondido");
+      await tocar("botao-buscar");
+      await busca.waitFor();
+      await busca.fill("Lia");
+      await teclado(ime);
+      await visivel("campo-busca");
+      await tocar("busca-fechar");
+      await busca.waitFor({ state: "hidden" });
+      await campo.focus();
+      await teclado(ime);
+      await tocar("botao-enviar");
+      await p.waitForFunction(texto => mesa.chamadas.some(c => c.cmd === "send_message" && c.args.body === texto), mensagem);
+      await teclado(0);
+      assert.equal(await p.locator("#tela-sessao").getAttribute("data-teclado"), null);
+      assert.equal(await p.locator("#cel-selo-seguro").getAttribute("tabindex"), null);
+    }
+    assert.deepEqual(await p.evaluate(() => mesa.chamadas.filter(c => c.cmd === "send_message").map(c => c.args.body)),
+      ["Rascunho 412", "Rascunho 320", "Rascunho 568"]);
+    assert.deepEqual(erros, []);
+  } finally { await contexto.close(); }
+}
+
 module.exports = { preparar, entrar, prepararPalco };
 
 if (require.main === module) (async () => {
@@ -465,13 +577,15 @@ if (require.main === module) (async () => {
         p.setDefaultTimeout(15000);
         await preparar(p, "http://127.0.0.1:" + servidor.address().port + "/");
         await entrar(p);
-        for (const conferir of [agenda, salas, ajustes, video, tecladoEAmpliacao, codigoAmpliado]) {
+        for (const conferir of [agenda, salas, ajustes, video, tecladoEAmpliacao, codigoAmpliado, folhasComTeclado]) {
           await conferir(p);
           assert.deepEqual(erros, []);
           console.log(motor, conferir.name, "ok");
         }
         await leituraComTeclado(navegador, servidor);
         console.log(motor, "leituraComTeclado ok");
+        await toquesComTeclado(navegador, servidor);
+        console.log(motor, "toquesComTeclado ok");
       } finally {
         await navegador.close();
       }

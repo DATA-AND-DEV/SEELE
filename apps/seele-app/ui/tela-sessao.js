@@ -2504,7 +2504,9 @@ function citacaoDaResposta(mensagem) {
   const botao = elemento("button", "mensagem-citacao");
   botao.type = "button";
   botao.dataset.citada = String(original.id);
-  botao.setAttribute("aria-label", FRASES_DA_CONVERSA.irParaACitada(autor));
+  // O nome do botão vem do autor e do trecho visíveis. A ação explica o salto
+  // sem substituir o texto usado por quem dá comandos de voz.
+  botao.setAttribute("aria-description", FRASES_DA_CONVERSA.irParaACitada(autor));
   botao.append(
     elemento("span", "mensagem-citacao-autor", autor),
     elemento("span", "mensagem-citacao-corpo", resumoDoCorpo(original)),

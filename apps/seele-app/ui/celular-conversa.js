@@ -111,7 +111,7 @@
   busca.setAttribute("role", "search");
   busca.setAttribute("aria-label", PALAVRAS.buscar);
   const fecharBusca = doDesktop("busca-fechar");
-  fecharBusca.replaceChildren(CELULAR.icone("fechar"), FRASES_DO_CELULAR.folhas.fechar);
+  fecharBusca.replaceChildren(CELULAR.icone("fechar"), h("span", { text: FRASES_DO_CELULAR.folhas.fechar }));
   let sairDaBusca;
   new MutationObserver(() => {
     if (busca.hidden) {
