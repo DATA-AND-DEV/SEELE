@@ -7278,6 +7278,11 @@ $("lista-mensagens").addEventListener("click", (evento) => {
 let campoPrecisaMedir = false;
 function cresceOCampo() {
   const campo = $("campo-mensagem");
+  // Durante a medida, "auto" encolhe o campo até uma linha. Reserve a
+  // altura anterior na caixa para que essa mudança passageira não role
+  // o histórico. Só a altura definitiva deve deslocar a última mensagem.
+  const caixa = campo.parentElement;
+  caixa.style.setProperty("--altura-em-medicao", campo.style.height);
   campo.style.height = "auto";
   // Oculto não tem scrollHeight: mantenha a altura automática até ficar visível.
   if (campo.scrollHeight > 0) {
@@ -7287,6 +7292,7 @@ function cresceOCampo() {
     campoPrecisaMedir = true;
     requestAnimationFrame(() => { if (campo.getClientRects().length) cresceOCampo(); });
   }
+  caixa.style.removeProperty("--altura-em-medicao");
 }
 
 // Recalcula ao reaparecer ou mudar a largura, inclusive com rascunho multilinha.

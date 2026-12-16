@@ -125,6 +125,35 @@ async function conferirRolagem(navegador, servidor) {
     await campo.fill("uma\nduas\ntrês");
     exigirFim(await medir());
 
+    // Uma edição que termina na mesma altura não dispara ResizeObserver.
+    // A lista não deve subir para a medida de uma linha entre duas teclas.
+    const digitarNoFim = async teclas => {
+      for (const tecla of teclas) {
+        await campo.press(tecla);
+        exigirFim(await medir());
+      }
+    };
+    await digitarNoFim(["a", "Backspace", "Shift+Enter", "b"]);
+    await campo.fill("");
+    exigirFim(await redimensionar(720, 448));
+    const alturaInicial = await campo.evaluate(no => no.clientHeight);
+    await digitarNoFim(["a", "Shift+Enter", "b", "Shift+Enter", "c"]);
+    assert.ok(await campo.evaluate(no => no.clientHeight) > alturaInicial);
+    await campo.fill("Levo a lanterna e o mapa para o grupo. ".repeat(7));
+    exigirFim(await medir());
+    await digitarNoFim(["a", "Backspace"]);
+
+    // Mesmo bem perto do fim, quem recuou um pouco para ler escolheu a posição.
+    const escolha = (await medir()).limite - 32;
+    await lista.evaluate((no, topo) => { no.scrollTop = topo; }, escolha);
+    assert.equal((await medir()).topo, escolha);
+    await campo.press("d");
+    assert.equal((await medir()).topo, escolha);
+    await lista.evaluate(no => { no.scrollTop = no.scrollHeight; });
+    exigirFim(await medir());
+    await campo.fill("uma\nduas\ntrês");
+    exigirFim(await redimensionar(1440, 868));
+
     // Quem subiu para ler continua na mesma altura, inclusive ao voltar
     // de uma vista que escondeu a conversa.
     await lista.evaluate(no => { no.scrollTop = 230; });

@@ -2710,7 +2710,13 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   border: 0;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-anexar { order: -1; flex: 0 0 auto; width: 32px; height: 30px; min-height: 0; padding: 0; margin: 0; }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-caixa { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-caixa {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--altura-em-medicao, 0);
+  margin: 0;
+  padding: 0;
+}
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem .prompt { display: none; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-enviar { flex: 0 0 auto; display: inline-flex; flex-direction: row-reverse; align-items: center; gap: 6px; margin: 0; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz .painel-titulo { display: flex; align-items: baseline; justify-content: flex-start; }
