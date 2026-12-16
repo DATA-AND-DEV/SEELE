@@ -1161,13 +1161,13 @@
 :where(:root[data-casca="celular"]) .server-banner-vazio { font-size: max(12px, calc(var(--seele-t-rotulo) * var(--cel-escala))); }
 
 /* ramal.css */
-:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > button { font-size: max(12px, calc(12px * var(--cel-escala))); }
-:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-titulo,
-:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-grupo:not([hidden]) { font-size: max(12px, calc(14px * var(--cel-escala))); }
-:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-grupo { font-size: max(12px, calc(12px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-coluna { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-coluna :is(.ramal-inicio, .ramal-conta, .trilha-item),
+:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-pe > button { font-size: inherit; }
 :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-item:not([hidden]) { font-size: max(12px, calc(12px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-item::after { font-size: max(12px, calc(13px * var(--cel-escala))); }
-:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores :is(.trilha-marca-aqui, .trilha-marca-noar) { font-size: max(12px, calc(12px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores :is(.trilha-marca-aqui, .trilha-marca-noar) { font-size: max(12px, calc(11px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-conta small { font-size: max(12px, calc(11px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca .canais-servidor-marca { font-size: max(12px, calc(13px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca .canais-servidor-nome { font-size: max(12px, calc(30px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca .canais-servidor-apoio { font-size: max(12px, calc(12px * var(--cel-escala))); }
@@ -1223,8 +1223,7 @@
 @media (max-height: 680px) {
   :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz .painel-titulo { font-size: max(12px, calc(16px * var(--cel-escala))); }
 }
-:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > #trilha-inicio,
-:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .ramal-trilha-perfil { font-size: max(12px, calc(14px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > #trilha-inicio { font-size: max(12px, calc(14px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-trilha-avatar { font-size: max(12px, calc(16px * var(--cel-escala))); }
 @media (max-width: 1040px) {
   :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-bilhete > #painel-chamada-qualidade { font-size: 0; }

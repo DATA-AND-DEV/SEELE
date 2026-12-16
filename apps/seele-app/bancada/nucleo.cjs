@@ -33,7 +33,7 @@
 //    (0.19.4; o dono, 01/11 — antes, Step 4b e a decisão de 09/10 a deixavam
 //    de fora, e o modal acabava acima dela, curto). A 1400 e a 900 de
 //    largura, com um diálogo modal alto e largo aberto: o MUDO, o fone, o SAIR
-//    e a porta da gaveta ficam inertes e sob o modal, como o resto da sessão;
+//    e «Seu perfil» ficam inertes e sob o modal, como o resto da sessão;
 //    o Tab fica no diálogo, e o Esc o fecha; o diálogo rola por dentro e fica
 //    na janela. **E a faixa de quem liga** (Step 5): o ATENDER e o RECUSAR
 //    acordados e alcançáveis, com a ligação chegando depois do modal (a 1400)
@@ -463,7 +463,7 @@ for (const acento of ACENTOS_DO_TEXTO) TEMAS[`acento ${acento}`] = { ...TEMAS.ho
       const cruza = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
       const caixa = document.querySelector('[data-superficie="alto"].dialogo-de-mod, [data-superficie="alto"] .dialogo-de-mod, .dialogo-de-mod[data-superficie="alto"]');
       const barra = document.querySelector('#tela-sessao .operador');
-      const porta = document.querySelector('#tela-sessao .linha-canais');
+      const perfil = document.querySelector('#tela-sessao .ramal-coluna .ramal-conta');
       const corpo = caixa?.querySelector('.dialogo-de-mod-corpo');
       return {
         mudo: alcancado(document.getElementById('botao-mudo')),
@@ -475,7 +475,7 @@ for (const acento of ACENTOS_DO_TEXTO) TEMAS[`acento ${acento}`] = { ...TEMAS.ho
         recusar: alcancado(document.getElementById('toque-recusar')),
         cruzaToque: Boolean(caixa && document.getElementById('toque')?.getClientRects().length
           && cruza(caixa.getBoundingClientRect(), document.getElementById('toque').getBoundingClientRect())),
-        porta: alcancado(porta),
+        perfil: alcancado(perfil),
         // **A portaria** (achado do passo 7; decisão da orquestradora, 16/10):
         // o VER QUEM É e o DEPOIS alcançáveis com o modal aberto, e o diálogo
         // nunca a cruza — como a faixa de quem liga.
@@ -513,7 +513,7 @@ for (const acento of ACENTOS_DO_TEXTO) TEMAS[`acento ${acento}`] = { ...TEMAS.ho
           return Boolean(document.elementFromPoint(x, y)?.closest('.camada-de-mod'));
         }).filter((v) => v !== null),
         cruzaBarra: Boolean(caixa && barra?.getClientRects().length && cruza(caixa.getBoundingClientRect(), barra.getBoundingClientRect())),
-        cruzaPorta: Boolean(caixa && porta?.getClientRects().length && cruza(caixa.getBoundingClientRect(), porta.getBoundingClientRect())),
+        cruzaPerfil: Boolean(caixa && perfil?.getClientRects().length && cruza(caixa.getBoundingClientRect(), perfil.getBoundingClientRect())),
         rola: Boolean(corpo && corpo.scrollHeight > corpo.clientHeight),
         dentroDaJanela: Boolean(caixa && caixa.getBoundingClientRect().bottom <= innerHeight && caixa.getBoundingClientRect().right <= innerWidth),
         // **No meio da janela, como os modais do produto** (0.19.2): o centro
@@ -606,7 +606,7 @@ for (const acento of ACENTOS_DO_TEXTO) TEMAS[`acento ${acento}`] = { ...TEMAS.ho
     assert.ok(curto.altura >= curto.esperada - 1 && curto.largura === 760 && curto.desvio <= 2 && curto.passaDaBarra,
       `a 1400, o modal curto não é alto, não está no meio, ou acaba acima da barra: ${JSON.stringify(curto)}`);
 
-    // A 900, a coluna é gaveta, e a porta dela fica sob o modal como a barra.
+    // A 900, «Seu perfil» continua no pé da coluna e fica sob o modal como a barra.
     await page.setViewportSize({ width: 900, height: 700 });
     // A 900, a ligação já toca quando o modal abre; a portaria acende depois.
     await page.evaluate(() => avisarQueBatem(0));
@@ -621,7 +621,7 @@ for (const acento of ACENTOS_DO_TEXTO) TEMAS[`acento ${acento}`] = { ...TEMAS.ho
     assert.deepEqual({ atender: estreito.atender, recusar: estreito.recusar, cruzaToque: estreito.cruzaToque },
       { atender: 'sim', recusar: 'sim', cruzaToque: false },
       `a 900, com a ligação tocando, o modal adormece ou cobre a faixa: ${JSON.stringify(estreito)}`);
-    assert.equal(estreito.porta, 'inerte', `a 900, com o modal aberto, a porta da gaveta escapou dele: ${JSON.stringify(estreito)}`);
+    assert.equal(estreito.perfil, 'inerte', `a 900, com o modal aberto, «Seu perfil» escapou dele: ${JSON.stringify(estreito)}`);
     assert.equal(estreito.resto, 'inerte', `a 900, o resto da sessão escapou do modal: ${JSON.stringify(estreito)}`);
     assert.ok(estreito.restoCoberto.length >= 1 && estreito.restoCoberto.every(Boolean), `a 900, o resto da sessão não ficou sob o modal: ${JSON.stringify(estreito)}`);
     assert.deepEqual({ rola: estreito.rola, dentroDaJanela: estreito.dentroDaJanela }, { rola: true, dentroDaJanela: true },

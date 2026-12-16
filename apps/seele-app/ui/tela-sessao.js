@@ -1830,6 +1830,14 @@ function desenharOperador(snapshot) {
   // some da leitura de quem não distingue os dois; um cortado contra um
   // inteiro, não. E o `aria-label` diz a mesma coisa em palavra, para quem não
   // vê nenhum dos dois.
+  // Só o Ramal do computador mantém a faixa à vista sem chamada. O painel
+  // reconhece também a voz em outro servidor e a ligação pessoal.
+  const origem = typeof origemDaChamada === "function" ? origemDaChamada(snapshot) : null;
+  if (origem?.tipo === "fora") {
+    desenharOPainelDaChamada(snapshot, origem);
+    escreverOTexto($("voz-estado"), FRASES_DO_RAMAL.foraDaVoz);
+    return;
+  }
   const mudo = $("botao-mudo");
   // **No modo tecla, a tecla pelo nome.** «abre na tecla» dizia que há uma e não
   // qual — e ela se troca em CONFIGURAÇÕES · ATALHOS e fica gravada. A mesma
@@ -1898,7 +1906,7 @@ function desenharOperador(snapshot) {
   // O painel da chamada acima do nome (Interface 2.0, `painel-chamada.js`):
   // aqui, depois do microfone e do fone que ele espelha, e antes da saída da
   // voz noutra sessão — que é justamente um dos casos em que ele aparece.
-  if (typeof desenharOPainelDaChamada === "function") desenharOPainelDaChamada(snapshot);
+  if (typeof desenharOPainelDaChamada === "function") desenharOPainelDaChamada(snapshot, origem);
   if (vozNoutra) {
     escreverOTexto($("voz-estado"), [
       snapshot.voice_mode === "PushToTalk"
@@ -7675,13 +7683,15 @@ $("veredito-fechar").addEventListener("click", () => {
 $("aviso-fone-fechar").addEventListener("click", () => ($("aviso-fone").hidden = true));
 $("aviso-microfone-fechar").addEventListener("click", marcarOAvisoDoMicrofoneComoLido);
 
-$("botao-mudo").addEventListener("click", async () => {
+$("botao-mudo").addEventListener("click", async (evento) => {
+  if (evento.currentTarget.getAttribute("aria-disabled") === "true") return;
   const snapshot = await invoke("snapshot");
   await invoke("set_muted", { on: !snapshot.muted });
   await atualizar();
 });
 
-$("botao-surdo").addEventListener("click", async () => {
+$("botao-surdo").addEventListener("click", async (evento) => {
+  if (evento.currentTarget.getAttribute("aria-disabled") === "true") return;
   const snapshot = await invoke("snapshot");
   await invoke("set_total_isolation", { on: !snapshot.total_isolation });
   await atualizar();

@@ -88,7 +88,7 @@ async function caso(navegador, motor, [largura, altura]) {
     assert.equal(inicio.operadorAVista, false, `${motor}: o bloco do operador voltou à tela`);
 
     // 3. «Seu perfil», na trilha, abre a folha com a região e a capa.
-    await page.click('.trilha .ramal-trilha-perfil');
+    await page.click('.ramal-coluna .ramal-conta');
     await page.waitForFunction(() => !document.getElementById('perfil').hidden);
     await page.waitForTimeout(300);
     const aberta = await page.evaluate(() => {

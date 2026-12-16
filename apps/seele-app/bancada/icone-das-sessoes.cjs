@@ -38,8 +38,9 @@ const engines = require('./playwright.cjs');
         $('tela-boot').hidden = true; $('tela-sessao').hidden = false;
         desenhar(r); await sincronizarIcone(r);
       }, retrato());
-      const canais = page.locator('.sessao-navegacao .linha-canais');
-      await canais.click();
+      const redes = page.locator('.ramal-coluna .ramal-servidores');
+      assert.ok(await redes.isVisible());
+      assert.equal(await page.locator('.linha-canais').count(), 0);
       const icon = page.locator('#trilha-sessoes [data-sessao="1"] img');
       await icon.waitFor({ timeout: 3000 });
       assert.ok(await icon.isVisible());
@@ -82,19 +83,59 @@ const engines = require('./playwright.cjs');
       await page.evaluate(() => { calls.length = 0; });
       for (const [id, width, height] of [[1, 1280, 800], [2, 720, 480]]) {
         await page.setViewportSize({ width, height });
-        if (await canais.getAttribute('aria-expanded') !== 'true') await canais.click();
+        assert.ok(await redes.isVisible());
         const destino = page.locator(`#trilha-sessoes [data-sessao="${id}"]`);
         assert.ok(await destino.isVisible());
+        // O ícone e as marcas podem atualizar a placa durante o clique.
+        // Reproduz o instante exato e verifica também o foco de teclado.
+        await destino.focus();
+        assert.ok(await destino.evaluate(botao => {
+          desenharSessoes();
+          return botao.isConnected && document.activeElement === botao;
+        }), engine + ': a atualização perdeu o foco do servidor');
+        await destino.evaluate(botao => {
+          botao.addEventListener('pointerdown', () => desenharSessoes(), { once: true });
+        });
         await destino.click();
         await page.waitForFunction(id => document.getElementById('canais-servidor-nome').textContent.includes('Servidor ' + id),
           id, { timeout: 3000 });
-        assert.equal(await canais.getAttribute('aria-expanded'), 'false');
-        assert.equal(await page.locator('.ramal-trilha-conversa').getAttribute('aria-current'), 'page');
+        await page.locator(`#trilha-sessoes [data-sessao="${id}"][aria-current="true"]`).waitFor({ timeout: 3000 });
+        assert.ok(await page.locator('.painel-canais').isVisible());
+        assert.ok(await page.locator('.ramal-voz').isVisible());
       }
+      // Ao ativar sem mover o ponteiro (por exemplo, pela acessibilidade
+      // do Mac), o nome da sessão também precisa ficar à vista.
+      await page.evaluate(async () => {
+        for (let i = 3; i <= 12; i++) table.sessoes.push({
+          carimbo: { sessao: i, geracao: 1 }, nome: 'Servidor ' + i,
+          endereco: 'fixture-' + i, na_vista: false, enlace: 'online',
+        });
+        await recarregarSessoes();
+      });
+      const ultimo = page.locator('#trilha-sessoes [data-sessao="12"]');
+      const apareceInteiro = () => ultimo.evaluate(async botao => {
+        await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)));
+        const r = botao.getBoundingClientRect(), lista = botao.closest('.ramal-servidores');
+        const a = lista.getBoundingClientRect(), topo = a.top + lista.clientTop;
+        return r.height > 0 && r.top >= topo - 1 && r.bottom <= topo + lista.clientHeight + 1;
+      });
+      await redes.evaluate(lista => { lista.scrollTop = 0; });
+      assert.ok(!(await apareceInteiro()), engine + ': o último precisa começar fora da vista');
+      await ultimo.evaluate(b => b.click());
+      await page.waitForSelector('#trilha-sessoes [data-sessao="12"][aria-current="true"]', { timeout: 3000 });
+      assert.ok(await apareceInteiro(), engine + ': faltou revelar o servidor escolhido na janela mínima');
+      // Mudar de tamanho mantém a seleção à vista. Uma atualização comum
+      // não deve roubar a rolagem de quem está procurando outro servidor.
+      await page.setViewportSize({ width: 1440, height: 1350 });
+      assert.ok(await apareceInteiro(), engine + ': servidor fora da coluna alta');
+      await page.setViewportSize({ width: 720, height: 480 });
+      assert.ok(await apareceInteiro(), engine + ': a volta da janela alta escondeu o servidor');
+      await redes.evaluate(lista => { lista.scrollTop = 0; desenharSessoes(); });
+      assert.ok(!(await apareceInteiro()), engine + ': a atualização desfez a rolagem manual');
       const trocas = await page.evaluate(() => calls.filter(c =>
         ['ver_sessao', 'connect', 'disconnect', 'leave_voice_room'].includes(c.cmd)).map(c => [c.cmd, c.args?.sessao]));
-      assert.deepEqual(trocas, [['ver_sessao', 1], ['ver_sessao', 2]]);
-      console.log(`${engine}: ícone E3, troca por Canais, revisão/cache, reconexão, remoção e resposta atrasada PASS`);
+      assert.deepEqual(trocas, [['ver_sessao', 1], ['ver_sessao', 2], ['ver_sessao', 12]]);
+      console.log(`${engine}: ícone E3, troca pela coluna, 12 sessões, rolagem, revisão/cache, reconexão, remoção e resposta atrasada PASS`);
     } finally { await browser.close(); }
   } } finally { server.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

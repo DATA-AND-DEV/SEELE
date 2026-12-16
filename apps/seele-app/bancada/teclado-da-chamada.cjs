@@ -176,7 +176,7 @@ async function abrir(navegador, servidor, cena, largura, altura) {
   }
   if (cena.perfil) {
     // Pelo teclado, como a pessoa abre: o foco no «Seu perfil» da trilha, e o Enter.
-    await pagina.locator(".ramal-trilha-perfil").focus();
+    await pagina.locator(".ramal-coluna .ramal-conta").focus();
     await pagina.keyboard.press("Enter");
     await pagina.waitForFunction(() => !$("perfil").hidden);
   }
@@ -294,7 +294,7 @@ async function ensaiar(navegador, servidor, motor, cena, largura, altura, relato
       await pagina.waitForFunction(() => $("perfil").hidden);
       await pagina.waitForTimeout(300);
       const volta = await pagina.evaluate(() => document.activeElement?.className ?? "");
-      assert.ok(/ramal-trilha-perfil/.test(volta), `${onde}: ao fechar a folha o foco não voltou a «Seu perfil»: ${volta}`);
+      assert.ok(/\bramal-conta\b/.test(volta), `${onde}: ao fechar a folha o foco não voltou a «Seu perfil»: ${volta}`);
       relatorio.push(`${onde}: «Fechar» na parada ${fechar.vez}`);
     }
     const paradas = await andarOCiclo(pagina, TAB);

@@ -9,7 +9,7 @@
 // 1. **com a grade fora da tela, o painel aparece** acima dos canais: «Conexão
 //    boa», a sala, o servidor, e os controles; o SAIR do operador continua à
 //    vista (peça do núcleo, §10). Na moldura do Ramal (2.0.7, o protótipo
-//    manda) não há bloco do operador à vista: o perfil fica no alto à direita;
+//    manda) não há bloco do operador à vista: o perfil fica no pé da coluna;
 // 2. **os botões são os do operador**: o microfone da faixa é o `botao-mudo`,
 //    que sobe para ela, e apertá-lo chama `set_muted` pelo caminho de sempre;
 // 3. **o nome da sala leva de volta à chamada**: a grade aparece, e a faixa
@@ -22,7 +22,9 @@
 // 6b. **o cabeçalho do canal** (2.0.2): só o canal, sem o servidor acima;
 // 7. **com a voz noutra sessão**, o painel diz a sala e o servidor de lá, e
 //    sair sai da sala de lá, pelo carimbo dela, sem trocar a vista; o sair do
-//    servidor fica só no menu do servidor.
+//    servidor fica só no menu do servidor;
+// 8. **fora da voz**, microfone e som ficam indisponíveis sem alterar as
+//    preferências. Ao voltar a uma sala, os mesmos botões voltam a funcionar.
 //
 //   node apps/seele-app/bancada/painel-da-chamada.cjs [pasta-de-saida]
 //
@@ -65,9 +67,9 @@ function lerOPainel() {
   const p = document.getElementById("painel-chamada");
   const painel = document.getElementById("painel-chamada");
   // Na moldura do Ramal (2.0.7) não há bloco do operador à vista: a faixa
-  // fica acima da coluna de canais, e o perfil no alto à direita.
+  // fica acima da coluna de canais, e o perfil no pé da coluna.
   const nomeAcima = painel.getBoundingClientRect().bottom <= document.querySelector("#tela-sessao .painel-canais").getBoundingClientRect().top + 1;
-  const perfil = document.querySelector("#tela-sessao .ramal-trilha-perfil");
+  const perfil = document.querySelector("#tela-sessao .ramal-coluna .ramal-conta");
   return {
     visivel: visivel(p),
     origem: p.dataset.origem,
@@ -81,9 +83,9 @@ function lerOPainel() {
     // O microfone da faixa é o do operador, que sobe para ela (como o SAIR).
     mudoNaFaixa: painel.contains(document.getElementById("botao-mudo")) && visivel(document.getElementById("botao-mudo")),
     copiaDoMudoAVista: visivel(document.getElementById("painel-chamada-mudo")),
-    perfilNoAlto: visivel(perfil) && perfil.closest(".trilha .ramal-cabeca") !== null
-      && perfil.getBoundingClientRect().left > innerWidth / 2
-      && perfil.getBoundingClientRect().bottom <= painel.getBoundingClientRect().top,
+    perfilNaColuna: visivel(perfil) && perfil === perfil.closest(".ramal-coluna").lastElementChild
+      && perfil.getBoundingClientRect().right <= painel.getBoundingClientRect().left + 1
+      && !document.querySelector('.ramal-cabeca [aria-controls="perfil"], .ramal-cabeca .ramal-trilha-avatar'),
     controlesDaGrade: visivel(document.getElementById("chamada-controles")),
     sairDoServidorNoMenu: Boolean(document.getElementById("menu-servidor-sair")),
     // O SAIR à vista no painel: na chamada desta sessão é o do operador, que
@@ -145,8 +147,8 @@ function lerOPainel() {
   // O SAIR do operador é do núcleo (§10): continua à vista com o painel.
   confere("o SAIR do operador continua à vista com o painel", p.fileira, p);
   confere("na chamada desta sessão, o SAIR do painel é o do operador, e não uma cópia", p.sairEhODoOperador, p);
-  confere("nada do painel se repete na área da pessoa: o bloco do operador não está à vista, e o perfil está no alto à direita",
-    JSON.stringify(p.foraDoPainel) === JSON.stringify([]) && p.perfilNoAlto, p);
+  confere("nada do painel se repete na área da pessoa: o bloco do operador não está à vista, e o perfil está só no pé da coluna",
+    JSON.stringify(p.foraDoPainel) === JSON.stringify([]) && p.perfilNaColuna, p);
   await aba.screenshot({ path: path.join(saida, "painel-aqui.png") });
   await aba.locator(".painel-canais").screenshot({ path: path.join(saida, "painel-coluna.png") });
 
@@ -162,7 +164,9 @@ function lerOPainel() {
   await aba.click("#painel-chamada-sala");
   await aba.waitForTimeout(400);
   p = await aba.evaluate(lerOPainel);
-  // (Com a grade aberta a coluna de canais inteira sai: o leiaute da chamada.)
+  // Na mesma vista do servidor continua sendo possível escolher um canal.
+  confere("a grade mantém as salas e a lista de texto na mesma tela",
+    await aba.locator(".ramal-voz").isVisible() && await aba.locator("#lista-linhas [data-linha]").first().isVisible(), p);
   confere("o nome da sala leva de volta à chamada, e o painel fica (a grade não tem controles próprios)",
     p.grade && p.visivel && !p.controlesDaGrade, p);
   await aba.evaluate(() => fecharChamada());
@@ -253,6 +257,55 @@ function lerOPainel() {
   confere("sair sai da sala de lá, pelo carimbo dela, sem trocar a vista",
     saidas.length === antes7 + 1 && ultima?.args?.carimbo?.sessao === 2 && ultima?.args?.carimbo?.geracao === 3 &&
       (await chamadas("ver_sessao")).length === 0, { saidas });
+
+  // 8. O fim da voz na outra sessão deixa a faixa sem uma sala.
+  const audio = () => aba.evaluate(() => ({
+    origem: document.getElementById("painel-chamada").dataset.origem,
+    modos: document.querySelector("#painel-chamada .ramal-modos").disabled,
+    botoes: ["botao-mudo", "botao-surdo"].map((id) => {
+      const b = document.getElementById(id);
+      return {
+        estado: b.dataset.ramalEstado, ligado: b.dataset.ramalLigado,
+        indisponivel: b.getAttribute("aria-disabled") === "true",
+        rotulo: b.getAttribute("aria-label"), dica: b.title,
+      };
+    }),
+    comandos: window.__chamadas.filter(({ cmd }) => cmd === "set_muted" || cmd === "set_total_isolation").length,
+  }));
+  const remota = await audio();
+  confere("a voz noutro servidor mantém os controles de áudio disponíveis",
+    remota.origem === "outra" && !remota.modos && remota.botoes.every((b) => !b.indisponivel), remota);
+  await aba.evaluate(() => {
+    window.__sessoes = sessoesNaTela = [sessoesNaTela[0]];
+    desenhar(window.__retrato);
+  });
+  const fora = await audio();
+  confere("fora da voz, microfone e som indicam Indisponível na tela, no leitor e na dica",
+    fora.origem === "fora" && fora.modos && fora.botoes.every((b) =>
+      b.indisponivel && b.estado === "Indisponível" && b.ligado === "nao" &&
+      b.rotulo.includes(b.estado) && b.dica.includes(b.estado)), fora);
+  for (const id of ["botao-mudo", "botao-surdo"]) {
+    const botao = aba.locator("#" + id);
+    await botao.evaluate((b) => b.click());
+    await botao.focus();
+    await aba.keyboard.press("Enter");
+    await aba.keyboard.press("Space");
+  }
+  const depois = await audio();
+  confere("clique, Enter e espaço fora da voz preservam as preferências de áudio",
+    depois.comandos === remota.comandos && depois.origem === "fora", depois);
+  await aba.evaluate((r) => {
+    window.__retrato = { ...r, muted: true, total_isolation: true };
+    desenhar(window.__retrato);
+  }, R);
+  const volta = await audio();
+  confere("ao entrar, a faixa lê de novo o microfone e o som da sessão",
+    volta.origem === "aqui" && !volta.modos && volta.botoes.every((b) => !b.indisponivel) &&
+      volta.botoes[0].estado === "Mudo" && volta.botoes[1].estado === "Desligado", volta);
+  await aba.click("#painel-chamada #botao-mudo", { timeout: 3000 });
+  await aba.click("#painel-chamada #botao-surdo", { timeout: 3000 });
+  const fim = await audio();
+  confere("os dois botões voltam a responder dentro da sala", fim.comandos === volta.comandos + 2, fim);
 
   await navegador.close();
   servidor.close();

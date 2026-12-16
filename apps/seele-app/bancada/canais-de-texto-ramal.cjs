@@ -26,6 +26,9 @@ async function conferir(navegador, servidor, largura, altura, tema) {
       horaDaMencao.selectNodeContents(mencao.querySelector(".mensagem-hora"));
       return {
         coluna: caixa(".painel-canais").width,
+        lista: document.querySelector("#lista-mensagens").clientWidth,
+        abaixo: corpo.top >= Math.max(avatar.bottom, autor.bottom) && corpo.left === avatar.left,
+        ultimaColuna: caixa(".mensagem-acoes", fala).left - corpo.right,
         canal: caixa("#lista-linhas .linha.aberto").height,
         titulo: caixa("#vista-conversa > .linha-barra").height,
         hora: hora.width,
@@ -37,15 +40,22 @@ async function conferir(navegador, servidor, largura, altura, tema) {
         filete: getComputedStyle(document.querySelector("#form-mensagem")).borderBottomWidth,
       };
     });
-    if (largura > 900) {
-      assert.equal(grade.coluna, 176);
-      assert.equal(grade.canal, 35);
-    }
+    if (largura > 900) assert.equal(grade.canal, 35);
     assert.equal(grade.titulo, altura <= 800 ? 40 : 53);
     assert.ok(grade.hora >= 53, "a hora precisa comportar também AM e PM");
     assert.deepEqual(grade.avatar, [32, 32]);
-    assert.equal(grade.autor, 108);
-    assert.deepEqual(grade.intervalos, [8, 8, 8]);
+    // A coluna fixa torna a lista mais estreita. Até 580 px de lista a
+    // fala passa para baixo do autor, alinhada ao retrato (seção 9 de ramal.css).
+    assert.equal(grade.coluna, 176);
+    if (largura <= 920) {
+      assert.ok(grade.lista <= 580 && grade.autor >= 108 && grade.abaixo, JSON.stringify(grade));
+      assert.deepEqual(grade.intervalos.slice(0, 2), [8, 8]);
+      assert.ok(grade.ultimaColuna >= 8, "as ações cobrem o texto na janela estreita");
+    } else {
+      assert.ok(grade.lista > 580);
+      assert.equal(grade.autor, 108);
+      assert.deepEqual(grade.intervalos, [8, 8, 8]);
+    }
     assert.ok(grade.recuo >= 7, "a marca de menção invade a hora");
     assert.equal(grade.campo, 40);
     assert.equal(grade.filete, "2px");
@@ -219,6 +229,9 @@ async function conferirRolagem(navegador, servidor) {
     const responder = ultima.locator("button[data-responder]");
     const exigirAcoes = async () => {
       assert.deepEqual(await medir(), leitura);
+      const corpo = await ultima.locator(".corpo").boundingBox();
+      const acoes = await ultima.locator(".mensagem-acoes").boundingBox();
+      assert.ok(corpo.x + corpo.width + 8 <= acoes.x, "a barra sobrepõe a mensagem ao rolar");
       const botao = await responder.boundingBox();
       assert.ok(botao.y >= caixa.y && botao.y + botao.height <= caixa.y + caixa.height);
       assert.ok(await responder.evaluate(el => getComputedStyle(el).opacity === "1" &&
@@ -244,7 +257,7 @@ async function conferirRolagem(navegador, servidor) {
       try {
         await conferirRolagem(navegador, servidor);
         console.log(motor, "· tela cheia, rascunho, busca, ações e posição de leitura OK");
-        for (const [largura, altura, tema] of [[1280, 720, "claro"], [1440, 900, "escuro"], [720, 480, "escuro"]]) {
+        for (const [largura, altura, tema] of [[1280, 720, "claro"], [1440, 900, "escuro"], [921, 768, "claro"], [920, 768, "escuro"], [720, 480, "escuro"]]) {
           await conferir(navegador, servidor, largura, altura, tema);
           console.log(motor, largura, altura, tema, "· grade, menção, edição, busca e canal vazio OK");
         }

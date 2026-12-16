@@ -64,11 +64,13 @@ const engines = require('./playwright.cjs');
           // A imagem passa sob identidade, estado e controles: nenhuma placa local.
           await page.locator('.operador[data-com-capa]').waitFor({state:'attached'});
           if (app) {
-            const perfil = page.locator('.ramal-trilha-perfil');
+            const perfil = page.locator('.ramal-coluna .ramal-conta');
             assert.ok(await perfil.isVisible());
             assert.equal(await page.locator('#operador-quem').isVisible(), false);
+            await page.mouse.move(500,300);
+            const fundo = await perfil.evaluate(e=>getComputedStyle(e).backgroundColor);
             await perfil.hover();
-            assert.notEqual(await perfil.evaluate(e=>getComputedStyle(e).boxShadow), 'none');
+            assert.notEqual(await perfil.evaluate(e=>getComputedStyle(e).backgroundColor), fundo);
             await page.mouse.move(500,300);
             await perfil.focus();
             const tab = engine === 'webkit' ? 'Alt+Tab' : 'Tab';

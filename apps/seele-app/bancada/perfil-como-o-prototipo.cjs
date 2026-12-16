@@ -72,7 +72,7 @@ async function abrir(navegador, servidor, perfis, largura, altura) {
     desenhar(r);
   }, { r: R, perfis });
   await pagina.waitForTimeout(400);
-  await pagina.locator(".trilha .ramal-trilha-perfil").click();
+  await pagina.locator(".ramal-coluna .ramal-conta").click();
   await pagina.waitForFunction(() => !$("perfil").hidden);
   // Com perfis no servidor, a folha passa ao modo dos perfis quando o núcleo responde.
   await pagina.waitForFunction((perfis) => ($("perfil").dataset.oficial === "sim") === perfis, perfis, { timeout: 5000 });
@@ -135,7 +135,7 @@ async function ensaiar(navegador, servidor, motor, perfis, largura, altura) {
     await pagina.locator("#perfil-cancelar").click();
     await pagina.waitForFunction(() => $("perfil").hidden, null, { timeout: 3000 });
     // Com o nome mudado, pergunta; «Descartar» fecha sem salvar.
-    await pagina.locator(".trilha .ramal-trilha-perfil").click();
+    await pagina.locator(".ramal-coluna .ramal-conta").click();
     await pagina.waitForFunction(() => !$("perfil").hidden);
     await pagina.locator("#perfil-apelido").fill("lia nova");
     await pagina.evaluate(() => { chamadas.length = 0; });

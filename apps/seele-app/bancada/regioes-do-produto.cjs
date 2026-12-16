@@ -146,10 +146,9 @@ const REGIOES = [
     await page.waitForSelector(".mensagens .corpo");
     const ramal = await page.locator('#tela-sessao[data-moldura="ramal"]').count();
     for (const regiao of REGIOES) {
-      // Os servidores ficam em Canais e os membros em Pessoas. Um painel
-      // recolhe o outro. Medir cada região com os controles dela à vista.
-      if (ramal) {
-        const porta = page.locator(regiao.ponto === "redes" ? ".trilha .linha-canais" : ".trilha .ramal-trilha-pessoas");
+      // O servidor já está na coluna permanente. Só Pessoas é recolhível.
+      if (ramal && regiao.ponto !== "redes") {
+        const porta = page.locator(".trilha .ramal-trilha-pessoas");
         if (await porta.getAttribute("aria-expanded") !== "true") await porta.click();
       }
       // Uma região que lança não esconde as outras: a falha é dela, e a rodada

@@ -1,8 +1,7 @@
 // SEELE — a moldura do Ramal na tela do servidor (2.0.7, desktop).
 //
-// As salas, a chamada e a conversa mantêm a composição do Ramal v5.
-// Na navegação vale o Sleek 2.0.7 (tela «Clube Lume»): Início e perfil
-// em cima e, no rodapé, Conversa, Canais, Pessoas e Ajustes.
+// A coluna do Ramal v5 reúne os servidores e os atalhos pessoais.
+// Salas de voz e canais de texto ficam juntos na área do servidor.
 //
 // Como `composicao-0174.js`, este arquivo **reorganiza os controles que já
 // existem**, preservando ids, ouvintes e estado: ele muda onde cada peça mora
@@ -16,7 +15,7 @@
 // - O painel da chamada (`#painel-chamada`) vira a faixa «Sua chamada», de
 //   largura inteira. Quando ele aparece e some continua com `painel-chamada.js`.
 // - O menu do nome do servidor continua sendo a origem de Convidar e Mods.
-//   O painel de Canais também dá acesso à lista de servidores da antiga trilha.
+//   Os atalhos da coluna respeitam as mesmas permissões do menu.
 //
 // O banner do servidor **não muda de comportamento** (a posição está em estudo
 // com o dono): ele segue dentro do cabeçalho do servidor e a folha dele mora
@@ -180,8 +179,10 @@
   // (`ramal.css`, seção 17). O nome acessível continua o do botão (`aria-label`).
   const indisponivel = (b) => "ramalIndisponivel" in b.dataset || b.getAttribute("aria-disabled") === "true";
   const ESTADO_DA_CHAVE = {
-    "botao-mudo": (b) => [F.microfone, b.dataset.ativo === "sim" ? F.mudo : F.aberto, b.dataset.ativo !== "sim"],
-    "botao-surdo": (b) => [F.som, b.dataset.ativo === "sim" ? F.desligado : F.ligado, b.dataset.ativo !== "sim"],
+    "botao-mudo": (b) => indisponivel(b) ? [F.microfone, F.indisponivel, false]
+      : [F.microfone, b.dataset.ativo === "sim" ? F.mudo : F.aberto, b.dataset.ativo !== "sim"],
+    "botao-surdo": (b) => indisponivel(b) ? [F.som, F.indisponivel, false]
+      : [F.som, b.dataset.ativo === "sim" ? F.desligado : F.ligado, b.dataset.ativo !== "sim"],
     "operador-camera": (b) => {
       const no = b.dataset.estado === "no-ar" || b.dataset.estado === "ligando";
       return [F.camera, indisponivel(b) ? F.indisponivel : no ? F.ligada : F.desligada, no && !indisponivel(b)];
@@ -230,36 +231,78 @@
     controlesDaChamada.append(modos);
   }
 
-  // ---- a navegação do Sleek ----
-  // Um só nav, em duas faixas da grade. Os comandos de navegação continuam
-  // juntos no Tab. A marca da sessão volta à barra da janela.
+  // ---- a coluna do Ramal v5 ----
+  // Início continua no cabeçalho e na coluna.
   const trilha = paineis.querySelector(".trilha");
   trilha.after(voz, ...(chamada ? [chamada] : []));
   const inicio = porId("trilha-inicio");
   inicio.append(rotulo(F.inicio));
   cabeca.prepend(inicio);
 
-  // Mantém os botões reais de sessões abertas, hospedadas, recentes e dos
-  // MODs. Com Canais aberto eles rolam junto com a lista, sem cobrir a barra.
+  const coluna = novo("div", "ramal-coluna");
+  const marca = novo("div", "ramal-marca");
+  marca.setAttribute("aria-hidden", "true");
+  marca.append(trilha.querySelector(".trilha-chama"), novo("span", "", "SEELE"));
+
+  // Os símbolos da coluna do Ramal (24 × 24) acionam os comandos do app.
+  function atalho(classe, palavra, desenho, fazer) {
+    const botao = novo("button", classe);
+    botao.type = "button";
+    botao.append(icone(desenho), rotulo(palavra));
+    botao.addEventListener("click", fazer);
+    return botao;
+  }
+  const casa = atalho("ramal-inicio", F.inicio, "m3 10 9-7 9 7v11h-6v-7H9v7H3z", () => inicio.click());
+
+  // As placas originais conservam ícone, sessão, não lidas, voz, nome
+  // acessível e ouvintes. Só a lista rola quando há muitos servidores.
   const redes = novo("section", "ramal-servidores");
   redes.setAttribute("aria-labelledby", "trilha-titulo");
   porId("trilha-titulo").textContent = FRASES_DO_MENU_DO_SERVIDOR.meus;
   redes.append(...trilha.querySelectorAll(":scope > [id]"));
-  paineis.querySelector(".canais-rolagem").append(redes);
   trilha.removeAttribute("aria-labelledby");
   trilha.setAttribute("aria-label", F.navegacao);
+  coluna.append(marca, casa, redes);
+  trilha.replaceChildren(coluna, cabeca);
 
-  // O título de uma sessão inclui endereço e estado. No texto da lista
-  // aparece só o nome. As marcas e o rótulo completo do botão continuam lá.
-  const abertas = porId("trilha-sessoes");
-  const rotularServidores = () => {
-    const nomes = new Map((sessoesNaTela ?? []).map((s) => [String(s.carimbo?.sessao ?? ""), s.nome?.trim()]));
-    for (const botao of abertas.querySelectorAll("button[data-sessao]")) {
-      botao.dataset.ramalNome = nomes.get(botao.dataset.sessao) || F.semNome;
+  // As sessões abertas já trazem a legenda. O histórico, o servidor
+  // hospedado e o modo de sessão única têm botões feitos em outros fluxos.
+  function rotularServidores() {
+    for (const botao of redes.querySelectorAll("button.trilha-item:not(.trilha-sessao)")) {
+      const nome = botao.classList.contains("trilha-hospedado") ? hospedadoNaTela?.nome
+        : botao.dataset.nome || botao.title.split(" · ")[0];
+      const texto = nome?.trim() || F.semNome;
+      if (botao.dataset.ramalNome !== texto) botao.dataset.ramalNome = texto;
     }
+  }
+
+  // Um atalho ou o leitor de tela pode trocar de servidor sem rolar até
+  // ele. Só seguir a seleção quando ela muda ou a lista perde espaço.
+  // Atualizar um ícone ou o número de mensagens não desfaz a rolagem manual.
+  let servidorAtual;
+  const revelarNaColuna = (botao) => {
+    if (!botao || !redes.clientHeight) return;
+    const topo = redes.getBoundingClientRect().top + redes.clientTop;
+    const fim = topo + redes.clientHeight;
+    const placa = botao.getBoundingClientRect();
+    if (placa.top < topo) redes.scrollTop -= Math.ceil(topo - placa.top);
+    else if (placa.bottom > fim) redes.scrollTop += Math.ceil(placa.bottom - fim);
   };
-  rotularServidores();
-  new MutationObserver(rotularServidores).observe(abertas, { childList: true });
+  const acompanharServidor = () => {
+    rotularServidores();
+    const atual = redes.querySelector('#trilha-sessoes:not([hidden]) [aria-current="true"], #trilha-server:not([hidden])');
+    if (atual === servidorAtual) return;
+    servidorAtual = atual;
+    revelarNaColuna(atual);
+  };
+  acompanharServidor();
+  new MutationObserver(acompanharServidor).observe(redes, {
+    childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "title", "aria-current"],
+  });
+  new ResizeObserver(() => {
+    const foco = document.activeElement;
+    revelarNaColuna(redes.contains(foco) ? foco : servidorAtual);
+  }).observe(redes);
 
   // A coluna aberta pela porta «Pessoas» se chama «Pessoas», como a porta e a
   // folha do protótipo (marco 3), e não «Membros», uma palavra para a mesma
@@ -267,104 +310,91 @@
   const cartelaDePessoas = document.querySelector("#titulo-pessoas > span:first-child");
   if (cartelaDePessoas) cartelaDePessoas.textContent = F.pessoas;
 
-  // As duas portas de tela-sessao.js já cuidam do foco, de Esc e de
-  // aria-expanded. Mudam só o desenho e o lugar, inclusive na janela mínima.
-  const pe = tela.querySelector(".sessao-navegacao");
-  pe.setAttribute("role", "group");
-  pe.classList.add("ramal-trilha-pe");
-  const canais = pe.querySelector(".linha-canais");
-  const pessoas = pe.querySelector(".linha-pessoas");
+  // Voltar da grade pelo canal já aberto não troca de canal, não cancela
+  // uma resposta e não desconecta a voz. Os demais usam a troca normal.
+  porId("lista-linhas").addEventListener("click", (evento) => {
+    if (!evento.target.closest('button[data-linha][aria-current="true"]')) return;
+    if (!porId("vista-conversa").hidden || porId("vista-chamada").hidden || tela.dataset.vista === "ligacao") return;
+    evento.stopPropagation();
+    fecharChamada();
+    porId("campo-mensagem").focus();
+  }, true);
+
+  // Pessoas mantém o botão original para conservar Esc e a volta do foco.
+  // Os canais de texto já estão à vista ao lado da conversa.
+  const compacta = tela.querySelector(".sessao-navegacao");
+  const pessoas = compacta.querySelector(".linha-pessoas");
   pessoas.classList.add("ramal-trilha-pessoas");
-  const conversa = novo("button", "ramal-trilha-conversa");
-  const ajustes = novo("button", "ramal-trilha-configuracoes");
-  conversa.type = ajustes.type = "button";
-  conversa.setAttribute("aria-controls", "vista-conversa");
+  pessoas.replaceChildren(icone("M15 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0zM4 21v-3a8 8 0 0 1 16 0v3"), rotulo(F.pessoas));
+  const pe = novo("div", "ramal-trilha-pe");
+  pe.append(pessoas);
+  compacta.remove();
+  coluna.append(pe);
+
+  // Amigos já mora na entrada. O caminho de Início guarda o rascunho e
+  // mantém a chamada. Dar o foco à agenda distingue os dois atalhos.
+  const amigos = atalho("ramal-trilha-amigos", F.amigos, "M14 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0zm-11 14v-2a7 7 0 0 1 14 0v2m0-16a3 3 0 0 1 0 6m2 4q3 1 3 5", () => {
+    inicio.click();
+    const agenda = porId("boot-amigos");
+    if (porId("tela-boot").hidden || agenda.hidden) return;
+    (agenda.querySelector("#boot-amigos-lista button:not(:disabled)") ?? porId("boot-amigo-codigo")).focus();
+    agenda.scrollIntoView({ block: "nearest" });
+  });
+  amigos.setAttribute("aria-controls", "boot-amigos");
+  pe.append(amigos);
+
+  // A permissão é a do item do menu. Conferir de novo no clique, inclusive
+  // quando a sessão acabou de mudar.
+  const convite = ITENS_DO_MENU_DO_SERVIDOR.find((item) => item.id === "menu-servidor-convidar");
+  const doServidor = ITENS_DO_MENU_DO_SERVIDOR.find((item) => item.id === "menu-servidor-mods");
+  const convidar = atalho("ramal-trilha-convidar", F.convidar, "M13 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0zM2 21v-2a8 8 0 0 1 14-5m3-6v8m-4-4h8", () => {
+    if (convite.mostra()) Promise.resolve(convite.fazer()).catch((erro) => console.warn(F.convidar, erro));
+  });
+  const conferirConvite = () => porOEscondido(convidar, !convite.mostra());
+  conferirConvite();
+  CASCA.depoisDeDesenhar.push(conferirConvite);
+  new MutationObserver(conferirConvite).observe(porId("secao-porta-item"), { attributes: true, attributeFilter: ["hidden"] });
+
+  const mods = atalho("ramal-trilha-mods", F.mods, "m3 6 9-4 9 4-9 5zM3 6v12l9 4 9-4V6m-9 5v11", () => {
+    if (doServidor.mostra()) {
+      Promise.resolve(doServidor.fazer()).catch((erro) => console.warn(F.mods, erro));
+    } else {
+      engrenagemPessoal.click();
+      abrirSecao("secao-mods");
+    }
+  });
+  const ajustes = atalho("ramal-trilha-configuracoes", F.ajustes, "M3 6h18M3 12h18M3 18h18m-13-15v6m8 0v6m-6 0v6", () => engrenagemPessoal.click());
   ajustes.id = "trilha-configuracoes";
   ajustes.dataset.icone = "ajustes";
   ajustes.setAttribute("aria-haspopup", "dialog");
   ajustes.setAttribute("aria-controls", "tela-server");
+  pe.append(convidar, mods, ajustes);
 
-  // Os quatro desenhos da barra de Navegar.html. O balão tem preenchimento
-  // e uma prancheta de 256, os demais são contornos de 24.
-  const balao = icone("M128 24a104 104 0 0 0-91.82 152.88l-11.35 34.05a16 16 0 0 0 20.24 20.24l34.05-11.35A104 104 0 1 0 128 24m0 192a87.87 87.87 0 0 1-44.06-11.81a8 8 0 0 0-6.54-.67L40 216l12.47-37.4a8 8 0 0 0-.66-6.54A88 88 0 1 1 128 216");
-  balao.setAttribute("viewBox", "0 0 256 256");
-  conversa.append(balao, rotulo(F.conversa));
-  canais.replaceChildren(icone("M4 9h16M4 15h16M10 3 7 21m10-18-3 18"), rotulo(F.canais));
-  pessoas.replaceChildren(icone("M12 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0M2 20c0-7 14-7 14 0M16 5c4 0 4 6 0 6m1 3q5 0 5 5"), rotulo(F.pessoas));
-  const roda = icone("M3 8l2-3 3 1 2-3h4l2 3 3-1 2 3-2 3 2 3-2 4-3-1-2 3h-4l-2-3-3 1-2-4 2-3zM15 11.5a3 3 0 1 1-6 0 3 3 0 1 1 6 0");
-  roda.classList.add("icone-ui");
-  ajustes.append(roda, rotulo(F.ajustes));
-  pe.prepend(conversa);
-  pe.append(ajustes);
-  trilha.replaceChildren(cabeca, pe);
-
-  conversa.addEventListener("click", () => {
-    alternarCanais(false);
-    alternarPessoas(false);
-    fecharDiretorioDosPerfis();
-    // Só troca a vista se a grade ocupar o lugar do texto. A chamada ao
-    // lado da conversa fica lá e nenhuma destas ações sai da sala.
-    if (porId("vista-conversa").hidden) fecharChamada();
-    else mostrarDestinoNativo();
-    porId("campo-mensagem").focus();
-  });
-  canais.addEventListener("click", () => {
-    if (tela.dataset.canais !== "abertos") return;
-    const atual = porId("lista-linhas").querySelector('button[aria-current="true"]');
-    (atual ?? porId("lista-linhas").querySelector("button") ?? canais).focus();
-  });
-  // Abrir um destino também recolhe a gaveta nos 720 px. A escolha de
-  // canal já faz isso por conta própria em tela-sessao.js.
-  porId("perfis-entrada").addEventListener("click", () => alternarCanais(false));
-  redes.addEventListener("click", (evento) => {
-    if (evento.target.closest("button")) alternarCanais(false);
-  });
-  ajustes.addEventListener("click", () => porId("botao-server-sessao").click());
-
-  // Deriva a aba atual das vistas, inclusive ao fechar por Esc, Voltar ou
-  // clique fora. Nenhuma seleção paralela para a sessão carregar ou salvar.
-  const marcarAba = () => {
-    const atual = !porId("tela-server").hidden ? ajustes
-      : tela.dataset.pessoas === "abertas" ? pessoas
-      : tela.dataset.canais === "abertos" ? canais
-      : !porId("perfis-diretorio").hidden ? pessoas
-      : conversa;
-    for (const aba of [conversa, canais, pessoas, ajustes]) {
-      if (aba === atual) aba.setAttribute("aria-current", "page");
-      else aba.removeAttribute("aria-current");
-    }
-  };
-  const abas = new MutationObserver(marcarAba);
-  abas.observe(tela, { attributes: true, attributeFilter: ["data-canais", "data-pessoas"] });
-  for (const id of ["perfis-diretorio", "tela-server"]) {
-    abas.observe(porId(id), { attributes: true, attributeFilter: ["hidden"] });
-  }
-  marcarAba();
-
-  // O avatar no alto à direita abre o mesmo editor do operador. Continua
-  // usando o retrato e o nome que aquele cartão já desenhou.
+  // O perfil da coluna usa o retrato e o editor do cartão do operador.
   const quem = porId("operador-quem");
   if (quem) {
-    const perfil = novo("button", "ramal-trilha-perfil");
-    perfil.type = "button";
+    const conta = novo("button", "ramal-conta");
+    conta.type = "button";
+    conta.setAttribute("aria-haspopup", "dialog");
+    conta.setAttribute("aria-controls", "perfil");
     const avatar = novo("span", "ramal-trilha-avatar");
     avatar.setAttribute("aria-hidden", "true");
-    perfil.setAttribute("aria-haspopup", "dialog");
-    perfil.setAttribute("aria-controls", "perfil");
-    perfil.append(avatar);
-    const copiarOCartao = () => {
+    const nome = novo("strong", "ramal-conta-nome");
+    conta.append(avatar, nome, novo("small", "", F.seuPerfil));
+    const atualizarConta = () => {
       const inicial = porId("operador-inicial");
       avatar.replaceChildren(...(inicial ? [...inicial.childNodes].map((no) => no.cloneNode(true)) : []));
-      if (inicial?.style.cssText !== undefined && avatar.style.cssText !== inicial.style.cssText) avatar.style.cssText = inicial.style.cssText;
+      avatar.style.cssText = inicial?.style.cssText ?? "";
       const texto = (porId("operador-nome")?.textContent ?? "").trim();
-      perfil.title = texto ? `${F.seuPerfil} · ${texto}` : F.seuPerfil;
-      const rotuloDoBotao = F.abrirPerfil(texto || F.seuPerfil);
-      if (perfil.getAttribute("aria-label") !== rotuloDoBotao) perfil.setAttribute("aria-label", rotuloDoBotao);
+      nome.textContent = texto;
+      conta.title = texto ? `${F.seuPerfil} · ${texto}` : F.seuPerfil;
+      // Na altura mínima o texto "Seu perfil" não cabe sob o nome.
+      conta.setAttribute("aria-label", conta.title);
     };
-    copiarOCartao();
-    new MutationObserver(copiarOCartao).observe(quem, { subtree: true, childList: true, characterData: true, attributes: true });
-    perfil.addEventListener("click", () => quem.click());
-    cabeca.append(perfil);
+    atualizarConta();
+    new MutationObserver(atualizarConta).observe(quem, { subtree: true, childList: true, characterData: true, attributes: true });
+    conta.addEventListener("click", () => quem.click());
+    coluna.append(conta);
   }
 
   // ---- a região `operador.barra`, na folha «Seu perfil» (decisão 3) ----
@@ -541,7 +571,7 @@
     voltar.append(icone("M20 12H4m6-6-6 6 6 6"), document.createTextNode(F.voltar));
     salaDaChamada.append(voltar);
     bilhete.append(icone(FONE), infoDoBilhete, foraDaVoz, qualidade, salaDaChamada);
-    cabeca.insertBefore(bilhete, cabeca.querySelector(".ramal-trilha-perfil"));
+    cabeca.append(bilhete);
   }
   const nomeDe = (pessoa) =>
     typeof apelidoApresentado === "function" ? apelidoApresentado(pessoa.id, pessoa.nickname) : pessoa.nickname;
@@ -697,10 +727,8 @@
   CASCA.depoisDeDesenhar.push(porATelaCheia);
   cabecaDaChamada.append(tituloDaChamada, recolher, ampliar, telaCheia);
   painelDaSala.append(cabecaDaChamada);
-  // As três vistas da barra precisam da fileira que a ampliação ocupa.
-  for (const aba of [conversa, canais, pessoas]) {
-    aba.addEventListener("click", () => porAmpliada(false), true);
-  }
+  // A lista de pessoas precisa da fileira que a ampliação ocupa.
+  pessoas.addEventListener("click", () => porAmpliada(false), true);
   // O Escape, com a chamada ampliada, devolve o tamanho antes de fechar a
   // chamada (no protótipo, o mesmo). O destaque do palco e a tela cheia têm o
   // Escape deles primeiro; uma caixa aberta também.

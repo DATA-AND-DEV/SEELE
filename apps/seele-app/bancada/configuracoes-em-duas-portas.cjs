@@ -29,7 +29,7 @@
 // 8. **nunca duas engrenagens lado a lado**: um botão de configuração no pé da
 //    trilha (2.0.7; antes, no rodapé da coluna), e nenhum no cabeçalho;
 // 9. **os ícones do protótipo** (`Icon.tsx`): cada item do menu com o dele, em
-//    SVG de traço, e a engrenagem do Sleek em Ajustes;
+//    SVG de traço, e o símbolo do Ramal v5 em Ajustes;
 // 10. **o cabeçalho da coluna**: a sigla (ou a imagem) à esquerda do nome, e a
 //    linha de apoio sem IP à vista (pedido do dono de 04/12, a80045d3; a regra
 //    está em `apoioDoServidor`, camada-servidores.js) — «Seu servidor» quando
@@ -216,15 +216,15 @@ function lerATela() {
       texto: b.querySelector(".menu-servidor-texto")?.textContent,
       nome: b.textContent.trim(),
     })),
-    ajustes: document.querySelector(".ramal-trilha-pe #trilha-configuracoes svg.icone-ui path")?.getAttribute("d"),
+    ajustes: document.querySelector(".ramal-trilha-pe #trilha-configuracoes svg.ramal-icone path")?.getAttribute("d"),
     configuracoes: document.querySelector("#menu-servidor-configuracoes svg.icone-ui path")?.getAttribute("d"),
   }));
   confere("cada item do menu tem o ícone do protótipo (traço, currentColor, escondido do leitor) e o texto",
     icones.itens.length >= 6 && icones.itens.every((i) => i.svgs === 1 && i.traco === "currentColor" && i.oculto === "true" && i.texto && i.nome === i.texto),
     icones);
-  const ENGRENAGEM = "M3 8l2-3 3 1 2-3h4l2 3 3-1 2 3-2 3 2 3-2 4-3-1-2 3h-4l-2-3-3 1-2-4 2-3zM15 11.5a3 3 0 1 1-6 0 3 3 0 1 1 6 0";
-  confere("Ajustes usa a engrenagem do Sleek e as configurações do servidor mantêm os controles deslizantes",
-    icones.ajustes === ENGRENAGEM && icones.configuracoes === SLIDERS, icones);
+  const AJUSTES_RAMAL = "M3 6h18M3 12h18M3 18h18m-13-15v6m8 0v6m-6 0v6";
+  confere("Ajustes na coluna usa o símbolo do Ramal v5 e o menu do servidor mantém o seu",
+    icones.ajustes === AJUSTES_RAMAL && icones.configuracoes === SLIDERS, icones);
   await aba.keyboard.press("ArrowDown");
   tela = await aba.evaluate(lerATela);
   confere("as setas andam pelo menu", tela.foco === "menu-servidor-convidar", tela);
@@ -269,6 +269,17 @@ function lerATela() {
     tela.aberta && tela.porta === "servidor" && tela.atual === "secao-porta", tela);
   await aba.click("#server-fechar");
   await aba.waitForTimeout(250);
+
+  // Os atalhos do Ramal têm a mesma permissão e abrem o mesmo painel.
+  for (const [classe, secao] of [["convidar", "secao-porta"], ["mods", "secao-mods"]]) {
+    await aba.click(".ramal-trilha-" + classe);
+    await aba.waitForSelector("#" + secao + '[aria-current="true"]');
+    tela = await aba.evaluate(lerATela);
+    confere("o atalho " + classe + " da coluna abre " + secao + " de quem hospeda",
+      tela.aberta && tela.porta === "servidor" && tela.atual === secao, tela);
+    await aba.click("#server-fechar");
+    await aba.waitForSelector("#tela-server", { state: "hidden" });
+  }
 
   // 4b. «Convidar pessoas» sob a lista de membros (protótipo, `desktop-conversa`):
   // à vista para quem hospeda, e abre o mesmo caminho do item do menu.
@@ -363,6 +374,16 @@ function lerATela() {
       tela.itens.includes("menu-servidor-meus") && tela.itens.includes("menu-servidor-sair"), tela);
   await aba.keyboard.press("Escape");
 
+  confere("a coluna também esconde o convite sem permissão",
+    !(await aba.isVisible(".ramal-trilha-convidar")), null);
+  await aba.click(".ramal-trilha-mods");
+  await aba.waitForSelector('#secao-mods[aria-current="true"]');
+  tela = await aba.evaluate(lerATela);
+  confere("quem entrou abre os próprios MODs pela coluna", tela.aberta && tela.porta === "pessoal" &&
+    tela.atual === "secao-mods" && !tela.secoesVisiveis.includes("secao-porta"), tela);
+  await aba.click("#server-fechar");
+  await aba.waitForSelector("#tela-server", { state: "hidden" });
+
   // 7c. o servidor cego: o convite com a chave, para quem pode convidar
   const cego = { tem_a_chave: true, esperando: false, aviso_ao_dono: false, recusa: null };
   const lerOConviteCego = () => aba.evaluate(() => {
@@ -403,6 +424,13 @@ function lerATela() {
   confere("«Convidar pessoas» do menu, num servidor cego, abre o convite com a chave",
     cegoLido.painel && cegoLido.convite && !cegoLido.porta, cegoLido);
   await fecharOPainelCego();
+  await aba.click(".ramal-trilha-convidar");
+  await aba.waitForSelector("#cego-convite");
+  cegoLido = await lerOConviteCego();
+  confere("o convite da coluna também respeita a chave do servidor",
+    cegoLido.painel && cegoLido.convite && !cegoLido.porta, cegoLido);
+  await fecharOPainelCego();
+
   // Quem hospeda um servidor cego: o mesmo convite com a chave, nunca A PORTA.
   await aba.evaluate(() => {
     guardarOLinkDaPorta("seele://127.0.0.1:8383?fp=00&convite=AAA");
@@ -475,7 +503,7 @@ function lerATela() {
     window.__retrato = { ...r, ...mudancas.retrato, voice_rooms: salas };
     desenhar(window.__retrato);
     // 2.0.7: no Ramal o canto do usuário é o do protótipo («lia / Seu
-    // perfil», no alto à direita) e a linha do estado não está à vista; o que
+    // perfil», no pé da coluna) e a linha do estado não está à vista; o que
     // se confere é o vocabulário que ela escreve.
     const linha = document.getElementById("operador-estado");
     return { texto: linha.textContent, embaixo: true };

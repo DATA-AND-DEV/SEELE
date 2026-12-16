@@ -6469,8 +6469,7 @@ const FRASES_DO_RAMAL = Object.freeze({
   }),
   navegacao: "Navegação do servidor",
   semNome: "Servidor sem nome",
-  conversa: "Conversa",
-  canais: "Canais",
+  amigos: "Amigos",
   pessoas: "Pessoas",
   configuracoes: "Configurações",
   adicionar: "Adicionar um servidor",
@@ -6481,9 +6480,8 @@ const FRASES_DO_RAMAL = Object.freeze({
   entrar: "Entrar",
   voltar: "Voltar à chamada",
   lugares: (quantas) => (quantas === 0 ? "Vazia" : quantas === 1 ? "1 pessoa" : `${quantas} pessoas`),
-  // O perfil no canto direito do cabeçalho.
+  // O perfil no pé da coluna do Ramal.
   seuPerfil: "Seu perfil",
-  abrirPerfil: (nome) => `${nome}: abrir seu perfil`,
   // «Sua chamada» fora de uma sala: os controles da sala ficam à vista e apagados.
   cameraIndisponivel: "Câmera indisponível",
   telaIndisponivel: "Tela indisponível",

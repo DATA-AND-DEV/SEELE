@@ -2,8 +2,8 @@
 // não começou (Interface 2.0, depois da passada de fidelidade).
 //
 // 1. Na entrada, a faixa do alto (`#barra-janela`) não repete a Chama e o
-//    «SEELE»: o cabeçalho da entrada (`.boot-marca`) já os tem. Na sessão, que
-//    não tem outro, a assinatura da faixa aparece. Na entrada a faixa também
+//    «SEELE»: o cabeçalho da entrada (`.boot-marca`) já os tem. Na sessão,
+//    a assinatura vai para a coluna da esquerda. Na entrada a faixa também
 //    não risca o alto (sem a linha de baixo, ela é só a margem da página).
 // 2. «Começar» e «Já tenho as 24 palavras» aparecem na primeira abertura, sem
 //    nome escolhido (`apelido_local` vazio); com um nome, a identidade já está
@@ -76,14 +76,14 @@ const visivel = (page, seletor) => page.locator(seletor).first().isVisible();
           await desenharPerfilDaEntrada();
         });
         assert.equal(await visivel(novo.page, '#boas-vindas-acoes'), false, 'com o nome escolhido, as ações ficaram');
-        // Na sessão, a assinatura da faixa volta.
+        // A sessão põe a assinatura no topo da coluna de servidores.
         await novo.page.evaluate(() => {
           for (const secao of document.querySelectorAll('section.tela')) secao.hidden = true;
           document.getElementById('tela-sessao').hidden = false;
         });
-        // Com a navegação do Sleek a única marca volta à faixa da janela.
-        assert.equal(await visivel(novo.page, '#barra-janela .barra-assinatura .barra-chama'), true, 'a sessão ficou sem a Chama');
-        assert.equal(await visivel(novo.page, '#barra-janela .barra-assinatura .barra-nome'), true, 'faltou SEELE na faixa');
+        assert.equal(await visivel(novo.page, '#barra-janela .barra-assinatura'), false, 'a faixa repetiu a marca');
+        assert.equal(await visivel(novo.page, '.ramal-coluna .trilha-chama'), true, 'a sessão ficou sem a Chama');
+        assert.equal(await novo.page.locator('.ramal-coluna .ramal-marca span:visible').innerText(), 'SEELE');
         assert.equal(await novo.page.locator('#tela-sessao .trilha-chama:visible, #barra-janela .barra-chama:visible').count(), 1, 'duas marcas SEELE na sessão');
         assert.notEqual(await linha(novo.page), 'rgba(0, 0, 0, 0)', 'na sessão a faixa perdeu a linha de baixo');
         assert.deepEqual(novo.erros, []);
@@ -97,7 +97,7 @@ const visivel = (page, seletor) => page.locator(seletor).first().isVisible();
         assert.equal(await visivel(comNome.page, '#barra-janela .barra-assinatura'), false);
         assert.deepEqual(comNome.erros, []);
         await comNome.page.close();
-        console.log(`${engine}: uma marca no alto da entrada, a da faixa na sessão; ações só sem nome PASS`);
+        console.log(`${engine}: uma marca no alto da entrada, a da coluna na sessão; ações só sem nome PASS`);
       } finally {
         await browser.close();
       }

@@ -1,7 +1,5 @@
-// A barra do Sleek usa a última linha da grade. Conferir a superfície, as
-// quatro partes iguais e o acesso às duas gavetas, inclusive com a coluna
-// de canais já aberta. No Ramal o painel da conversa é transparente e usa
-// o fundo da grade. O único filete da barra é o de cima.
+// A coluna de servidores do Ramal v5 ocupa a altura da área do servidor.
+// Canais e voz são duas regiões simultâneas. Pessoas continua recolhível.
 //
 //   PLAYWRIGHT=<playwright-core> node apps/seele-app/bancada/navegacao-estreita.cjs
 //
@@ -14,7 +12,7 @@ const root = path.resolve(__dirname, "../../..");
 const { servir, respostas, retrato } = require(path.join(root, "apps/seele-app/bancada/telas.cjs"));
 const chromium = require("./playwright.cjs").chromium();
 
-/** A barra, as portas à vista e os painéis contra os quais elas se alinham. */
+/** A coluna, as portas à vista e os painéis contra os quais elas se alinham. */
 const medir = () => {
   const caixa = (no) => {
     if (!no) return null;
@@ -25,21 +23,19 @@ const medir = () => {
     const e = getComputedStyle(no);
     return { fundo: e.backgroundColor, borda: `${e.borderTopWidth} ${e.borderTopStyle} ${e.borderTopColor}`, raio: e.borderTopLeftRadius };
   };
-  const nav = document.querySelector(".sessao-navegacao");
+  const nav = document.querySelector(".ramal-coluna");
   const conversa = document.querySelector(".paineis > .painel-linha");
   const estiloDaNav = getComputedStyle(nav);
   // Lê a paleta efetiva na sessão, onde claro e escuro se resolvem.
   const grade = document.querySelector("#tela-sessao .paineis");
   const sonda = document.createElement("span");
-  sonda.style.cssText = "color: var(--seele-ramal-secundario); border-top: 1px solid var(--seele-ramal-filete);";
+  sonda.style.cssText = "color: var(--seele-ramal-trilho-texto); background: var(--seele-ramal-trilho);";
   grade.append(sonda);
   const controle = { cor: getComputedStyle(sonda).color, ...pele(sonda) };
-  sonda.style.color = document.documentElement.dataset.tema === "claro" ? "var(--seele-ramal-alerta)" : "var(--seele-ramal-acao)";
-  controle.ativa = getComputedStyle(sonda).color;
   sonda.remove();
 
   // O contraste do texto de uma porta contra o que está embaixo dela: o fundo
-  // da página, o da barra e o da porta, um por cima do outro.
+  // da página, o da coluna e o da porta, um por cima do outro.
   const rgba = (texto) => {
     const n = texto.match(/[\d.]+/g).map(Number);
     return { r: n[0], g: n[1], b: n[2], a: n.length > 3 ? n[3] : 1 };
@@ -60,7 +56,7 @@ const medir = () => {
     return Math.round(((clara + 0.05) / (escura + 0.05)) * 10) / 10;
   };
 
-  const portas = [...nav.querySelectorAll("button")].filter((b) => b.getClientRects().length).map((porta) => ({
+  const portas = [...nav.querySelectorAll(".ramal-inicio, .ramal-trilha-pe > button")].filter((b) => b.getClientRects().length).map((porta) => ({
     classe: porta.className, texto: porta.textContent, caixa: caixa(porta), atual: porta.getAttribute("aria-current"),
     cor: getComputedStyle(porta).color, ...pele(porta), contraste: contraste(porta),
   }));
@@ -70,7 +66,13 @@ const medir = () => {
       recuo: parseFloat(estiloDaNav.paddingLeft) + parseFloat(estiloDaNav.borderLeftWidth) },
     conversa: { caixa: caixa(conversa), ...pele(conversa) },
     grade: { caixa: caixa(grade), ...pele(grade) },
-    vaoDaGrade: parseFloat(getComputedStyle(grade).rowGap),
+    voz: caixa(document.querySelector(".ramal-voz")),
+    canais: caixa(document.querySelector(".painel-canais")),
+    conta: caixa(document.querySelector(".ramal-conta")),
+    campo: caixa(document.querySelector("#campo-mensagem")),
+    tituloInteiro: [...document.querySelectorAll(".canais-cabeca-linhas .painel-titulo")].some(
+      (n) => n.clientWidth > 0 && n.scrollWidth <= n.clientWidth + 1),
+
     controle, portas,
   };
 };
@@ -82,9 +84,9 @@ const dizer = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "number" 
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
   const browser = await chromium.launch({ headless: true });
   try {
-    const esperadas = ["Conversa", "Canais", "Pessoas", "Ajustes"];
+    const esperadas = ["Início", "Pessoas", "Amigos", "Convidar", "MODs", "Ajustes"];
     for (const tema of ["dark", "light"]) for (const [largura, altura] of [
-      [900, 1600], [760, 560], [1100, 800], [720, 480], [1280, 720],
+      [900, 1600], [760, 560], [1100, 800], [720, 480], [1280, 720], [1440, 900],
     ]) {
       const page = await browser.newPage({ viewport: { width: largura, height: altura }, colorScheme: tema });
       page.setDefaultTimeout(10000);
@@ -99,7 +101,7 @@ const dizer = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "number" 
             window: { getCurrentWindow: () => ({ onCloseRequested() {}, isMaximized: async () => false }) },
           };
         },
-        respostas({ snapshot: null, microfones: [], saidas: [], pacotes_no_cache: [], aceites_de_mods: [] }),
+        respostas({ snapshot: null, amigos: [], microfones: [], saidas: [], pacotes_no_cache: [], aceites_de_mods: [] }),
       );
       await page.goto(`http://127.0.0.1:${server.address().port}/`);
       await page.evaluate((r) => {
@@ -107,6 +109,7 @@ const dizer = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "number" 
         $("tela-boot").hidden = true;
         $("tela-sessao").hidden = false;
         desenhar(r);
+        guardarOLinkDaPorta("seele://127.0.0.1:8383?fp=00&convite=AAA");
       }, retrato());
       await page.evaluate(() => sincronizarMensagens(99));
       await page.waitForFunction(() => document.querySelectorAll("#lista-mensagens > li.mensagem").length >= 2);
@@ -121,70 +124,67 @@ const dizer = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "number" 
       const { nav, conversa, grade, controle, portas } = visto;
       assert.ok(nav.visivel, `${onde}: a navegação não apareceu: ${dito}`);
       assert.deepEqual(portas.map((p) => p.texto), esperadas, onde);
-      assert.deepEqual(portas.filter((p) => p.atual === "page").map((p) => p.texto), ["Conversa"], onde);
-
-      // 1. Mesmo fundo da grade, sem moldura de cartão.
-      assert.equal(nav.fundo, grade.fundo, onde);
-      assert.equal(nav.borda, controle.borda, onde);
-      assert.equal(nav.raio, conversa.raio, onde);
+      assert.equal(await page.locator(".linha-canais, .ramal-trilha-conversa, .sessao-navegacao").count(), 0);
+      const { voz, canais, conta, campo } = visto;
+      assert.equal(nav.fundo, controle.fundo, onde);
       assert.equal(nav.raio, "0px", onde);
-
-      // 2. De ponta a ponta, abaixo da conversa e dentro da janela.
-      assert.ok(Math.abs(nav.caixa.left - grade.caixa.left) <= 1, dito);
-      assert.ok(Math.abs(nav.caixa.right - grade.caixa.right) <= 1, dito);
-      assert.ok(Math.abs(nav.caixa.right - conversa.caixa.right) <= 1, dito);
-      assert.ok(Math.abs(nav.caixa.top - conversa.caixa.bottom - visto.vaoDaGrade) <= 1, dito);
-      assert.ok(Math.abs(nav.caixa.bottom - grade.caixa.bottom) <= 1, dito);
-      assert.ok(nav.caixa.left >= 0 && nav.caixa.top >= 0 && nav.caixa.right <= largura && nav.caixa.bottom <= altura, dito);
-
-      // 3. As portas: a cor de um controle, dentro da barra, centradas nela.
-      const meio = (c) => (c.top + c.bottom) / 2;
-      for (const porta of portas) {
+      assert.ok(visto.tituloInteiro, `${onde}: título dos canais cortado`);
+      // Mesmos limites verticais que a grade, sem invadir voz ou texto.
+      assert.equal(nav.caixa.left, grade.caixa.left, dito);
+      assert.equal(nav.caixa.top, grade.caixa.top, dito);
+      assert.equal(nav.caixa.bottom, grade.caixa.bottom, dito);
+      assert.ok(nav.caixa.top >= 0 && nav.caixa.bottom <= altura, dito);
+      assert.equal(nav.caixa.right, voz.left, dito);
+      assert.ok(voz.height > 0 && voz.bottom <= canais.top, dito);
+      assert.equal(nav.caixa.right, canais.left, dito);
+      assert.equal(canais.right, conversa.caixa.left, dito);
+      assert.equal(canais.top, conversa.caixa.top, dito);
+      assert.equal(canais.bottom, grade.caixa.bottom, dito);
+      assert.ok(campo.bottom <= conversa.caixa.bottom && campo.left >= canais.right, dito);
+      if (largura === 1440) assert.equal(nav.caixa.width, 108, dito);
+      for (const [i, porta] of portas.entries()) {
         const qual = `${onde}, «${porta.texto}»`;
-        assert.equal(porta.cor, porta.atual === "page" ? controle.ativa : controle.cor, qual);
+        assert.equal(porta.cor, controle.cor, qual);
         assert.equal(porta.fundo, "rgba(0, 0, 0, 0)", qual);
         assert.equal(porta.borda, `0px none ${porta.cor}`, qual);
         assert.ok(porta.contraste >= 4.5, `${qual}: contraste ${porta.contraste}`);
         assert.ok(porta.caixa.height >= 44, qual);
-        assert.ok(porta.caixa.left >= nav.caixa.left + nav.recuo - 1 && porta.caixa.right <= nav.caixa.right - nav.recuo + 1
-          && porta.caixa.top >= nav.caixa.top && porta.caixa.bottom <= nav.caixa.bottom, `${qual}: a porta sai da barra: ${dito}`);
-        assert.ok(Math.abs(meio(porta.caixa) - meio(nav.caixa)) <= 1, `${qual}: a porta não está centrada na altura da barra: ${dito}`);
-        assert.ok(porta.caixa.left >= 0 && porta.caixa.right <= largura, `${qual}: a porta sai da janela: ${dito}`);
+        assert.ok(Math.abs(porta.caixa.left - nav.caixa.left - nav.recuo) <= 1, qual);
+        assert.ok(Math.abs(nav.caixa.right - porta.caixa.right - nav.recuo) <= 1, qual);
+        assert.ok(porta.caixa.top >= (i ? portas[i - 1].caixa.bottom : nav.caixa.top) && porta.caixa.bottom <= conta.top, qual);
       }
+      assert.ok(conta.bottom <= altura && conta.height >= 44, dito);
+      assert.match(await page.locator(".ramal-conta").getAttribute("aria-label"), /^Seu perfil\b/, onde);
 
-      // 4. O primeiro e o último encostam no recuo. Canais e Pessoas ocupam
-      // o segundo e o terceiro quartos, nos lados das suas gavetas.
-      const larguraDaAba = (nav.caixa.width - 2 * nav.recuo) / 4;
-      portas.forEach((p, i) => {
-        const esquerda = nav.caixa.left + nav.recuo + i * larguraDaAba;
-        assert.ok(Math.abs(p.caixa.left - esquerda) <= 1 && Math.abs(p.caixa.right - esquerda - larguraDaAba) <= 1, dito);
-      });
-
-      // 5. Cada painel abre no seu lado e Esc o recolhe.
-      await page.locator(".sessao-navegacao .linha-pessoas").click();
-      assert.equal(await page.locator(".sessao-navegacao .linha-pessoas").getAttribute("aria-expanded"), "true", `${onde}: a porta PESSOAS não abriu a gaveta`);
-      const gaveta = await page.locator(".painel-pessoas").evaluate((no) => { const r = no.getBoundingClientRect(); return { left: r.left, right: r.right, visivel: no.getClientRects().length > 0 }; });
-      assert.ok(gaveta.visivel && Math.abs(gaveta.right - nav.caixa.right) <= 1 && gaveta.left > largura / 2, dito);
-      assert.equal(await page.locator(".sessao-navegacao [aria-current=page]").textContent(), "Pessoas", onde);
+      const pessoas = page.locator(".ramal-trilha-pessoas");
+      await pessoas.focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await pessoas.getAttribute("aria-expanded"), "true", onde);
+      const gaveta = await page.locator(".painel-pessoas").boundingBox();
+      assert.ok(gaveta && Math.abs(gaveta.x + gaveta.width - grade.caixa.right) <= 1 && gaveta.x > largura / 2, dito);
       if (process.env.SEELE_PREVIEW_DIR) {
         await page.screenshot({ path: path.join(process.env.SEELE_PREVIEW_DIR, `navegacao-pessoas-abertas-${tema}-${largura}x${altura}.png`) });
       }
       await page.keyboard.press("Escape");
-      assert.equal(await page.locator(".sessao-navegacao .linha-pessoas").getAttribute("aria-expanded"), "false", `${onde}: Esc não fechou a gaveta de pessoas`);
-      const canais = page.locator(".sessao-navegacao .linha-canais");
-      await canais.click();
-      assert.equal(await canais.getAttribute("aria-current"), "page", onde);
-      assert.equal(await canais.getAttribute("aria-expanded"), "true", onde);
+      assert.equal(await pessoas.getAttribute("aria-expanded"), "false", onde);
+      assert.equal(await page.locator(".painel-pessoas").isVisible(), false, onde);
       assert.equal(await page.locator(".painel-canais").isVisible(), true, onde);
-      const painel = await page.locator(".painel-canais").boundingBox();
-      assert.ok(Math.abs(painel.x - nav.caixa.left) <= 1 && painel.width < largura / 2, dito);
-      await page.keyboard.press("Escape");
-      assert.equal(await canais.getAttribute("aria-expanded"), "false", onde);
-      assert.equal(await page.locator(".painel-canais").isVisible(), largura > 900, onde);
-      assert.equal(await page.locator(".sessao-navegacao [aria-current=page]").textContent(), "Conversa", onde);
-
+      assert.equal(await page.locator(".ramal-voz").isVisible(), true, onde);
+      assert.equal(await page.locator(".ramal-servidores").isVisible(), true, onde);
+      await page.locator(".ramal-conta").click();
+      await page.locator("#perfil").waitFor();
+      await page.locator("#perfil-cancelar").click();
+      await page.locator("#perfil").waitFor({ state: "hidden" });
+      const inicio = tema === "dark";
+      await page.locator(inicio ? ".ramal-inicio" : ".ramal-trilha-amigos").click();
+      await page.locator("#tela-boot").waitFor();
+      if (!inicio) {
+        assert.equal(await page.evaluate(() => document.activeElement.id), "boot-amigo-codigo", onde);
+        await page.locator("#boot-amigo-codigo").press("a");
+        assert.equal(await page.locator("#boot-amigo-codigo").inputValue(), "a", onde);
+      }
       assert.deepEqual(erros, [], `${onde}: a página lançou: ${erros.join(" | ")}`);
-      console.log(`${onde}: barra ${Math.round(nav.caixa.left)}–${Math.round(nav.caixa.right)} × ${Math.round(nav.caixa.height)} px, fundo ${nav.fundo}, raio ${nav.raio}; ${portas.map((p) => `«${p.texto}» ${Math.round(p.caixa.left)}–${Math.round(p.caixa.right)}, contraste ${p.contraste}:1`).join("; ")}`);
+      console.log(`${onde}: coluna ${Math.round(nav.caixa.left)}–${Math.round(nav.caixa.right)} × ${Math.round(nav.caixa.height)} px, fundo ${nav.fundo}, raio ${nav.raio}; ${portas.map((p) => `«${p.texto}» ${Math.round(p.caixa.left)}–${Math.round(p.caixa.right)}, contraste ${p.contraste}:1`).join("; ")}`);
       await page.close();
     }
     console.log("navegação estreita: ok");

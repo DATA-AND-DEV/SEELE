@@ -851,19 +851,26 @@ async function recarregarSessoes() {
 // ----------------------------------------------------------------- a trilha
 
 /** Uma placa da trilha: a sigla (ou a imagem), as marcas, e o nome inteiro. */
-function placaDaSessao(s) {
+function placaDaSessao(s, legenda) {
   const linha = elemento("li");
   const botao = elemento("button", "trilha-item trilha-outro trilha-sessao");
   botao.type = "button";
   botao.dataset.sessao = String(s.carimbo?.sessao ?? "");
   botao.dataset.enlace = s.enlace ?? "online";
-  const nome = nomeDaSessao(s);
   const aqui = s.onde && s.onde !== "Outro";
   const rotulo = FRASES_DAS_SESSOES.placa({
     nome: s.nome, endereco: s.endereco, enlace: s.enlace, naoLidas: s.nao_lidas ?? 0,
     voz: s.foco_de_voz, aqui, naVista: s.na_vista, sala: s.na_sala_de_voz,
   });
-  vestirItemDaTrilha(botao, s.nome ? sigla(s.nome) : siglaDoAlvo(s.endereco ?? ""), rotulo, iconeDaSessao(s.carimbo));
+  let letras = s.nome ? sigla(s.nome) : siglaDoAlvo(s.endereco ?? "");
+  if (legenda !== undefined) {
+    // A placa sem imagem do Ramal usa duas letras. Preservar a sigla
+    // de duas palavras (OA, RP) e o número que distingue um endereço.
+    if (s.nome && letras.length > 2) letras = [...s.nome.trim()].slice(0, 2).join("").toUpperCase();
+    botao.dataset.ramalNome = legenda;
+    chaveNaLista.set(linha, `sessao:${botao.dataset.sessao}`);
+  }
+  vestirItemDaTrilha(botao, letras, rotulo, iconeDaSessao(s.carimbo));
   if (s.na_vista) {
     botao.classList.add("trilha-atual");
     botao.setAttribute("aria-current", "true");
@@ -924,7 +931,26 @@ function desenharSessoes() {
   porOEscondido($("trilha-hospedando-titulo"), !noAr);
   porOEscondido($("trilha-hospedando"), !noAr);
   if (!varias) return;
-  repovoar($("trilha-sessoes"), sessoesNaTela.map(placaDaSessao));
+  const abertas = $("trilha-sessoes");
+  if ($("tela-sessao").dataset?.moldura === "ramal") {
+    // O ícone pode chegar entre pressionar e soltar o botão. Trocar o nó
+    // nesse instante perde o clique no WebKit, além do foco do teclado.
+    // O clique é delegado à lista e usa o id da sessão, como os canais.
+    const nomes = sessoesNaTela.map((s) => s.nome?.trim() || FRASES_DO_RAMAL.semNome);
+    const curtos = nomes.map((nome) => nome.split(/\s+/, 1)[0]);
+    const frequencia = new Map();
+    for (const curto of curtos) frequencia.set(curto, (frequencia.get(curto) ?? 0) + 1);
+    // Evitar abreviar dois servidores até ficarem iguais. Título e nome
+    // acessível permanecem inteiros.
+    const placas = sessoesNaTela.map((s, i) => {
+      const curto = curtos[i];
+      const inteiro = frequencia.get(curto) > 1 || curto.length < 3 || nomes[i] === FRASES_DO_RAMAL.semNome;
+      return placaDaSessao(s, inteiro ? nomes[i] : curto);
+    });
+    reconciliarALista(abertas, placas);
+  } else {
+    repovoar(abertas, sessoesNaTela.map((s) => placaDaSessao(s)));
+  }
   repovoar($("trilha-hospedando"), noAr ? [placaDoHospedado(hospedadoNaTela)] : []);
   // O histórico sem as abertas: a trilha redesenha na próxima volta.
   trilhaDesenhada = null;

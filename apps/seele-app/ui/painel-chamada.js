@@ -173,7 +173,8 @@ function porProprio(botao, nomeDoGlifo, rotulo, dica) {
 /**
  * De onde é a chamada que o painel mostra, ou `null` para escondê-lo:
  * - `aqui`: a sessão à vista está numa sala e a grade não está na tela;
- * - `outra`: com várias sessões, a voz está numa sala de outra sessão.
+ * - `outra`: com várias sessões, a voz está numa sala de outra sessão;
+ * - `fora`: o Ramal mantém a faixa visível sem uma sala de voz.
  */
 function origemDaChamada(snapshot) {
   const sala = snapshot?.voice_rooms?.find((c) => c.occupied_by_us) ?? null;
@@ -196,9 +197,8 @@ function origemDaChamada(snapshot) {
   // A chamada noutro servidor (`camada-sessoes.js`): o painel é o único lugar
   // que diz onde a voz está — a linha «Sua voz está em…» saiu na 2.0.
   const comAVoz = typeof chamadaEmOutraSessao === "function" ? chamadaEmOutraSessao() : null;
-  // Fora de uma sala, o Ramal mostra a faixa com o microfone e o som (que já
-  // valem antes de entrar) e a câmera, a tela e o «Sair da sala» apagados,
-  // como o protótipo (`poucas-fora-da-voz`). Na ligação pessoal, não.
+  // Fora da voz, só o Ramal mantém a faixa com os controles indisponíveis.
+  // A ligação pessoal usa seus próprios controles.
   if (!comAVoz) return ramal && snapshot && !pessoal ? { tipo: "fora" } : null;
   return {
     tipo: "outra",
@@ -210,16 +210,27 @@ function origemDaChamada(snapshot) {
   };
 }
 
-/** Desenha o painel pelo retrato (chamado por `desenharChamada`, a cada quadro). */
-function desenharOPainelDaChamada(snapshot = retratoDoPainel) {
+/** O operador fornece a origem no desenho normal. Ao abrir ou fechar a grade
+ * sem um quadro novo, o painel consulta a vista atual. */
+function desenharOPainelDaChamada(snapshot = retratoDoPainel, origem = origemDaChamada(snapshot)) {
   retratoDoPainel = snapshot ?? null;
   const painel = $("painel-chamada");
   if (!painel) return;
-  const origem = origemDaChamada(retratoDoPainel);
   origemDoPainel = origem;
   porOEscondido(painel, !origem);
   abrigarNoPainel(origem?.tipo === "aqui");
   abrigarOMicrofoneEOSom(Boolean(origem) && naMolduraDoRamal());
+  // Só o Ramal tem o estado «fora». O operador desenha os valores reais
+  // ao entrar numa sala, mesmo quando ela pertence a outro servidor.
+  const fora = origem?.tipo === "fora";
+  if (fora !== (painel.dataset.origem === "fora")) {
+    const modos = painel.querySelector(".ramal-modos");
+    if (modos) modos.disabled = fora;
+    if (!fora) {
+      $("botao-mudo").removeAttribute("aria-disabled");
+      $("botao-surdo").removeAttribute("aria-disabled");
+    }
+  }
   porODado(painel, "origem", origem?.tipo ?? "");
   // No Ramal a qualidade e a sala moram no alto (`ramal.js`), fora do painel:
   // somem com ele por aqui.
@@ -230,12 +241,24 @@ function desenharOPainelDaChamada(snapshot = retratoDoPainel) {
   }
   const F = FRASES_DO_PAINEL_DA_CHAMADA;
 
-  if (origem.tipo === "fora") {
-    // Sem sala: nem qualidade nem nome de sala; a câmera, a tela e o sair à
-    // vista e apagados, com o porquê no nome e no `title`.
+  if (fora) {
+    // Os controles ficam no percurso do teclado com a razão no nome e na dica.
+    // Não se alteram as preferências de áudio ao entrar ou sair de uma sala.
     porOEscondido($("painel-chamada-qualidade"), true);
     porOEscondido($("painel-chamada-sala"), true);
     const R = FRASES_DO_RAMAL;
+    for (const [id, desenho, nome] of [
+      ["botao-mudo", "microfone", R.microfone],
+      ["botao-surdo", "fone", R.som],
+    ]) {
+      const botao = $(id);
+      const rotulo = `${nome} · ${R.indisponivel} · ${R.foraDaVoz}`;
+      botao.removeAttribute("data-ativo");
+      porOGlifoComEstado(botao, desenho, true, rotulo);
+      porOAtributo(botao, "aria-label", rotulo);
+      porOAtributo(botao, "aria-disabled", "true");
+      porOTitulo(botao, rotulo);
+    }
     for (const [id, nomeDoGlifo, rotulo, palavra] of [
       ["painel-chamada-camera", "camera", R.cameraFora, R.cameraIndisponivel],
       ["painel-chamada-tela", "tela", R.telaFora, R.telaIndisponivel],
