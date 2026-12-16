@@ -114,6 +114,10 @@
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao[data-cel-moldura="ramal"] .painel-canais .canais-servidor-apoio {
   color: var(--seele-ramal-secundario);
+  /* O código do servidor precisa de outra linha com o texto ampliado. */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
 }
 :root[data-casca="celular"] #tela-sessao#tela-sessao .painel-canais .canais-servidor > #menu-servidor-abrir {
   inset: 0;

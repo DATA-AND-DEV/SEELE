@@ -72,6 +72,48 @@ async function entrar(p) {
   await p.locator(".cel-procurar").waitFor();
 }
 
+// Identificação abaixo do nome do servidor. Mesmo a 200%, ninguém deve
+// precisar adivinhar o fim do código nem deslocar a tela para o lado.
+async function codigoAmpliado(p) {
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.reload(); // Não herdar o palco e o teclado da cena anterior.
+  await p.waitForFunction(() => typeof CELULAR !== "undefined" && CELULAR.ajudante("abrirAba"));
+  await entrar(p);
+  const codigo = "W8ZWW-JZETN-N95NY-ZSSCJ";
+  await p.evaluate(valor => {
+    dados.codigo_do_servidor_da_sessao = valor;
+    dados.onde_estou = "Outro";
+    guardarAlvoDoServer("192.0.2.83:8383");
+    desenhar(dados.snapshot);
+  }, codigo);
+  const linha = p.locator("#canais-servidor-apoio");
+  await linha.waitFor({ state: "visible" });
+  await p.evaluate(() => document.fonts.ready);
+  assert.equal(await linha.textContent(), codigo);
+  for (const [width, height, escala] of [[390, 844, 1], [375, 667, 2], [320, 568, 2], [568, 320, 2]]) {
+    await p.setViewportSize({ width, height });
+    const m = await linha.evaluate(async (el, escala) => {
+      document.documentElement.style.setProperty("--cel-escala", String(escala));
+      await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)));
+      const caixa = el.getBoundingClientRect();
+      const faixa = document.createRange();
+      faixa.selectNodeContents(el);
+      const linhas = [...faixa.getClientRects()];
+      return {
+        texto: el.innerText, linhas: linhas.length, tamanho: parseFloat(getComputedStyle(el).fontSize),
+        corte: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
+        dentro: linhas.every(r => r.left >= caixa.left - 1 && r.right <= caixa.right + 1 &&
+          r.top >= caixa.top - 1 && r.bottom <= caixa.bottom + 1),
+        largura: document.documentElement.scrollWidth,
+      };
+    }, escala);
+    assert.equal(m.texto, codigo);
+    assert(m.tamanho >= 12 * escala && m.linhas > 0 && !m.corte && m.dentro && m.largura <= width + 1,
+      width + " px, escala " + escala + " · " + JSON.stringify(m));
+    if (escala === 1) assert.equal(m.linhas, 1);
+  }
+}
+
 async function agenda(p) {
   const caixa = p.locator("#perfil-receber");
   const agenda = p.locator("#cel-lugar-amigos");
@@ -341,7 +383,7 @@ if (require.main === module) (async () => {
         p.setDefaultTimeout(15000);
         await preparar(p, "http://127.0.0.1:" + servidor.address().port + "/");
         await entrar(p);
-        for (const conferir of [agenda, salas, ajustes, video, tecladoEAmpliacao]) {
+        for (const conferir of [agenda, salas, ajustes, video, tecladoEAmpliacao, codigoAmpliado]) {
           await conferir(p);
           assert.deepEqual(erros, []);
           console.log(motor, conferir.name, "ok");
