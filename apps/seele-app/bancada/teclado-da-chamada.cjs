@@ -5,7 +5,8 @@
 //
 // Em cada cena da sessão no Ramal — fora da chamada, chamada recolhida, com a
 // tela de alguém, sem tela, com a câmera de alguém, com muita gente, painel
-// ampliado, Pessoas aberto, tela cheia e a folha do perfil — e a 720 × 480,
+// ampliado, Pessoas aberto, tela cheia, folha do perfil e transmissão própria
+// nas três medidas de janela do produto, 720 × 480,
 // 1280 × 720 e 1440 × 900, no Chromium e no WebKit, a bancada anda o ciclo do
 // Tab inteiro (pela identidade de cada elemento, não pelo nome: a ≤ 900 px há
 // dois botões chamados «Pessoas», e um ciclo contado pelo nome fecha cedo) e
@@ -21,6 +22,8 @@
 //  4. na **folha do perfil**, aberta pelo teclado («Seu perfil» na trilha), o
 //     Tab chegue a «Fechar» sem sair da folha, o Enter a feche (a mesma saída
 //     de antes), o foco volte a «Seu perfil», e o ciclo volte a ter os três.
+//  5. Cada chave tem ícone ou nome visível. A saída mantém a palavra e a
+//     fileira cabe inteira mesmo com a troca de tela disponível.
 //
 // No WebKit do macOS o Tab sozinho pula botões (como o Safari sem o «Teclado
 // completo» do sistema); a bancada usa Option+Tab, que anda por todos.
@@ -37,7 +40,7 @@ const pessoa = (id, nickname, extra = {}) => ({
 });
 
 /** A sessão da revisão: «Oficina Aurora», três salas, três canais, lia na Sala de estar. */
-function montar({ chamada, tela }) {
+function montar({ chamada, tela, propria }) {
   const pessoas = [pessoa(1, "lia", { is_self: true, muted: true }), pessoa(2, "bruna"), pessoa(3, "caio"), pessoa(4, "teo")];
   const salas = ["Sala de estar", "Jogos", "Oficina"].map((name, i) => ({
     id: i + 1, name, limit: 15, password_required: false, occupied_by_us: chamada && i === 0, channel: 1,
@@ -52,6 +55,10 @@ function montar({ chamada, tela }) {
   if (tela && chamada) {
     R.tela = { tela: 5, de: 2, e_minha: false, espectadores: 2, parada: null, pedido: null };
     R.transmissoes = [{ tela: 5, de: 2, e_minha: false, espectadores: 2, parada: null, assistida: true }];
+  }
+  if (propria) {
+    R.minha_transmissao = { tela: 5, de: 1, e_minha: true, espectadores: 2, parada: null, pedido: null, codificador: "VideoToolbox" };
+    R.transmissoes = [{ ...R.minha_transmissao, assistida: false }];
   }
   const agora = Math.floor(Date.now() / 1000);
   const messages = ["Estou na Sala de estar, pode chegar.", "Levo a extensão e o carregador extra."].map((body, i) => ({
@@ -79,6 +86,7 @@ const CENAS = [
   { nome: "Pessoas aberto", chamada: true, clique: [".trilha .ramal-trilha-pessoas", ".linha-pessoas"] },
   { nome: "tela cheia", chamada: true, tela: true, grade: true, cheia: true },
   { nome: "folha do perfil", chamada: true, tela: true, grade: true, perfil: true },
+  { nome: "compartilhando a própria tela", chamada: true, propria: true },
 ];
 const TAMANHOS = [[720, 480], [1280, 720], [1440, 900]];
 // A barra de baixo do Ramal é a `#painel-chamada`; a do operador, a de antes.
@@ -226,6 +234,37 @@ function exigirOsTres(onde, paradas) {
   assert.deepEqual(invisiveis.map((q) => q.nome), [], `${onde}: paradas do Tab fora da vista`);
 }
 
+// A chave sozinha informa o estado, mas não o que ela liga. Na janela
+// estreita, cada controle sem a palavra precisa do próprio desenho.
+async function conferirFaixa(pagina, onde) {
+  const faixa = await pagina.locator("#painel-chamada-controles").evaluate(no => {
+    const botoes = [...no.querySelectorAll("button[data-ramal-ligado]")].filter(b => b.offsetWidth);
+    const nomeVisivel = b => getComputedStyle(b, "::before").content === JSON.stringify(b.dataset.ramalNome);
+    const identidade = b => {
+      if (nomeVisivel(b)) return b.dataset.ramalNome;
+      const svg = b.querySelector("svg");
+      if (!svg || getComputedStyle(svg).opacity !== "1" || getComputedStyle(svg).visibility !== "visible") return null;
+      const r = svg.getBoundingClientRect();
+      const alvo = b.getBoundingClientRect();
+      // A chave ocupa os primeiros 31 px. O desenho não pode ficar atrás dela.
+      if (r.width < 16 || r.height < 16 || r.left < alvo.left + 31 || r.right > alvo.right) return null;
+      return svg.innerHTML;
+    };
+    const chaves = botoes.filter(b => b.dataset.ramalLigado !== "acao");
+    const sair = botoes.find(b => b.id === "operador-sair" || b.id === "painel-chamada-sair");
+    return {
+      chaves: chaves.map(identidade),
+      saida: sair && nomeVisivel(sair) && sair.dataset.ramalNome,
+      largura: no.scrollWidth - no.clientWidth,
+    };
+  });
+  assert.equal(faixa.chaves.length, 4, onde);
+  assert.ok(faixa.chaves.every(Boolean), `${onde}: interruptor sem nome nem desenho visível`);
+  assert.equal(new Set(faixa.chaves).size, 4, `${onde}: interruptores iguais`);
+  assert.ok(/^Sair da (sala|chamada)$/.test(faixa.saida), `${onde}: saída sem texto`);
+  assert.ok(faixa.largura <= 1, `${onde}: faixa ultrapassa a largura em ${faixa.largura} px`);
+}
+
 async function ensaiar(navegador, servidor, motor, cena, largura, altura, relatorio) {
   const onde = `${motor} ${largura}×${altura} (${cena.nome})`;
   const TAB = motor === "webkit" ? "Alt+Tab" : "Tab";
@@ -260,6 +299,10 @@ async function ensaiar(navegador, servidor, motor, cena, largura, altura, relato
     }
     const paradas = await andarOCiclo(pagina, TAB);
     exigirOsTres(onde, paradas);
+    if (cena.propria) {
+      assert.ok(await pagina.locator("#operador-trocar-tela").isVisible(), `${onde}: falta a troca de tela`);
+    }
+    await conferirFaixa(pagina, onde);
     const vez = (qual) => paradas.find((q) => q.qual === qual).vez;
     relatorio.push(`${onde}: ciclo de ${paradas.length}; sair ${vez("sair")}, microfone ${vez("microfone")}, som ${vez("som")}`);
     assert.deepEqual(erros, [], `${onde}: erros na página`);
