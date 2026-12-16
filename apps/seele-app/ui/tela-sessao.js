@@ -2349,7 +2349,7 @@ function itemDeMensagem(mensagem, indice, segue) {
   // **Responder e editar moram ao lado dele** (a mesa de texto da 1.0), num
   // grupo só: responder em toda mensagem gravada, editar só na própria — e só
   // num servidor que conhece a edição. Os três são revelados juntos, pelo
-  // ponteiro e pelo teclado, e nenhum ocupa fileira: o grupo flutua à direita.
+  // ponteiro e pelo teclado.
   const acoes = elemento("span", "mensagem-acoes");
   const responder = botaoDeResponder(mensagem);
   if (responder) acoes.append(responder);
@@ -2357,7 +2357,18 @@ function itemDeMensagem(mensagem, indice, segue) {
   if (editar) acoes.append(editar);
   const remover = botaoDeRemoverMensagem(mensagem, podeRemoverMensagem);
   if (remover) acoes.append(remover);
-  if (acoes.childElementCount > 0) cabeca.append(acoes);
+  if (acoes.childElementCount > 0) {
+    // No Ramal a largura do histórico (não a da janela) escolhe entre os
+    // textos e os ícones. Preservar cada botão, sua permissão e o nome.
+    if ($("tela-sessao").dataset.moldura === "ramal") {
+      for (const botao of acoes.children) {
+        const nome = botao === responder ? "responder" : botao === editar ? "lapis" : "lixeira";
+        botao.title = botao.getAttribute("aria-label");
+        botao.replaceChildren(glifo(nome), elemento("span", "ramal-acao-nome", botao.textContent));
+      }
+    }
+    cabeca.append(acoes);
+  }
 
   // **A citação de uma resposta**, acima de tudo o que a mensagem diz: quem
   // escreveu a original e o começo do que ela dizia. O fio traz só o número

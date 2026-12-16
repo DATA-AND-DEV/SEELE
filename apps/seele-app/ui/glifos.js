@@ -75,6 +75,14 @@ const GLIFOS = {
   avancar: [["path", { d: "M5.5 4.5L10.5 8L5.5 11.5Z" }]],
   recuar: [["path", { d: "M10.5 4.5L5.5 8L10.5 11.5Z" }]],
 
+  responder: [
+    ["path", {
+      d: "M6.5 3L2.5 7l4 4M3 7h5c3.6 0 5.5 2 5.5 5.5",
+      fill: "none", stroke: "currentColor", "stroke-width": "1.4",
+      "stroke-linecap": "round", "stroke-linejoin": "round",
+    }],
+  ],
+
   // O microfone, da comp da 0.9.0: cápsula, arco da haste e o pé.
   //
   // Substitui o desenho anterior — um círculo com uma barra dentro —, que lia

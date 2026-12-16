@@ -169,6 +169,66 @@ async function conferirRolagem(navegador, servidor) {
     await lista.evaluate(no => { no.scrollTop = no.scrollHeight; });
     exigirFim(await medir());
     exigirFim(await redimensionar(1440, 720));
+
+    // O resultado pode chegar antes de a barra aberta reduzir a área de leitura.
+    exigirFim(await redimensionar(720, 448));
+    await pagina.evaluate(async () => {
+      await alternarBusca(true);
+      const termo = "Linha 17";
+      document.getElementById("campo-busca").value = termo;
+      const atual = { message: 16, start: 0, end: termo.length };
+      desenharBusca({ casamentos: [atual], atual, ordinal: 0, posicao: 1, total: 1 });
+    });
+    const realce = lista.locator("mark.realce-atual");
+    const conferirRealce = async () => {
+      await medir();
+      assert.equal(await realce.innerText(), "Linha 17");
+      assert.ok(await realce.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        const caixa = el.closest("#lista-mensagens").getBoundingClientRect();
+        return r.top >= caixa.top - 1 && r.bottom <= caixa.bottom + 1;
+      }), "o resultado selecionado da busca ficou fora do histórico visível");
+    };
+    await conferirRealce();
+    await redimensionar(720, 900);
+    await conferirRealce();
+    await redimensionar(720, 448);
+    await conferirRealce();
+    // Ler outras mensagens após a busca é uma escolha. Não retornar à ocorrência.
+    await lista.evaluate(no => { no.scrollTop = 110; });
+    assert.equal((await medir()).topo, 110);
+    assert.equal((await redimensionar(720, 520)).topo, 110);
+    await pagina.locator("#busca-fechar").click();
+    assert.equal((await medir()).topo, 110);
+
+    // Ao fechar a busca, o ponteiro pode ficar sobre uma mensagem longa.
+    // Revelar a barra, inclusive pelo teclado, não deve fazê-la crescer.
+    await campo.fill("");
+    await pagina.mouse.move(2, 2);
+    await redimensionar(720, 480);
+    await pagina.evaluate(async () => {
+      mesa.mensagens.at(-1).body = "Levo a extensão e o carregador extra. ".repeat(24);
+      await sincronizarMensagens(77);
+    });
+    await lista.evaluate(no => { no.scrollTop = no.scrollHeight; });
+    const leitura = await medir();
+    exigirFim(leitura);
+    const caixa = await lista.boundingBox();
+    const ultima = lista.locator("li.mensagem").last();
+    assert.ok((await ultima.boundingBox()).height > caixa.height);
+    const responder = ultima.locator("button[data-responder]");
+    const exigirAcoes = async () => {
+      assert.deepEqual(await medir(), leitura);
+      const botao = await responder.boundingBox();
+      assert.ok(botao.y >= caixa.y && botao.y + botao.height <= caixa.y + caixa.height);
+      assert.ok(await responder.evaluate(el => getComputedStyle(el).opacity === "1" &&
+        el.title && el.title === el.getAttribute("aria-label") && el.querySelector(".glifo").clientWidth > 0));
+    };
+    await pagina.mouse.move(caixa.x + caixa.width / 2, caixa.y + caixa.height / 2);
+    await exigirAcoes();
+    await pagina.mouse.move(2, 2);
+    await responder.focus();
+    await exigirAcoes();
     assert.deepEqual(erros, []);
   } finally {
     await contexto.close();
@@ -183,7 +243,7 @@ async function conferirRolagem(navegador, servidor) {
       const navegador = await motores[motor]().launch({ headless: true });
       try {
         await conferirRolagem(navegador, servidor);
-        console.log(motor, "· tela cheia, rascunho e posição de leitura OK");
+        console.log(motor, "· tela cheia, rascunho, busca, ações e posição de leitura OK");
         for (const [largura, altura, tema] of [[1280, 720, "claro"], [1440, 900, "escuro"], [720, 480, "escuro"]]) {
           await conferir(navegador, servidor, largura, altura, tema);
           console.log(motor, largura, altura, tema, "· grade, menção, edição, busca e canal vazio OK");
