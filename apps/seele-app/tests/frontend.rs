@@ -7077,8 +7077,9 @@ mensagens = [
   { id: 3, author: 3, author_nickname: "Rafa", body: "x".repeat(900), attachment: null },
   { id: 4, author: 3, author_nickname: "Rafa", body: "  ", attachment: null },
 ];
-const ver = (n) => n && { tag: n.tag, classe: n.className, texto: n.textContent, dados: n.dataset, rotulo: n.atributos["aria-label"] ?? null,
-  filhos: n.filhos.map((f) => [f.className, f.textContent]) };
+const ver = (n) => n && { tag: n.tag, classe: n.className, texto: n.textContent, dados: n.dataset,
+  rotulo: n.atributos["aria-label"] ?? null, rotuladoPor: n.atributos["aria-labelledby"] ?? null,
+  descricao: n.atributos["aria-description"] ?? null, filhos: n.filhos.map((f) => [f.className, f.textContent]) };
 console.log(JSON.stringify({
   semResposta: ver(citacaoDaResposta({ replies_to: null })),
   carregada: ver(citacaoDaResposta({ replies_to: 1 })),
@@ -7106,10 +7107,21 @@ console.log(JSON.stringify({
         ]),
         "a citação não é o autor e o começo do corpo, numa fileira só"
     );
+    // O nome do botão deve continuar sendo o autor e o trecho acima. A
+    // instrução de navegação pertence à descrição e não substitui esse nome.
+    for caso in ["carregada", "soArquivo", "vazia"] {
+        assert_eq!(v[caso]["rotulo"], serde_json::Value::Null);
+        assert_eq!(v[caso]["rotuladoPor"], serde_json::Value::Null);
+    }
     assert_eq!(
-        v["carregada"]["rotulo"],
+        v["carregada"]["descricao"],
         "ir para a mensagem de Lia, a que esta responde"
     );
+    assert_eq!(
+        v["soArquivo"]["descricao"],
+        "ir para a mensagem de Rafa, a que esta responde"
+    );
+    assert_eq!(v["ausente"]["descricao"], serde_json::Value::Null);
     assert_eq!(v["soArquivo"]["filhos"][1][1], "mapa.png");
     assert_eq!(v["vazia"]["filhos"][1][1], "mensagem sem texto");
     assert!(
