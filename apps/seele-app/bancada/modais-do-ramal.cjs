@@ -60,6 +60,46 @@ async function conferir(pagina, url) {
   await pagina.waitForSelector("#trilha-server .ramal-placa-capa", { state: "detached" });
   await temImagem(".ramal-conta .capa-camada", capa);
 
+  // Abrir Amigos não passa por Início, nem por um instante.
+  const conversa = pagina.locator("#campo-mensagem");
+  await conversa.fill("Rascunho na conversa");
+  const contexto = () => pagina.evaluate(() => ({
+    canal: document.querySelector('#lista-linhas [aria-current="true"]').dataset.linha,
+    geracao: geracaoDaSessao,
+    rascunho: document.getElementById("campo-mensagem").value,
+    voz: document.querySelector(".voice_room-aqui-ramal").textContent,
+  }));
+  const antes = await contexto();
+  await pagina.evaluate(() => {
+    window.trocasDeTela = [];
+    const observar = new MutationObserver(mudancas => {
+      window.trocasDeTela.push(...mudancas.map(m => m.target.id));
+    });
+    for (const id of ["tela-boot", "tela-sessao"]) {
+      observar.observe(document.getElementById(id), { attributeFilter: ["hidden"] });
+    }
+  });
+  const amigos = pagina.locator(".ramal-trilha-amigos");
+  const agenda = pagina.getByRole("dialog", { name: "Amigos", exact: true });
+  await amigos.press("Enter");
+  assert.ok(await agenda.isVisible());
+  await agenda.locator("#boot-amigo-codigo").fill("EXEMPLO");
+  await pagina.evaluate(async () => {
+    await desenharAmigos();
+    await desenharServidores();
+  });
+  assert.ok(await agenda.isVisible());
+  assert.deepEqual(await contexto(), antes);
+  await pagina.keyboard.press("Escape");
+  assert.ok(await agenda.isHidden());
+  assert.ok(await amigos.evaluate(no => no === document.activeElement));
+  assert.deepEqual(await contexto(), antes);
+  await amigos.click();
+  assert.equal(await agenda.locator("#boot-amigo-codigo").inputValue(), "EXEMPLO");
+  await agenda.locator(".ramal-modal-fechar").click();
+  assert.deepEqual(await contexto(), antes);
+  assert.deepEqual(await pagina.evaluate(() => window.trocasDeTela), []);
+
   await pagina.evaluate(r => {
     guardarOLinkDaPorta("seele://127.0.0.1:8383?fp=00&convite=AAA");
     r.presentes.push(...Array.from({ length: 20 }, (_, i) => ({
@@ -118,7 +158,7 @@ async function conferir(pagina, url) {
           const pagina = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
           await conferir(pagina, "http://127.0.0.1:" + servidor.address().port);
           await pagina.close();
-          console.log(motor, width, "capas, ícone na sala e edição dentro de Mods OK");
+          console.log(motor, width, "Amigos sem trocar de tela, rascunho, voz, capas, Pessoas e Mods OK");
         }
       } finally { await browser.close(); }
     }

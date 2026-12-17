@@ -1260,17 +1260,23 @@ const MEDIDOR = `
       await entrada.locator(".ramal-inicio-casa").click();
       const servidores = await animacao(".boot-esq");
       await atalho.click();
-      return [servidores, await animacao(".boot-centro")];
+      await agenda.waitFor({ state: "visible" });
+      const contatos = await animacao("#ramal-agenda .boot-centro");
+      await entrada.keyboard.press("Escape");
+      await agenda.waitFor({ state: "hidden" });
+      return [servidores, contatos];
     };
     const chega = ["entrada-chega", "1", "0.24s"];
-    assert.deepEqual(await movimento(), [chega, chega], "(v2) a animação de entrada não é curta e única");
+    // Amigos abre sobre a tela atual sem repetir a animação da entrada.
+    const modal = ["none", "1", "0s"];
+    assert.deepEqual(await movimento(), [chega, modal], "(v2) a animação de entrada não é curta e única");
     await entrada.emulateMedia({ reducedMotion: "reduce" });
     await entrada.waitForFunction(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
     const nomes = async () => (await movimento()).map(([nome]) => nome);
     assert.deepEqual(await nomes(), ["none", "none"], "(v2) a animação continua com prefers-reduced-motion");
     await entrada.emulateMedia({ reducedMotion: "no-preference" });
     await entrada.waitForFunction(() => !matchMedia("(prefers-reduced-motion: reduce)").matches);
-    assert.deepEqual(await movimento(), [chega, chega], "(v2) o movimento não voltou à preferência normal");
+    assert.deepEqual(await movimento(), [chega, modal], "(v2) o movimento não voltou à preferência normal");
     // O relógio lê a voz da ponte durante os dois cliques. Dê a ele a mesma sessão.
     await entrada.evaluate(async () => {
       window.__sessoesDaEntrada([{
@@ -1283,8 +1289,6 @@ const MEDIDOR = `
     assert.deepEqual(await nomes(), ["none", "none"], "(v2) a animação continua com a voz aberta");
     await entrada.evaluate(async () => { window.__sessoesDaEntrada(null); await recarregarSessoes(); });
     await entrada.waitForSelector('html[data-voz-aberta="nao"]');
-    await entrada.keyboard.press("Escape");
-    await agenda.waitFor({ state: "hidden" });
     const repetidosE = await entrada.evaluate(() => {
       const vistos = new Map();
       for (const el of document.querySelectorAll("[id]")) vistos.set(el.id, (vistos.get(el.id) ?? 0) + 1);

@@ -1,34 +1,8 @@
-// O painel da chamada acima do nome da pessoa (Interface 2.0, protótipo
-// aprovado `CallPanel.tsx`, captura `desktop-chamada-em-outro-servidor.png`).
-//
-// # O que ele é
-//
-// Quem sai da grade da chamada para ler um canal — ou vai a outro servidor —
-// continua na sala de voz, e até aqui só a frase do operador dizia isso. O
-// protótipo põe acima do nome um painel que fica: a qualidade da conexão, o
-// nome da sala (que leva de volta à chamada), o servidor, e os controles da
-// chamada (microfone, som, câmera, tela, sair). Ele persiste quando se troca
-// de canal e de servidor, e some quando a grade está à vista (ela já tem tudo).
-//
-// # O que ele não é
-//
-// Uma segunda chamada. **Nenhuma lógica de voz mora aqui**: o microfone e o
-// som do painel apertam os do operador; numa sala desta sessão, a câmera, a
-// tela e o SAIR do painel **são** os do operador, que sobem para cá
-// (`abrigarNoPainel`, passada visual 2). Com a voz noutra sessão, as cópias
-// daqui valem por elas. Os botões de verdade são os do operador (`botao-mudo`,
-// `botao-surdo`, `operador-camera`, `operador-vista`, `operador-sair`, de
-// `tela-sessao.js` e `tela-chamada.js`), e cada cópia espelha o estado do seu — o rótulo, o
-// `title`, o `aria-pressed`, o «indisponível, e dito», o glifo. É o mesmo
-// acordo do `celular-voz.js` (`doDesktop("botao-mudo").click()`).
-//
-// Com a voz noutra sessão (várias sessões abertas), o microfone e o som são da
-// máquina inteira (`set_muted` e `set_total_isolation` valem em todas), e os
-// mesmos botões servem. A câmera, a tela e o nome da sala levam primeiro à
-// chamada de lá (`verSessao` + `abrirChamada`): a câmera e a tela são da sessão
-// que tem a sala, e ligá-las daqui, sem ver a quem se mostra, não é o que o
-// botão promete. Sair sai da sala **daquela** sessão, pelo carimbo dela
-// (`leave_voice_room`), sem trocar a vista.
+// A chamada pertence à sessão de voz. No computador o mesmo cartão segue
+// o perfil quando a pessoa vai à Início, abre outro servidor ou troca de
+// canal. O microfone é da máquina. Câmera, tela e saída pertencem à sala.
+// Para começar uma transmissão, mostramos primeiro quem vai recebê-la.
+// Para parar ou sair basta o carimbo de origem, sem trocar de vista.
 
 "use strict";
 
@@ -60,17 +34,8 @@ const ABRIGADOS_NO_PAINEL = ["operador-camera", "operador-vista", "operador-troc
 const ORDEM_DA_FILEIRA = ["operador-sair", "operador-trocar-tela", "operador-vista", "operador-camera"];
 const COPIAS_DOS_ABRIGADOS = ["painel-chamada-camera", "painel-chamada-tela", "painel-chamada-sair"];
 
-/**
- * **Na moldura do Ramal (2.0.7) a faixa é o único lugar do microfone e do som.**
- * No protótipo aprovado não há bloco do operador: o perfil fica no pé da
- * trilha, e microfone, som e «Sair da sala» só na faixa «Sua chamada», que
- * fica à vista também na grade da chamada e fora de uma sala (com os controles
- * da sala apagados). Pedido do Alexandre, 11/12: «o negócio de usuário ali no
- * canto está basicamente replicando a mesma coisa que tem na barra do meio».
- * Então, ali, os botões de verdade do microfone e do som (os do núcleo, que o
- * MOD não alcança) sobem para a faixa, como o SAIR já subia, e as cópias saem.
- * Fora do Ramal (a página, o celular) nada disso vale.
- */
+// O cartão usa os próprios controles de áudio. Ao fechar, cada botão volta
+// ao seu lugar no operador, inclusive para uma ligação pessoal.
 const ABRIGADOS_DO_RAMAL = ["botao-mudo", "botao-surdo", "voz-estado"];
 const COPIAS_DO_RAMAL = ["painel-chamada-mudo", "painel-chamada-surdo"];
 /** Onde cada um morava no operador, para voltar ao mesmo lugar. */
@@ -174,10 +139,11 @@ function porProprio(botao, nomeDoGlifo, rotulo, dica) {
  * De onde é a chamada que o painel mostra, ou `null` para escondê-lo:
  * - `aqui`: a sessão à vista está numa sala e a grade não está na tela;
  * - `outra`: com várias sessões, a voz está numa sala de outra sessão;
- * - `fora`: o Ramal mantém a faixa visível sem uma sala de voz.
+ * - `fora`: o Ramal esconde o painel quando não há voz.
  */
 function origemDaChamada(snapshot) {
-  const sala = snapshot?.voice_rooms?.find((c) => c.occupied_by_us) ?? null;
+  const inicio = naMolduraDoRamal() && !$("tela-boot").hidden;
+  const sala = !inicio && snapshot?.voice_rooms?.find((c) => c.occupied_by_us);
   const pessoal = typeof naVistaPessoal === "function" && naVistaPessoal();
   // No Ramal a faixa fica também com a grade à vista: a grade deixa de ter
   // controles próprios (`ramal.css`), e o «Sair da sala» é um só.
@@ -196,10 +162,14 @@ function origemDaChamada(snapshot) {
   }
   // A chamada noutro servidor (`camada-sessoes.js`): o painel é o único lugar
   // que diz onde a voz está — a linha «Sua voz está em…» saiu na 2.0.
-  const comAVoz = typeof chamadaEmOutraSessao === "function" ? chamadaEmOutraSessao() : null;
+  // A Início não troca a sessão do núcleo. Mesmo a última sessão vista
+  // precisa ser reaberta para que a chamada apareça por cima da conversa.
+  const comAVoz = inicio
+    ? sessoesNaTela?.find((s) => s.foco_de_voz && s.na_sala_de_voz && !s.encerrada)
+    : chamadaEmOutraSessao();
   // Fora da voz, só o Ramal mantém a faixa com os controles indisponíveis.
   // A ligação pessoal usa seus próprios controles.
-  if (!comAVoz) return ramal && snapshot && !pessoal ? { tipo: "fora" } : null;
+  if (!comAVoz || comAVoz.encerrada) return ramal && snapshot && !pessoal && !inicio ? { tipo: "fora" } : null;
   return {
     tipo: "outra",
     sessao: comAVoz,
@@ -217,75 +187,24 @@ function desenharOPainelDaChamada(snapshot = retratoDoPainel, origem = origemDaC
   const painel = $("painel-chamada");
   if (!painel) return;
   origemDoPainel = origem;
-  porOEscondido(painel, !origem);
-  abrigarNoPainel(origem?.tipo === "aqui");
-  abrigarOMicrofoneEOSom(Boolean(origem) && naMolduraDoRamal());
-  // Só o Ramal tem o estado «fora». O operador desenha os valores reais
-  // ao entrar numa sala, mesmo quando ela pertence a outro servidor.
-  const fora = origem?.tipo === "fora";
-  if (fora !== (painel.dataset.origem === "fora")) {
-    const modos = painel.querySelector(".ramal-modos");
-    if (modos) modos.disabled = fora;
-    if (!fora) {
-      $("botao-mudo").removeAttribute("aria-disabled");
-      $("botao-surdo").removeAttribute("aria-disabled");
-    }
-  }
+  const emChamada = origem?.tipo === "aqui" || origem?.tipo === "outra";
   porODado(painel, "origem", origem?.tipo ?? "");
-  // No Ramal a qualidade e a sala moram no alto (`ramal.js`), fora do painel:
-  // somem com ele por aqui.
-  if (!origem) {
-    porOEscondido($("painel-chamada-qualidade"), true);
-    porOEscondido($("painel-chamada-sala"), true);
-    return;
-  }
-  const F = FRASES_DO_PAINEL_DA_CHAMADA;
+  porOEscondido(painel, !emChamada);
+  abrigarNoPainel(origem?.tipo === "aqui");
+  abrigarOMicrofoneEOSom(emChamada && naMolduraDoRamal());
+  if (!emChamada) return;
 
-  if (fora) {
-    // Os controles ficam no percurso do teclado com a razão no nome e na dica.
-    // Não se alteram as preferências de áudio ao entrar ou sair de uma sala.
-    porOEscondido($("painel-chamada-qualidade"), true);
-    porOEscondido($("painel-chamada-sala"), true);
-    const R = FRASES_DO_RAMAL;
-    for (const [id, desenho, nome] of [
-      ["botao-mudo", "microfone", R.microfone],
-      ["botao-surdo", "fone", R.som],
-    ]) {
-      const botao = $(id);
-      const rotulo = `${nome} · ${R.indisponivel} · ${R.foraDaVoz}`;
-      botao.removeAttribute("data-ativo");
-      porOGlifoComEstado(botao, desenho, true, rotulo);
-      porOAtributo(botao, "aria-label", rotulo);
-      porOAtributo(botao, "aria-disabled", "true");
-      porOTitulo(botao, rotulo);
-    }
-    for (const [id, nomeDoGlifo, rotulo, palavra] of [
-      ["painel-chamada-camera", "camera", R.cameraFora, R.cameraIndisponivel],
-      ["painel-chamada-tela", "tela", R.telaFora, R.telaIndisponivel],
-      ["painel-chamada-sair", "xis", R.sairFora, R.sairDaSala],
-    ]) {
-      const botao = $(id);
-      porProprio(botao, nomeDoGlifo, rotulo, rotulo);
-      porOAtributo(botao, "aria-disabled", "true");
-      porODado(botao, "ramalIndisponivel", palavra);
-    }
-    return;
-  }
-  for (const id of ["painel-chamada-camera", "painel-chamada-tela", "painel-chamada-sair"]) {
-    const botao = $(id);
-    if (!("ramalIndisponivel" in botao.dataset)) continue;
-    // Saindo do «fora»: o apagado era daqui; o espelho e o `porProprio` abaixo
-    // escrevem o estado de agora.
-    delete botao.dataset.ramalIndisponivel;
-    botao.removeAttribute("aria-disabled");
-  }
+  const F = FRASES_DO_PAINEL_DA_CHAMADA;
   porOEscondido($("painel-chamada-qualidade"), false);
   porOEscondido($("painel-chamada-sala"), false);
 
   const qualidade = $("painel-chamada-qualidade");
+  // Os detalhes de conexão pertencem à sessão aberta. Fora dela o ponto
+  // informa a qualidade, e o clique vai direto ao botão de voltar.
+  qualidade.disabled = naMolduraDoRamal() && origem.tipo === "outra";
   porOTexto(qualidade, F.qualidade[origem.qualidade]);
   porODado(qualidade, "qualidade", origem.qualidade);
-  porOTitulo(qualidade, origem.porque);
+  porOTitulo(qualidade, origem.porque || F.qualidade[origem.qualidade]);
 
   porOTexto($("painel-chamada-sala-nome"), origem.sala);
   porOTexto($("painel-chamada-servidor"), origem.servidor);
@@ -304,55 +223,94 @@ function desenharOPainelDaChamada(snapshot = retratoDoPainel, origem = origemDaC
     for (const id of COPIAS_DOS_ABRIGADOS) porOEscondido($(id), true);
   } else if (origem.tipo === "aqui") {
     for (const [copia, original] of ESPELHOS_DA_SALA_AQUI) espelhar($(copia), $(original));
+  } else if (naMolduraDoRamal()) {
+    const sessao = origem.sessao;
+    const camera = cameraLigada() && cameraDaJanela.carimbo?.sessao === sessao.carimbo.sessao &&
+      cameraDaJanela.carimbo.geracao === sessao.carimbo.geracao;
+    const tela = !camera && sessao.tela_em_curso != null;
+    const rotuloCamera = camera ? FRASES_DA_CAMERA.desligar : F.cameraLa(origem.servidor);
+    const rotuloTela = tela ? "Parar de compartilhar a tela" : F.telaLa(origem.servidor);
+    const botaoCamera = $("painel-chamada-camera");
+    const botaoTela = $("painel-chamada-tela");
+    porProprio(botaoCamera, "camera", rotuloCamera, rotuloCamera);
+    porProprio(botaoTela, "tela", rotuloTela, rotuloTela);
+    porOAtributo(botaoCamera, "aria-pressed", String(camera));
+    porOAtributo(botaoTela, "aria-pressed", String(tela));
+    porProprio($("painel-chamada-sair"), "xis", FRASES_DO_RAMAL.sairDaSala, F.sairDe(origem.sala, origem.servidor));
+    // Na Início não chega o retrato de uma conversa para atualizar o ícone.
+    for (const [id, glifo, desligado, ligar, desligar] of [
+      ["botao-mudo", "microfone", sessao.muted, "Ligar microfone", "Silenciar microfone"],
+      ["botao-surdo", "fone", sessao.total_isolation, "Ligar som", "Desligar som"],
+    ]) {
+      if (typeof desligado !== "boolean") continue;
+      const botao = $(id);
+      const rotulo = desligado ? ligar : desligar;
+      porOGlifoComEstado(botao, glifo, desligado, rotulo);
+      porODado(botao, "ativo", desligado ? "sim" : "nao");
+      porOAtributo(botao, "aria-label", rotulo);
+      porOTitulo(botao, rotulo);
+    }
   } else {
     porProprio($("painel-chamada-camera"), "camera", F.cameraLa(origem.servidor), F.cameraLa(origem.servidor));
     porProprio($("painel-chamada-tela"), "tela", F.telaLa(origem.servidor), F.telaLa(origem.servidor));
     // Na moldura do Ramal a palavra é a do protótipo, «Sair da sala» (marco 3).
-    const sair = $("tela-sessao").dataset.moldura === "ramal" ? FRASES_DO_RAMAL.sairDaSala : F.sair;
-    porProprio($("painel-chamada-sair"), "xis", sair, F.sairDe(origem.sala, origem.servidor));
+    porProprio($("painel-chamada-sair"), "xis", F.sair, F.sairDe(origem.sala, origem.servidor));
   }
 }
 
 /** Leva à chamada: a desta sessão, ou a de outra (trocando a vista primeiro). */
-async function voltarAChamadaDoPainel() {
-  const origem = origemDoPainel;
-  if (!origem) return;
-  if (origem.tipo === "outra") {
-    await verSessao(origem.sessao.carimbo.sessao);
-  }
+async function voltarAChamadaDoPainel(origem = origemDoPainel) {
+  if (!origem || origem.tipo === "fora") return false;
+  const alvo = origem.sessao?.carimbo ?? { sessao: vistaDaJanela.sessao, geracao: vistaDaJanela.geracao };
+  const naSala = () => !$("tela-sessao").hidden && vistaDaJanela.sessao === alvo.sessao &&
+    vistaDaJanela.geracao === alvo.geracao && desenhado?.voice_rooms?.some((s) => s.occupied_by_us && s.name === origem.sala);
+  if (origem.tipo === "outra") await verSessao(alvo.sessao);
+  if (!naSala()) return false;
+  const epoca = epocaDaVista;
   await abrirChamada();
-  $("chamada-nome")?.closest("#vista-chamada")?.focus?.();
+  if (!naSala() || epoca !== epocaDaVista || $("vista-chamada").hidden) return false;
+  $("vista-chamada").focus({ preventScroll: true });
+  return true;
 }
 
 $("painel-chamada-sala").addEventListener("click", () => {
   voltarAChamadaDoPainel().catch((falha) => console.warn("voltar à chamada:", falha));
 });
-
 for (const [copia, original] of ESPELHOS_DO_PAINEL) {
   $(copia).addEventListener("click", () => $(original).click());
+}
+
+async function agirNaOutraSala(origem, copia, original) {
+  const { carimbo } = origem.sessao;
+  const desligar = $(copia).getAttribute("aria-pressed") === "true";
+  try {
+    if (copia === "painel-chamada-sair") {
+      await invoke("leave_voice_room", { carimbo });
+    } else if (desligar && copia === "painel-chamada-camera") {
+      if (cameraDaJanela.carimbo?.sessao === carimbo.sessao && cameraDaJanela.carimbo.geracao === carimbo.geracao) await desligarACamera();
+    } else if (desligar) {
+      await naFilaDeTela(() => invoke("parar_de_compartilhar", { carimbo }));
+    } else if (await voltarAChamadaDoPainel(origem)) {
+      // Uma segunda troca, desconexão ou mudança de sala cancela o início.
+      const botao = $(original);
+      if (naMolduraDoRamal() && !botao.hidden && botao.getAttribute("aria-pressed") !== "true") botao.click();
+    }
+  } catch (falha) {
+    // Os comandos sem retorno da outra sessão não redesenham a vista atual.
+    if (!falha?.ForaDaVista) anunciar(fraseDeErro(falha));
+  } finally {
+    await recarregarSessoes();
+  }
 }
 
 for (const [copia, original] of ESPELHOS_DA_SALA_AQUI) {
   $(copia).addEventListener("click", () => {
     const origem = origemDoPainel;
-    // Fora de uma sala eles estão apagados (`aria-disabled`): não fazem nada.
     if (!origem || origem.tipo === "fora") return;
-    if (origem.tipo === "aqui") {
-      $(original).click();
-      return;
-    }
-    if (copia === "painel-chamada-sair") {
-      // A sala da outra sessão, pelo carimbo dela; a vista fica onde está.
-      invoke("leave_voice_room", { carimbo: origem.sessao.carimbo })
-        .catch((falha) => anunciar(fraseDeErro(falha)))
-        .finally(() => atualizar().catch(() => {}));
-      return;
-    }
-    // Câmera e tela: primeiro a chamada de lá, à vista.
-    voltarAChamadaDoPainel().catch((falha) => console.warn("chamada de outra sessão:", falha));
+    if (origem.tipo === "aqui") $(original).click();
+    else agirNaOutraSala(origem, copia, original).catch((falha) => console.warn("chamada de outra sessão:", falha));
   });
 }
-
 $("painel-chamada-controles").setAttribute("aria-label", FRASES_DO_PAINEL_DA_CHAMADA.controles);
 
 // A grade abre e fecha sem retrato novo (`abrirChamada`, `fecharChamada`): o

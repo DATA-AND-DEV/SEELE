@@ -47,18 +47,18 @@ const engines = require('./playwright.cjs');
      assert.ok(canais.visible&&canais.left===nav.right&&canais.right===main.left&&canais.width===176,onde+': canais '+JSON.stringify(canais));
      assert.ok(voz.visible&&voz.left===nav.right&&voz.bottom<=canais.top,onde+': voz '+JSON.stringify(voz));
      assert.ok(await page.locator('.ramal-servidores').isVisible(),onde+': troca de servidor');
-     const botoes=await page.locator('.ramal-inicio, .ramal-trilha-pe > button:visible').evaluateAll(ns=>ns.map(b=>{
+     const botoes=await page.locator('.ramal-inicio, .ramal-coluna #trilha-adicionar, .ramal-trilha-pe > button:visible').evaluateAll(ns=>ns.map(b=>{
       const r=b.getBoundingClientRect(), i=b.querySelector('svg').getBoundingClientRect();
       return {nome:b.textContent.trim(),altura:r.height,centro:r.x+r.width/2,icone:i.width};
      }));
-     assert.deepEqual(botoes.map(b=>b.nome),['Início','Pessoas','Amigos','MODs','Ajustes'],onde);
+     assert.deepEqual(botoes.map(b=>b.nome),['Início','Novo servidor','Pessoas','Amigos','MODs','Ajustes'],onde);
      botoes.forEach(b=>assert.ok(b.altura>=44&&b.icone>=15&&Math.abs(b.centro-nav.width/2)<=1,onde+': '+JSON.stringify(b)));
-     assert.equal(await page.locator('.ramal-cabeca [aria-controls="perfil"], .ramal-cabeca .ramal-trilha-avatar').count(),0,onde);
+     assert.equal(await page.locator('.ramal-cabeca, .ramal-bilhete, .ramal-chamada-rotulo, #canais-servidor-banner:visible').count(),0,onde);
      const conta=await inspect('.ramal-coluna .ramal-conta');
-     assert.ok(conta.visible&&conta.right<=nav.right&&conta.bottom<=nav.bottom+1,onde+': perfil '+JSON.stringify(conta));
-     for(const id of ['.ramal-cabeca > #trilha-inicio','#menu-servidor-abrir','#trilha-adicionar']) {
+     assert.ok(conta.visible&&conta.right<=nav.right&&conta.bottom<=nav.bottom+1&&conta.bottom>=nav.bottom-20,onde+': perfil '+JSON.stringify(conta));
+     for(const id of ['.ramal-coluna > #trilha-inicio','#menu-servidor-abrir','.ramal-coluna > #trilha-inicio + #trilha-adicionar']) {
       const r=await inspect(id);
-      assert.ok(r.visible&&r.left>=0&&r.right<=width&&r.bottom<=main.top+1,onde+': '+id+' '+JSON.stringify(r));
+      assert.ok(r.visible&&r.left>=0&&r.right<=width&&r.bottom<=(id==='#menu-servidor-abrir'?voz.bottom:conta.top)+1,onde+': '+id+' '+JSON.stringify(r));
      }
      {
       const toggle=page.locator('.ramal-trilha-pessoas');
@@ -128,8 +128,7 @@ const engines = require('./playwright.cjs');
    await page.waitForFunction(()=>document.getElementById('tela-sessao').dataset.ramalChamadaAoLado==='nao'
     && document.querySelector('.painel-linha #vista-chamada')?.getClientRects().length);
    await page.evaluate(()=>{document.getElementById('vista-chamada').scrollTop=0;});
-   // Na moldura do Ramal (2.0.7) a grade não tem barra própria: os controles
-   // da chamada são a faixa «Sua chamada» (`#painel-chamada`), como no protótipo.
+   // O cartão de voz cabe ao lado do perfil sem passar sobre a grade.
    const [barra]=await caixas('#painel-chamada');
    const nomes=await caixas('#chamada-grade .chamada-cartao-nome');
    assert.ok(barra&&nomes.length>=2,`${engine} 720x480: a chamada sem barra ou sem nomes ${JSON.stringify({barra,nomes})}`);

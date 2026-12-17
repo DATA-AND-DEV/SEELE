@@ -56,7 +56,7 @@ const medir = () => {
     return Math.round(((clara + 0.05) / (escura + 0.05)) * 10) / 10;
   };
 
-  const portas = [...nav.querySelectorAll(".ramal-inicio, .ramal-trilha-pe > button")].filter((b) => b.getClientRects().length).map((porta) => ({
+  const portas = [...nav.querySelectorAll(".ramal-inicio, #trilha-adicionar, .ramal-trilha-pe > button")].filter((b) => b.getClientRects().length).map((porta) => ({
     classe: porta.className, texto: porta.textContent, caixa: caixa(porta), atual: porta.getAttribute("aria-current"),
     cor: getComputedStyle(porta).color, ...pele(porta), contraste: contraste(porta),
   }));
@@ -84,7 +84,7 @@ const dizer = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "number" 
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
   const browser = await chromium.launch({ headless: true });
   try {
-    const esperadas = ["Início", "Pessoas", "Amigos", "Convidar", "MODs", "Ajustes"];
+    const esperadas = ["Início", "Novo servidor", "Pessoas", "Amigos", "Convidar", "MODs", "Ajustes"];
     for (const tema of ["dark", "light"]) for (const [largura, altura] of [
       [900, 1600], [760, 560], [1100, 800], [720, 480], [1280, 720], [1440, 900],
     ]) {
@@ -135,6 +135,7 @@ const dizer = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "number" 
       assert.equal(nav.caixa.bottom, grade.caixa.bottom, dito);
       assert.ok(nav.caixa.top >= 0 && nav.caixa.bottom <= altura, dito);
       assert.equal(nav.caixa.right, voz.left, dito);
+      assert.equal(nav.caixa.top, voz.top, onde);
       assert.ok(voz.height > 0 && voz.bottom <= canais.top, dito);
       assert.equal(nav.caixa.right, canais.left, dito);
       assert.equal(canais.right, conversa.caixa.left, dito);
@@ -179,14 +180,21 @@ const dizer = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "number" 
       await page.locator("#perfil").waitFor();
       await page.locator("#perfil-cancelar").click();
       await page.locator("#perfil").waitFor({ state: "hidden" });
-      const inicio = tema === "dark";
-      await page.locator(inicio ? ".ramal-inicio" : ".ramal-trilha-amigos").click();
+      const amigos = page.locator(".ramal-trilha-amigos");
+      await amigos.click();
+      const agenda = page.getByRole("dialog", { name: "Amigos", exact: true });
+      assert.ok(await agenda.isVisible(), onde);
+      assert.ok(await page.locator("#tela-boot").isHidden(), onde);
+      assert.ok(await page.locator("#tela-sessao").isVisible(), onde);
+      assert.equal(await page.evaluate(() => document.activeElement.id), "boot-amigo-codigo", onde);
+      await page.locator("#boot-amigo-codigo").press("a");
+      assert.equal(await page.locator("#boot-amigo-codigo").inputValue(), "a", onde);
+      await page.keyboard.press("Escape");
+      assert.ok(await agenda.isHidden(), onde);
+      assert.equal(await page.locator(".ramal-trilha-amigos:focus").count(), 1, onde);
+      assert.ok(await page.locator("#tela-sessao").isVisible(), onde);
+      await page.locator(".ramal-inicio").click();
       await page.locator("#tela-boot").waitFor();
-      if (!inicio) {
-        assert.equal(await page.evaluate(() => document.activeElement.id), "boot-amigo-codigo", onde);
-        await page.locator("#boot-amigo-codigo").press("a");
-        assert.equal(await page.locator("#boot-amigo-codigo").inputValue(), "a", onde);
-      }
       assert.deepEqual(erros, [], `${onde}: a página lançou: ${erros.join(" | ")}`);
       console.log(`${onde}: coluna ${Math.round(nav.caixa.left)}–${Math.round(nav.caixa.right)} × ${Math.round(nav.caixa.height)} px, fundo ${nav.fundo}, raio ${nav.raio}; ${portas.map((p) => `«${p.texto}» ${Math.round(p.caixa.left)}–${Math.round(p.caixa.right)}, contraste ${p.contraste}:1`).join("; ")}`);
       await page.close();

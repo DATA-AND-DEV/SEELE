@@ -183,6 +183,12 @@ function cameraLigada() {
   return cameraDaJanela.estado !== "desligada";
 }
 
+// O identificador de uma tela só vale dentro da sessão em que foi aberto.
+function cameraEmOutraVista() {
+  const c = cameraDaJanela.carimbo;
+  return c && c.sessao !== vistaDaJanela.sessao;
+}
+
 /** Se esta transmissão é a câmera desta janela. */
 function ehAMinhaCamera(tela) {
   return cameraLigada() && cameraDaJanela.tela === tela;
@@ -221,16 +227,19 @@ function soltarACamera() {
  * fica escrita ao lado do controle.
  */
 async function desligarACamera(frase = "") {
-  const estava = cameraLigada();
+  const estava = cameraLigada() && cameraDaJanela.estado !== "pedindo";
+  const carimbo = cameraDaJanela.carimbo;
   soltarACamera();
   escreverEstadoDaCamera("desligada", frase);
   if (!estava) return;
   try {
-    await naFilaDeTela(() => invoke("parar_de_compartilhar"));
+    await naFilaDeTela(() => invoke("parar_de_compartilhar", carimbo ? { carimbo } : undefined));
   } catch (falha) {
-    if (falha !== "NotConnected") console.warn("câmera: o servidor não ouviu o fim:", falha);
+    if (falha !== "NotConnected" && !falha?.ForaDaVista) console.warn("câmera: o servidor não ouviu o fim:", falha);
   }
-  if (typeof atualizarChamada === "function") await atualizarChamada().catch(() => {});
+  if (carimbo && (carimbo.sessao !== vistaDaJanela.sessao || $("tela-sessao").hidden)) {
+    await recarregarSessoes();
+  } else if (typeof atualizarChamada === "function") await atualizarChamada().catch(() => {});
 }
 
 /** Liga: a permissão, a mídia, e o pedido ao servidor. */
@@ -251,6 +260,11 @@ async function ligarACamera() {
   }
   const noLugarDaTela = Boolean(desenharACamera.minha ?? retrato?.minha_transmissao);
   const vez = ++cameraDaJanela.vez;
+  // Uma permissão demorada não autoriza transmitir em outro servidor.
+  const epoca = epocaDaVista;
+  const carimbo = vistaDaJanela.sessao === null ? null : { sessao: vistaDaJanela.sessao, geracao: vistaDaJanela.geracao };
+  const pedidoAtual = () => vez === cameraDaJanela.vez && epoca === epocaDaVista &&
+    (!carimbo || (carimbo.sessao === vistaDaJanela.sessao && carimbo.geracao === vistaDaJanela.geracao));
   escreverEstadoDaCamera("pedindo", FRASES_DA_CAMERA.pedindo);
   let midia;
   try {
@@ -262,8 +276,9 @@ async function ligarACamera() {
     return;
   }
   // DESLIGAR, ou outra tentativa, enquanto a pergunta do sistema estava aberta.
-  if (vez !== cameraDaJanela.vez || cameraDaJanela.estado !== "pedindo") {
+  if (!pedidoAtual() || cameraDaJanela.estado !== "pedindo") {
     for (const trilha of midia.getTracks()) trilha.stop();
+    if (cameraDaJanela.vez === vez) escreverEstadoDaCamera("desligada", "");
     return;
   }
   const trilha = midia.getVideoTracks()[0];
@@ -274,7 +289,7 @@ async function ligarACamera() {
   }
   if ("contentHint" in trilha) trilha.contentHint = "motion";
   cameraDaJanela.midia = midia;
-  cameraDaJanela.carimbo = vistaDaJanela.sessao === null ? null : { sessao: vistaDaJanela.sessao, geracao: vistaDaJanela.geracao };
+  cameraDaJanela.carimbo = carimbo;
   // A câmera que o sistema tira (o cabo, a tampa, outra aba): a transmissão
   // acaba com ela, e a frase diz.
   trilha.addEventListener("ended", () => {
@@ -282,7 +297,7 @@ async function ligarACamera() {
   });
   escreverEstadoDaCamera("ligando", noLugarDaTela ? FRASES_DA_CAMERA.noLugarDaTela : FRASES_DA_CAMERA.ligando);
   try {
-    await pedirACamera(trilha);
+    await pedirACamera(trilha, pedidoAtual);
   } catch (falha) {
     if (cameraDaJanela.midia !== midia) return;
     soltarACamera();
@@ -326,7 +341,7 @@ function midiaDaCameraDaJanela() {
  * codificador que não codifica recusa aqui, antes de a sala ouvir que há uma
  * câmera.
  */
-async function pedirACamera(trilha) {
+async function pedirACamera(trilha, pedidoAtual) {
   const ajustes = trilha.getSettings();
   const codificacao = await invoke("codificacao_da_camera", {
     largura: ajustes.width ?? 0,
@@ -341,14 +356,18 @@ async function pedirACamera(trilha) {
   } catch (falha) {
     console.warn("câmera: a pergunta ao codificador falhou:", falha);
   }
+  if (!pedidoAtual()) throw "NotConnected";
   if (!suportada) throw { semCodificador: true };
   cameraDaJanela.codificacao = codificacao;
   cameraDaJanela.banda = codificacao.banda_bps;
-  await naFilaDeTela(() => invoke("compartilhar_camera", {
-    largura: codificacao.largura,
-    altura: codificacao.altura,
-    limites: LIMITES_DA_CAMERA,
-  }));
+  await naFilaDeTela(() => {
+    if (!pedidoAtual()) throw "NotConnected";
+    return invoke("compartilhar_camera", {
+      largura: codificacao.largura,
+      altura: codificacao.altura,
+      limites: LIMITES_DA_CAMERA,
+    });
+  });
 }
 
 /** A configuração do `VideoEncoder` da câmera, com esta banda de fluxo. */
@@ -543,19 +562,28 @@ async function aAberturaEDaMinhaCamera(tela) {
   return cameraDaJanela.midia === midia && retrato?.minha_transmissao?.tela === tela;
 }
 
+// A vista que está na frente continua recebendo seus próprios eventos.
+// Se a voz está em outra sessão, só os eventos daquela câmera seguem o
+// codificador. Não se mistura o palco nem a lista de telas de dois servidores.
 listen("seele://event", (evento) => {
   const carga = evento.payload;
   if (!carga || typeof carga !== "object") return;
   if (carga.ScreenOpened) {
     const { screen, source } = carga.ScreenOpened;
     if (typeof source === "string") tiposDasTransmissoes.set(screen, source);
-    if (source === "camera") {
+    if (!cameraEmOutraVista() && source === "camera") {
       aAberturaEDaMinhaCamera(screen).then((minha) => { if (minha) aCameraAbriu(screen); });
     }
     if (typeof atualizarChamada === "function") atualizarChamada().catch(() => {});
   } else if (carga.ScreenClosed) {
+    tiposDasTransmissoes.delete(carga.ScreenClosed.screen);
+  }
+  if (!cameraEmOutraVista()) eventoDaCamera(carga);
+});
+
+function eventoDaCamera(carga) {
+  if (carga.ScreenClosed) {
     const { screen } = carga.ScreenClosed;
-    tiposDasTransmissoes.delete(screen);
     // O fluxo da própria câmera fechou sem ninguém ter desligado: o servidor a
     // encerrou, ou a conexão caiu. Parada pelo sinal não passa por aqui.
     if (ehAMinhaCamera(screen)) {
@@ -599,7 +627,30 @@ listen("seele://event", (evento) => {
     if (ehAMinhaCamera(screen)) desligarACamera(frase).catch(() => {});
     else if (!cameraLigada() && cameraDaJanela.frase === FRASES_DA_CAMERA.encerrada) escreverEstadoDaCamera("desligada", frase);
   }
-});
+}
+
+// Inscrito apenas pela moldura do computador. Rejeita eventos de outra
+// geração inclusive quando o número da tela volta a ser o mesmo.
+function acompanharCameraNaSala() {
+  ouvirNaJanela("seele://event", ({ payload }) => {
+    if (!cameraEmOutraVista() || !payload?.evento) return;
+    const c = cameraDaJanela.carimbo;
+    if (payload.sessao !== c.sessao || payload.geracao !== c.geracao) return;
+    const evento = payload.evento;
+    if (evento.ScreenOpened?.source === "camera" && ehAMinhaCamera(evento.ScreenOpened.screen)) {
+      aCameraAbriu(evento.ScreenOpened.screen);
+    } else eventoDaCamera(evento);
+  }).catch((falha) => console.warn("eventos da câmera:", falha));
+  aoMudaremAsSessoes.push(() => {
+    const c = cameraDaJanela.carimbo;
+    if (!c || !variasSessoes() || (!cameraEmOutraVista() && !$("tela-sessao").hidden)) return;
+    const sala = sessoesNaTela.find((s) => s.carimbo?.sessao === c.sessao);
+    if (sala?.carimbo.geracao === c.geracao && sala.foco_de_voz && sala.na_sala_de_voz && !sala.encerrada &&
+        (!cameraDaJanela.noRetrato || sala.tela_em_curso === cameraDaJanela.tela)) return;
+    soltarACamera();
+    escreverEstadoDaCamera("desligada", FRASES_DA_CAMERA.encerrada);
+  });
+}
 
 // ---------------------------------------------------------------- o desenho
 
@@ -635,6 +686,14 @@ function desenharACamera(voice_room = undefined, minha = undefined) {
   // desenhado nesse instante ainda pode ser o de antes: sem esta espera, a
   // câmera que acabou de entrar no ar era apagada pelo retrato atrasado, com a
   // frase de que o servidor a encerrou.
+  // Um servidor que estamos só lendo não tem a nossa sala no retrato.
+  // A lista de sessões confirma a continuidade da voz e da transmissão.
+  if (cameraEmOutraVista() && !dentro) {
+    porOEscondido(botao, true);
+    porOEscondido(estado, true);
+    desenharAPreviaDaCamera();
+    return;
+  }
   if (doRetrato && cameraDaJanela.estado === "no-ar") {
     if (minha && minha.tela === cameraDaJanela.tela) cameraDaJanela.noRetrato = true;
     else if (cameraDaJanela.noRetrato) {
@@ -685,7 +744,7 @@ function desenharAPreviaDaCamera() {
   const previa = $("camera-previa");
   if (!previa) return;
   const midia = cameraDaJanela.midia;
-  const mostrar = Boolean(midia) && cameraDaJanela.estado !== "pedindo";
+  const mostrar = Boolean(midia) && !cameraEmOutraVista() && cameraDaJanela.estado !== "pedindo";
   if (mostrar && previa.srcObject !== midia) {
     previa.srcObject = midia;
     previa.play().catch(() => {});

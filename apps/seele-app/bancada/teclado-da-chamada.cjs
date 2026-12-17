@@ -238,23 +238,21 @@ function exigirOsTres(onde, paradas) {
 // estreita, cada controle sem a palavra precisa do próprio desenho.
 async function conferirFaixa(pagina, onde) {
   const faixa = await pagina.locator("#painel-chamada-controles").evaluate(no => {
-    const botoes = [...no.querySelectorAll("button[data-ramal-ligado]")].filter(b => b.offsetWidth);
-    const nomeVisivel = b => getComputedStyle(b, "::before").content === JSON.stringify(b.dataset.ramalNome);
+    const botoes = [...no.querySelectorAll("button")].filter(b => b.offsetWidth);
     const identidade = b => {
-      if (nomeVisivel(b)) return b.dataset.ramalNome;
       const svg = b.querySelector("svg");
       if (!svg || getComputedStyle(svg).opacity !== "1" || getComputedStyle(svg).visibility !== "visible") return null;
       const r = svg.getBoundingClientRect();
       const alvo = b.getBoundingClientRect();
-      // A chave ocupa os primeiros 31 px. O desenho não pode ficar atrás dela.
-      if (r.width < 16 || r.height < 16 || r.left < alvo.left + 31 || r.right > alvo.right) return null;
+      if (r.width < 16 || r.height < 16 || r.left < alvo.left || r.right > alvo.right) return null;
+      if (!b.getAttribute("aria-label") || !b.contains(document.elementFromPoint(r.left + r.width/2, r.top + r.height/2))) return null;
       return svg.innerHTML;
     };
-    const chaves = botoes.filter(b => b.dataset.ramalLigado !== "acao");
+    const chaves = botoes.filter(b => !b.hasAttribute("data-perigo") && b.id !== "operador-trocar-tela");
     const sair = botoes.find(b => b.id === "operador-sair" || b.id === "painel-chamada-sair");
     return {
       chaves: chaves.map(identidade),
-      saida: sair && nomeVisivel(sair) && sair.dataset.ramalNome,
+      saida: sair && identidade(sair) && sair.getAttribute("aria-label"),
       largura: no.scrollWidth - no.clientWidth,
     };
   });
@@ -309,6 +307,13 @@ async function ensaiar(navegador, servidor, motor, cena, largura, altura, relato
       assert.ok(await pagina.locator(".ramal-trilha-pessoas:focus").count(), onde);
     }
     const paradas = await andarOCiclo(pagina, TAB);
+    if (!cena.chamada) {
+      assert.equal(await pagina.locator("#painel-chamada").isVisible(), false, onde);
+      assert.deepEqual(paradas.filter(p => p.qual in ALVOS || !p.visivel), [], onde);
+      assert.deepEqual(erros, [], onde);
+      relatorio.push(onde + ": sem paradas de voz");
+      return;
+    }
     exigirOsTres(onde, paradas);
     if (cena.propria) {
       assert.ok(await pagina.locator("#operador-trocar-tela").isVisible(), `${onde}: falta a troca de tela`);

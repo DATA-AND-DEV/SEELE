@@ -32,7 +32,7 @@
 //      que é fixo da área (Início, perfil e os atalhos, o título «Canais de texto»
 //      e, até a 2.0.7, o operador; o título «Salas de voz», o título de Membros) continua à
 //      vista com a lista no fim e no começo;
-//   6. na moldura compacta o nome do servidor, os controles da chamada
+//   6. na moldura compacta os atalhos, os controles da chamada
 //      (microfone, som, sair) e o campo de escrever ficam à vista, inteiros e
 //      sem nada por cima; a compacta só vale abaixo de 720 px de altura (1280 ×
 //      720, a menor medida do protótipo, fica como desenhada);
@@ -148,13 +148,9 @@ function medir() {
     doc, rolam, lados, fixas, aninhadas, compacta,
     caixas: { servidores: caixa(".ramal-coluna"), canais: caixa(".painel-canais"), salas: caixa(".ramal-voz"), membros: caixa(".painel-pessoas"), conversa: caixa("#lista-mensagens"), chamada: caixa("#painel-chamada") },
     inteiros: Object.fromEntries([
-      ["#trilha-inicio"], [".ramal-inicio"], [".ramal-trilha-amigos"], [".ramal-trilha-mods"], [".ramal-conta"], [".ramal-trilha-pessoas"], ["#trilha-configuracoes"],
-      ["#tela-sessao .ramal-cabeca .canais-servidor-nome", "#menu-servidor-abrir"],
-      // O microfone e o som de verdade (do núcleo) moram na faixa «Sua
-      // chamada», em chamada e fora dela (2.0.7: o protótipo manda, e o bloco
-      // do operador saiu da coluna de canais).
+      ["#trilha-inicio"], ["#trilha-adicionar"], [".ramal-trilha-amigos"], [".ramal-trilha-mods"], [".ramal-conta"], [".ramal-trilha-pessoas"], ["#trilha-configuracoes"],
+      ["#menu-servidor-abrir"], ["#painel-chamada-sala"],
       ["#painel-chamada-controles #botao-mudo"], ["#painel-chamada-controles #botao-surdo"],
-      // O × do operador vai para a faixa «Sua chamada» quando há chamada.
       ["#painel-chamada-controles #operador-sair"],
       ["#campo-mensagem"],
     ].map(([s, por]) => [s, inteiro(s, por)])),
@@ -168,13 +164,17 @@ function aoFim() {
   const dentro = (el, caixa) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= caixa.top - 1 && r.bottom <= caixa.bottom + 1 && r.top >= -0.5 && r.bottom <= innerHeight + 0.5; };
   const LISTAS = [
     // Só a lista dos servidores rola. Os atalhos permanecem no lugar.
-    ["servidores", ".ramal-coluna", "#trilha-sessoes > li", [".ramal-inicio", ".ramal-trilha-pessoas", ".ramal-trilha-amigos", ".ramal-trilha-mods", "#trilha-configuracoes", ".ramal-conta"]],
+    ["servidores", ".ramal-coluna", "#trilha-sessoes > li", ["#trilha-inicio", "#trilha-adicionar", ".ramal-trilha-pessoas", ".ramal-trilha-amigos", ".ramal-trilha-mods", "#trilha-configuracoes", ".ramal-conta"]],
     ["canais", ".painel-canais", "#lista-linhas > li", [".canais-rolagem > .canais-cabeca"]],
     ["salas", ".ramal-voz", "#lista-voice_rooms > li", [".ramal-voz .canais-cabeca"]],
-    ["membros", ".painel-pessoas", "#lista-roster li", ["#titulo-pessoas"]],
+    ["membros", "#ramal-pessoas .ramal-modal-caixa", "#lista-roster li", ["#titulo-pessoas", "#ramal-pessoas .ramal-modal-fechar"]],
   ];
   const falhas = [];
+  const pessoas = document.querySelector("#ramal-pessoas");
+  const modal = visivel(pessoas);
+  if (modal !== document.querySelector(".paineis").inert) falhas.push("membros: a conversa não acompanha a abertura do modal");
   for (const [area, sel, ultimoSel, fixosSel] of LISTAS) {
+    if (modal !== (area === "membros")) continue;
     const caixaDaArea = document.querySelector(sel);
     if (!visivel(caixaDaArea)) continue;
     const ultimo = [...document.querySelectorAll(ultimoSel)].filter(visivel).at(-1);
@@ -216,7 +216,7 @@ function retratoDaTela() {
   const topo = (s) => document.querySelector(s)?.scrollTop ?? null;
   return JSON.stringify({
     canais: t.dataset.canais ?? null, pessoas: t.dataset.pessoas ?? null,
-    caixas: [".ramal-coluna", ".ramal-trilha-pe", ".ramal-servidores", ".ramal-cabeca", ".ramal-voz", "#painel-chamada", ".painel-canais", ".painel-linha", ".painel-pessoas", "#form-mensagem"].map(caixa),
+    caixas: [".ramal-coluna", ".ramal-trilha-pe", ".ramal-servidores", "#trilha-adicionar", ".ramal-voz", "#painel-chamada", ".painel-canais", ".painel-linha", ".painel-pessoas", "#form-mensagem"].map(caixa),
     rolagens: [".ramal-servidores", ".canais-rolagem", ".ramal-voz", "#lista-roster"].map(topo),
   });
 }
@@ -287,11 +287,11 @@ function retratoDaTela() {
             for (const f of await page.evaluate(aoFim)) falhas.push(`${onde}: ${f}`);
             if (m.compacta) for (const [s, f] of Object.entries(m.inteiros)) {
               if (!f) continue;
-              if (!chamada && s === "#painel-chamada-controles #operador-sair") continue;
+              if (!chamada && s.startsWith("#painel-chamada")) continue;
               falhas.push(`${onde}: compacta: ${f}`);
             }
-            // Pessoas abre sobre a conversa ou ao lado dela. Em ambos os
-            // casos os servidores continuam acessíveis.
+            // O modal mantém a lista, o título e Fechar acessíveis. Os
+            // atalhos da conversa voltam a responder depois de fechar.
             if ([720, 900, 1240, 1920].includes(w) && [480, 800].includes(h)) {
               await page.evaluate(() => alternarPessoas(true));
               await page.waitForTimeout(50);
@@ -299,9 +299,12 @@ function retratoDaTela() {
               if (g.doc.y > 0 || g.doc.x > 0) falhas.push(`${onde}: Pessoas: a janela inteira rola`);
               if (g.lados.length) falhas.push(`${onde}: Pessoas: rola de lado: ${g.lados.join(", ")}`);
               if (g.aninhadas.length) falhas.push(`${onde}: Pessoas: rolagens aninhadas: ${g.aninhadas.join(", ")}`);
-              for (const f of await page.evaluate(aoFim)) if (/^(membros|servidores)/.test(f)) falhas.push(`${onde}: Pessoas: ${f}`);
+              if (!await page.locator("#ramal-pessoas").isVisible()) falhas.push(`${onde}: Pessoas não abriu`);
+              for (const f of await page.evaluate(aoFim)) falhas.push(`${onde}: Pessoas: ${f}`);
               await page.evaluate(() => alternarPessoas(false));
               await page.waitForTimeout(50);
+              if (await page.locator("#ramal-pessoas").isVisible()) falhas.push(`${onde}: Pessoas não fechou`);
+              for (const f of await page.evaluate(aoFim)) falhas.push(`${onde}: após fechar Pessoas: ${f}`);
             }
           }
           await page.setViewportSize({ width: 1280, height: 800 });

@@ -486,17 +486,16 @@ function lerATela() {
     const apoio = document.getElementById("canais-servidor-apoio");
     const marca = document.getElementById("canais-servidor-marca").getBoundingClientRect();
     const nome = document.getElementById("canais-servidor-nome").getBoundingClientRect();
-    const linha = apoio.getBoundingClientRect();
     return {
-      apoio: apoio.checkVisibility() ? apoio.textContent : null,
+      apoio: !apoio.hidden ? apoio.textContent : null,
       sigla: document.getElementById("canais-servidor-sigla").textContent,
-      marcaAEsquerda: marca.width > 0 && marca.right <= nome.left,
-      apoioEmbaixo: !apoio.checkVisibility() || linha.top >= nome.bottom - 1,
+      semCabecalho: !marca.width && !nome.width && !apoio.checkVisibility(),
+      menuVisivel: document.querySelector(".ramal-voz #menu-servidor-abrir")?.checkVisibility(),
     };
   }, [onde, alvo, codigo, nomes]);
   let c = await cabeca("Guardado", "127.0.0.1:7777");
-  confere("o servidor desta máquina diz «Seu servidor», com a sigla à esquerda do nome",
-    c.apoio === "Seu servidor" && c.sigla === "CDL" && c.marcaAEsquerda && c.apoioEmbaixo, c);
+  confere("o servidor local conserva a identificação e o menu, sem repetir o cabeçalho",
+    c.apoio === "Seu servidor" && c.sigla === "CDL" && c.semCabecalho && c.menuVisivel, c);
   await aba.screenshot({ path: path.join(saida, "configuracoes-cabeca.png"), clip: { x: 0, y: 0, width: 400, height: 120 } });
   // Sem IP à vista: o endereço discado nunca aparece, nem inteiro nem curto.
   const semEndereco = (apoio) => apoio === null || !/casa\.exemplo\.net|7777|203\.0\.113\.9/.test(apoio);

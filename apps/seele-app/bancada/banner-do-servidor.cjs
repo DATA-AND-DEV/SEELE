@@ -71,7 +71,9 @@ const HASH_B = 'a7'.repeat(32);
           largura: c.getBoundingClientRect().width,
           topo: c.getBoundingClientRect().top,
           linhaMeio: (linha.top + linha.bottom) / 2,
-          faixaVisivel: !document.getElementById('canais-servidor-banner').hidden,
+          faixaVisivel: document.getElementById('canais-servidor-banner').checkVisibility(),
+          capa: document.querySelector('.ramal-servidores #trilha-server .ramal-placa-capa')?.style.backgroundImage ?? '',
+          semBarra: !document.querySelector('.ramal-cabeca') && !c.querySelector('.canais-servidor-nome').checkVisibility(),
           src: document.getElementById('canais-servidor-banner-imagem').getAttribute('src'),
           conversaFundo: conversa ? conversa.getBoundingClientRect().bottom : null,
           // Contrato «Nome sobre a paisagem» (11/12): a faixa do cabeçalho que
@@ -95,24 +97,15 @@ const HASH_B = 'a7'.repeat(32);
       assert.equal(antes.faixaVisivel, false, 'sem banner, a faixa fica escondida');
       assert.equal(await page.evaluate(() => calls.filter(c => c.cmd === 'banner_do_servidor').length), 0);
 
-      // ---- com banner: «Nome sobre a paisagem»
+      // A capa aparece atrás do ícone na lateral, sem uma segunda faixa.
       await page.evaluate(async h => { r.banner_do_servidor = { hash: h, tipo: 'Png', bytes: 412000 }; await sincronizarBanner(r); }, HASH_A);
       const com = await cabeca();
       assert.equal(com.marca, true, 'com banner, o cabeçalho ganha `data-banner`');
-      assert.equal(com.faixaVisivel, true);
+      assert.equal(com.faixaVisivel, false);
       assert.equal(com.src, await page.evaluate(() => uris[0]));
-      // Contrato do computador desde a escolha do Alexandre de 11/12, «Nome sobre
-      // a paisagem» (decisão do dono do teste, Leif): o cabeçalho 3:1 da coluna
-      // com o nome na faixa de cima deixou de valer. O 3:1 do arquivo enviado
-      // não muda (o recorte, abaixo).
-      // (i) O banner não custa espaço: a faixa do cabeçalho tem a mesma altura.
-      assert.ok(Math.abs(com.cabecaAltura - antes.cabecaAltura) <= 2, `com banner, o cabeçalho muda de altura (${com.cabecaAltura} contra ${antes.cabecaAltura})`);
-      // (ii) O nome fica inteiro dentro da imagem do banner, e a imagem está à vista.
-      assert.equal(com.imagem.visivel, true, `com banner, a imagem não está à vista ${JSON.stringify(com.imagem)}`);
-      assert.ok(com.nome.left >= com.imagem.left - 0.5 && com.nome.right <= com.imagem.right + 0.5 && com.nome.top >= com.imagem.top - 0.5 && com.nome.bottom <= com.imagem.bottom + 0.5,
-        `o nome sai da imagem do banner ${JSON.stringify({ nome: com.nome, imagem: com.imagem })}`);
-      // (iii) O nome não muda de lugar na página: o meio da linha, em posição absoluta.
-      assert.ok(Math.abs(com.linhaMeio - antes.linhaMeio) <= 2, `o nome muda de lugar com o banner (${com.linhaMeio} contra ${antes.linhaMeio})`);
+      assert.ok(com.semBarra && !com.imagem.visivel);
+      assert.ok(com.capa.includes(com.src), 'a capa não chegou ao ícone do servidor');
+      assert.equal(com.cabecaAltura, antes.cabecaAltura);
       const pedidos = await page.evaluate(() => calls.filter(c => c.cmd === 'banner_do_servidor'));
       assert.deepEqual(pedidos.map(c => c.args), [{ hash: HASH_A }]);
 
@@ -135,6 +128,7 @@ const HASH_B = 'a7'.repeat(32);
       assert.equal(depois.marca, false);
       assert.equal(depois.faixaVisivel, false);
       assert.equal(depois.src, null);
+      assert.equal(depois.capa, '');
       assert.ok(Math.abs(depois.altura - antes.altura) <= 1, `sem banner, a altura volta (${depois.altura} contra ${antes.altura})`);
 
       // ---- as Configurações: o bloco só num servidor 18
@@ -196,7 +190,7 @@ const HASH_B = 'a7'.repeat(32);
       await page.waitForFunction(() => $('server-banner-estado').textContent === 'Banner removido.');
 
       assert.deepEqual(erros, [], `erros na página: ${erros.join(' | ')}`);
-      console.log('chromium: banner na lista («Nome sobre a paisagem»: mesma altura, nome dentro da imagem e no mesmo lugar; cache por hash, tirar), bloco só no 18, recorte 3:1, recusa e remoção PASS');
+      console.log('chromium: banner na lateral, sem faixa superior, cache por hash e remoção, bloco só no 18, recorte 3:1, recusa e remoção PASS');
     } finally { await browser.close(); }
   } finally { server.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

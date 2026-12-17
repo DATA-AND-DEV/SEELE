@@ -52,7 +52,7 @@ const CONHECIDOS = [
     nome: 'Teste', icone: bytes(ICONE_PNG), caminhos: [], bilhete: null,
     impressao: null, caminho_bps: null, codigo: '7JYFP-0GJV9-SRZ2E-1AVFY', tem_banner: true, tem_icone_animado: false },
   { alvo: '216.238.100.11:9001', apelido: 'Alex', voice_room: null, visto_em: agora - 7200,
-    nome: 'Clube do Vale', icone: bytes(ICONE_PNG), caminhos: [], bilhete: null,
+    nome: 'Clube do Vale da Serra e das Oficinas de Música', icone: bytes(ICONE_PNG), caminhos: [], bilhete: null,
     impressao: null, caminho_bps: null, codigo: '040G2-08104-0G208-1040A', tem_banner: false, tem_icone_animado: false },
 ];
 
@@ -169,6 +169,23 @@ const perto = (a, b, msg) => assert.ok(Math.abs(a - b) <= 1, `${msg}: ${a.toFixe
               await page.evaluate(() => abrirServidores());
               cartao = page.locator('#servidores-lista li').first();
               await cartao.locator('.servidor-banner img').waitFor({ state: 'visible', timeout: 4000 });
+            }
+            if (largura !== 390) {
+              const [com, sem] = await page.locator('#boot-servidores-lista .servidor-linha').evaluateAll(botoes =>
+                botoes.map(b => {
+                  const r = b.getBoundingClientRect();
+                  const capa = getComputedStyle(b, "::before");
+                  return { altura: r.height, largura: r.width, foto: b.hasAttribute('data-banner'),
+                    icone: b.querySelector('.servidor-sigla').getBoundingClientRect().top - r.top,
+                    abrir: b.querySelector('.servidor-entrar').getBoundingClientRect().top - r.top,
+                    cor: capa.backgroundColor, faixa: parseFloat(capa.paddingTop), reserva: parseFloat(getComputedStyle(b).paddingTop) };
+                }));
+              assert.ok(com.foto && !sem.foto);
+              assert.notEqual(sem.cor, 'rgba(0, 0, 0, 0)');
+              perto(sem.faixa, com.reserva, 'altura da capa padrão');
+              for (const medida of ['altura', 'largura', 'icone', 'abrir']) {
+                perto(sem[medida], com[medida], 'cartões com e sem foto, ' + medida);
+              }
             }
             await cartao.scrollIntoViewIfNeeded();
             const arquivo = path.join(PASTA, `cartao-${nome}-${largura}-${SUFIXO}.png`);

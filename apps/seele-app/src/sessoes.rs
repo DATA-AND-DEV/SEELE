@@ -513,6 +513,13 @@ pub(crate) struct SessaoNaTela {
     pub(crate) foco_de_voz: bool,
     /// A sala de voz em que está, quando está.
     pub(crate) na_sala_de_voz: Option<String>,
+    /// O cartão da chamada também aparece quando outra sessão está à vista.
+    #[cfg(desktop)]
+    pub(crate) muted: bool,
+    #[cfg(desktop)]
+    pub(crate) total_isolation: bool,
+    #[cfg(desktop)]
+    pub(crate) tela_em_curso: Option<u32>,
     /// Pela chave: é um servidor que esta máquina hospeda? `Pessoal` é a sala
     /// pessoal desta máquina, a de quem recebe uma ligação.
     pub(crate) onde: Onde,
@@ -558,6 +565,12 @@ impl SessaoCliente {
                 .iter()
                 .find(|sala| sala.occupied_by_us)
                 .map(|sala| sala.name.clone()),
+            #[cfg(desktop)]
+            muted: retrato.muted,
+            #[cfg(desktop)]
+            total_isolation: retrato.total_isolation,
+            #[cfg(desktop)]
+            tela_em_curso: retrato.minha_transmissao.as_ref().map(|t| t.tela),
             onde,
             ligacao: self
                 .conexao

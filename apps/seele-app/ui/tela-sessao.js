@@ -7691,19 +7691,22 @@ $("veredito-fechar").addEventListener("click", () => {
 $("aviso-fone-fechar").addEventListener("click", () => ($("aviso-fone").hidden = true));
 $("aviso-microfone-fechar").addEventListener("click", marcarOAvisoDoMicrofoneComoLido);
 
-$("botao-mudo").addEventListener("click", async (evento) => {
-  if (evento.currentTarget.getAttribute("aria-disabled") === "true") return;
-  const snapshot = await invoke("snapshot");
-  await invoke("set_muted", { on: !snapshot.muted });
-  await atualizar();
-});
-
-$("botao-surdo").addEventListener("click", async (evento) => {
-  if (evento.currentTarget.getAttribute("aria-disabled") === "true") return;
-  const snapshot = await invoke("snapshot");
-  await invoke("set_total_isolation", { on: !snapshot.total_isolation });
-  await atualizar();
-});
+// O microfone e o som são da máquina. Na Início não há conversa para
+// redesenhar e em outro servidor vale o estado da sessão que tem a voz.
+function ligarControleDeAudio(id, campo, mudar) {
+  $(id).addEventListener("click", async (evento) => {
+    if (evento.currentTarget.getAttribute("aria-disabled") === "true") return;
+    const outra = typeof naMolduraDoRamal === "function" && naMolduraDoRamal() && origemDoPainel?.tipo === "outra";
+    try {
+      const ligado = (outra ? origemDoPainel.sessao[campo] : null) ?? (await invoke("snapshot"))[campo];
+      await mudar(!ligado);
+      if (outra || !$("tela-boot").hidden) await recarregarSessoes();
+      else await atualizar();
+    } catch (falha) { anunciar(fraseDeErro(falha)); }
+  });
+}
+ligarControleDeAudio("botao-mudo", "muted", (on) => invoke("set_muted", { on }));
+ligarControleDeAudio("botao-surdo", "total_isolation", (on) => invoke("set_total_isolation", { on }));
 
 // O deslizante manda enquanto arrasta: ouvir o efeito é o que diz onde parar.
 // O ouvinte fica na lista inteira e não no cartão: os cartões agora vêm dentro

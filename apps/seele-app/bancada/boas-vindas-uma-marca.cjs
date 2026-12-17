@@ -80,37 +80,33 @@ const visivel = (page, seletor) => page.locator(seletor).first().isVisible();
         assert.notDeepEqual(await amostra(width + 2, 2), lateral, 'a faixa invadiu o conteúdo');
         assert.deepEqual(await amostra(2, y + height - 4), lateral, 'a lateral termina antes do rodapé');
 
-        // Amigos é uma página da lateral. Um clique fora da lista ou a
-        // atualização dos dados não deve devolver a pessoa aos cartões.
-        const atual = coluna.locator('[aria-current="page"]');
-        const titulo = novo.page.locator('#boas-vindas-titulo');
-        const conferirPagina = async nome => {
-          assert.equal(await titulo.innerText(), nome);
-          assert.equal((await atual.innerText()).trim(), nome);
-          assert.equal(await visivel(novo.page, '#boot-amigos'), nome === 'Amigos');
-          assert.equal(await visivel(novo.page, '.boot-colunas'), nome === 'Início');
-          assert.equal(await visivel(novo.page, '.boas-vindas'), nome === 'Início');
+        // A mesma agenda se sobrepõe à tela em uso. Atualizar as listas
+        // não fecha o diálogo nem muda a página por baixo.
+        const amigos = coluna.locator('.ramal-inicio-amigos');
+        const agenda = novo.page.getByRole('dialog', { name: 'Amigos', exact: true });
+        const conferirInicio = async () => {
+          assert.equal(await novo.page.locator('#boas-vindas-titulo').innerText(), 'Início');
+          assert.equal(await coluna.locator('.ramal-inicio-casa').getAttribute('aria-current'), 'page');
+          assert.ok(await visivel(novo.page, '.boot-colunas'));
+          assert.ok(await visivel(novo.page, '.boas-vindas'));
         };
-        await conferirPagina('Início');
-        await coluna.locator('.ramal-inicio-amigos').click();
-        await conferirPagina('Amigos');
-        assert.equal(await novo.page.locator('dialog[open]').count(), 0);
+        await conferirInicio();
+        await amigos.click();
+        assert.ok(await agenda.isVisible(), 'Amigos precisa abrir um diálogo');
+        assert.ok(await agenda.evaluate(no => no.matches(':modal')));
+        assert.equal(await amigos.getAttribute('aria-expanded'), 'true');
+        await conferirInicio();
         await novo.page.locator('#boot-amigo-codigo').fill('EXEMPLO');
-        await titulo.click();
         await novo.page.evaluate(async () => {
           await desenharServidores();
           await desenharAmigos();
         });
-        await conferirPagina('Amigos');
-        await coluna.locator('.ramal-inicio-amigos').click();
-        await conferirPagina('Amigos');
-        await coluna.locator('#botao-server').click();
-        await novo.page.locator('#tela-server').waitFor({ state: 'visible' });
-        await novo.page.keyboard.press('Escape');
-        await novo.page.locator('#tela-server').waitFor({ state: 'hidden' });
-        await conferirPagina('Amigos');
-        await coluna.locator('.ramal-inicio-casa').click();
-        await conferirPagina('Início');
+        await conferirInicio();
+        assert.ok(await agenda.locator('#boot-amigos').isVisible());
+        await agenda.locator('.ramal-modal-fechar').click();
+        assert.ok(await agenda.isHidden());
+        assert.ok(await amigos.evaluate(no => no === document.activeElement));
+        assert.equal(await amigos.getAttribute('aria-expanded'), 'false');
         for (const [nome, alvo] of [
           ['Amigos', '#ramal-agenda'], ['Ajustes', '#tela-server'],
           ['Entrar', '#servidores-endereco'], ['Criar um servidor', '#tela-preparar'],
@@ -143,12 +139,17 @@ const visivel = (page, seletor) => page.locator(seletor).first().isVisible();
         const trilho = await novo.page.locator('.ramal-coluna').boundingBox();
         assert.deepEqual(await amostra(2, 2), await amostra(2, trilho.y + 4));
         assert.notDeepEqual(await amostra(2, 2), await amostra(trilho.width + 2, 2));
-        await novo.page.click('.ramal-trilha-amigos');
-        await conferirPagina('Amigos');
+        const amigosDaSessao = novo.page.locator('.ramal-trilha-amigos');
+        await amigosDaSessao.click();
         await novo.page.evaluate(() => desenharAmigos());
-        await conferirPagina('Amigos');
-        await coluna.locator('.ramal-inicio-casa').click();
-        await conferirPagina('Início');
+        assert.ok(await agenda.isVisible());
+        assert.ok(await visivel(novo.page, '#tela-sessao'));
+        assert.ok(await novo.page.locator('#tela-boot').isHidden());
+        assert.equal(await agenda.locator('#boot-amigo-codigo').inputValue(), 'EXEMPLO');
+        await novo.page.mouse.click(12, 105);
+        assert.ok(await agenda.isHidden());
+        assert.ok(await amigosDaSessao.evaluate(no => no === document.activeElement));
+        assert.ok(await visivel(novo.page, '#tela-sessao'));
         assert.deepEqual(novo.erros, []);
         await novo.page.close();
 
