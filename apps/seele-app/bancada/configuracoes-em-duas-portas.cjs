@@ -270,16 +270,30 @@ function lerATela() {
   await aba.click("#server-fechar");
   await aba.waitForTimeout(250);
 
-  // Os atalhos do Ramal têm a mesma permissão e abrem o mesmo painel.
-  for (const [classe, secao] of [["convidar", "secao-porta"], ["mods", "secao-mods"]]) {
-    await aba.click(".ramal-trilha-" + classe);
-    await aba.waitForSelector("#" + secao + '[aria-current="true"]');
-    tela = await aba.evaluate(lerATela);
-    confere("o atalho " + classe + " da coluna abre " + secao + " de quem hospeda",
-      tela.aberta && tela.porta === "servidor" && tela.atual === secao, tela);
-    await aba.click("#server-fechar");
-    await aba.waitForSelector("#tela-server", { state: "hidden" });
+  await aba.click(".ramal-trilha-convidar");
+  await aba.waitForSelector('#secao-porta[aria-current="true"]');
+  tela = await aba.evaluate(lerATela);
+  confere("o atalho convidar abre a porta de quem hospeda",
+    tela.aberta && tela.porta === "servidor" && tela.atual === "secao-porta", tela);
+  await aba.click("#server-fechar");
+  await aba.waitForSelector("#tela-server", { state: "hidden" });
+
+  async function conferirMods(origem, pessoa) {
+    await aba.click(origem);
+    await aba.waitForSelector('#ramal-mods[aria-modal="true"] #painel-mods');
+    const estado = await aba.evaluate(() => ({
+      ajustes: !$("tela-server").hidden,
+      dentro: $("tela-server").querySelectorAll("#painel-mods, #server-grupo-mods, #secao-mods").length,
+      paineis: document.querySelectorAll("#painel-mods").length,
+    }));
+    confere(pessoa + " abre apenas Mods pelo " + origem,
+      !estado.ajustes && estado.dentro === 0 && estado.paineis === 1, estado);
+    await aba.click("#ramal-mods .ramal-modal-fechar");
+    await aba.waitForSelector("#ramal-mods", { state: "hidden" });
   }
+  await conferirMods(".ramal-trilha-mods", "quem hospeda");
+  await aba.click("#menu-servidor-abrir");
+  await conferirMods("#menu-servidor-mods", "quem hospeda");
 
   // 4b. «Convidar pessoas» sob a lista de membros (protótipo, `desktop-conversa`):
   // à vista para quem hospeda, e abre o mesmo caminho do item do menu.
@@ -362,8 +376,10 @@ function lerATela() {
     desenhar(window.__retrato);
   }, R);
   await aba.waitForTimeout(300);
+  await aba.click(".ramal-trilha-pessoas");
   confere("sem hospedar, o painel de membros não oferece «Convidar pessoas»",
     await aba.evaluate(() => !document.getElementById("pessoas-convidar").checkVisibility()), null);
+  await aba.keyboard.press("Escape");
   await aba.click("#menu-servidor-abrir");
   await aba.waitForTimeout(200);
   tela = await aba.evaluate(lerATela);
@@ -376,13 +392,7 @@ function lerATela() {
 
   confere("a coluna também esconde o convite sem permissão",
     !(await aba.isVisible(".ramal-trilha-convidar")), null);
-  await aba.click(".ramal-trilha-mods");
-  await aba.waitForSelector('#secao-mods[aria-current="true"]');
-  tela = await aba.evaluate(lerATela);
-  confere("quem entrou abre os próprios MODs pela coluna", tela.aberta && tela.porta === "pessoal" &&
-    tela.atual === "secao-mods" && !tela.secoesVisiveis.includes("secao-porta"), tela);
-  await aba.click("#server-fechar");
-  await aba.waitForSelector("#tela-server", { state: "hidden" });
+  await conferirMods(".ramal-trilha-mods", "quem entrou");
 
   // 7c. o servidor cego: o convite com a chave, para quem pode convidar
   const cego = { tem_a_chave: true, esperando: false, aviso_ao_dono: false, recusa: null };
@@ -404,6 +414,7 @@ function lerATela() {
     desenhar(window.__retrato);
   }, [R, cego]);
   await aba.waitForTimeout(300);
+  await aba.click(".ramal-trilha-pessoas");
   let cegoLido = await lerOConviteCego();
   confere("num servidor cego, quem pode convidar e não hospeda vê «Convidar pessoas» nos membros",
     cegoLido.botao && !cegoLido.painel, cegoLido);
@@ -437,6 +448,7 @@ function lerATela() {
     desenhar(window.__retrato);
   });
   await aba.waitForTimeout(300);
+  await aba.click(".ramal-trilha-pessoas");
   await aba.click("#pessoas-convidar");
   await aba.waitForTimeout(300);
   cegoLido = await lerOConviteCego();
@@ -450,7 +462,9 @@ function lerATela() {
     desenhar(window.__retrato);
   });
   await aba.waitForTimeout(300);
+  await aba.click(".ramal-trilha-pessoas");
   cegoLido = await lerOConviteCego();
+  await aba.keyboard.press("Escape");
   confere("num servidor cego, sem a permissão de convidar, «Convidar pessoas» não aparece", !cegoLido.botao, cegoLido);
   // De volta ao servidor comum dos passos seguintes.
   await aba.evaluate(() => {

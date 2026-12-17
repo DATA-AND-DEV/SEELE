@@ -1048,6 +1048,7 @@ const MEDIDOR = `
       sessoes: null,
     });
     await entrada.addInitScript((t) => {
+      window.__sessoesDaEntrada = (lista) => { t.sessoes = lista; };
       window.__cmds = [];
       window.__TAURI__ = {
         core: { invoke: async (cmd) => { window.__cmds.push(cmd); return Object.hasOwn(t, cmd) ? t[cmd] : null; } },
@@ -1248,16 +1249,19 @@ const MEDIDOR = `
 
     // O movimento: a entrada chega com uma animação curta, uma vez; sem ela sob
     // `prefers-reduced-motion` e com a voz aberta.
-    // O WebKit não recalcula o estilo de uma agenda fechada. Meça os
-    // cartões e a lista de amigos com os dois presentes na tela.
-    await atalho.click();
-    await agenda.waitFor({ state: "visible" });
-    const movimento = () => entrada.evaluate(() => [".boot-esq", ".boot-centro"].map(seletor => {
-      const painel = document.querySelector(seletor);
-      if (!painel.getClientRects().length) throw new Error(seletor + " não aparece");
+    // A lista de servidores e Amigos agora se alternam. O WebKit só
+    // recalcula o estilo de cada painel enquanto ele está à vista.
+    const animacao = (seletor) => entrada.locator(seletor).evaluate(painel => {
+      if (!painel.getClientRects().length) throw new Error(painel.className + " não aparece");
       const estilo = getComputedStyle(painel);
       return [estilo.animationName, estilo.animationIterationCount, estilo.animationDuration];
-    }));
+    });
+    const movimento = async () => {
+      await entrada.locator(".ramal-inicio-casa").click();
+      const servidores = await animacao(".boot-esq");
+      await atalho.click();
+      return [servidores, await animacao(".boot-centro")];
+    };
     const chega = ["entrada-chega", "1", "0.24s"];
     assert.deepEqual(await movimento(), [chega, chega], "(v2) a animação de entrada não é curta e única");
     await entrada.emulateMedia({ reducedMotion: "reduce" });
@@ -1267,9 +1271,18 @@ const MEDIDOR = `
     await entrada.emulateMedia({ reducedMotion: "no-preference" });
     await entrada.waitForFunction(() => !matchMedia("(prefers-reduced-motion: reduce)").matches);
     assert.deepEqual(await movimento(), [chega, chega], "(v2) o movimento não voltou à preferência normal");
-    await entrada.evaluate(() => { document.documentElement.dataset.vozAberta = "sim"; });
+    // O relógio lê a voz da ponte durante os dois cliques. Dê a ele a mesma sessão.
+    await entrada.evaluate(async () => {
+      window.__sessoesDaEntrada([{
+        carimbo: { sessao: 1, geracao: 1 }, nome: "Oficina", endereco: "oficina.exemplo:8383",
+        foco_de_voz: true, na_sala_de_voz: true, na_vista: false, enlace: "online",
+      }]);
+      await recarregarSessoes();
+    });
+    await entrada.waitForSelector('html[data-voz-aberta="sim"]');
     assert.deepEqual(await nomes(), ["none", "none"], "(v2) a animação continua com a voz aberta");
-    await entrada.evaluate(() => { document.documentElement.dataset.vozAberta = "nao"; });
+    await entrada.evaluate(async () => { window.__sessoesDaEntrada(null); await recarregarSessoes(); });
+    await entrada.waitForSelector('html[data-voz-aberta="nao"]');
     await entrada.keyboard.press("Escape");
     await agenda.waitFor({ state: "hidden" });
     const repetidosE = await entrada.evaluate(() => {

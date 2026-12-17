@@ -160,8 +160,12 @@ const dizer = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "number" 
       await pessoas.focus();
       await page.keyboard.press("Enter");
       assert.equal(await pessoas.getAttribute("aria-expanded"), "true", onde);
-      const gaveta = await page.locator(".painel-pessoas").boundingBox();
-      assert.ok(gaveta && Math.abs(gaveta.x + gaveta.width - grade.caixa.right) <= 1 && gaveta.x > largura / 2, dito);
+      const modal = page.locator('#ramal-pessoas[role="dialog"][aria-modal="true"]');
+      const caixa = await modal.locator(".ramal-modal-caixa").boundingBox();
+      assert.ok(caixa && Math.abs(caixa.x * 2 + caixa.width - largura) <= 1, dito);
+      assert.equal(await modal.locator("#lista-roster").count(), 1);
+      assert.equal(await page.locator(".paineis .painel-pessoas, #perfis-entrada").count(), 0);
+      assert.equal(await page.locator(".painel-linha").evaluate((no) => no.getBoundingClientRect().width), conversa.caixa.width);
       if (process.env.SEELE_PREVIEW_DIR) {
         await page.screenshot({ path: path.join(process.env.SEELE_PREVIEW_DIR, `navegacao-pessoas-abertas-${tema}-${largura}x${altura}.png`) });
       }

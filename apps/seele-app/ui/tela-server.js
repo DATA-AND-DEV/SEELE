@@ -164,6 +164,7 @@ function primeiraSecaoDaPorta(porta) {
 }
 
 function abrirSecao(id) {
+  if (id === "secao-mods" && !$("secao-mods")) return;
   // **Abrir direto uma seção da outra porta troca de porta** (Interface 2.0):
   // a portaria abre A PORTA, e uma recusa leva à MICROFONE E SOM; o índice
   // acompanha, em vez de mostrar um painel que a coluna não lista.
@@ -1101,6 +1102,10 @@ function naSala(nome) {
 
 /** Fecha e devolve para a tela que a abriu. */
 function fecharServer() {
+  aoSairDosMods(fecharServerMesmo);
+}
+
+function aoSairDosMods(sair) {
   // **Sair com rascunho por salvar perde a decisão sem dizer.**
   //
   // O painel de MODs passou a ter estado pendente: os interruptores mexem
@@ -1120,12 +1125,12 @@ function fecharServer() {
       "Sair sem salvar",
       () => {
         descartarORascunho();
-        fecharServerMesmo();
+        sair();
       },
     );
     return;
   }
-  fecharServerMesmo();
+  sair();
 }
 
 /** O fechamento propriamente dito, depois de a pergunta acima ter passado. */
@@ -1203,10 +1208,12 @@ async function atualizarServer() {
   }
 
   const temSessao = Boolean(snapshot) && telaDeOrigem === "tela-sessao";
-  $("secao-mods").hidden = !temSessao;
-  $("server-grupo-mods").hidden = !temSessao;
-  document.querySelector('[aria-labelledby="server-grupo-mods"]').hidden = !temSessao;
-  if (!temSessao && !$("painel-mods").hidden) abrirSecao("secao-audio");
+  if ($("secao-mods")) {
+    $("secao-mods").hidden = !temSessao;
+    $("server-grupo-mods").hidden = !temSessao;
+    document.querySelector('[aria-labelledby="server-grupo-mods"]').hidden = !temSessao;
+    if (!temSessao && !$("painel-mods").hidden) abrirSecao("secao-audio");
+  }
 
   desenharNivel(snapshot);
   marcarLinhas(snapshot);

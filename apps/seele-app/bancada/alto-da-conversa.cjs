@@ -11,17 +11,12 @@
 //    2.0, nem o nome dele em parte alguma da barra do canal;
 // 2. **uma linha só**: a caixa do `#`, o nome do canal e a lupa têm o mesmo
 //    meio na altura;
-// 3. **os três topos têm a mesma altura**: a linha de baixo do alto da coluna
-//    de canais, da conversa e dos membros cai no mesmo pixel;
+// 3. abrir Pessoas conserva a posição dos canais e da conversa.
 // 4. **a lupa tem o tamanho dos outros ícones**: área de clique de 36 e o
 //    desenho com 20 (era 14, minúsculo), e o nome acessível;
-// 5. **o botão do canto dos membros se explica**: 36 de lado, no meio da
-//    altura do topo, com nome e `title`, e o desenho na cor dos rótulos (era a
-//    tinta escura de cima do acento, um quadrado apagado no tema escuro); e,
-//    recolhida a lista, ele continua no meio do topo, com a linha de baixo;
-// 6. **o alto da chamada segue o canal**: sem o servidor acima da sala, o
-//    nome da sala no meio da faixa de 72 e a linha de baixo na altura das
-//    outras duas colunas.
+// 5. a saída de Pessoas fica no centro do topo do modal, com nome e alvo
+//    de 36 px. Fechá-lo devolve o foco e a conversa não se desloca.
+// 6. o alto da chamada conserva o nome da sala no lugar de antes.
 //
 //   node apps/seele-app/bancada/alto-da-conversa.cjs [pasta-de-saida]
 //
@@ -65,14 +60,8 @@ function lerOAlto() {
   const nome = document.getElementById("linha-nome");
   const lupa = document.getElementById("botao-buscar");
   const desenhoDaLupa = lupa.querySelector("svg");
-  const recolher = document.getElementById("pessoas-recolher");
-  const cartela = document.querySelector("#tela-sessao .pessoas-cartela");
-  // A cor dos rótulos, resolvida pelo navegador, para comparar com a do botão.
-  const prova = document.createElement("span");
-  prova.style.color = "var(--seele-rotulo-painel)";
-  document.getElementById("tela-sessao").append(prova);
-  const corDosRotulos = getComputedStyle(prova).color;
-  prova.remove();
+  const fechar = document.querySelector("#ramal-pessoas .ramal-modal-fechar");
+  const cabeca = document.querySelector("#ramal-pessoas .ramal-modal-topo");
   return {
     temOVelho: Boolean(document.getElementById("linha-servidor")),
     servidorNaBarra: barra.textContent.includes("Casa do Lago"),
@@ -82,25 +71,16 @@ function lerOAlto() {
     lupa: { ...caixa(lupa), nomeAcessivel: lupa.getAttribute("aria-label") ?? "" },
     desenhoDaLupa: caixa(desenhoDaLupa),
     bases: {
-      // O alto da coluna de canais. Na moldura do Ramal (2.0.7) o servidor
-      // virou a faixa do alto, de largura inteira, e o topo desta coluna é o
-      // cabeçalho «Canais de texto» (decisão do Leif, dono do teste, 11/12):
-      // muda só a peça medida; a regra (três linhas no mesmo pixel) é a mesma.
       canais: caixa(document.querySelector("#tela-sessao .painel-canais .canais-cabeca-linhas")).base,
       conversa: caixa(barra).base,
-      membros: caixa(cartela).base,
     },
-    recolher: recolher
-      ? {
-          ...caixa(recolher),
-          nomeAcessivel: recolher.getAttribute("aria-label") ?? "",
-          titulo: recolher.title,
-          cor: getComputedStyle(recolher).color,
-          desenho: caixa(recolher.querySelector("svg")),
-        }
-      : null,
-    cartela: caixa(cartela),
-    corDosRotulos,
+    fechar: {
+      ...caixa(fechar),
+      nomeAcessivel: fechar.getAttribute("aria-label"),
+      titulo: fechar.title,
+      desenho: caixa(fechar.querySelector("svg")),
+    },
+    cabeca: caixa(cabeca),
   };
 }
 
@@ -119,8 +99,7 @@ function lerOAltoDaChamada() {
     sala: nome.textContent.trim(),
     meioDoNome: r.top + r.height / 2 - topo,
     meioDoIcone: parseFloat(icone.top) + parseFloat(icone.height) / 2,
-    linha: topo + parseFloat(linha.top) + parseFloat(linha.height),
-    membros: document.querySelector("#tela-sessao .pessoas-cartela").getBoundingClientRect().bottom,
+    topo, linha: topo + parseFloat(linha.top) + parseFloat(linha.height),
   };
 }
 
@@ -151,13 +130,9 @@ function lerOAltoDaChamada() {
       fecharChamada();
     }, R);
     await aba.waitForTimeout(400);
-    // Na moldura do Ramal (2.0.7, marco 2, decisão 6 do Leif) a coluna fixa
-    // dos membros sai da tela: o mesmo painel abre pela porta de Pessoas da
-    // trilha. Abre-se antes de medir; as afirmações são as mesmas.
-    if (await aba.locator('#tela-sessao[data-moldura="ramal"]').count()) {
-      await aba.click(".trilha .ramal-trilha-pessoas");
-      await aba.waitForTimeout(200);
-    }
+    const antes = await aba.evaluate(lerOAlto);
+    await aba.click(".ramal-trilha-pessoas");
+    await aba.waitForSelector("#ramal-pessoas");
     const em = ` (${largura} px)`;
 
     const a = await aba.evaluate(lerOAlto);
@@ -167,40 +142,22 @@ function lerOAltoDaChamada() {
     const desalinho = Math.max(Math.abs(a.nome.meio - a.cerquilha.meio), Math.abs(a.lupa.meio - a.cerquilha.meio));
     confere(`o #, o canal e a lupa numa linha só${em}`, desalinho <= 1.5, { desalinho, ...a });
     // 3
-    const bases = Object.values(a.bases);
-    confere(`as linhas de baixo dos três topos caem no mesmo pixel${em}`,
-      Math.max(...bases) - Math.min(...bases) <= 1, a.bases);
+    const fixos = (medida) => Object.keys(antes.bases).every((nome) => medida.bases[nome] === antes.bases[nome]);
+    confere(`abrir Pessoas mantém o topo de canais e conversa${em}`, fixos(a), { antes: antes.bases, depois: a.bases });
     // 4
     confere(`a lupa tem área de clique de 36 e desenho de 20, com nome${em}`,
       a.lupa.largura >= 36 && a.lupa.altura >= 36 && a.desenhoDaLupa.largura >= 20 && a.lupa.nomeAcessivel.length > 0, a.lupa);
     // 5
-    const r = a.recolher;
-    confere(`o botão do canto dos membros se explica: 36, no meio do topo, com nome, title e a cor dos rótulos${em}`,
-      Boolean(r) && r.largura === 36 && r.altura === 36 && Math.abs(r.meio - a.cartela.meio) <= 1.5 &&
-        r.nomeAcessivel.length > 0 && r.titulo.length > 0 && r.cor === a.corDosRotulos && r.desenho.largura >= 20,
-      { recolher: r, cartela: a.cartela, cor: a.corDosRotulos });
+    const r = a.fechar;
+    confere(`Fechar tem nome, desenho e área de 36 no centro do alto do modal${em}`,
+      r.largura === 36 && r.altura === 36 && Math.abs(r.meio - a.cabeca.meio) <= 1.5 &&
+        r.nomeAcessivel === "Fechar" && r.titulo === "Fechar" && r.desenho.largura >= 20,
+      { fechar: r, cabeca: a.cabeca });
+    await aba.click("#ramal-pessoas .ramal-modal-fechar");
+    const depois = await aba.evaluate(lerOAlto);
+    confere(`a conversa volta ao foco da lateral, sem deslocar o topo${em}`,
+      await aba.isHidden("#ramal-pessoas") && await aba.isVisible(".ramal-trilha-pessoas:focus") && fixos(depois), depois.bases);
     await aba.locator("#tela-sessao").screenshot({ path: path.join(saida, `alto-conversa-${largura}.png`) });
-
-    // 5b. recolhida
-    await aba.click("#pessoas-recolher");
-    await aba.waitForTimeout(200);
-    const recolhida = await aba.evaluate(() => {
-      const painel = document.querySelector("#tela-sessao .painel-pessoas");
-      const topo = painel.getBoundingClientRect().top;
-      const b = document.getElementById("pessoas-recolher").getBoundingClientRect();
-      const primeiro = painel.querySelector(".pessoas-mini > *")?.getBoundingClientRect() ?? null;
-      return {
-        recolhida: document.getElementById("tela-sessao").dataset.pessoasRecolhidas,
-        meio: b.top + b.height / 2 - topo,
-        linha: getComputedStyle(painel).backgroundPositionY,
-        primeiroAbaixoDaLinha: primeiro ? primeiro.top - topo >= 72 : null,
-      };
-    });
-    confere(`recolhida, o alternador fica no meio do topo, com a linha de baixo, e os retratos abaixo dela${em}`,
-      recolhida.recolhida === "sim" && Math.abs(recolhida.meio - 36) <= 1 && recolhida.linha === "71px" && recolhida.primeiroAbaixoDaLinha === true,
-      recolhida);
-    await aba.click("#pessoas-recolher");
-    await aba.waitForTimeout(200);
 
     // 6
     await aba.evaluate(() => abrirChamada());
@@ -234,7 +191,7 @@ function lerOAltoDaChamada() {
     } else {
       confere(`o nome da sala e o alto-falante no meio da faixa de 72${em}`,
         Math.abs(c.meioDoNome - 36) <= 1.5 && Math.abs(c.meioDoIcone - 36) <= 0.5, c);
-      confere(`a linha de baixo do alto da chamada na altura da dos membros${em}`, Math.abs(c.linha - c.membros) <= 1, c);
+      confere(`a linha permanece na base do alto da chamada${em}`, Math.abs(c.linha - c.topo - 72) <= 1, c);
     }
     await aba.locator("#tela-sessao").screenshot({ path: path.join(saida, `alto-chamada-${largura}.png`) });
     await aba.close();

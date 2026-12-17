@@ -144,7 +144,6 @@ async function abrirSessao(navegador, { viewport, celular, extra = {} }) {
   // Na moldura do Ramal (2.0.7, marco 2, decisão 6 do Leif) a coluna fixa
   // dos membros sai da tela: o mesmo painel abre pela porta de Pessoas da
   // trilha. Abre-se antes de ler; as afirmações são as mesmas.
-  if (await aba.locator('#tela-sessao[data-moldura="ramal"]:not([data-pessoas="abertas"])').count()) await aba.click(".trilha .ramal-trilha-pessoas");
   return { aba, erros, servidor, R };
 }
 
@@ -324,24 +323,22 @@ const CEGO = { tem_a_chave: true, epoca: 1, epocas: [1], esperando: false, aviso
   {
     const { aba, erros, servidor } = await abrirSessao(navegador, { viewport: { width: 1440, height: 900 }, celular: false });
     await tentar("membros", async () => {
-      await aba.click("#pessoas-recolher");
-      await aba.waitForTimeout(300);
-      await aba.screenshot({ path: path.join(saida, `membros-recolhidos-1440-${sufixo}.png`) });
-      const quadrados = await aba.evaluate(() => [...document.querySelectorAll(".pessoas-mini .pessoas-mini-item")]
-        .map((q) => ({ tag: q.tagName, alvo: q.dataset.fichaPessoa ?? null, nome: q.getAttribute("aria-label") })));
-      confere("os quadrados da faixa recolhida são botões com o alvo da ficha",
-        quadrados.length === 3 && quadrados.every((q) => q.tag === "BUTTON" && q.alvo), quadrados);
-      const lia = await aba.$(".pessoas-mini .pessoas-mini-item[aria-label^='Lia']");
-      if (lia) await lia.click();
-      await aba.waitForTimeout(300);
+      await aba.click(".ramal-trilha-pessoas");
+      await aba.waitForSelector("#ramal-pessoas #lista-roster");
+      await aba.screenshot({ path: path.join(saida, `membros-1440-${sufixo}.png`) });
+      const membros = aba.locator("#ramal-pessoas #lista-roster button[data-ficha-pessoa]");
+      confere("cada pessoa tem um único botão de ficha", await membros.count() === 3, await membros.allTextContents());
+      confere("a lista reduzida saiu da lateral", await aba.locator(".pessoas-mini").count() === 0);
+      await aba.getByRole("button", { name: /Abrir a ficha de Lia/i }).click();
+      await aba.waitForSelector("#ficha-pessoa");
       const ficha = await aba.evaluate(() => ({
         aberta: !document.getElementById("ficha-pessoa")?.hidden,
         titulo: document.getElementById("ficha-pessoa-titulo")?.textContent ?? "",
       }));
-      confere("clicar no quadrado da Lia abre a ficha dela", ficha.aberta && /Lia/.test(ficha.titulo), ficha);
+      confere("clicar na linha de Lia abre a ficha dela", ficha.aberta && /Lia/.test(ficha.titulo), ficha);
       await aba.screenshot({ path: path.join(saida, `membros-ficha-1440-${sufixo}.png`) });
       await aba.keyboard.press("Escape");
-      await aba.evaluate(() => fecharFichaDaPessoa?.());
+      await aba.keyboard.press("Escape");
       await aba.waitForTimeout(150);
 
       // A casinha: a entrada, sem `encerrar_sessao` nem `disconnect`.

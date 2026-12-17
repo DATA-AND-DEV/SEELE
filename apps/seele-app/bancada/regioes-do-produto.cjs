@@ -147,9 +147,9 @@ const REGIOES = [
     const ramal = await page.locator('#tela-sessao[data-moldura="ramal"]').count();
     for (const regiao of REGIOES) {
       // O servidor já está na coluna permanente. Só Pessoas é recolhível.
-      if (ramal && regiao.ponto !== "redes") {
-        const porta = page.locator(".trilha .ramal-trilha-pessoas");
-        if (await porta.getAttribute("aria-expanded") !== "true") await porta.click();
+      if (ramal) {
+        if (regiao.ponto === "pessoas.lista") await page.click(".ramal-trilha-pessoas");
+        else if (await page.isVisible("#ramal-pessoas")) await page.keyboard.press("Escape");
       }
       // Uma região que lança não esconde as outras: a falha é dela, e a rodada
       // segue.
@@ -602,6 +602,7 @@ const REGIOES = [
     });
     // 0.19: o alvo da linha (o botão do produto esticado sobre ela) abre a
     // ficha com o Enter, e o nome dele diz de quem é.
+    if (ramal) await page.click(".ramal-trilha-pessoas");
     const resumo = `#lista-roster li.pessoa[data-pessoa-id="${deLia.id}"] > button[data-ficha-pessoa]`;
     await page.focus(resumo);
     const nome = await page.evaluate((resumo) => document.querySelector(resumo)?.getAttribute("aria-label") ?? "", resumo);

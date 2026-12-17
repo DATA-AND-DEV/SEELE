@@ -14,12 +14,10 @@
 //   coluna de canais e viram a faixa de ramais.
 // - O painel da chamada (`#painel-chamada`) vira a faixa «Sua chamada», de
 //   largura inteira. Quando ele aparece e some continua com `painel-chamada.js`.
-// - O menu do nome do servidor continua sendo a origem de Convidar e Mods.
-//   Os atalhos da coluna respeitam as mesmas permissões do menu.
-//
-// O banner do servidor **não muda de comportamento** (a posição está em estudo
-// com o dono): ele segue dentro do cabeçalho do servidor e a folha dele mora
-// numa seção isolada de `ramal.css`, para ser trocada sozinha.
+// - Pessoas reúne presentes e ausentes. Mods recebe os editores de configuração
+//   da sessão. Cada um tem sua própria janela na coluna.
+// - A capa do cabeçalho também veste o ícone do servidor. O rodapé acompanha
+//   a foto e a capa do perfil, inclusive na troca de servidor.
 //
 // Só no app do computador: quando a ponte do navegador está no lugar do Tauri
 // (a página e o celular), nada muda. Sem a marca `data-moldura` em
@@ -77,50 +75,60 @@
   };
 
   // ---- Início do computador ----
-  // A agenda continua sendo a do núcleo. O atalho só muda onde ela aparece.
-  // As etapas, a senha e o cancelamento pertencem à conexão, mesmo quando
-  // a pessoa iniciou uma ligação na agenda.
-  function montarAgenda(boot, centro) {
-    const agenda = novo("dialog", "ramal-agenda");
+  // Início e Amigos dividem a lateral e o título. Manter os mesmos nós
+  // preserva os cartões, os rascunhos e as ações de cada página.
+  function montarPaginas(boot, centro, titulo, boasVindas) {
+    const caixa = boot.querySelector(".boot-caixa");
+    const colunas = caixa.querySelector(".boot-colunas");
+    const agenda = novo("div", "ramal-agenda");
     agenda.id = "ramal-agenda";
-    agenda.setAttribute("aria-labelledby", "ramal-agenda-titulo");
-    const topo = centro.querySelector(".boot-painel-cabeca");
-    const titulo = topo.querySelector(".boot-painel-titulo");
-    titulo.id = "ramal-agenda-titulo";
-    titulo.textContent = F.amigos;
-    const fechar = () => agenda.close();
-    const sair = atalho("botao-fantasma", F.fechar, "M5 5l14 14M19 5 5 19", fechar);
-    topo.append(sair);
+    agenda.hidden = true;
+    centro.querySelector(".boot-painel-cabeca").remove();
     centro.append(porId("boot-codigo"));
-    agenda.append(topo, centro);
-    boot.querySelector(".boot-caixa").append(agenda);
+    agenda.append(centro);
+    caixa.append(agenda);
 
-    const amigos = atalho("ramal-inicio-amigos", F.amigos, "M14 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0zm-11 14v-2a7 7 0 0 1 14 0v2m0-16a3 3 0 0 1 0 6m2 4q3 1 3 5", () => {
-      if (boot.hidden || agenda.open) return;
-      amigos.focus({ preventScroll: true });
-      agenda.showModal();
-      centro.scrollTop = 0;
-      if (!porId("boot-amigos-lista").childElementCount) porId("boot-amigo-codigo").focus();
+    const casa = atalho("ramal-inicio-casa", F.inicio, "m3 10 9-7 9 7v11h-6v-7H9v7H3z", () => {
+      mostrar(false);
+      titulo.focus({ preventScroll: true });
     });
+    const amigos = atalho("ramal-inicio-amigos", F.amigos, "M14 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0zm-11 14v-2a7 7 0 0 1 14 0v2m0-16a3 3 0 0 1 0 6m2 4q3 1 3 5", () => {
+      if (boot.hidden || !agenda.hidden) return;
+      mostrar(true);
+      const codigo = porId("boot-amigo-codigo");
+      if (!porId("boot-amigos-lista").childElementCount && focavel(codigo)) codigo.focus();
+      else titulo.focus({ preventScroll: true });
+    });
+    casa.setAttribute("aria-current", "page");
     amigos.setAttribute("aria-controls", agenda.id);
-    amigos.setAttribute("aria-haspopup", "dialog");
-    agenda.addEventListener("keydown", (evento) => {
-      if (evento.key !== "Escape" || evento.isComposing) return;
+    const { foco, anuncio } = boot.dataset;
+
+    function mostrar(emAmigos) {
+      boasVindas.hidden = emAmigos;
+      colunas.hidden = emAmigos;
+      agenda.hidden = !emAmigos;
+      titulo.textContent = emAmigos ? F.amigos : F.inicio;
+      boot.dataset.foco = emAmigos ? titulo.id : foco;
+      boot.dataset.anuncio = emAmigos ? F.amigos : anuncio;
+      (emAmigos ? casa : amigos).removeAttribute("aria-current");
+      (emAmigos ? amigos : casa).setAttribute("aria-current", "page");
+      caixa.scrollTop = 0;
+    }
+
+    boot.addEventListener("keydown", (evento) => {
+      if (agenda.hidden || evento.key !== "Escape" || evento.isComposing || evento.defaultPrevented) return;
+      if (!agenda.contains(evento.target) && evento.target !== titulo && evento.target !== amigos) return;
       evento.preventDefault();
       evento.stopPropagation();
-      fechar();
+      mostrar(false);
+      amigos.focus({ preventScroll: true });
     });
-    agenda.addEventListener("click", (evento) => {
-      if (evento.target === agenda || evento.target.closest(".amigo-ligar, #boot-conversa-pessoal")) fechar();
-    }, true);
-    // Um diálogo nativo aberto deixaria a próxima tela ou a ligação
-    // recebida inacessível até o fechamento da agenda.
-    const toque = porId("toque");
-    const aoSair = new MutationObserver(() => {
-      if (agenda.open && (boot.hidden || !toque.hidden)) fechar();
-    });
-    for (const elemento of [boot, toque]) aoSair.observe(elemento, { attributeFilter: ["hidden"] });
-    return amigos;
+    // Ao entrar numa sessão, deixar a próxima visita a Início nos cartões.
+    // Ajustes, o perfil e uma ligação recebida não trocam a página por baixo.
+    new MutationObserver(() => {
+      if (boot.hidden && !agenda.hidden) mostrar(false);
+    }).observe(boot, { attributeFilter: ["hidden"] });
+    return [casa, amigos];
   }
 
   function montarInicio() {
@@ -141,13 +149,8 @@
     const topo = boot.querySelector(".boot-topo");
     const lateral = novo("nav", "ramal-inicio-coluna");
     lateral.setAttribute("aria-label", F.inicio);
-    const caixa = boot.querySelector(".boot-caixa");
-    const casa = atalho("ramal-inicio-casa", F.inicio, "m3 10 9-7 9 7v11h-6v-7H9v7H3z", () => {
-      caixa.scrollTop = 0;
-      titulo.focus({ preventScroll: true });
-    });
     titulo.tabIndex = -1;
-    casa.setAttribute("aria-current", "page");
+    const [casa, amigos] = montarPaginas(boot, centro, titulo, boasVindas);
     marca.replaceChildren(marca.querySelector(".boot-simbolo"), marca.querySelector(".boot-nome"));
     const ajustes = porId("botao-server");
     ajustes.setAttribute("aria-label", F.ajustes);
@@ -178,7 +181,7 @@
     andamento.append(porId("boot-etapa"), porId("boot-ligacao-microfone"),
       porId("boot-cancelar-ligacao"), porId("boot-erro"), porId("boot-teste-de-conexao"), porId("boot-senha"));
     boot.append(andamento);
-    lateral.append(marca, casa, montarAgenda(boot, centro), ajustes, perfil);
+    lateral.append(marca, casa, amigos, ajustes, perfil);
     boot.prepend(lateral);
     topo.replaceChildren(titulo);
 
@@ -196,18 +199,196 @@
   }
   montarInicio();
 
-  // Mesmos comandos do diretório, com os sinais do Ramal.
-  porId("perfis-diretorio-editar")?.prepend(glifo("lapis"));
-  porId("perfis-diretorio-voltar")?.prepend(icone("M20 12H4m6-6-6 6 6 6"));
+  // Pessoas e Mods conservam seus controles e ouvintes. Só muda o lugar
+  // em que o painel aparece, sem reservar uma coluna na conversa.
+  function modalDaTrilha(id, botao, titulo, painel, aoSair) {
+    const camada = novo("div", "ramal-modal");
+    camada.id = id;
+    camada.hidden = true;
+    camada.setAttribute("role", "dialog");
+    camada.setAttribute("aria-modal", "true");
+    camada.setAttribute("aria-labelledby", titulo.id);
+    const caixa = novo("div", "ramal-modal-caixa");
+    const topo = novo("header", "ramal-modal-topo");
+    const sair = novo("button", "ramal-modal-fechar");
+    sair.type = "button";
+    sair.title = F.fechar;
+    sair.setAttribute("aria-label", F.fechar);
+    sair.append(icone("M6 6l12 12M18 6 6 18"));
+    topo.append(titulo, sair);
+    caixa.append(topo, painel);
+    camada.append(caixa);
+    tela.append(camada);
+    botao.setAttribute("aria-haspopup", "dialog");
+    botao.setAttribute("aria-controls", id);
+    botao.setAttribute("aria-expanded", "false");
+    let volta;
+    let sessao;
+    function abrir(origem = botao) {
+      if (!camada.hidden || tela.hidden) return;
+      volta = origem;
+      sessao = geracaoDaSessao;
+      camada.hidden = false;
+      painel.hidden = false;
+      botao.setAttribute("aria-expanded", "true");
+      paineis.inert = true;
+      sair.focus({ preventScroll: true });
+    }
+    function fechar() {
+      if (camada.hidden) return;
+      camada.hidden = true;
+      painel.hidden = true;
+      botao.setAttribute("aria-expanded", "false");
+      paineis.inert = false;
+      if (focavel(volta)) volta.focus({ preventScroll: true });
+    }
+    const pedirSaida = () => aoSair ? aoSair(fechar) : fechar();
+    sair.addEventListener("click", pedirSaida);
+    fecharAoClicarFora(id, pedirSaida);
+    document.addEventListener("keydown", (evento) => {
+      if (camada.hidden || evento.defaultPrevented || evento.isComposing) return;
+      // Uma ficha ou uma confirmação pode estar em primeiro plano.
+      if (!camada.contains(evento.target) && evento.target !== document.body) return;
+      if (evento.target === document.body && document.querySelector("#moderar:not([hidden]), #ficha-pessoa:not([hidden])")) return;
+      if (evento.key === "Escape") {
+        evento.preventDefault();
+        evento.stopPropagation();
+        pedirSaida();
+      } else if (evento.key === "Tab") {
+        const alvos = [...caixa.querySelectorAll("button, a[href], input, select, textarea, [tabindex]")]
+          .filter((no) => no.tabIndex >= 0 && !no.closest("[inert]") && focavel(no));
+        const primeiro = alvos[0];
+        const ultimo = alvos.at(-1);
+        if (primeiro && (evento.target === document.body || evento.target === (evento.shiftKey ? primeiro : ultimo))) {
+          evento.preventDefault();
+          (evento.shiftKey ? ultimo : primeiro).focus();
+        }
+      }
+    });
+    const conferir = () => {
+      if (!camada.hidden && (tela.hidden || sessao !== geracaoDaSessao)) fechar();
+    };
+    CASCA.depoisDeDesenhar.push(conferir);
+    new MutationObserver(conferir).observe(tela, { attributeFilter: ["hidden"] });
+    return { camada, caixa, abrir, fechar };
+  }
 
-  // Com Pessoas aberta, o primeiro Esc fecha só a ficha e devolve o foco
-  // à linha. Sem isso a mesma tecla também recolhe a lista em segundo plano.
-  porId("ficha-pessoa")?.addEventListener("keydown", (evento) => {
-    if (evento.key !== "Escape" || evento.defaultPrevented || tela.dataset.pessoas !== "abertas") return;
-    evento.preventDefault();
-    evento.stopPropagation();
-    porId("ficha-pessoa-fechar").click();
-  });
+  function montarModaisDoServidor(pessoas, mods) {
+    const painel = porId("painel-pessoas");
+    const membros = modalDaTrilha("ramal-pessoas", pessoas, porId("titulo-pessoas"), painel);
+    porId("pessoas-recolher")?.remove();
+    painel.querySelector(".pessoas-mini")?.remove();
+    porId("perfis-entrada").closest("li").remove();
+    porId("perfis-diretorio").remove();
+    // Uma pendência de foto ou capa continua acessível junto aos perfis.
+    painel.prepend(porId("lista-perfis-navegacao"));
+    porId("pessoas-convidar").addEventListener("click", membros.fechar, true);
+
+    const gestao = porId("painel-mods");
+    const titulo = novo("h2", "ramal-modal-titulo", F.mods);
+    titulo.id = "ramal-mods-titulo";
+    gestao.setAttribute("aria-labelledby", titulo.id);
+    porId("secao-mods").closest("ul").remove();
+    porId("server-grupo-mods").remove();
+    porId("mods-local-do-aceite").textContent = F.permissoesDosMods;
+    let configuracao = null;
+    function pedirSaida(fechar) {
+      const concluir = () => aoSairDosMods(fechar);
+      if (configuracao) configuracao.pedirFechamento("saida-do-produto", concluir);
+      else concluir();
+    }
+    const janela = modalDaTrilha("ramal-mods", mods, titulo, gestao, pedirSaida);
+    const atalhos = novo("div", "ramal-configuracoes");
+    atalhos.hidden = true;
+    gestao.prepend(atalhos);
+    ligarAcoesDeApresentacao(atalhos);
+    const conteudo = novo("div", "ramal-configuracao");
+    conteudo.hidden = true;
+    janela.caixa.append(conteudo);
+
+    function abrirMods(origem = mods) {
+      if (tela.hidden || !janela.camada.hidden) return;
+      janela.abrir(origem);
+      desenharMods().catch((erro) => console.warn(F.mods, erro));
+    }
+
+    // A API de navegação também registra páginas de uso (por exemplo,
+    // uma mesa). Só as ações de configuração vão para o painel de mods.
+    const editores = new Map([
+      ["seele/multiplayer", { acao: "abrir-multiplayer", tela: "multiplayer" }],
+      ["seele/estilo", { acao: "abrir-aparencia", tela: "estilo-aparencia" }],
+    ]);
+    function separarConfiguracoes(inscritas) {
+      const edicao = (item) => editores.get(item.mod)?.acao === item.acaoPrincipal;
+      const entradas = [];
+      const navegacao = [];
+      for (const item of inscritas) {
+        (edicao(item) ? entradas : navegacao).push(item);
+      }
+      const atuais = atalhos.querySelectorAll("button");
+      if (atuais.length === entradas.length && entradas.every((item, i) => {
+        const botao = atuais[i];
+        return botao.dataset.modDaAcao === item.mod && botao.textContent === (item.rotulo || item.mod);
+      })) return navegacao;
+      atalhos.hidden = !entradas.length;
+      const botoes = entradas.map((item) => {
+        const abrir = novo("button", "ramal-configurar", item.rotulo || item.mod);
+        abrir.type = "button";
+        abrir.dataset.modDaAcao = item.mod;
+        abrir.dataset.acaoDeMod = item.acaoPrincipal;
+        abrir.title = item.mod;
+        return abrir;
+      });
+      atalhos.replaceChildren(novo("strong", "", F.configurarMods), ...botoes);
+      return navegacao;
+    }
+
+    // O conteúdo do mod ocupa o corpo do mesmo modal. Voltar, fechar e
+    // descartar continuam passando pelo estado de edição da superfície.
+    function receber(editor) {
+      if (editores.get(editor.id)?.tela !== editor.chave || tela.hidden) return null;
+      abrirMods();
+      configuracao = editor;
+      gestao.hidden = true;
+      conteudo.hidden = false;
+      editor.raiz.setAttribute("role", "region");
+      editor.raiz.removeAttribute("aria-modal");
+      editor.botaoDeSaida.textContent = F.voltarAosMods;
+      editor.botaoDeSaida.setAttribute("aria-label", F.voltarAosMods);
+      return conteudo;
+    }
+    new MutationObserver(() => {
+      if (!configuracao || configuracao.visivel && configuracao.montada) return;
+      const id = configuracao.id;
+      configuracao = null;
+      conteudo.hidden = true;
+      if (janela.camada.hidden) return;
+      gestao.hidden = false;
+      const anterior = [...atalhos.querySelectorAll("button")].find((botao) => botao.dataset.modDaAcao === id);
+      (anterior ?? janela.caixa.querySelector(".ramal-modal-fechar")).focus();
+    }).observe(conteudo, { childList: true, subtree: true, attributeFilter: ["hidden"] });
+
+    return {
+      pessoas(abrir = membros.camada.hidden) {
+        if (abrir) membros.abrir();
+        else membros.fechar();
+      },
+      desconectados(presentes, ausentes) {
+        const lista = new Map(ausentes.map((pessoa) => [String(pessoa.id), pessoa]));
+        if (perfisOficiais.disponivel) {
+          for (const id of perfisOficiais.porPessoa.keys()) {
+            if (!lista.has(id)) lista.set(id, { id, nickname: apelidoETagDe(id).apelido });
+          }
+        }
+        for (const id of presentes.keys()) lista.delete(id);
+        return [...lista.values()];
+      },
+      mods: (origem) => abrirMods(origem ?? porId("menu-servidor-abrir")),
+      modsAbertos: () => !janela.camada.hidden,
+      separarConfiguracoes,
+      receber,
+    };
+  }
 
   // ---- o cabeçalho do servidor ----
   const cabeca = novo("div", "ramal-cabeca");
@@ -348,6 +529,56 @@
   // Um atalho ou o leitor de tela pode trocar de servidor sem rolar até
   // ele. Só seguir a seleção quando ela muda ou a lista perde espaço.
   // Atualizar um ícone ou o número de mensagens não desfaz a rolagem manual.
+  // A placa e o cabeçalho usam a mesma imagem. Para as outras sessões
+  // vale a última capa daquela sessão, nunca a de quem acabou de abrir.
+  const capasDasSessoes = new Map();
+  const pedidosDeCapa = new WeakMap();
+  function pintarCapaDaPlaca(placa, uri) {
+    let fundo = placa.querySelector(".ramal-placa-capa");
+    if (!uri) {
+      fundo?.remove();
+      return;
+    }
+    if (!fundo) {
+      fundo = novo("span", "ramal-placa-capa");
+      fundo.setAttribute("aria-hidden", "true");
+      placa.append(fundo);
+    }
+    porImagemQueSeMexe(fundo, uri, { fundo: true });
+  }
+  function atualizarCapasDaTrilha() {
+    const visivel = efeitoDosOutrosLigado("banner");
+    const lista = sessoesNaTela ?? [];
+    const sessoes = new Map(lista.map((s) => [String(s.carimbo?.sessao), s]));
+    const abertas = new Set(lista.map((s) => chaveDoIcone(s.carimbo)));
+    for (const chave of capasDasSessoes.keys()) {
+      if (!abertas.has(chave)) capasDasSessoes.delete(chave);
+    }
+    const atual = chaveDoIcone();
+    if (atual === bannerDesenhado.chave) capasDasSessoes.set(atual, bannerDesenhado.uri);
+    for (const placa of redes.querySelectorAll("button.trilha-item")) {
+      const sessao = sessoes.get(placa.dataset.sessao);
+      const chave = sessao ? chaveDoIcone(sessao.carimbo) : placa.id === "trilha-server" ? atual : null;
+      const alvo = sessao?.endereco ?? placa.dataset.alvo;
+      const conhecido = alvo && conhecidosDaTrilha?.find((item) => item.alvo === alvo);
+      if (!visivel || capasDasSessoes.has(chave) || !conhecido?.tem_banner) {
+        pedidosDeCapa.delete(placa);
+        pintarCapaDaPlaca(placa, visivel && capasDasSessoes.get(chave));
+        continue;
+      }
+      const pedido = imagemDoConhecido("banner_do_conhecido", conhecido);
+      if (pedidosDeCapa.get(placa) === pedido && placa.querySelector(".ramal-placa-capa")) continue;
+      pedidosDeCapa.set(placa, pedido);
+      pintarCapaDaPlaca(placa, null);
+      pedido.then((uri) => {
+        if (placa.isConnected && pedidosDeCapa.get(placa) === pedido) pintarCapaDaPlaca(placa, uri);
+      });
+    }
+  }
+  const verBanner = new MutationObserver(atualizarCapasDaTrilha);
+  verBanner.observe(porId("canais-servidor-banner"), { subtree: true, attributeFilter: ["src", "hidden"] });
+  document.addEventListener("seele:efeitos-dos-outros", atualizarCapasDaTrilha);
+
   let servidorAtual;
   const revelarNaColuna = (botao) => {
     if (!botao || !redes.clientHeight) return;
@@ -359,6 +590,7 @@
   };
   const acompanharServidor = () => {
     rotularServidores();
+    atualizarCapasDaTrilha();
     const atual = redes.querySelector('#trilha-sessoes:not([hidden]) [aria-current="true"], #trilha-server:not([hidden])');
     if (atual === servidorAtual) return;
     servidorAtual = atual;
@@ -373,9 +605,6 @@
     revelarNaColuna(redes.contains(foco) ? foco : servidorAtual);
   }).observe(redes);
 
-  // A coluna aberta pela porta «Pessoas» se chama «Pessoas», como a porta e a
-  // folha do protótipo (marco 3), e não «Membros», uma palavra para a mesma
-  // coisa (o celular já faz o mesmo, `celular-pessoas.js`).
   const cartelaDePessoas = document.querySelector("#titulo-pessoas > span:first-child");
   if (cartelaDePessoas) cartelaDePessoas.textContent = F.pessoas;
 
@@ -412,7 +641,6 @@
   // A permissão é a do item do menu. Conferir de novo no clique, inclusive
   // quando a sessão acabou de mudar.
   const convite = ITENS_DO_MENU_DO_SERVIDOR.find((item) => item.id === "menu-servidor-convidar");
-  const doServidor = ITENS_DO_MENU_DO_SERVIDOR.find((item) => item.id === "menu-servidor-mods");
   const convidar = atalho("ramal-trilha-convidar", F.convidar, "M13 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0zM2 21v-2a8 8 0 0 1 14-5m3-6v8m-4-4h8", () => {
     if (convite.mostra()) Promise.resolve(convite.fazer()).catch((erro) => console.warn(F.convidar, erro));
   });
@@ -421,14 +649,8 @@
   CASCA.depoisDeDesenhar.push(conferirConvite);
   new MutationObserver(conferirConvite).observe(porId("secao-porta-item"), { attributes: true, attributeFilter: ["hidden"] });
 
-  const mods = atalho("ramal-trilha-mods", F.mods, "m3 6 9-4 9 4-9 5zM3 6v12l9 4 9-4V6m-9 5v11", () => {
-    if (doServidor.mostra()) {
-      Promise.resolve(doServidor.fazer()).catch((erro) => console.warn(F.mods, erro));
-    } else {
-      engrenagemPessoal.click();
-      abrirSecao("secao-mods");
-    }
-  });
+  const mods = atalho("ramal-trilha-mods", F.mods, "m3 6 9-4 9 4-9 5zM3 6v12l9 4 9-4V6m-9 5v11", () => CASCA.modaisDoServidor.mods(mods));
+  CASCA.modaisDoServidor = montarModaisDoServidor(pessoas, mods);
   const ajustes = atalho("ramal-trilha-configuracoes", F.ajustes, "M3 6h18M3 12h18M3 18h18m-13-15v6m8 0v6m-6 0v6", () => engrenagemPessoal.click());
   ajustes.id = "trilha-configuracoes";
   ajustes.dataset.icone = "ajustes";
@@ -447,18 +669,20 @@
     avatar.setAttribute("aria-hidden", "true");
     const nome = novo("strong", "ramal-conta-nome");
     conta.append(avatar, nome, novo("small", "", F.seuPerfil));
-    const atualizarConta = () => {
-      const inicial = porId("operador-inicial");
-      avatar.replaceChildren(...(inicial ? [...inicial.childNodes].map((no) => no.cloneNode(true)) : []));
-      avatar.style.cssText = inicial?.style.cssText ?? "";
+    conta.dataset.corPropria = "sim";
+    CASCA.depoisDeDesenhar.push((snapshot) => {
+      vestirCapa(conta, snapshot.me);
+      vestirAvatar(avatar, snapshot.me, (snapshot.nickname || "?").trim().charAt(0).toUpperCase());
+      atualizarNome();
+    });
+    function atualizarNome() {
       const texto = (porId("operador-nome")?.textContent ?? "").trim();
+      if (nome.textContent === texto && conta.title) return;
       nome.textContent = texto;
       conta.title = texto ? `${F.seuPerfil} · ${texto}` : F.seuPerfil;
-      // Na altura mínima o texto "Seu perfil" não cabe sob o nome.
       conta.setAttribute("aria-label", conta.title);
-    };
-    atualizarConta();
-    new MutationObserver(atualizarConta).observe(quem, { subtree: true, childList: true, characterData: true, attributes: true });
+    }
+    new MutationObserver(atualizarNome).observe(porId("operador-nome"), { childList: true, subtree: true, characterData: true });
     conta.addEventListener("click", () => quem.click());
     coluna.append(conta);
   }
@@ -759,7 +983,6 @@
     const sim = tela.dataset.ramalAmpliada !== "sim";
     // Pessoas aberta mora na fileira da conversa, que sai da frente: fecha
     // junto, como a conversa (e volta pela porta da trilha).
-    if (sim && tela.dataset.pessoas === "abertas" && typeof alternarPessoas === "function") alternarPessoas(false);
     porAmpliada(sim);
   });
   const palcoCheio = porId("palco-cheia");
@@ -794,7 +1017,6 @@
   cabecaDaChamada.append(tituloDaChamada, recolher, ampliar, telaCheia);
   painelDaSala.append(cabecaDaChamada);
   // A lista de pessoas precisa da fileira que a ampliação ocupa.
-  pessoas.addEventListener("click", () => porAmpliada(false), true);
   // O Escape, com a chamada ampliada, devolve o tamanho antes de fechar a
   // chamada (no protótipo, o mesmo). O destaque do palco e a tela cheia têm o
   // Escape deles primeiro; uma caixa aberta também.
@@ -995,7 +1217,14 @@
     const conta = ir.querySelector(".voice_room-conta") ?? novo("span", "voice_room-conta");
     conta.classList.add("voice_room-lugares");
     conta.textContent = F.lugares(sala.people.length);
-    if (sala.occupied_by_us) ir.append(" ", novo("span", "voice_room-aqui-ramal", F.aqui));
+    if (sala.occupied_by_us) {
+      const aqui = novo("span", "voice_room-aqui-ramal", F.aqui);
+      const foto = novo("span", "voice_room-pessoa-foto");
+      foto.setAttribute("aria-hidden", "true");
+      vestirAvatar(foto, snapshot.me, iniciaisDoApelido(snapshot.nickname || "?"));
+      aqui.prepend(foto);
+      ir.append(" ", aqui);
+    }
     // O nome acessível acompanha o texto visível, na mesma ordem. Assim
     // «Conectar» e «Ver sala» também funcionam como comandos de voz.
     const verbo = novo("span", "voice_room-verbo", sala.occupied_by_us ? F.verSala : F.conectar);

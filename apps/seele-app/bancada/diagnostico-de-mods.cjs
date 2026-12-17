@@ -91,36 +91,13 @@ async function abrirASessao(navegador, servidor) {
   return { pagina, erros, recusasDaCsp };
 }
 
-/**
- * Abre a seção MODS da configuração **pelo caminho do produto**: `abrirServer`
- * a partir da sessão, e `abrirSecao`.
- *
- * # A corrida que isto fecha
- *
- * Esta bancada mostrava a configuração à mão (`$("tela-server").hidden =
- * false; $("painel-mods").hidden = false`), sem passar pelo `abrirServer`. A
- * tela aberta assim não tem origem (`telaDeOrigem` fica `null`), e o
- * `atualizarServer`, que roda a cada 500 ms com a tela à vista
- * (`tela-server.js`, o `setInterval` do fim), lê isso como «sem sessão»: some
- * com a seção MODS e troca o painel pelo de ÁUDIO. Um clique que caísse depois
- * desse tique esperava trinta segundos por um botão escondido.
- *
- * Medido em 12/11/2026: 4 falhas em 10 rodadas, todas num `click` do modo de
- * desenvolvedor, com «element is not visible»; e, com 700 ms de espera entre
- * mostrar e clicar, o painel estava escondido em toda rodada (`painel-mods`
- * `hidden`, origem `null`). O produto está certo: ele só abre esta tela pelo
- * `abrirServer`. Quem a abria por fora era a bancada.
- */
+// Use a mesma porta de Mods que aparece na lateral do servidor.
 async function abrirOsModsDaConfiguracao(pagina) {
-  await pagina.evaluate(async () => {
-    await abrirServer("tela-sessao");
-    abrirSecao("secao-mods");
-  });
-  assert.deepEqual(
-    await pagina.evaluate(() => ({ tela: $("tela-server").hidden, secao: $("secao-mods").hidden, painel: $("painel-mods").hidden })),
-    { tela: false, secao: false, painel: false },
-    "a seção MODS da configuração não abriu pelo caminho do produto",
-  );
+  if (await pagina.isVisible("#ramal-pessoas")) await pagina.keyboard.press("Escape");
+  await pagina.click(".ramal-trilha-mods");
+  await pagina.waitForSelector("#ramal-mods #painel-mods");
+  assert.equal(await pagina.isVisible("#tela-server"), false);
+  assert.equal(await pagina.locator("#tela-server #secao-mods").count(), 0);
 }
 
 /**
@@ -960,7 +937,7 @@ async function oModoDeDesenvolvedorContornaSemTomarNada(navegador, servidor) {
   await pagina.click("#mods-aba-diagnostico");
   await pagina.click("#mods-modo-desenvolvedor");
   // E fecha como quem usa fecha, de volta à sessão.
-  await pagina.evaluate(() => fecharServer());
+  await pagina.click("#ramal-mods .ramal-modal-fechar");
   assert.equal(await pagina.evaluate(() => $("tela-server").hidden), true, "a configuração não fechou");
   await esperarQue(
     pagina,
@@ -968,9 +945,13 @@ async function oModoDeDesenvolvedorContornaSemTomarNada(navegador, servidor) {
     "ligar o modo pela configuração não contornou os dois canais",
     () => [...document.querySelectorAll(".contorno-de-ponto")].map((c) => c.dataset.ponto),
   );
-  const vistos = await pagina.evaluate(() => [
+  const presentes = () => pagina.evaluate(() => [
     ...new Set([...document.querySelectorAll(".contorno-de-ponto")].map((c) => c.dataset.ponto)),
   ]);
+  const vistos = await presentes();
+  await pagina.click(".ramal-trilha-pessoas");
+  await pagina.waitForSelector('.contorno-de-ponto[data-ponto="pessoa.cartao"]', {state: "attached", timeout: 3500});
+  vistos.push(...await presentes());
   for (const ponto of [
     "canal.cabecalho", "canal.item", "compositor.ferramentas", "pessoa.avatar",
     "pessoa.cartao", "pessoa.identidade", "sala.acoes", "servidor.aparencia",
@@ -987,7 +968,10 @@ async function oModoDeDesenvolvedorContornaSemTomarNada(navegador, servidor) {
     "com a ficha aberta, o contorno de «pessoa.acoes» não apareceu",
     () => [...document.querySelectorAll(".contorno-de-ponto")].map((c) => c.dataset.ponto),
   );
-  await pagina.evaluate(() => fecharFichaDaPessoa({ devolverOFoco: false }));
+  await pagina.keyboard.press("Escape");
+  await pagina.waitForSelector("#ficha-pessoa", { state: "hidden" });
+  await pagina.click("#ramal-pessoas .ramal-modal-fechar");
+  assert.equal(await pagina.isVisible("#ramal-pessoas"), false);
   assert.equal(
     await pagina.evaluate(() => localStorage.getItem("seele.mods.desenvolvedor")),
     "sim",
@@ -1103,6 +1087,8 @@ async function oModoDeDesenvolvedorContornaSemTomarNada(navegador, servidor) {
       .filter((r) => naJanela(r) && (r.top < area.top || r.bottom > area.bottom));
     // Os contornos de retrato na faixa da lista: os da conversa, e não os da
     // lista de pessoas, que mora em outra coluna.
+    // O avatar «Você está aqui» ocupa a mesma coluna, acima da conversa.
+    const naVoz = document.querySelector(".voice_room-aqui-ramal .voice_room-pessoa-foto")?.getBoundingClientRect();
     const daLista = [...document.querySelectorAll(
       '.contorno-de-ponto[data-ponto="pessoa.avatar"], .contorno-de-ponto[data-ponto="conversa.mensagem"]',
     )]
@@ -1111,7 +1097,8 @@ async function oModoDeDesenvolvedorContornaSemTomarNada(navegador, servidor) {
         const top = parseFloat(c.style.top);
         return { left, top, right: left + parseFloat(c.style.width), bottom: top + parseFloat(c.style.height) };
       })
-      .filter((c) => c.left >= area.left - 1 && c.right <= area.right + 1);
+      .filter((c) => c.left >= area.left - 1 && c.right <= area.right + 1)
+      .filter((c) => !naVoz || Math.abs(c.left - naVoz.left) > 1 || Math.abs(c.top - naVoz.top) > 1);
     const fora = daLista.filter((c) => c.top < area.top - 1 || c.bottom > area.bottom + 1);
     return {
       rolou: lista.scrollTop,
@@ -1143,7 +1130,7 @@ async function oModoDeDesenvolvedorContornaSemTomarNada(navegador, servidor) {
   // célula da conversa, por cima dela: os retratos, o cabeçalho do canal e as
   // ferramentas de escrever continuam no documento, com caixa, e eram
   // contornados por cima da página — o modo dizendo algo falso sobre a página
-  // do próprio MOD. A lista de pessoas, ao lado, continua à vista e contornada.
+  // do próprio MOD. A lista de pessoas está fechada.
   const comAPagina = await pagina.evaluate(async () => {
     const dono = instancia("mod/p");
     const conjunto = superficiesDoMod({ id: "mod/p", hash: "mod-p" }, dono);
@@ -1178,10 +1165,7 @@ async function oModoDeDesenvolvedorContornaSemTomarNada(navegador, servidor) {
     [],
     `com a página de um MOD aberta, os lugares da conversa que ela cobre ganharam contorno por cima dela: ${comAPagina.sobreAPagina.join(", ")}`,
   );
-  assert.ok(
-    comAPagina.cartoes > 0,
-    "com a página de um MOD aberta, a lista de pessoas, que ela não cobre, perdeu os contornos",
-  );
+  assert.equal(comAPagina.cartoes, 0, "Pessoas fechou, mas os contornos dos cartões ficaram");
 
   // **Um nó com área que o recorte zera não ganha traço** (T7 M3 da revisão
   // ampla do Plano 1D), e **o vazio dentro do recorte continua contornado**.
@@ -1421,6 +1405,7 @@ async function esperarOSino(pagina, estado, vezes = 1) {
 
 async function oSomDeModTocaPorWebAudioSobACspDoProduto(navegador, servidor) {
   const { pagina, erros, recusasDaCsp } = await abrirASessao(navegador, servidor);
+  await pagina.keyboard.press("Escape");
   // O som numa página — a única forma da 6 com o botão do produto (o cartão e
   // a contribuição não têm). Era a faixa da API 3, até ela sair.
   const declarar = (tocando) => pagina.evaluate((quer) => {
@@ -1598,6 +1583,7 @@ async function oSomDeModTocaPorWebAudioSobACspDoProduto(navegador, servidor) {
  */
 async function oSomQueSaiDaTelaPara(navegador, servidor) {
   const { pagina, erros, recusasDaCsp } = await abrirASessao(navegador, servidor);
+  await pagina.keyboard.press("Escape");
   await pagina.evaluate((bytes) => {
     // Quantas fontes pararam, e quantas estão tocando agora.
     window.paradas = 0;
@@ -1687,6 +1673,7 @@ async function oSomQueSaiDaTelaPara(navegador, servidor) {
   assert.equal((await contagem()).ativas, 0, "um som começou a tocar dentro da página fechada");
 
   // 3. A contribuição que perde a disputa para «o SEELE desenha».
+  await pagina.click(".ramal-trilha-pessoas");
   await pagina.evaluate(() => {
     contribuicoesDosMods.registrar({ id: "mod/a" }, somA, {
       ponto: "pessoa.cartao",

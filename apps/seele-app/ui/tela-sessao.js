@@ -49,6 +49,8 @@
 
 /** O último snapshot desenhado, para não redesenhar o que não mudou. */
 let desenhado = null;
+// A lista da voz é desenhada antes de a barra do operador ser atualizada.
+let idDoRetratoLocal = null;
 /** A Linha aberta, para saber para onde vai o que se digita. */
 let linhaAberta = null;
 /** O texto de exemplo do campo de fábrica, e o último que `desenharCanais` escreveu. */
@@ -660,6 +662,7 @@ function desenhar(snapshot) {
   // no ar (`camada-sessoes.js`).
   if (typeof desenharFicouParaTras === "function") desenharFicouParaTras(snapshot);
 
+  idDoRetratoLocal = snapshot.me == null ? null : String(snapshot.me);
   desenharTopo(snapshot);
   desenharCanais(snapshot);
   desenharOperador(snapshot);
@@ -3772,7 +3775,9 @@ function desenharPessoas(snapshot) {
     grupos.push(grupoDeSala("Disponíveis", `${disponiveis.length}`, false, ordenar(disponiveis, dadosDisponiveis)));
   }
 
-  if (foraDoAr.length > 0) grupos.push(grupoForaDoAr(foraDoAr));
+  // Na lista única também entram os perfis sem uma linha de presença.
+  const desconectados = CASCA.modaisDoServidor?.desconectados(pessoasDaLista, foraDoAr) ?? foraDoAr;
+  if (desconectados.length > 0) grupos.push(grupoForaDoAr(desconectados));
 
   // **Reconciliada pelo id, e não repovoada** (pendência 63, (b)): ver
   // `reconciliarALista`. A lista refeita a cada retrato sumia e voltava na
@@ -4655,8 +4660,9 @@ function redesenharAsEntradasDeMod() {
 
   // Só os acréscimos: uma substituição da navegação é a ordem das listas, e
   // não uma entrada «DOS MODS».
-  const entradas = regiaoAusente("servidor.navegacao") ? [] : contribuicoesDosMods.para("servidor.navegacao")
+  const inscritas = regiaoAusente("servidor.navegacao") ? [] : contribuicoesDosMods.para("servidor.navegacao")
     .filter(entrada => entrada.modo === "adicionar" && entrada.listarNaBarra !== false);
+  const entradas = CASCA.modaisDoServidor?.separarConfiguracoes(inscritas) ?? inscritas;
   const vazia = entradas.length === 0;
   lista.hidden = vazia;
   cabeca.hidden = vazia;
@@ -6807,6 +6813,7 @@ function esquecerOEstadoDaSessao() {
   esquecerVolumes();
   // O que se desenhou e a Linha em que se estava.
   desenhado = null;
+  idDoRetratoLocal = null;
   linhaAberta = null;
   // E o que estava escrito no campo (rodada 2 do lote I-b). A Linha da sessão
   // seguinte vem do retrato (`desenharCanais`), sem restaurar nada, e o texto
@@ -7173,6 +7180,7 @@ botaoDePessoas.setAttribute("aria-controls", "painel-pessoas");
 
 /** Abre ou fecha a gaveta de pessoas. Espelho de `alternarCanais`. */
 function alternarPessoas(abrir) {
+  if (CASCA.modaisDoServidor) return CASCA.modaisDoServidor.pessoas(abrir);
   const tela = $("tela-sessao");
   const aberta = tela.dataset.pessoas === "abertas";
   const querAbrir = abrir ?? !aberta;
@@ -8206,7 +8214,8 @@ function aplicarCapa(quadro) {
   // Parada com o movimento reduzido, e fora das capas escolhidas para animar.
   const parada = quadro.dataset.capaAnimada !== "sim"
     || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const url = capa ? (parada ? capa.estatico : capa.url) : null;
+  const padrao = quadro.classList?.contains("ramal-conta") ? perfilPadraoAtual()?.capa : null;
+  const url = capa ? (parada ? capa.estatico : capa.url) : padrao?.url ?? null;
   // **Sem capa, a cor do perfil** (0.19, pedido do dono: «tem que ter a cor do
   // banner escolhido como fundo, caso não tenha imagem»). A mesma camada, o
   // mesmo véu e as mesmas regras de leitura da capa; o fundo é um degradê da
@@ -8408,7 +8417,10 @@ function aplicarAvatar(quadrado) {
   const uri = id === "" ? null
     : (typeof avatarContribuido === "function" ? avatarContribuido(id) : null)
       || (typeof fotoOficial === "function" ? fotoOficial(id) : null)
-      || retratos.get(Number(id)) || retratos.get(id);
+      || retratos.get(Number(id)) || retratos.get(id)
+      || (quadrado.matches?.(".ramal-trilha-avatar, .voice_room-pessoa-foto, .chamada-avatar")
+        && $("tela-sessao")?.dataset.moldura === "ramal" && idDoRetratoLocal === id
+        && (perfilPadraoAtual()?.foto?.url || $("boot-perfil-inicial")?.querySelector(".boot-perfil-foto")?.src));
   if (uri) {
     pintarOFundo(quadrado, uri);
     porODado(quadrado, "comRetrato", "sim");

@@ -659,7 +659,11 @@ class SuperficieDeMod {
   /** Põe a superfície no palco dela e, sendo modal, prende o foco. */
   abrir() {
     if (this.solta) return;
-    const alvo = this.tipo === "dialogo" ? this.palcos.camadas
+    // A casca pode receber a configuração no próprio painel de mods.
+    // O renderer, os eventos e a confirmação de descarte continuam os mesmos.
+    const encaixe = this.tipo === "dialogo" && this.visivel && typeof CASCA !== "undefined"
+      ? CASCA.modaisDoServidor?.receber(this) : null;
+    const alvo = this.tipo === "dialogo" ? encaixe ?? this.palcos.camadas
       : this.tipo === "pagina" ? this.palcos.paginas
         : this.tipo === "painel" || this.tipo === "folha" ? this.palcos.paineis
           : this.palcos.avisos;
@@ -676,7 +680,8 @@ class SuperficieDeMod {
     this.aplicarVisibilidade();
     this.aoPalcoMudar?.();
 
-    if ((this.tipo === "dialogo" && this.modal) || this.imersiva) this.prenderFoco();
+    if (encaixe) this.focarPrimeiro();
+    else if ((this.tipo === "dialogo" && this.modal) || this.imersiva) this.prenderFoco();
     else if (this.tipo === "pagina") this.focarPrimeiro();
     // O não modal também respeita o recorte: sem véu, a caixa dele termina
     // antes do que o recorte guarda — a portaria, embaixo, onde ele mora.
@@ -1056,7 +1061,7 @@ class SuperficieDeMod {
    * saída da sessão não passa por aqui — ela chama `descartar`, que não
    * pergunta nada.
    */
-  pedirFechamento(porque) {
+  pedirFechamento(porque, aoFechar = null) {
     if (this.solta) return;
     // **Suja é o que o MOD disse ou o que os campos mostram** (rascunho da API
     // 6, §5; Step 6c): um campo que difere do inicial suja a superfície sem o
@@ -1071,11 +1076,12 @@ class SuperficieDeMod {
       });
       // A confirmação é do produto, e não do MOD: um MOD que não responda ao
       // evento acima não pode deixar a pessoa presa numa janela.
-      this.confirmarDescarte(porque);
+      this.confirmarDescarte(porque, aoFechar);
       return;
     }
     this.dono.falar({ nome: "fechar", superficie: this.chave, porque });
     this.fechar();
+    aoFechar?.();
   }
 
   /**
@@ -1089,7 +1095,7 @@ class SuperficieDeMod {
    * O texto diz **a consequência**, e não a ação: «o que você escreveu e não
    * gravou será perdido» responde à pergunta que a pessoa tem.
    */
-  confirmarDescarte(porque) {
+  confirmarDescarte(porque, aoFechar) {
     const nome = this.titulo || this.id;
     const consequencia = `O que você escreveu em «${nome}» e não salvou vai ser perdido. `
       + "Cancele para continuar editando.";
@@ -1098,6 +1104,7 @@ class SuperficieDeMod {
       // perguntar é melhor do que prender alguém numa janela que não fecha.
       this.dono.falar({ nome: "fechar", superficie: this.chave, porque, descartou: true });
       this.fechar();
+      aoFechar?.();
       return;
     }
     // **A camada do produto precisa estar alcançável.** Ela é um irmão do ramo
@@ -1116,6 +1123,7 @@ class SuperficieDeMod {
       if (this.solta) return;
       this.dono.falar({ nome: "fechar", superficie: this.chave, porque, descartou: true });
       this.fechar();
+      aoFechar?.();
     }, readormecer);
   }
 

@@ -18,7 +18,7 @@
 //      um com foto de perfil oficial, a foto do perfil; a de quem não tem
 //      nenhuma, as iniciais — e a foto é decoração (`aria-hidden`), no prumo;
 //   2. a mensagem antiga de quem está fora do ar mostra a foto dele;
-//   3. o diretório «Perfis» lista também o membro fora do ar sem perfil, com
+//   3. a lista única de Pessoas inclui também o membro fora do ar sem perfil, com
 //      a foto e o apelido dele (e não «pessoa 7»);
 //   4. a ficha aberta pela linha mostra a foto e o banner (capa) guardados;
 //   5. a imagem de quem está fora foi pedida uma vez, e não a cada quadro.
@@ -256,30 +256,16 @@ function selosDaLista() {
         }
         console.log(`${motor} 5. uma busca por pessoa: ${dito(pedidos)}`);
 
-        // ---- 3. o diretório «Perfis» lista o caio (sem perfil), pelo apelido.
+        // 3. O atalho antigo leva a Pessoas. A linha do Caio aparece uma vez, pelo apelido.
+        assert.equal(await page.locator("#perfis-entrada, #perfis-diretorio, .paineis .painel-pessoas").count(), 0);
         await page.evaluate(() => abrirDiretorioDosPerfis());
         await redesenhar(2);
-        assert.equal(await page.locator("#perfis-diretorio-corpo :is(.perfil-cartao, [data-pessoa-da-capa])").count(), 0,
-          `${motor}: o diretório do Ramal voltou a montar cartões ou capas`);
-        const diretorio = await page.evaluate(() => [...document.querySelectorAll("#perfis-diretorio-corpo button.perfis-linha")].map((c) => ({
-          pessoa: c.dataset.pessoa,
-          nome: c.querySelector(".perfis-nome")?.textContent,
-          foto: c.querySelector(".perfis-avatar")?.dataset.comRetrato ?? null,
-          circular: getComputedStyle(c.querySelector(".perfis-avatar")).borderRadius === "50%",
-        })));
-        assert.ok(diretorio.every((p) => p.circular), `${motor}: o diretório tem avatar quadrado`);
-        const doCaio = diretorio.find((c) => c.pessoa === "7");
-        const daMaria = diretorio.find((c) => c.pessoa === "5");
-        const doBruno = diretorio.find((c) => c.pessoa === "6");
-        assert.ok(doCaio, `${motor}: o diretório não lista o membro fora do ar sem perfil: ${dito(diretorio)}`);
-        assert.equal(doCaio.nome, "caio", `${motor}: o diretório chama o caio por outro nome: ${dito(doCaio)}`);
-        assert.equal(daMaria?.foto, "sim", `${motor}: a linha da maria no diretório não tem a foto: ${dito(diretorio)}`);
-        assert.equal(doBruno?.foto, "sim", `${motor}: a linha do bruno no diretório não tem a foto: ${dito(diretorio)}`);
-        if (process.env.SEELE_PREVIEW_DIR) await page.screenshot({ path: path.join(process.env.SEELE_PREVIEW_DIR, `perfis-fora-${motor}-diretorio.png`) });
-        console.log(`${motor} 3. diretório: ${diretorio.map((c) => `${c.nome}${c.foto ? "+foto" : ""}`).join(", ")}`);
-        await page.evaluate(() => fecharDiretorioDosPerfis());
+        const ids = await page.locator("#ramal-pessoas #lista-roster [data-ficha-pessoa]")
+          .evaluateAll((linhas) => linhas.map((no) => no.dataset.fichaPessoa));
+        assert.deepEqual(ids, [...new Set(ids)], motor + ": perfis repetidos");
+        for (const id of ["1", "5", "6", "7"]) assert.ok(ids.includes(id), motor + ": perfil ausente " + id);
+        console.log(motor + " 3. uma lista de pessoas com quem está fora");
 
-        // ---- 4. a ficha pela linha: a foto e a capa guardadas.
         await page.locator('#lista-roster button[data-ficha-pessoa="6"]').click();
         await redesenhar(2);
         const ficha = await page.evaluate(() => {

@@ -69,6 +69,48 @@ const visivel = (page, seletor) => page.locator(seletor).first().isVisible();
         assert.deepEqual(await coluna.locator('> button').allInnerTexts().then(xs => xs.map(x => x.trim().split('\n').at(-1))),
           ['Início', 'Amigos', 'Ajustes', 'Seu perfil']);
         assert.equal(await novo.page.locator('.ramal-inicio-novo, #boot-amigos:visible, #boot-codigo:visible').count(), 0);
+        // A lateral começa na faixa da janela e chega ao rodapé.
+        // A amostra fica fora dos controles, dos botões e do perfil.
+        const { width, y, height } = await coluna.boundingBox();
+        const amostra = (x, y) => novo.page.screenshot({ clip: { x, y, width: 3, height: 3 } });
+        const lateral = await amostra(2, y + 4);
+        for (const x of [2, width - 4]) {
+          assert.deepEqual(await amostra(x, 2), lateral, 'a faixa não acompanha a largura da lateral');
+        }
+        assert.notDeepEqual(await amostra(width + 2, 2), lateral, 'a faixa invadiu o conteúdo');
+        assert.deepEqual(await amostra(2, y + height - 4), lateral, 'a lateral termina antes do rodapé');
+
+        // Amigos é uma página da lateral. Um clique fora da lista ou a
+        // atualização dos dados não deve devolver a pessoa aos cartões.
+        const atual = coluna.locator('[aria-current="page"]');
+        const titulo = novo.page.locator('#boas-vindas-titulo');
+        const conferirPagina = async nome => {
+          assert.equal(await titulo.innerText(), nome);
+          assert.equal((await atual.innerText()).trim(), nome);
+          assert.equal(await visivel(novo.page, '#boot-amigos'), nome === 'Amigos');
+          assert.equal(await visivel(novo.page, '.boot-colunas'), nome === 'Início');
+          assert.equal(await visivel(novo.page, '.boas-vindas'), nome === 'Início');
+        };
+        await conferirPagina('Início');
+        await coluna.locator('.ramal-inicio-amigos').click();
+        await conferirPagina('Amigos');
+        assert.equal(await novo.page.locator('dialog[open]').count(), 0);
+        await novo.page.locator('#boot-amigo-codigo').fill('EXEMPLO');
+        await titulo.click();
+        await novo.page.evaluate(async () => {
+          await desenharServidores();
+          await desenharAmigos();
+        });
+        await conferirPagina('Amigos');
+        await coluna.locator('.ramal-inicio-amigos').click();
+        await conferirPagina('Amigos');
+        await coluna.locator('#botao-server').click();
+        await novo.page.locator('#tela-server').waitFor({ state: 'visible' });
+        await novo.page.keyboard.press('Escape');
+        await novo.page.locator('#tela-server').waitFor({ state: 'hidden' });
+        await conferirPagina('Amigos');
+        await coluna.locator('.ramal-inicio-casa').click();
+        await conferirPagina('Início');
         for (const [nome, alvo] of [
           ['Amigos', '#ramal-agenda'], ['Ajustes', '#tela-server'],
           ['Entrar', '#servidores-endereco'], ['Criar um servidor', '#tela-preparar'],
@@ -78,6 +120,7 @@ const visivel = (page, seletor) => page.locator(seletor).first().isVisible();
           await botao.focus();
           await botao.press('Enter');
           await novo.page.locator(alvo).waitFor({ state: 'visible' });
+          if (nome === 'Amigos') assert.equal(await novo.page.locator('#boot-amigo-codigo').inputValue(), 'EXEMPLO');
           await novo.page.keyboard.press('Escape');
           await novo.page.locator(alvo).waitFor({ state: 'hidden' });
           assert.ok(await botao.evaluate(e => e === document.activeElement), nome + ' recupera o foco');
@@ -97,7 +140,15 @@ const visivel = (page, seletor) => page.locator(seletor).first().isVisible();
         assert.equal(await visivel(novo.page, '.ramal-coluna .trilha-chama'), true, 'a sessão ficou sem a Chama');
         assert.equal(await novo.page.locator('.ramal-coluna .ramal-marca span:visible').innerText(), 'SEELE');
         assert.equal(await novo.page.locator('#tela-sessao .trilha-chama:visible, #barra-janela .barra-chama:visible').count(), 1, 'duas marcas SEELE na sessão');
-        assert.notEqual(await linha(novo.page), 'rgba(0, 0, 0, 0)', 'na sessão a faixa perdeu a linha de baixo');
+        const trilho = await novo.page.locator('.ramal-coluna').boundingBox();
+        assert.deepEqual(await amostra(2, 2), await amostra(2, trilho.y + 4));
+        assert.notDeepEqual(await amostra(2, 2), await amostra(trilho.width + 2, 2));
+        await novo.page.click('.ramal-trilha-amigos');
+        await conferirPagina('Amigos');
+        await novo.page.evaluate(() => desenharAmigos());
+        await conferirPagina('Amigos');
+        await coluna.locator('.ramal-inicio-casa').click();
+        await conferirPagina('Início');
         assert.deepEqual(novo.erros, []);
         await novo.page.close();
 

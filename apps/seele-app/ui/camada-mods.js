@@ -286,7 +286,9 @@ function simQueFicouGravado(alvo, falha) {
   return (
     `Sua autorização aos mods de ${alvo} continua salva.\n` +
     `Você recusou, mas não deu para desfazer a autorização anterior (${fraseDeErro(falha)}). ` +
-    "Para desfazer, vá em Configurações › Mods › Servidores com mods autorizados."
+    (typeof CASCA !== "undefined" && CASCA.modaisDoServidor
+      ? "Para desfazer, vá em Mods › Permissões › Servidores com mods autorizados."
+      : "Para desfazer, vá em Configurações › Mods › Servidores com mods autorizados.")
   );
 }
 
@@ -1578,8 +1580,12 @@ function desenharAMidiaDosMods(lista) {
 }
 
 /** A aba está na frente? Só então vale redesenhar a cada mudança. */
+function painelDeModsAberto() {
+  return CASCA.modaisDoServidor?.modsAbertos() ?? !$("tela-server").hidden;
+}
+
 function quemPintaEstaAVista() {
-  return !$("tela-server").hidden
+  return painelDeModsAberto()
     && !$("painel-mods").hidden
     && !$("mods-painel-diagnostico").hidden;
 }
@@ -1830,7 +1836,9 @@ function desenharContornos() {
   const aviso = elemento(
     "p",
     "contornos-dos-pontos-aviso",
-    "Modo de desenvolvedor · desative em Configurações › Mods › Diagnóstico",
+    typeof CASCA !== "undefined" && CASCA.modaisDoServidor
+      ? "Modo de desenvolvedor · desative em Mods › Diagnóstico"
+      : "Modo de desenvolvedor · desative em Configurações › Mods › Diagnóstico",
   );
   // Dentro do aviso, numa linha própria: é o mesmo canto da janela, e é o que
   // quem liga o modo já lê.
@@ -2985,7 +2993,7 @@ $("catalogo-buscar").addEventListener("click", () => {
 // MOD que falha quatro segundos depois de a tela estar aberta é justamente o
 // caso em que ninguém vai reabrir para descobrir.
 globalThis.addEventListener("seele-mods-estado", () => {
-  if ($("tela-server").hidden) return;
+  if (!painelDeModsAberto()) return;
   desenharMods().catch((falha) => console.warn("mods:", falha));
 });
 

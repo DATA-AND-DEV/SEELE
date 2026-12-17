@@ -708,6 +708,7 @@ function desenharDiretorioDosPerfis() {
  * folha que cresce com a lista, aberta pela entrada de AJUSTES.
  */
 function abrirDiretorioDosPerfis() {
+  if (typeof CASCA !== "undefined" && CASCA.modaisDoServidor) return CASCA.modaisDoServidor.pessoas(true);
   const folha = folhaDoCelular();
   if (folha) {
     const { lista, quantos } = listaDosPerfis();

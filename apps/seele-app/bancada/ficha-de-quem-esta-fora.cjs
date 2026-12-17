@@ -171,13 +171,13 @@ const modsNaFicha = () =>
     };
 
     // A cena tem de ser a do relato, ou a bancada passaria por não ter montado nada.
-    await page.waitForFunction(() => document.querySelectorAll("#lista-roster li.membro-fora-do-ar").length === 14);
+    await page.waitForFunction(() => document.querySelectorAll("#lista-roster li.membro-fora-do-ar").length === 15);
     await page.waitForFunction(() => typeof perfilOficial === "function" && perfilOficial(3) !== null);
     await redesenhar(1);
 
     // ---- 1. pela página de perfis, um membro fora do ar com perfil.
-    await page.evaluate(() => abrirDiretorioDosPerfis());
-    await page.locator('#perfis-diretorio-corpo button.perfis-linha[data-pessoa="3"]').click();
+    await page.locator(".ramal-trilha-pessoas").click();
+    await page.locator('#lista-roster button[data-ficha-pessoa="3"]').click();
     let visto = await page.evaluate(ficha);
     assert.ok(visto.aberta, `a ficha da Marina não abriu pela página de perfis: ${JSON.stringify(visto)}`);
     await redesenhar();
@@ -207,14 +207,14 @@ const modsNaFicha = () =>
       window.testTable.snapshot.fora_do_ar_revision = 2;
     });
     await redesenhar();
-    await page.waitForFunction(() => document.querySelectorAll("#lista-roster li.membro-fora-do-ar").length === 13);
+    await page.waitForFunction(() => document.querySelectorAll("#lista-roster li.membro-fora-do-ar").length === 14);
     await redesenhar(1);
     visto = await page.evaluate(ficha);
     assert.equal(visto.aberta, false, `a ficha de quem saiu do servidor seguiu aberta: ${JSON.stringify(visto)}`);
     console.log("4a. saiu da lista de membros: a ficha fechou");
 
     // ---- 3. só o perfil conhecido (nem conectada, nem membro).
-    await page.evaluate(() => abrirPerfilDaPessoa("40"));
+    await page.locator('#lista-roster button[data-ficha-pessoa="40"]').click();
     await redesenhar();
     visto = await page.evaluate(ficha);
     assert.ok(visto.aberta, `a ficha de quem só tem perfil conhecido fechou sozinha: ${JSON.stringify(visto)}`);
@@ -234,8 +234,8 @@ const modsNaFicha = () =>
     console.log("4b. o perfil sumiu: a ficha fechou");
 
     // ---- 5. quem está conectado e cai: a ficha fica, e passa a dizer FORA DO AR.
-    // No Ramal, a lista só fica visível depois de abrir Pessoas.
-    await page.locator(".ramal-trilha-pessoas").click();
+    assert.equal(await page.locator("#ramal-pessoas").isVisible(), true);
+    assert.equal(await page.locator('#lista-roster [data-ficha-pessoa="40"]').count(), 0);
     await page.locator('#lista-roster button[data-ficha-pessoa="2"]').click();
     visto = await page.evaluate(ficha);
     assert.ok(visto.aberta && visto.estados[0] !== "Desconectado" && visto.volume === 1,

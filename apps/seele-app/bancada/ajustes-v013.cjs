@@ -1915,7 +1915,7 @@ async function aLinhaDeEtapaEDaMaisNova(browser, porta) {
     assert.equal(await page.locator('#secao-mods').isVisible(), false);
     await page.evaluate(r => { window.testTable.snapshot = r; fecharServer(); $('tela-boot').hidden = true; $('tela-sessao').hidden = false; desenhar(r); }, retrato());
     await page.evaluate(() => abrirServer('tela-sessao'));
-    assert.equal(await page.locator('#secao-mods').isVisible(), true);
+    assert.equal(await page.locator('#tela-server :is(#secao-mods, #painel-mods)').count(), 0);
     // **A faixa de contexto acompanha o que muda com a configuração aberta**
     // (lote J da F5). Ela diz a sala, o modo do microfone e, no modo tecla, a
     // tecla — e era escrita só ao abrir: trocada a tecla para F, o botão dizia
@@ -1953,9 +1953,12 @@ async function aLinhaDeEtapaEDaMaisNova(browser, porta) {
       `reaberta com o microfone já mudo, a configuração mostrou no primeiro quadro a faixa da abertura anterior: «${noPrimeiroQuadro}»`);
     await page.evaluate(() => window.testAbertura);
     await page.evaluate(() => { window.testAtraso = {}; window.testTable.snapshot.muted = false; desenhar(window.testTable.snapshot); });
-    await page.evaluate(() => abrirSecao('secao-mods'));
+    await page.evaluate(() => fecharServer());
+    await page.locator('.ramal-trilha-mods').click();
+    await page.locator('#ramal-mods #painel-mods').waitFor();
     await page.screenshot({ path: '/tmp/seele-mods-v013.png' });
-    await page.evaluate(() => { fecharServer(); window.testTable.snapshot = null; return abrirServer('tela-boot'); });
+    await page.locator('#ramal-mods .ramal-modal-fechar').click();
+    await page.evaluate(() => { window.testTable.snapshot = null; return abrirServer('tela-boot'); });
     assert.equal(await page.locator('#painel-mods').isVisible(), false, 'o painel lembrado vazou na tela inicial');
     await page.evaluate(r => { fecharServer(); window.testTable.snapshot = r; }, retrato());
     await page.evaluate(() => abrirCompartilhar());

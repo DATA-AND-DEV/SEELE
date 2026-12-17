@@ -83,7 +83,7 @@ const CENAS = [
   { nome: "com a câmera de alguém", chamada: true, tela: true, grade: true, camera: true },
   { nome: "com muita gente", chamada: true, tela: true, grade: true, muita: true },
   { nome: "painel ampliado", chamada: true, tela: true, grade: true, clique: ".ramal-sala-ampliar" },
-  { nome: "Pessoas aberto", chamada: true, clique: [".trilha .ramal-trilha-pessoas", ".linha-pessoas"] },
+  { nome: "Pessoas aberto", chamada: true, pessoas: true, clique: [".trilha .ramal-trilha-pessoas", ".linha-pessoas"] },
   { nome: "tela cheia", chamada: true, tela: true, grade: true, cheia: true },
   { nome: "folha do perfil", chamada: true, tela: true, grade: true, perfil: true },
   { nome: "compartilhando a própria tela", chamada: true, propria: true },
@@ -296,6 +296,17 @@ async function ensaiar(navegador, servidor, motor, cena, largura, altura, relato
       const volta = await pagina.evaluate(() => document.activeElement?.className ?? "");
       assert.ok(/\bramal-conta\b/.test(volta), `${onde}: ao fechar a folha o foco não voltou a «Seu perfil»: ${volta}`);
       relatorio.push(`${onde}: «Fechar» na parada ${fechar.vez}`);
+    }
+    if (cena.pessoas) {
+      const lista = pagina.locator("#ramal-pessoas");
+      assert.ok(await lista.isVisible(), onde);
+      for (let i = 0; i < 8; i++) {
+        await pagina.keyboard.press(TAB);
+        assert.ok(await lista.evaluate(no => no.contains(document.activeElement)), onde);
+      }
+      await pagina.keyboard.press("Escape");
+      assert.ok(await lista.isHidden(), onde);
+      assert.ok(await pagina.locator(".ramal-trilha-pessoas:focus").count(), onde);
     }
     const paradas = await andarOCiclo(pagina, TAB);
     exigirOsTres(onde, paradas);

@@ -107,10 +107,9 @@ const ITENS_DO_MENU_DO_SERVIDOR = [
     id: "menu-servidor-mods",
     texto: () => FRASES_DO_MENU_DO_SERVIDOR.mods,
     // Os MODs que o servidor exige são de quem o hospeda.
-    mostra: () => hospedaEsteServidor() && !$("secao-mods").hidden,
-    // A seção logo depois de a camada abrir na porta (sem esperar a lista de
-    // aparelhos): `abrirServer` reabre a que estiver marcada quando terminar.
+    mostra: () => hospedaEsteServidor() && !$("secao-mods")?.hidden,
     fazer: () => {
+      if (CASCA.modaisDoServidor) return CASCA.modaisDoServidor.mods();
       const abrindo = abrirServer("tela-sessao", "servidor");
       abrirSecao("secao-mods");
       return abrindo;

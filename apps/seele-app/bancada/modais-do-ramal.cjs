@@ -1,0 +1,126 @@
+// Atalhos da coluna no aplicativo do computador. Só a ponte e o executor são simulados.
+const assert = require("node:assert/strict");
+const { servir, respostas, retrato } = require("./telas.cjs");
+const motores = require("./playwright.cjs");
+
+function instalarEditor() {
+  const mod = { id: "seele/multiplayer", api: 8 };
+  const instancia = new InstanciaDeMod(mod.id, "teste", geracaoDaSessao, {
+    entregar(evento) {
+      if (evento.nome !== "acao" || evento.acao !== "abrir-multiplayer") return;
+      const telas = superficiesDoMod(mod, instancia);
+      telas.criar({ id: "multiplayer", tipo: "dialogo", titulo: "Multiplayer" });
+      const editor = telas.de("multiplayer");
+      editor.montar([{ forma: "titulo", dentro: "Configurar partida" }]);
+      editor.marcarSuja(false);
+      window.editarPartida = () => editor.marcarSuja(true);
+    },
+  });
+  instancia.estado = ESTADOS_DE_MOD.ativa;
+  modsCarregados.set(mod.id, instancia);
+  contribuicoesDosMods.registrar(mod, instancia, {
+    ponto: "servidor.navegacao", modo: "adicionar", rotulo: "Multiplayer", acaoPrincipal: "abrir-multiplayer",
+  });
+  redesenharAsEntradasDeMod();
+}
+
+async function conferir(pagina, url) {
+  const erros = [];
+  pagina.on("pageerror", erro => erros.push(erro.message));
+  pagina.setDefaultTimeout(5500);
+  const arte = cor => "data:image/svg+xml;base64," + Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect fill="${cor}" width="60" height="60"/></svg>`,
+  ).toString("base64");
+  const foto = arte("#a45628"), capa = arte("#356dae"), banner = arte("#d3cd42");
+  await pagina.addInitScript(tabela => {
+    window.__TAURI__ = {
+      core: { invoke: async cmd => Object.hasOwn(tabela, cmd) ? tabela[cmd] : null },
+      event: { listen: async () => () => {} },
+      window: { getCurrentWindow: () => ({ onCloseRequested() {}, isMaximized: async () => false }) },
+    };
+  }, respostas({ microfones: [], saidas: [], amigos: [], contatos_da_agenda: [], banner_do_servidor: banner }));
+  await pagina.goto(url);
+  await pagina.waitForSelector(".ramal-inicio-casa");
+  await pagina.evaluate(({ foto, capa, r }) => {
+    for (const t of document.querySelectorAll("section.tela")) t.hidden = t.id !== "tela-sessao";
+    estadoDoPadrao.atual = { foto: { url: foto }, capa: { url: capa } };
+    desenhar(r);
+  }, { foto, capa, r: retrato({ banner_do_servidor: { hash: "a".repeat(64) } }) });
+  async function temImagem(seletor, url) {
+    await pagina.waitForFunction(([seletor, url]) => {
+      const no = document.querySelector(seletor);
+      return no?.getClientRects().length && getComputedStyle(no).backgroundImage.includes(url);
+    }, [seletor, url]);
+  }
+  await temImagem(".ramal-conta .capa-camada", capa);
+  await temImagem(".ramal-conta .ramal-trilha-avatar", foto);
+  await temImagem(".voice_room-aqui-ramal .voice_room-pessoa-foto", foto);
+  await temImagem("#trilha-server .ramal-placa-capa", banner);
+  await pagina.evaluate(r => desenhar(r), retrato());
+  await pagina.waitForSelector("#trilha-server .ramal-placa-capa", { state: "detached" });
+  await temImagem(".ramal-conta .capa-camada", capa);
+
+  await pagina.evaluate(r => {
+    guardarOLinkDaPorta("seele://127.0.0.1:8383?fp=00&convite=AAA");
+    r.presentes.push(...Array.from({ length: 20 }, (_, i) => ({
+      ...r.presentes[1], id: i + 20, nickname: "Visitante " + i,
+    })));
+    desenhar(r);
+  }, retrato());
+  await pagina.click(".ramal-trilha-pessoas");
+  const contatos = pagina.locator("#ramal-pessoas #lista-roster [data-ficha-pessoa]");
+  assert.ok(await contatos.count() >= 20);
+  await contatos.last().scrollIntoViewIfNeeded();
+  const lista = await pagina.locator("#lista-roster").boundingBox();
+  await pagina.waitForSelector("#pessoas-convidar");
+  const convite = await pagina.locator("#pessoas-convidar").boundingBox();
+  const ultimo = await contatos.last().boundingBox();
+  assert.ok(ultimo.y + ultimo.height <= lista.y + lista.height + 1, "último contato cortado");
+  assert.ok(lista.y + lista.height <= convite.y, "o convite cobre a lista");
+  await pagina.keyboard.press("Escape");
+  await pagina.waitForSelector("#ramal-pessoas", { state: "hidden" });
+
+  await pagina.evaluate(instalarEditor);
+  const editor = pagina.locator('#ramal-mods .ramal-configuracao [role="region"]');
+  const configurar = pagina.locator('#ramal-mods button[data-mod-da-acao="seele/multiplayer"]');
+  assert.equal(await pagina.locator('#lista-mods-navegacao [data-mod-da-acao="seele/multiplayer"]').count(), 0);
+  assert.equal(await pagina.locator("#tela-server #painel-mods, #secao-mods, #server-grupo-mods").count(), 0);
+  await pagina.click(".ramal-trilha-mods");
+  await configurar.click();
+  await editor.getByRole("heading", { name: "Configurar partida" }).waitFor();
+  assert.equal(await pagina.locator('[role="dialog"]:visible').count(), 1);
+  assert.equal(await pagina.isVisible("#tela-server"), false);
+  await pagina.evaluate(() => window.editarPartida());
+  const voltar = editor.getByRole("button", { name: "Voltar aos mods" });
+  await voltar.click();
+  await pagina.click("#moderar-cancelar");
+  assert.ok(await editor.isVisible());
+  await voltar.click();
+  await pagina.click("#moderar-confirmar");
+  await configurar.waitFor();
+  assert.ok(await editor.isHidden());
+  await configurar.click();
+  await editor.waitFor();
+  await pagina.keyboard.press("Escape");
+  await pagina.waitForSelector("#ramal-mods", { state: "hidden" });
+  assert.equal(await pagina.locator(".ramal-trilha-mods:focus").count(), 1);
+  assert.deepEqual(erros, []);
+}
+
+(async () => {
+  const servidor = servir();
+  await new Promise(ok => servidor.listen(0, "127.0.0.1", ok));
+  try {
+    for (const motor of ["webkit", "chromium"]) {
+      const browser = await motores[motor]().launch({ headless: true });
+      try {
+        for (const [width, height] of [[1440, 900], [720, 480]]) {
+          const pagina = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
+          await conferir(pagina, "http://127.0.0.1:" + servidor.address().port);
+          await pagina.close();
+          console.log(motor, width, "capas, ícone na sala e edição dentro de Mods OK");
+        }
+      } finally { await browser.close(); }
+    }
+  } finally { servidor.close(); }
+})().catch(erro => { console.error(erro); process.exitCode = 1; });

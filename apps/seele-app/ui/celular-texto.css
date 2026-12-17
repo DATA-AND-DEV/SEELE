@@ -1209,6 +1209,8 @@
 :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .anexo > :is(.glifo, .anexo-arquivo) { font-size: max(12px, calc(14px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagens-dia { font-size: max(12px, calc(12px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem .compor-enviar { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao .ramal-modal-topo :is(#titulo-pessoas, .ramal-modal-titulo) { font-size: max(12px, calc(22px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #ramal-mods .superficie-de-mod-sair { font-size: max(12px, calc(14px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor[data-banner] .canais-servidor-nome { font-size: max(12px, calc(27px * var(--cel-escala))); }
 @media (max-width: 1360px) {
   :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-cabeca > .canais-servidor[data-banner] .canais-servidor-nome { font-size: max(12px, calc(24px * var(--cel-escala))); }
@@ -1279,8 +1281,6 @@
 @media (min-width: 900px) {
   :where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(#perfil-previa-cartao, .ramal-perfil-previa)::before { font-size: max(12px, calc(13px * var(--cel-escala))); }
 }
-:where(:root[data-casca="celular"]) #tela-sessao[data-moldura="ramal"] .perfis-diretorio-titulo { font-size: max(12px, calc(29px * var(--cel-escala))); }
-:where(:root[data-casca="celular"]) #tela-sessao[data-moldura="ramal"] .perfis-diretorio-cabeca button,
 :where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #ficha-pessoa .perfis-editar-o-seu { font-size: max(12px, calc(13px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #ficha-pessoa:has(.perfil-resumo) .ficha-titulo { font-size: max(12px, calc(27px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #ficha-pessoa .perfil-resumo .perfil-cartao-apelido { font-size: max(12px, calc(14px * var(--cel-escala))); }
@@ -1300,7 +1300,6 @@
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .ramal-entrada-nome { font-size: max(12px, calc(15px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .inicio-hospedar .boot-hospedar-frase { font-size: max(12px, calc(14px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .ramal-terminal { font-size: max(12px, calc(13px * var(--cel-escala))); }
-:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .ramal-agenda .boot-painel-titulo { font-size: max(12px, calc(26px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-centro :is(#boot-codigo-titulo, #boot-amigos-titulo) { font-size: max(12px, calc(15px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-centro #boot-codigo-estado { font-size: max(12px, calc(13px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-caixa :is(.campo, .boot-amigos-campo, .perfil-sala-codigo) input,

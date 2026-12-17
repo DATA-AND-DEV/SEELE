@@ -684,6 +684,7 @@ async function passaDoTeto(campo, texto) {
 // campo. Um campo novo é um ponto novo, e entra aqui com o nome dele.
 const CASCA = Object.seal({
   depoisDeDesenhar: [],
+  modaisDoServidor: null,
   pedirSenhaDaSala: async () => window.prompt("Senha da sala"),
   enterEnvia: true,
   avisoDeFone: () => AVISO_DE_FONE,
@@ -3068,7 +3069,9 @@ function aplicarOTemaDoMod(id, valores, opcoes) {
     if (escolha.nativa) {
       throw new Error(
         "Você escolheu ver este servidor com o visual padrão. "
-        + "Para mudar, vá em Configurações › Mods › O que cada mod pode mudar.",
+        + (typeof CASCA !== "undefined" && CASCA.modaisDoServidor
+          ? "Para mudar, vá em Mods › Instalados › Qual mod muda cada parte."
+          : "Para mudar, vá em Configurações › Mods › O que cada mod pode mudar."),
       );
     }
     if (escolha.escolhida.mod !== id) {
