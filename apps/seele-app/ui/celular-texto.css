@@ -1284,31 +1284,32 @@
 :where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #ficha-pessoa .perfis-editar-o-seu { font-size: max(12px, calc(13px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #ficha-pessoa:has(.perfil-resumo) .ficha-titulo { font-size: max(12px, calc(27px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #ficha-pessoa .perfil-resumo .perfil-cartao-apelido { font-size: max(12px, calc(14px * var(--cel-escala))); }
-:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-topo .boot-nome { font-size: max(12px, calc(12px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] > .ramal-inicio-coluna { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-marca .boot-nome { font-size: inherit; }
+:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .ramal-inicio-coluna > button { font-size: inherit; }
+:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] #boot-perfil-nome { font-size: inherit; }
+:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] #boot-perfil-rotulo { font-size: max(12px, calc(11px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-topo .boas-vindas-titulo { font-size: max(12px, calc(30px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boas-vindas-lead { font-size: max(12px, calc(14px * var(--cel-escala))); }
-:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-coluna .boot-painel-titulo { font-size: max(12px, calc(22px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-coluna .boot-painel-titulo { font-size: max(12px, calc(24px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-coluna .nota { font-size: max(12px, calc(14px * var(--cel-escala))); }
-:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidor-nome,
-:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .ramal-entrada-nome { font-size: max(12px, calc(15px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidor-linha > .servidor-sigla { font-size: max(12px, calc(12px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidor-nome { font-size: max(12px, calc(19px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-esq :is(.servidor-sub, .servidor-endereco, .servidor-visto) { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidor-linha .servidor-entrar { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .ramal-entrada-nome { font-size: max(12px, calc(15px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .inicio-hospedar .boot-hospedar-frase { font-size: max(12px, calc(14px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .ramal-terminal { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .ramal-agenda .boot-painel-titulo { font-size: max(12px, calc(26px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-centro :is(#boot-codigo-titulo, #boot-amigos-titulo) { font-size: max(12px, calc(15px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-centro #boot-codigo-estado { font-size: max(12px, calc(13px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-caixa :is(.campo, .boot-amigos-campo, .perfil-sala-codigo) input,
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-caixa #boot-amigos-form input { font-size: max(12px, calc(14px * var(--cel-escala))); }
-:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] :is(.boot-topo, .boot-caixa) :is(.ramal-inicio-novo, .botao, .botao-fantasma),
+:where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] :is(.boot-caixa, .ramal-inicio-andamento) :is(.botao, .botao-fantasma),
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-colunas .boot-saidas :is(#botao-conectar, #botao-hospedar),
 :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-caixa #boot-amigos-form .botao-fantasma { font-size: max(12px, calc(14px * var(--cel-escala))); }
-@media (min-width: 950px) and (max-height: 800px) {
-  :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"]:has(#boot-amigos-lista > li) .boot-coluna .boot-painel-titulo { font-size: max(12px, calc(19px * var(--cel-escala))); }
-}
 @media (max-width: 800px), (max-height: 600px) {
   :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-coluna .boot-painel-titulo { font-size: max(12px, calc(19px * var(--cel-escala))); }
-}
-@media (max-width: 600px) {
-  :where(:root[data-casca="celular"]) #tela-boot#tela-boot[data-moldura="ramal"] .boot-topo .ramal-rotulo { font-size: max(12px, calc(13px * var(--cel-escala))); }
 }
 :where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar) .area-cabeca .boot-titulo { font-size: max(12px, calc(30px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar) .hospedagem-etapa { font-size: max(12px, calc(13px * var(--cel-escala))); }

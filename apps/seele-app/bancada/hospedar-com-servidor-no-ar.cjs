@@ -66,7 +66,7 @@ const sessao = (n, nome, onde, extra = {}) => ({
     // 1. Sem servidor no ar.
     let { page, erros } = await abrir({ meu_servidor: null });
     let b = await lerBotao(page);
-    assert.equal(b.rotulo, "Hospedar aqui");
+    assert.equal(b.rotulo, "Criar um servidor");
     assert.equal(b.descrito, null, "sem servidor no ar, o botão descreve uma frase escondida");
     assert.deepEqual(erros, []);
     await page.close();

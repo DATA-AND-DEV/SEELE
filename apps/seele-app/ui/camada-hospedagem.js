@@ -53,7 +53,7 @@ async function irAoServidorHospedado(meu = meuServidorNoAr) {
  */
 function rotularOHospedarAqui(meu) {
   const botao = $("botao-hospedar");
-  botao.textContent = meu ? FRASES_DA_HOSPEDAGEM.verOHospedado : FRASES_DA_HOSPEDAGEM.hospedarAqui;
+  botao.textContent = meu ? FRASES_DA_HOSPEDAGEM.verOHospedado : botao.dataset.criar ?? FRASES_DA_HOSPEDAGEM.hospedarAqui;
   botao.dataset.estado = meu ? "no-ar" : "livre";
   if (meu) botao.setAttribute("aria-describedby", "boot-meu-servidor-frase");
   else botao.removeAttribute("aria-describedby");

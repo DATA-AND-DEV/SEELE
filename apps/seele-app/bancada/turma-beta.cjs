@@ -17,8 +17,8 @@
 //    o «Beta tester nº 14», o canal beta e os agradecimentos, desligados.
 // 4. **O carimbo da bancada** no cartão do servidor da inicial: só com o selo
 //    do dono `beta` ou `premium_beta`, na validade; parado (nenhuma animação);
-//    no banner quando há banner, no canto do cartão quando não há; as barras
-//    de teste na base. Premium sem turma, vencido ou sem selo: nada.
+//    no banner quando há banner, no corpo quando não há. O desktop do Ramal
+//    conserva o selo e dispensa a linha colorida, inclusive nos cartões beta.
 // 5. O mesmo no celular (390×844), com capturas de cada parte.
 //
 // Rodar:  node apps/seele-app/bancada/turma-beta.cjs   (SEELE_PREVIEW_DIR grava as telas)
@@ -288,10 +288,20 @@ async function conferirOCarimbo(browser, porta, largura, selos, esperado, nome) 
       noBanner: Boolean(carimbo?.closest('.servidor-banner')),
       noTexto: Boolean(carimbo?.closest('.servidor-texto')),
       barras: Boolean(linha.querySelector(':scope > .servidor-barras')),
+      faixaVisivel: Boolean(linha.querySelector(':scope > .servidor-barras')?.getClientRects().length),
+      topo: cartao.top,
+      esquerda: cartao.left,
+      direita: cartao.right,
       dentro: caixa ? caixa.width > 0 && caixa.height > 0 && caixa.left >= cartao.left && caixa.right <= cartao.right && caixa.top >= cartao.top && caixa.bottom <= cartao.bottom : null,
       anima: carimbo ? carimbo.getAnimations().length > 0 : null,
     };
   }));
+  if (largura === 1440) {
+    assert.equal(cartoes.length, 3);
+    assert.ok(cartoes.every((c, i) => c.topo === cartoes[0].topo && (!i || cartoes[i - 1].direita < c.esquerda)),
+      'o desktop perdeu os três cartões lado a lado');
+    assert.ok(cartoes.every(c => !c.faixaVisivel), 'voltou a linha de destaque nos cartões do Ramal');
+  }
   for (const [i, quer] of esperado.entries()) {
     const c = cartoes[i];
     const onde = `${largura} ${nome}: ${c.nome}`;

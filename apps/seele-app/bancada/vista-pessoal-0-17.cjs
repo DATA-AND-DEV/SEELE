@@ -29,7 +29,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { servir, respostas, retrato } = require("./telas.cjs");
+const { servir, respostas, retrato, isolarEncontro } = require("./telas.cjs");
 const pw = require("./playwright.cjs");
 
 const navegador = (process.argv.find((a) => a.startsWith("--navegador="))?.slice(12)) || "chromium";
@@ -69,6 +69,7 @@ const MEDIDOR = `
     // ------------------------------------------------ parte 1: a ponte web
     const page = await browser.newPage({ viewport: VIEWPORT });
     page.on("pageerror", (e) => erros.push(e.message));
+    await isolarEncontro(page.context(), new URL(url).origin, erros);
     await page.addInitScript(() => {
       try { localStorage.setItem("seele.casca", "larga"); } catch {}
     });
@@ -1031,6 +1032,7 @@ const MEDIDOR = `
     // ------------------------------------- parte 2: a entrada (Tauri simulado)
     const entrada = await browser.newPage({ viewport: VIEWPORT });
     entrada.on("pageerror", (e) => erros.push(e.message));
+    await isolarEncontro(entrada.context(), new URL(url).origin, erros);
     const tabela = respostas({
       meu_codigo: "K9P2-CSM7-NBFR-AYQ3",
       estado_da_sala: { estado: "NoAr", registro: { registro: "Registrado" }, firewall: null },
@@ -1056,6 +1058,12 @@ const MEDIDOR = `
     await entrada.goto(url);
     await entrada.waitForTimeout(900);
     await entrada.evaluate(MEDIDOR);
+    const atalho = entrada.locator(".ramal-inicio-coluna .ramal-inicio-amigos");
+    assert.ok(await atalho.isVisible());
+    assert.ok(await entrada.locator("#boot-amigos").isHidden(), "a lista aparece antes de abrir Amigos");
+    await atalho.click();
+    const agenda = entrada.locator("#ramal-agenda");
+    await agenda.waitFor({ state: "visible" });
     for (const [quem, seletor] of Object.entries({
       "o bloco SEU CÓDIGO": "#boot-codigo",
       "o código": "#boot-codigo-valor",
@@ -1074,7 +1082,7 @@ const MEDIDOR = `
     // 0.18): a frase curta da sala registrada.
     assert.match(await entrada.evaluate(() => document.getElementById("boot-codigo-estado").textContent), /^Recebendo ligações\.$/, "a sala registrada não diz que recebe");
     const medidas = await entrada.evaluate(() => {
-      const caixa = document.querySelector(".boot-caixa").getBoundingClientRect();
+      const caixa = document.querySelector("#ramal-agenda .boot-centro").getBoundingClientRect();
       const cartoes = [...document.querySelectorAll(".amigo-cartao")].map((c) => {
         const cod = c.querySelector(".amigo-codigo");
         const altura = parseFloat(getComputedStyle(cod).lineHeight) || cod.getBoundingClientRect().height;
@@ -1089,7 +1097,7 @@ const MEDIDOR = `
           codigoLargura: cod.getBoundingClientRect().width,
         };
       });
-      return { cartoes, rolagemX: document.documentElement.scrollWidth > innerWidth + 1, caixaRola: document.querySelector(".boot-caixa").scrollWidth > document.querySelector(".boot-caixa").clientWidth + 1 };
+      return { cartoes, rolagemX: document.documentElement.scrollWidth > innerWidth + 1, caixaRola: document.querySelector("#ramal-agenda .boot-centro").scrollWidth > document.querySelector("#ramal-agenda .boot-centro").clientWidth + 1 };
     });
     // A captura vem antes das cobranças: quando uma reprova, a imagem fica.
     await entrada.screenshot({ path: path.join(capturas, `entrada-codigo-amigos-${navegador}-${tam}.png`) });
@@ -1103,12 +1111,14 @@ const MEDIDOR = `
     }
     assert.ok(!medidas.rolagemX && !medidas.caixaRola, `a entrada rola na horizontal: ${JSON.stringify(medidas)}`);
 
-    // As mesmas seções agora são linhas do Ramal, na mesma ordem nas quatro
-    // janelas. Nada sobreposto ou fora da largura útil, cada botão acessível.
+    await entrada.keyboard.press("Escape");
+    await agenda.waitFor({ state: "hidden" });
+
+    // O conteúdo principal e a agenda mantêm a largura útil separadamente.
     const visivelE = (s) => entrada.evaluate((x) => window.__visivel(x), s);
     // Na janela estreita a página rola: leva o elemento à vista antes de medir.
     const visivelNaPagina = (s) => entrada.evaluate((x) => { document.querySelector(x)?.scrollIntoView({ block: "center" }); return window.__visivel(x); }, s);
-    const colunas = () => entrada.evaluate(() => [".inicio-conectar", "#boot-codigo", "#boot-amigos", "#boot-servidores", ".inicio-hospedar"].map((c) => {
+    const colunas = () => entrada.evaluate(() => [".inicio-conectar", "#boot-servidores", ".inicio-hospedar"].map((c) => {
       const r = document.querySelector(c).getBoundingClientRect();
       return { c, esq: r.left, dir: r.right, topo: r.top, base: r.bottom };
     }));
@@ -1121,7 +1131,7 @@ const MEDIDOR = `
         assert.ok(!sobrepoe(cs[i], cs[j]), `(v2 ${rotulo}) as colunas ${cs[i].c} e ${cs[j].c} se sobrepõem: ${JSON.stringify(cs)}`);
       }
       assert.deepEqual(cs.filter(x => x.dir > x.esq).sort((a, b) => a.topo - b.topo).map(x => x.c),
-        ["#boot-servidores", ".inicio-conectar", ".inicio-hospedar", "#boot-codigo", "#boot-amigos"],
+        ["#boot-servidores", ".inicio-conectar", ".inicio-hospedar"],
         `(Ramal ${rotulo}) falta uma seção ou a ordem dessas linhas mudou`);
       const bordas = [];
       for (const c of cs.filter((x) => x.dir - x.esq > 0)) {
@@ -1131,13 +1141,22 @@ const MEDIDOR = `
       assert.equal(lateral, 1, `(Ramal ${rotulo}) as seções perderam o alinhamento: ${JSON.stringify(cs)}`);
       assert.ok(!(await entrada.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)), `(v2 ${rotulo}) a entrada rola na horizontal`);
       for (const [quem, seletor] of Object.entries({
-        "a lista de SERVIDORES": "#boot-servidores-lista button", "Conectar": "#botao-conectar", "o código": "#boot-codigo-valor",
-        "Copiar": "#boot-copiar-codigo", "o LIGAR": "#boot-amigos-lista button", "Adicionar": "#boot-amigo-adicionar",
-        "Hospedar aqui": "#botao-hospedar", "o perfil": "#boot-perfil", "a engrenagem": "#botao-server",
+        "a lista de SERVIDORES": "#boot-servidores-lista button", "Entrar": "#botao-conectar",
+        "Amigos": ".ramal-inicio-amigos", "Criar um servidor": "#botao-hospedar",
+        "o perfil": "#boot-perfil", "Ajustes": "#botao-server",
       })) assert.ok(await visivelNaPagina(seletor), `(v2 ${rotulo}) ${quem} (${seletor}) não está visível`);
-      const fora = await entrada.evaluate(() => ["#botao-conectar", "#botao-hospedar", "#boot-perfil", "#boot-copiar-codigo"].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, r.left >= 0 && r.right <= innerWidth]; }).filter(([, ok]) => !ok));
+      const fora = await entrada.evaluate(() => ["#botao-conectar", "#botao-hospedar", "#boot-perfil", ".ramal-inicio-amigos"].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, r.left >= 0 && r.right <= innerWidth]; }).filter(([, ok]) => !ok));
       assert.deepEqual(fora, [], `(v2 ${rotulo}) botões fora da janela: ${JSON.stringify(fora)}`);
       await entrada.screenshot({ path: path.join(capturas, `v2-entrada-${navegador}-${rotulo}.png`) });
+      await atalho.click();
+      await agenda.waitFor({ state: "visible" });
+      for (const seletor of ["#boot-codigo-valor", "#boot-copiar-codigo", "#boot-amigos-lista button", "#boot-amigo-adicionar"]) {
+        assert.ok(await visivelNaPagina(seletor), `(Ramal ${rotulo}) ${seletor} fora de Amigos`);
+      }
+      assert.ok(await agenda.evaluate(d => d.scrollWidth <= d.clientWidth + 1), "Amigos rola na horizontal");
+      await entrada.keyboard.press("Escape");
+      await agenda.waitFor({ state: "hidden" });
+      assert.ok(await atalho.evaluate(el => document.activeElement === el), "Amigos não recuperou o foco");
     }
     await entrada.setViewportSize(VIEWPORT);
     await entrada.waitForTimeout(300);
@@ -1223,21 +1242,36 @@ const MEDIDOR = `
     await entrada.click("#botao-hospedar");
     await entrada.waitForTimeout(500);
     const dohospedar = await entrada.evaluate(() => window.__cmds.slice());
-    assert.ok(dohospedar.includes("meu_servidor"), `(v2) Hospedar aqui não chamou o handler real: ${dohospedar}`);
+    assert.ok(dohospedar.includes("meu_servidor"), `(v2) Criar um servidor não acionou a hospedagem: ${dohospedar}`);
     await entrada.evaluate(() => { for (const t of document.querySelectorAll("section.tela")) t.hidden = true; document.getElementById("tela-boot").hidden = false; });
     await entrada.waitForTimeout(300);
 
     // O movimento: a entrada chega com uma animação curta, uma vez; sem ela sob
     // `prefers-reduced-motion` e com a voz aberta.
-    const nome = () => entrada.evaluate(() => { const e = getComputedStyle(document.querySelector(".boot-centro")); return [e.animationName, e.animationIterationCount, e.animationDuration]; });
-    const normal = await nome();
-    assert.deepEqual(normal, ["entrada-chega", "1", "0.24s"], `(v2) a animação de entrada não é curta e única: ${normal}`);
+    // O WebKit não recalcula o estilo de uma agenda fechada. Meça os
+    // cartões e a lista de amigos com os dois presentes na tela.
+    await atalho.click();
+    await agenda.waitFor({ state: "visible" });
+    const movimento = () => entrada.evaluate(() => [".boot-esq", ".boot-centro"].map(seletor => {
+      const painel = document.querySelector(seletor);
+      if (!painel.getClientRects().length) throw new Error(seletor + " não aparece");
+      const estilo = getComputedStyle(painel);
+      return [estilo.animationName, estilo.animationIterationCount, estilo.animationDuration];
+    }));
+    const chega = ["entrada-chega", "1", "0.24s"];
+    assert.deepEqual(await movimento(), [chega, chega], "(v2) a animação de entrada não é curta e única");
     await entrada.emulateMedia({ reducedMotion: "reduce" });
-    assert.equal((await nome())[0], "none", "(v2) a animação continua com prefers-reduced-motion");
+    await entrada.waitForFunction(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const nomes = async () => (await movimento()).map(([nome]) => nome);
+    assert.deepEqual(await nomes(), ["none", "none"], "(v2) a animação continua com prefers-reduced-motion");
     await entrada.emulateMedia({ reducedMotion: "no-preference" });
+    await entrada.waitForFunction(() => !matchMedia("(prefers-reduced-motion: reduce)").matches);
+    assert.deepEqual(await movimento(), [chega, chega], "(v2) o movimento não voltou à preferência normal");
     await entrada.evaluate(() => { document.documentElement.dataset.vozAberta = "sim"; });
-    assert.equal((await nome())[0], "none", "(v2) a animação continua com a voz aberta");
+    assert.deepEqual(await nomes(), ["none", "none"], "(v2) a animação continua com a voz aberta");
     await entrada.evaluate(() => { document.documentElement.dataset.vozAberta = "nao"; });
+    await entrada.keyboard.press("Escape");
+    await agenda.waitFor({ state: "hidden" });
     const repetidosE = await entrada.evaluate(() => {
       const vistos = new Map();
       for (const el of document.querySelectorAll("[id]")) vistos.set(el.id, (vistos.get(el.id) ?? 0) + 1);

@@ -18,7 +18,7 @@
 //    botão, onde o hover de antes mudava a cor).
 // 3. **Trocar a foto vale na hora**, com o «Seu perfil» aberto, sem reabrir.
 // 4. **Tirar a capa** (REMOVER, no diálogo de verdade): volta o desenho sem
-//    capa — o anel na cor do perfil, e o interior com o fundo de sempre.
+//    capa — o anel na cor do perfil em volta da foto no pé da coluna.
 // 5. **Reabertura**: a página recarregada desenha o mesmo.
 // 6. **Os recuos**: sem foto no padrão, o retrato desta máquina; sem nenhum,
 //    a inicial; sem padrão legível, o contorno no laranja da marca.
@@ -115,15 +115,20 @@ function initScript(estado) {
     }, [png.toString('base64'), largura, pontos]);
 
     /**
-     * A bolinha (centro e alto do miolo) e **o contorno do botão inteiro**: o
-     * meio da borda de cima, o lado da bolinha e o lado do nome — e um ponto de
-     * dentro do botão, que não é contorno.
+     * Confere a foto, o anel que acompanha o retrato e a capa do botão.
+     * O texto vem abaixo do retrato, inclusive com a janela estreita.
      */
     const cores = async (page, nome) => {
       const caixaB = await page.locator('#boot-perfil-inicial').boundingBox();
       assert.ok(caixaB && caixaB.width >= 30, `a bolinha aparece (${JSON.stringify(caixaB)})`);
       const caixa = await page.locator('#boot-perfil').boundingBox();
-      const m = 2; // o anel passa 1 px para fora da caixa do botão
+      const nomeVisivel = await page.locator('#boot-perfil-nome').boundingBox();
+      const rotulo = await page.locator('#boot-perfil-rotulo').boundingBox();
+      assert.ok(nomeVisivel && rotulo, 'o nome e «Seu perfil» aparecem');
+      assert.ok(caixaB.y + caixaB.height <= nomeVisivel.y, 'o retrato não encobre o nome');
+      assert.ok(nomeVisivel.y + nomeVisivel.height <= rotulo.y, 'o nome fica acima da ação');
+      assert.ok(rotulo.y + rotulo.height <= caixa.y + caixa.height + 1, 'a ação cabe no botão');
+      const m = 2;
       const clip = { x: caixa.x - m, y: caixa.y - m, width: caixa.width + 2 * m, height: caixa.height + 2 * m };
       const png = await page.screenshot({ clip });
       if (process.env.SEELE_PREVIEW_DIR) {
@@ -131,19 +136,23 @@ function initScript(estado) {
       }
       const bx = caixaB.x - clip.x;
       const by = caixaB.y - clip.y;
-      const borda = m + 0.25; // dentro do anel (que vai de m − 1 a m + 1)
+      const borda = m + 0.25;
       return ler(page, png, clip.width, {
+        // No pé da coluna, a capa continua no botão. O anel de cor
+        // acompanha o retrato, sem contornar o nome nem «Seu perfil».
+        anelAcima: [bx + caixaB.width / 2, by - 2],
+        anelEsquerda: [bx - 2, by + caixaB.height / 2],
+        anelDireita: [bx + caixaB.width + 2, by + caixaB.height / 2],
         miolo: [bx + caixaB.width / 2, by + caixaB.height / 2],
         // A foto de teste tem uma margem branca de ~2 px na bolinha; a 6 px do
         // alto, só a foto coberta dá a cor (no tamanho natural, é branco).
         alto: [bx + caixaB.width / 2, by + 6],
         topo: [clip.width / 2, borda],
         ladoDaBolinha: [borda, clip.height / 2],
-        ladoDoNome: [clip.width - borda, clip.height / 2],
+        ladoDoNome: [clip.width - borda, nomeVisivel.y - clip.y + nomeVisivel.height / 2],
         dentro: [clip.width / 2, m + 3.5],
-        // No recuo à direita do nome (o botão tem 18 px de recuo ali): o que
-        // era o fundo preto atrás de «Alexandre».
-        atrasDoNome: [clip.width - m - 8, clip.height / 2],
+        // Perto do nome, sem pegar o contorno das letras.
+        atrasDoNome: [clip.width - m - 4, nomeVisivel.y - clip.y + nomeVisivel.height / 2],
       });
     };
     const perto = (lido, esperado, onde) => {
@@ -156,12 +165,12 @@ function initScript(estado) {
     };
     const naoBranco = (lido, onde) => assert.ok(Math.min(...lido) < 200, `${onde}: branco (${lido})`);
     /** A capa enchendo o botão: borda e interior na cor dela. */
-    const capaCheia = (c, cor, onde, { comNome = true } = {}) => {
+    const capaCheia = (c, cor, onde) => {
       perto(c.topo, cor, `${onde} (borda de cima)`);
       perto(c.ladoDaBolinha, cor, `${onde} (lado da bolinha)`);
       perto(c.ladoDoNome, cor, `${onde} (lado do nome)`);
       perto(c.dentro, cor, `${onde} (o interior do botão)`);
-      if (comNome) perto(c.atrasDoNome, cor, `${onde} (atrás do nome)`);
+      perto(c.atrasDoNome, cor, `${onde} (atrás do nome)`);
     };
     /**
      * Pixels escuros e claros na caixa do nome: o contorno preto e a letra
@@ -185,17 +194,17 @@ function initScript(estado) {
         return { escuros, total: d.length / 4 };
       }, png.toString('base64'));
     };
-    /** O contorno do botão inteiro numa cor, e o miolo do botão sem ela. */
-    const contornoInteiro = (c, cor, onde) => {
-      perto(c.topo, cor, `${onde} (borda de cima)`);
-      perto(c.ladoDaBolinha, cor, `${onde} (lado da bolinha)`);
-      perto(c.ladoDoNome, cor, `${onde} (lado do nome)`);
+    /** O anel usa a cor do perfil sem preencher o resto do botão. */
+    const anelDoRetrato = (c, cor, onde) => {
+      perto(c.anelAcima, cor, `${onde} (borda de cima)`);
+      perto(c.anelEsquerda, cor, `${onde} (esquerda)`);
+      perto(c.anelDireita, cor, `${onde} (direita)`);
       longe(c.dentro, cor, `${onde} (o interior do botão não é pintado)`);
     };
 
-    // 1–2. Foto e capa do padrão, na pílula larga.
+    // 1–2. Foto e capa do padrão no pé da coluna.
     let page = await abrir({ foto: foto('#ff0000'), capa: capa('#0000ff'), cor: '#6bffb6', retrato: null });
-    assert.ok(await page.locator('#boot-perfil-nome').isVisible(), 'a pílula mostra o nome');
+    assert.ok(await page.locator('#boot-perfil-nome').isVisible(), 'o botão no pé da coluna mostra o nome');
     let c = await cores(page, 'foto-e-capa');
     perto(c.miolo, VERMELHO, 'miolo com a foto');
     naoBranco(c.alto, 'o alto do miolo');
@@ -251,7 +260,7 @@ function initScript(estado) {
     c = await cores(page, 'depois-de-fechar');
     perto(c.miolo, VERDE, 'a foto trocada, depois de fechar');
     naoBranco(c.alto, 'o alto do miolo depois de trocar');
-    contornoInteiro(c, COR_DO_PERFIL, 'contorno na cor do perfil, sem capa');
+    anelDoRetrato(c, COR_DO_PERFIL, 'contorno na cor do perfil, sem capa');
     const estado = await page.evaluate(() => estadoDaBancada);
     await page.close();
 
@@ -259,35 +268,34 @@ function initScript(estado) {
     page = await abrir(estado);
     c = await cores(page, 'reaberta');
     perto(c.miolo, VERDE, 'a foto ao reabrir');
-    contornoInteiro(c, COR_DO_PERFIL, 'o contorno ao reabrir');
+    anelDoRetrato(c, COR_DO_PERFIL, 'o contorno ao reabrir');
     await page.close();
 
-    // 5b. Estreito (abaixo de 700 px): o botão vira só a bolinha, sem o nome,
-    // e o contorno é o do botão redondo.
+    // 5b. Na janela estreita, foto, nome e ação continuam juntos.
     page = await abrir({ foto: foto('#ff0000'), capa: capa('#0000ff'), cor: '#6bffb6', retrato: null }, 420);
-    assert.ok(!(await page.locator('#boot-perfil-nome').isVisible()), 'estreito, sem o nome');
+    assert.ok(await page.locator('#boot-perfil-nome').isVisible(), 'o nome permanece na coluna estreita');
     c = await cores(page, 'estreita');
     perto(c.miolo, VERMELHO, 'estreito, a foto');
-    capaCheia(c, AZUL, 'estreito, a capa no botão redondo', { comNome: false });
+    capaCheia(c, AZUL, 'estreito, a capa no botão do perfil');
     await page.close();
 
     // 6. Os recuos.
     page = await abrir({ foto: null, capa: null, cor: '#6bffb6', retrato: foto('#ff0000') });
     c = await cores(page, 'retrato-da-maquina');
     perto(c.miolo, VERMELHO, 'sem foto no padrão, o retrato desta máquina');
-    contornoInteiro(c, COR_DO_PERFIL, 'contorno na cor');
+    anelDoRetrato(c, COR_DO_PERFIL, 'contorno na cor');
     await page.close();
 
     page = await abrir({ foto: null, capa: null, cor: '#6bffb6', retrato: null });
     assert.equal((await page.locator('#boot-perfil-inicial').textContent()).trim(), 'A', 'sem imagem, a inicial');
     c = await cores(page, 'inicial');
-    contornoInteiro(c, COR_DO_PERFIL, 'contorno na cor, com a inicial');
+    anelDoRetrato(c, COR_DO_PERFIL, 'contorno na cor, com a inicial');
     await page.close();
 
     page = await abrir({ padraoQuebrado: true, retrato: foto('#ff0000') });
     c = await cores(page, 'sem-padrao');
     perto(c.miolo, VERMELHO, 'sem padrão, o retrato');
-    contornoInteiro(c, LARANJA, 'sem padrão, o contorno no laranja da marca');
+    anelDoRetrato(c, LARANJA, 'sem padrão, o contorno no laranja da marca');
 
     // 7. Um desenho lento e velho não pinta por cima do novo.
     await page.evaluate(async (azul) => {

@@ -77,33 +77,91 @@
   };
 
   // ---- Início do computador ----
-  // A composição comum já criou e ligou os campos de convite, a agenda e a
-  // hospedagem. Preservar os nós mantém os rascunhos, o foco e as mensagens
-  // de erro. A ordem de leitura e de Tab é a das linhas do Ramal.
+  // A agenda continua sendo a do núcleo. O atalho só muda onde ela aparece.
+  // As etapas, a senha e o cancelamento pertencem à conexão, mesmo quando
+  // a pessoa iniciou uma ligação na agenda.
+  function montarAgenda(boot, centro) {
+    const agenda = novo("dialog", "ramal-agenda");
+    agenda.id = "ramal-agenda";
+    agenda.setAttribute("aria-labelledby", "ramal-agenda-titulo");
+    const topo = centro.querySelector(".boot-painel-cabeca");
+    const titulo = topo.querySelector(".boot-painel-titulo");
+    titulo.id = "ramal-agenda-titulo";
+    titulo.textContent = F.amigos;
+    const fechar = () => agenda.close();
+    const sair = atalho("botao-fantasma", F.fechar, "M5 5l14 14M19 5 5 19", fechar);
+    topo.append(sair);
+    centro.append(porId("boot-codigo"));
+    agenda.append(topo, centro);
+    boot.querySelector(".boot-caixa").append(agenda);
+
+    const amigos = atalho("ramal-inicio-amigos", F.amigos, "M14 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0zm-11 14v-2a7 7 0 0 1 14 0v2m0-16a3 3 0 0 1 0 6m2 4q3 1 3 5", () => {
+      if (boot.hidden || agenda.open) return;
+      amigos.focus({ preventScroll: true });
+      agenda.showModal();
+      centro.scrollTop = 0;
+      if (!porId("boot-amigos-lista").childElementCount) porId("boot-amigo-codigo").focus();
+    });
+    amigos.setAttribute("aria-controls", agenda.id);
+    amigos.setAttribute("aria-haspopup", "dialog");
+    agenda.addEventListener("keydown", (evento) => {
+      if (evento.key !== "Escape" || evento.isComposing) return;
+      evento.preventDefault();
+      evento.stopPropagation();
+      fechar();
+    });
+    agenda.addEventListener("click", (evento) => {
+      if (evento.target === agenda || evento.target.closest(".amigo-ligar, #boot-conversa-pessoal")) fechar();
+    }, true);
+    // Um diálogo nativo aberto deixaria a próxima tela ou a ligação
+    // recebida inacessível até o fechamento da agenda.
+    const toque = porId("toque");
+    const aoSair = new MutationObserver(() => {
+      if (agenda.open && (boot.hidden || !toque.hidden)) fechar();
+    });
+    for (const elemento of [boot, toque]) aoSair.observe(elemento, { attributeFilter: ["hidden"] });
+    return amigos;
+  }
+
   function montarInicio() {
     const boot = porId("tela-boot");
-    const marca = boot?.querySelector(".boot-marca-texto");
+    const marca = boot?.querySelector(".boot-marca");
     const conectar = boot?.querySelector(".inicio-conectar");
     const hospedar = boot?.querySelector(".boot-dir");
-    if (!marca || !conectar || !hospedar) return;
+    const centro = boot?.querySelector(".boot-centro");
+    if (!marca || !conectar || !hospedar || !centro) return;
     const texto = F.entrada;
     boot.dataset.moldura = "ramal";
+
     const titulo = porId("boas-vindas-titulo");
     const boasVindas = titulo.closest(".boas-vindas");
     boasVindas.setAttribute("aria-label", titulo.textContent);
     boasVindas.removeAttribute("aria-labelledby");
-    const cabecalho = novo("div", "boot-marca-texto");
     titulo.textContent = F.inicio;
-    cabecalho.append(marca.querySelector(".boot-nome"), titulo);
-    marca.replaceWith(cabecalho);
-
-    const adicionar = novo("button", "ramal-inicio-novo");
-    adicionar.type = "button";
-    adicionar.setAttribute("aria-haspopup", "dialog");
-    adicionar.append(icone("M12 4v16M4 12h16"), rotulo(F.novoServidor));
-    adicionar.addEventListener("click", () => abrirEntrarEmMaisUm(adicionar));
-    boot.querySelector(".boot-marca").after(adicionar);
-    porId("boot-perfil").setAttribute("aria-labelledby", "boot-perfil-inicial boot-perfil-nome boot-perfil");
+    const topo = boot.querySelector(".boot-topo");
+    const lateral = novo("nav", "ramal-inicio-coluna");
+    lateral.setAttribute("aria-label", F.inicio);
+    const caixa = boot.querySelector(".boot-caixa");
+    const casa = atalho("ramal-inicio-casa", F.inicio, "m3 10 9-7 9 7v11h-6v-7H9v7H3z", () => {
+      caixa.scrollTop = 0;
+      titulo.focus({ preventScroll: true });
+    });
+    titulo.tabIndex = -1;
+    casa.setAttribute("aria-current", "page");
+    marca.replaceChildren(marca.querySelector(".boot-simbolo"), marca.querySelector(".boot-nome"));
+    const ajustes = porId("botao-server");
+    ajustes.setAttribute("aria-label", F.ajustes);
+    ajustes.setAttribute("aria-controls", "tela-server");
+    ajustes.replaceChildren(icone("M3 6h18M3 12h18M3 18h18m-13-15v6m8 0v6m-6 0v6"), rotulo(F.ajustes));
+    const perfil = porId("boot-perfil");
+    perfil.setAttribute("aria-labelledby", "boot-perfil-nome boot-perfil-rotulo");
+    perfil.setAttribute("aria-haspopup", "dialog");
+    const nome = porId("boot-perfil-nome");
+    const acao = perfil.querySelector(".operador-rotulo");
+    acao.id = "boot-perfil-rotulo";
+    acao.textContent = F.seuPerfil;
+    // O retrato e a capa podem já ter chegado da máquina.
+    perfil.querySelector(".operador-quem-texto").replaceWith(nome, acao);
 
     const servidores = boot.querySelector(".boot-esq");
     servidores.querySelector(".boot-painel-titulo").textContent = texto.meusServidores;
@@ -113,9 +171,20 @@
     const campo = rotuloDoCampo.querySelector("input");
     campo.placeholder = texto.endereco;
     rotuloDoCampo.replaceChildren(novo("span", "ramal-entrada-nome", texto.porConvite), campo);
-    conectar.append(porId("boot-erro"), porId("boot-teste-de-conexao"), porId("boot-senha"));
+    porId("botao-conectar").textContent = F.entrar;
+    // A tentativa pode vir de Amigos ou de um cartão longe do campo de
+    // convite. Cancelar e a senha não podem sumir com a rolagem da grade.
+    const andamento = novo("div", "ramal-inicio-andamento");
+    andamento.append(porId("boot-etapa"), porId("boot-ligacao-microfone"),
+      porId("boot-cancelar-ligacao"), porId("boot-erro"), porId("boot-teste-de-conexao"), porId("boot-senha"));
+    boot.append(andamento);
+    lateral.append(marca, casa, montarAgenda(boot, centro), ajustes, perfil);
+    boot.prepend(lateral);
+    topo.replaceChildren(titulo);
 
-    servidores.after(hospedar);
+    const criar = porId("botao-hospedar");
+    criar.dataset.criar = FRASES_DE_ADICIONAR.criar;
+    if (criar.dataset.estado !== "no-ar") criar.textContent = criar.dataset.criar;
     const painel = hospedar.querySelector(".boot-painel-titulo");
     painel.textContent = hospedar.querySelector(".boot-hospedar-titulo").textContent;
     const apoio = hospedar.querySelector(".boot-hospedar-frase");
@@ -332,13 +401,10 @@
   coluna.append(pe);
 
   // Amigos já mora na entrada. O caminho de Início guarda o rascunho e
-  // mantém a chamada. Dar o foco à agenda distingue os dois atalhos.
+  // mantém a chamada. Os dois atalhos abrem a mesma agenda.
   const amigos = atalho("ramal-trilha-amigos", F.amigos, "M14 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0zm-11 14v-2a7 7 0 0 1 14 0v2m0-16a3 3 0 0 1 0 6m2 4q3 1 3 5", () => {
     inicio.click();
-    const agenda = porId("boot-amigos");
-    if (porId("tela-boot").hidden || agenda.hidden) return;
-    (agenda.querySelector("#boot-amigos-lista button:not(:disabled)") ?? porId("boot-amigo-codigo")).focus();
-    agenda.scrollIntoView({ block: "nearest" });
+    porId("tela-boot").querySelector(".ramal-inicio-amigos")?.click();
   });
   amigos.setAttribute("aria-controls", "boot-amigos");
   pe.append(amigos);
