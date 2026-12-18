@@ -206,7 +206,8 @@ async function abrir(navegador, servidor, { protocolo = 13, celular = false, lar
   pagina.setDefaultTimeout(8000);
   const erros = [];
   pagina.on("pageerror", (e) => erros.push(e.message));
-  await pagina.addInitScript(instalarAPonte, { estado: estadoInicial(protocolo), tabela: respostas(), celular });
+  const tabela = respostas({ microfones: [], saidas: [], previas_consentidas: [] });
+  await pagina.addInitScript(instalarAPonte, { estado: estadoInicial(protocolo), tabela, celular });
   await pagina.goto(`http://127.0.0.1:${servidor.address().port}/`, { waitUntil: "domcontentloaded" });
   await pagina.waitForTimeout(700);
   await pagina.evaluate(async () => {

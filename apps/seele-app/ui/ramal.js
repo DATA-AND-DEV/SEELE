@@ -5,8 +5,8 @@
 //
 // Como `composicao-0174.js`, este arquivo **reorganiza os controles que já
 // existem**, preservando ids, ouvintes e estado: ele muda onde cada peça mora
-// e não o que ela faz. Nenhuma chamada ao `invoke`, nenhum dado novo. As peças
-// que ainda não foram convertidas continuam onde estavam e com a folha delas.
+// e não o que ela faz. A aparência pessoal conversa com a janela nativa
+// para aplicar e guardar a escolha de tema deste computador.
 //
 // - O servidor tem sua capa na coluna. O menu fica junto às salas, e
 //   «Novo servidor» fica abaixo de «Início».
@@ -51,22 +51,6 @@
   tela.addEventListener("click", lembrarBotao, true);
   porId("tela-server").addEventListener("click", lembrarBotao, true);
 
-  // ---- o tema: Claro ou Escuro, o da janela ----
-  //
-  // A janela do app é escura (`tauri.conf.json`), e o Escuro é o padrão. A
-  // escolha pessoal (Claro, Escuro, Igual ao sistema) é proposta do Ramal e
-  // espera decisão; até lá o tema acompanha a aparência que a janela reporta.
-  const janelaClara = matchMedia("(prefers-color-scheme: light)");
-  const aplicarTema = () => {
-    raiz.dataset.tema = janelaClara.matches ? "claro" : "escuro";
-    const tema = porId("painel-aparencia")?.querySelector(".aparencia-cartao");
-    if (tema) {
-      porOTexto(tema.querySelector(".aparencia-nome"), janelaClara.matches ? F.preferencias.claro : F.preferencias.escuro);
-      porOTexto(tema.querySelector(".nota"), F.preferencias.tema);
-    }
-  };
-  aplicarTema();
-  janelaClara.addEventListener("change", aplicarTema);
   tela.dataset.moldura = "ramal";
 
   /** Um elemento com classe e, se houver, texto (sempre por `textContent`). */
@@ -77,6 +61,81 @@
     return no;
   };
   const rotulo = (texto) => novo("span", "ramal-rotulo", texto);
+
+  // ---- Ajustes pessoais: a paleta do aparelho, por baixo dos MODs ----
+  //
+  // O app já abriu a janela na cor guardada. A consulta distingue um Claro
+  // escolhido de um Claro que deve acompanhar o sistema, inclusive ao recarregar.
+  function montarAparencia() {
+    const f = FRASES_DO_CELULAR.ajustes;
+    const janelaClara = matchMedia("(prefers-color-scheme: light)");
+    const painel = porId("painel-aparencia");
+    const [cores, contraste] = painel.querySelectorAll(".aparencia-cartao");
+    const grupo = novo("fieldset", "ramal-temas");
+    const opcoes = novo("div", "ramal-temas-opcoes");
+    const nota = novo("p", "nota", f.temaNota);
+    nota.id = "ramal-temas-nota";
+    grupo.setAttribute("aria-describedby", nota.id);
+    const aviso = novo("p", "nota ramal-temas-aviso");
+    aviso.setAttribute("role", "status");
+    const botoes = new Map();
+    let escolha;
+    let fila = Promise.resolve();
+
+    function aplicar() {
+      const daJanela = janelaClara.matches ? "claro" : "escuro";
+      const cor = !escolha || escolha === "sistema" ? daJanela : escolha;
+      if (raiz.dataset.tema !== cor) raiz.dataset.tema = cor;
+    }
+    function mudar(tema) {
+      escolha = tema;
+      aplicar();
+      // As setas podem passar por várias opções antes de o disco responder.
+      // A tela reage já. As gravações seguem a ordem dos gestos.
+      aviso.textContent = "";
+      const pedido = fila.then(() => invoke("tema_da_janela", { tema })).catch(erro => {
+        if (fila === pedido) aviso.textContent = erro === "janela" ? F.preferencias.temaSemJanela : f.temaSemGuardar;
+      });
+      fila = pedido;
+    }
+
+    for (const [tema, nome] of f.opcoesDoTema) {
+      const opcao = novo("label", "ramal-tema");
+      const amostra = novo("span", "ramal-tema-amostra");
+      amostra.setAttribute("aria-hidden", "true");
+      for (const cor of tema === "sistema" ? ["claro", "escuro"] : [tema]) {
+        amostra.append(novo("span", "ramal-tema-" + cor));
+      }
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "ramal-aparencia";
+      radio.value = tema;
+      radio.addEventListener("change", () => mudar(tema));
+      botoes.set(tema, radio);
+      opcao.append(amostra, radio, nome);
+      opcoes.append(opcao);
+    }
+    grupo.append(novo("legend", "", f.temaNome), opcoes, nota, aviso);
+    cores.classList.remove("aparencia-cartao");
+    cores.removeAttribute("data-valendo");
+    cores.replaceChildren(grupo);
+    // Conserva a leitura de prefers-contrast e o botão já ligados em tela-server.js.
+    contraste.className = "ramal-contraste";
+    contraste.querySelector(".aparencia-nome").className = "ramal-contraste-nome";
+    contraste.querySelector(".aparencia-estado").className = "ramal-contraste-estado";
+    contraste.append(porId("aparencia-ajustes"));
+    painel.classList.add("ramal-aparencia");
+
+    aplicar();
+    janelaClara.addEventListener("change", aplicar);
+    invoke("tema_da_janela", { tema: null }).catch(() => null).then(guardado => {
+      if (escolha) return;
+      escolha = botoes.has(guardado) ? guardado : "escuro";
+      botoes.get(escolha).checked = true;
+      aplicar();
+    });
+  }
+  montarAparencia();
 
   /** Um ícone de traço, do mesmo desenho dos do protótipo (24 × 24); `SVG` é o namespace de `glifos.js`. */
   const icone = (caminho) => {

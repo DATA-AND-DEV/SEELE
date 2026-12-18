@@ -101,7 +101,7 @@ const dizer = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "number" 
             window: { getCurrentWindow: () => ({ onCloseRequested() {}, isMaximized: async () => false }) },
           };
         },
-        respostas({ snapshot: null, amigos: [], microfones: [], saidas: [], pacotes_no_cache: [], aceites_de_mods: [] }),
+        respostas({ tema_da_janela: "sistema", snapshot: null, amigos: [], microfones: [], saidas: [], pacotes_no_cache: [], aceites_de_mods: [] }),
       );
       await page.goto(`http://127.0.0.1:${server.address().port}/`);
       await page.evaluate((r) => {
@@ -116,6 +116,7 @@ const dizer = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "number" 
       await page.evaluate(() => document.fonts.ready);
 
       const onde = `${tema} ${largura}×${altura}`;
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.tema), tema === "light" ? "claro" : "escuro", onde);
       if (process.env.SEELE_PREVIEW_DIR) {
         await page.screenshot({ path: path.join(process.env.SEELE_PREVIEW_DIR, `navegacao-${tema}-${largura}x${altura}.png`) });
       }

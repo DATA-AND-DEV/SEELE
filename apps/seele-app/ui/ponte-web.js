@@ -150,6 +150,7 @@ const RECUSAS_NOMEADAS = new Map([
   ["abrir_a_porta_no_firewall", RECUSA_REDE],
   ["abrir_ajustes_da_gravacao_de_tela", RECUSA_GRAVACAO_DE_TELA],
   ["abrir_ajustes_de_acessibilidade", RECUSA_SISTEMA],
+  ["tema_da_janela", RECUSA_NATIVO],
   ["abrir_ajustes_do_microfone", RECUSA_SISTEMA],
   ["abrir_versao", RECUSA_VERSOES],
   // A pré-conferência de hospedar (E2 da 0.17): o navegador não hospeda.

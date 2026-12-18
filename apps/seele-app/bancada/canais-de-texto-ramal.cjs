@@ -11,6 +11,11 @@ const motores = require("./playwright.cjs");
 async function conferir(navegador, servidor, largura, altura, tema) {
   const { pagina, contexto, erros } = await abrir(navegador, servidor, { largura, altura });
   try {
+    // Só quem escolheu seguir o sistema acompanha a troca da janela.
+    await pagina.locator("#trilha-configuracoes").click();
+    await pagina.locator("#secao-aparencia").click();
+    await pagina.getByRole("radio", { name: "Igual ao sistema" }).check();
+    await pagina.locator("#server-fechar").click();
     await pagina.emulateMedia({ colorScheme: tema === "claro" ? "light" : "dark" });
     await pagina.waitForFunction(t => document.documentElement.dataset.tema === t, tema);
     const grade = await pagina.evaluate(async () => {

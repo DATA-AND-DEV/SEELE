@@ -1856,8 +1856,10 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   max-height: 100%;
   min-height: 0;
   overflow: hidden;
-  color: var(--seele-ramal-texto);
-  background: var(--seele-ramal-painel);
+  /* A lista de Pessoas já lê as cores da sessão. A caixa deve receber o
+     mesmo par no mesmo instante, antes do espelho do Ramal. */
+  color: var(--seele-osso);
+  background: var(--seele-negro-painel);
   border: 1px solid var(--seele-ramal-borda);
   border-radius: 14px;
   box-shadow: 0 20px 60px var(--seele-ramal-sombra);
@@ -1904,7 +1906,6 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #ramal-agenda .ramal-modal-fechar .ramal-icone,
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-modal-fechar .ramal-icone { width: 20px; height: 20px; }
 #ramal-pessoas #painel-pessoas:not([hidden]) {
-  --seele-osso-apagado: var(--seele-ramal-secundario);
   display: flex !important;
   flex-direction: column;
   position: static !important;
@@ -2163,6 +2164,132 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
     color: var(--seele-ramal-texto);
   }
   :root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server .server-voltar:not(.server-so-celular):hover { background: var(--seele-ramal-pressionado); }
+}
+
+/* Aparência pessoal. A amostra usa as paletas fixas do Ramal para não
+   trocar junto com a janela nem assumir a cor de um servidor. */
+#painel-aparencia.ramal-aparencia {
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+#painel-aparencia.ramal-aparencia .aparencia-lista {
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  gap: 16px;
+}
+.ramal-temas { border: 0; margin: 0; min-width: 0; padding: 0; }
+.ramal-temas legend,
+.ramal-contraste-nome {
+  padding: 0;
+  color: var(--seele-ramal-texto);
+  font-family: var(--seele-display);
+  font-weight: 700;
+  line-height: 1.4;
+}
+.ramal-temas-opcoes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 12px 0 8px;
+}
+.ramal-tema {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px 8px;
+  padding: 8px 8px 12px;
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 10px;
+  cursor: pointer;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--seele-ramal-texto);
+}
+.ramal-tema input {
+  width: 17px;
+  height: 17px;
+  margin: 0 0 0 4px;
+  cursor: pointer;
+  accent-color: var(--seele-ramal-marca-canal);
+}
+:root[data-tema="escuro"] .ramal-tema input { color-scheme: dark; }
+@media (hover: hover) {
+  .ramal-tema:hover { background: var(--seele-ramal-pressionado); }
+}
+.ramal-tema:has(:checked) {
+  border-color: var(--seele-ramal-marca-canal);
+  box-shadow: inset 0 0 0 1px var(--seele-ramal-marca-canal);
+  background: var(--seele-ramal-selecao);
+  color: var(--seele-ramal-selecao-texto);
+}
+.ramal-tema:has(:focus-visible) { outline: 2px solid var(--seele-ramal-foco); outline-offset: 3px; }
+.ramal-tema-amostra {
+  grid-column: 1 / -1;
+  display: grid;
+  height: clamp(48px, 8cqi, 80px);
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid var(--seele-ramal-borda);
+}
+.ramal-tema-claro {
+  --trilho: var(--seele-ramal-claro-trilho);
+  --mapa: var(--seele-ramal-claro-mapa);
+  --fundo: var(--seele-ramal-claro-fundo);
+  --nome: var(--seele-ramal-claro-texto);
+  --fala: var(--seele-ramal-claro-forte);
+  --pessoa: var(--seele-ramal-claro-avatar-fundo);
+}
+.ramal-tema-escuro {
+  --trilho: var(--seele-ramal-escuro-trilho);
+  --mapa: var(--seele-ramal-escuro-mapa);
+  --fundo: var(--seele-ramal-escuro-fundo);
+  --nome: var(--seele-ramal-escuro-texto);
+  --fala: var(--seele-ramal-escuro-forte);
+  --pessoa: var(--seele-ramal-escuro-avatar-fundo);
+}
+.ramal-tema-amostra > span {
+  grid-area: 1 / 1;
+  background:
+    radial-gradient(circle at 5% 21%, var(--seele-ramal-acao) 0.52cqi, transparent 0.57cqi),
+    radial-gradient(circle at 5% 50%, var(--seele-ramal-escuro-forte) 0.36cqi, transparent 0.41cqi),
+    linear-gradient(var(--nome) 0 0) 15% 22% / 12% 6%,
+    linear-gradient(var(--fala) 0 0) 15% 46% / 14% 5%,
+    linear-gradient(var(--fala) 0 0) 15% 66% / 10% 5%,
+    radial-gradient(circle at 40% 31%, var(--pessoa) 0.87cqi, transparent 0.94cqi),
+    radial-gradient(circle at 40% 70%, var(--pessoa) 0.87cqi, transparent 0.94cqi),
+    linear-gradient(var(--nome) 0 0) 57% 23% / 17% 6%,
+    linear-gradient(var(--fala) 0 0) 85% 37% / 44% 5%,
+    linear-gradient(var(--nome) 0 0) 55% 64% / 14% 6%,
+    linear-gradient(var(--fala) 0 0) 59% 78% / 20% 5%,
+    linear-gradient(90deg, var(--trilho) 10%, var(--mapa) 10% 32%, var(--fundo) 32%);
+  background-repeat: no-repeat;
+}
+.ramal-tema-amostra > span + span { clip-path: polygon(58% 0, 100% 0, 100% 100%, 42% 100%); }
+#painel-aparencia.ramal-aparencia .nota { margin: 0; max-width: none; color: var(--seele-ramal-secundario); }
+#painel-aparencia.ramal-aparencia .ramal-temas-aviso:not(:empty) { margin-top: 4px; color: var(--seele-ramal-alerta); }
+.ramal-contraste {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  border-top: 1px solid var(--seele-ramal-borda);
+  padding-top: 16px;
+}
+.ramal-contraste-estado { grid-area: 1 / 2; color: var(--seele-ramal-secundario); }
+.ramal-contraste .nota { grid-area: 2 / 1 / 3 / 3; }
+.ramal-contraste #aparencia-ajustes { grid-area: 1 / 3 / 3 / 4; margin: 0; white-space: normal; }
+@container (max-width: 700px) {
+  .ramal-temas-opcoes { gap: 8px; }
+  .ramal-tema { padding: 6px 6px 10px; gap: 8px 6px; }
+  .ramal-tema input { margin: 0; }
+  .ramal-contraste { grid-template-columns: auto 1fr; }
+  .ramal-contraste #aparencia-ajustes { grid-area: 3 / 1 / 4 / 3; justify-self: start; margin-top: 6px; }
+}
+@container (max-width: 435px) {
+  .ramal-temas-opcoes { grid-template-columns: 1fr; }
+  .ramal-tema { grid-template-columns: 30% auto 1fr; padding: 6px; }
+  .ramal-tema-amostra { grid-column: auto; height: 38px; }
 }
 
 /* Na janela mínima a primeira sala e a conversa continuam acessíveis. */

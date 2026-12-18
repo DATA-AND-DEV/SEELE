@@ -13007,6 +13007,105 @@ const fn ha_ajustes_de_acessibilidade() -> bool {
     cfg!(any(windows, target_os = "macos"))
 }
 
+/// Preferência deste computador. O padrão continua sendo o da janela da
+/// versão anterior, mesmo quando o sistema está no modo claro.
+#[cfg(desktop)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum TemaDaJanela {
+    Claro,
+    #[default]
+    Escuro,
+    Sistema,
+}
+
+#[cfg(desktop)]
+impl TemaDaJanela {
+    const ARQUIVO: &'static str = "tema-da-janela.json";
+
+    fn nativo(self) -> Option<tauri::Theme> {
+        match self {
+            Self::Claro => Some(tauri::Theme::Light),
+            Self::Escuro => Some(tauri::Theme::Dark),
+            Self::Sistema => None,
+        }
+    }
+
+    fn valido(bytes: &[u8]) -> bool {
+        serde_json::from_slice::<Self>(bytes).is_ok()
+    }
+
+    fn ler(pasta: &std::path::Path) -> Self {
+        seele_ffi::arquivo_local::ler(&pasta.join(Self::ARQUIVO), Self::valido)
+            .ok()
+            .flatten()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    fn guardar(self, pasta: &std::path::Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(pasta)?;
+        seele_ffi::arquivo_local::gravar(
+            &pasta.join(Self::ARQUIVO),
+            &serde_json::to_vec(&self)?,
+            Self::valido,
+        )
+    }
+}
+
+/// Sem escolha, só consulta. A barra de título acompanha a troca mesmo se
+/// faltar espaço para guardar a preferência para a próxima abertura.
+#[cfg(desktop)]
+#[tauri::command]
+fn tema_da_janela(
+    janela: tauri::WebviewWindow,
+    tema: Option<TemaDaJanela>,
+) -> Result<TemaDaJanela, &'static str> {
+    let pasta = std::path::PathBuf::from(config_dir(janela.app_handle()));
+    let Some(tema) = tema else {
+        return Ok(TemaDaJanela::ler(&pasta));
+    };
+    janela.set_theme(tema.nativo()).map_err(|_| "janela")?;
+    tema.guardar(&pasta).map_err(|_| "gravar")?;
+    Ok(tema)
+}
+
+#[cfg(all(desktop, test))]
+mod tema_do_desktop {
+    use super::TemaDaJanela;
+
+    #[test]
+    fn sem_escolha_a_janela_forca_escuro_mesmo_em_sistema_claro() {
+        let nova = tempfile::tempdir().unwrap();
+        let tema = TemaDaJanela::ler(nova.path());
+        assert_eq!(tema, TemaDaJanela::Escuro);
+        assert_eq!(tema.nativo(), Some(tauri::Theme::Dark));
+    }
+
+    #[test]
+    fn tema_desconhecido_nao_e_aceito_e_erro_de_gravacao_nao_passa_por_sucesso() {
+        assert!(!TemaDaJanela::valido(br#""antigo""#));
+        let arquivo = tempfile::NamedTempFile::new().unwrap();
+        assert!(TemaDaJanela::Claro.guardar(arquivo.path()).is_err());
+    }
+
+    #[test]
+    fn cada_escolha_persiste_e_so_sistema_libera_o_tema_da_janela() {
+        let nova = tempfile::tempdir().unwrap();
+        for (nome, nativo) in [
+            ("claro", Some(tauri::Theme::Light)),
+            ("escuro", Some(tauri::Theme::Dark)),
+            ("sistema", None),
+        ] {
+            let tema: TemaDaJanela = serde_json::from_value(serde_json::json!(nome)).unwrap();
+            tema.guardar(nova.path()).unwrap();
+            let lido = TemaDaJanela::ler(nova.path());
+            assert_eq!(lido, tema);
+            assert_eq!(lido.nativo(), nativo);
+        }
+    }
+}
+
 /// Fecha o aviso que está na tela, de verdade.
 ///
 /// A janela escondia a caixa por conta própria, e o redesenho — que roda duas
@@ -16430,8 +16529,13 @@ fn main() {
                     linha_legada: None,
                 }),
             )));
+            // A aparência já vale ao criar a janela, antes da primeira pintura.
+            #[cfg(desktop)]
+            let tema = TemaDaJanela::ler(std::path::Path::new(&config_dir(app.handle())));
             for janela in app.config().app.windows.clone() {
                 let janela = tauri::WebviewWindowBuilder::from_config(app.handle(), &janela)?;
+                #[cfg(desktop)]
+                let janela = janela.theme(tema.nativo());
                 let janela = if webview_descartavel {
                     janela.incognito(true)
                 } else {
@@ -16893,6 +16997,8 @@ fn main() {
             abrir_ajustes_do_microfone,
             abrir_ajustes_de_acessibilidade,
             ha_ajustes_de_acessibilidade,
+            #[cfg(desktop)]
+            tema_da_janela,
             lembrar_aparencia_do_servidor,
             tela_cheia,
             microfones,

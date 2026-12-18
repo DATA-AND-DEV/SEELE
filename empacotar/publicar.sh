@@ -1551,6 +1551,7 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/perfis-no-chat.cjs
     uma_bancada node apps/seele-app/bancada/personalizar-perfil.cjs
     uma_bancada node apps/seele-app/bancada/rolagem-dos-mods.cjs
+    uma_bancada node apps/seele-app/bancada/temas-do-desktop.cjs
     uma_bancada node apps/seele-app/bancada/camera.cjs
     uma_bancada node apps/seele-app/bancada/transmissao-que-cai.cjs
     uma_bancada node apps/seele-app/bancada/previas-de-tela.cjs
