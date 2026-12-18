@@ -2191,6 +2191,46 @@ limpar_entrega() {
     done
 }
 
+# **A prova do par**, antes de qualquer rede e de qualquer limpeza: duas
+# variáveis não vazias não provam nada. A privada assina um arquivo de nada
+# aqui mesmo, o `.sig` tem de existir, e ele tem de conferir com a pública dos
+# clientes (`plugins.updater.pubkey`) pelo `minisign`. Pega a senha errada, o
+# signatário que «dá certo» sem deixar `.sig` e a chave privada de outro par,
+# que sem isto só apareceria na conferência do pacote do Mac, depois de uma
+# hora de build, ou nunca, no Linux e no Windows: todo cliente instalado
+# recusaria a atualização.
+provar_par_da_chave() {
+    if ! command -v minisign >/dev/null 2>&1; then
+        morrer "provar que a chave privada é o par da pública dos clientes precisa do minisign." \
+            "  brew install minisign" \
+            "Para empacotar sem o botão de atualizar: --sem-assinatura"
+    fi
+    . "$RAIZ/empacotar/assinatura-do-mac.sh"
+    ppc_dir=$(mktemp -d "${TMPDIR:-/tmp}/seele-prova-da-chave.XXXXXX") ||
+        morrer "não consegui criar a pasta temporária da prova da chave."
+    printf 'seele: prova da chave do atualizador\n' > "$ppc_dir/prova.txt"
+    if ! cargo tauri signer sign "$ppc_dir/prova.txt" > "$ppc_dir/saida.txt" 2>&1 < /dev/null; then
+        ppc_saida=$(head -c 400 "$ppc_dir/saida.txt")
+        rm -rf "$ppc_dir"
+        morrer "a chave privada do ambiente não assinou (a senha em TAURI_SIGNING_PRIVATE_KEY_PASSWORD?):" \
+            "$ppc_saida" \
+            "Nada foi apagado, perguntado à rede ou compilado."
+    fi
+    if [ ! -s "$ppc_dir/prova.txt.sig" ]; then
+        rm -rf "$ppc_dir"
+        morrer "«cargo tauri signer sign» terminou sem deixar o .sig da prova." \
+            "Nada foi apagado, perguntado à rede ou compilado."
+    fi
+    if ! ppc_saida=$(conferir_sig_do_atualizador_do_mac "$ppc_dir/prova.txt" "$ppc_dir/prova.txt.sig" "$1" 2>&1); then
+        rm -rf "$ppc_dir"
+        morrer "a chave privada do ambiente NÃO é o par da pública dos clientes ($CONFIG_TAURI):" \
+            "$ppc_saida" \
+            "Um pacote assinado com ela seria recusado por todo cliente instalado." \
+            "Nada foi apagado, perguntado à rede ou compilado."
+    fi
+    rm -rf "$ppc_dir"
+}
+
 conferir_chave() {
     ck_privada="${TAURI_SIGNING_PRIVATE_KEY:-}"
     ck_publica=$(python3 -c 'import json, sys
@@ -2198,8 +2238,24 @@ config = json.load(open(sys.argv[1], encoding="utf-8"))
 print(config.get("plugins", {}).get("updater", {}).get("pubkey", "").strip())' \
         "$RAIZ/$CONFIG_TAURI" 2>/dev/null)
 
+    # **`--sem-assinatura` não assina nada com a chave.** Antes ela só
+    # dispensava a exigência, e a chave herdada do ambiente continuava
+    # assinando o instalador e o portátil do Windows no fim e entrando no
+    # contêiner do Linux: o release que promete não ter latest.json saía com
+    # um. As duas metades privadas saem do ambiente deste script aqui, antes de
+    # qualquer efeito, e nenhum empacotador nem o laço final as vê.
+    if [ "$SEM_ASSINATURA" = sim ] &&
+        { [ -n "$ck_privada" ] || [ -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]; }; then
+        unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+        aviso "a chave privada (ou a senha dela) estava no ambiente, e --sem-assinatura a tirou dele:" \
+            "nenhum pacote desta publicação é assinado com ela." \
+            "Este release não terá latest.json: ninguém atualiza a partir dele."
+        return 0
+    fi
+
     if [ -n "$ck_privada" ] && [ -n "$ck_publica" ]; then
-        passo "as duas metades da chave do projeto: ok"
+        provar_par_da_chave "$ck_publica"
+        passo "as duas metades da chave do projeto: a privada assina, e a assinatura confere com a pública dos clientes"
         return 0
     fi
 
@@ -2733,6 +2789,29 @@ conferir_docker() {
             "Saber disto agora custa um segundo; saber daqui a uma hora custa a hora."
     fi
     passo "Docker responde"
+}
+
+# **A chave só vai a um Docker desta máquina.** O `linux.sh` põe a chave do
+# atualizador e a senha dela dentro do contêiner, e com um `DOCKER_HOST` ou um
+# contexto herdados que apontem para outra máquina, o `docker run` as entregaria
+# a um daemon que ninguém aprovou. O `linux.sh` recusa isso também, mas só
+# depois da bateria, do Windows e da limpeza: aqui a recusa vem antes da rede e
+# de qualquer efeito. A regra mora em `empacotar/docker-local.sh` e só lê a
+# configuração local (o ambiente e o `docker context inspect`).
+conferir_destino_do_docker() {
+    pedido linux || return 0
+    if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ] && [ -z "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]; then
+        return 0
+    fi
+    # Sem o docker no PATH, quem diz é o `conferir_docker`, com o conserto.
+    command -v docker >/dev/null 2>&1 || return 0
+    . "$RAIZ/empacotar/docker-local.sh"
+    if ! exigir_docker_local_para_a_chave; then
+        morrer "o Linux não é empacotado com a chave num Docker de outra máquina." \
+            "Para seguir sem o Linux: --pular linux. Sem a chave em lugar nenhum: --sem-assinatura." \
+            "Nada foi apagado, perguntado à rede, enviado ou compilado."
+    fi
+    passo "Docker local ($DOCKER_DESTINO): a chave do atualizador não sai desta máquina"
 }
 
 conferir_windows() {
@@ -3338,6 +3417,12 @@ conferir_marcadores
 conferir_arvore
 conferir_validacao
 conferir_config_tauri
+# **A chave do atualizador e o destino do Docker antes de qualquer efeito.** A
+# prova do par e a leitura do contexto do Docker só usam esta máquina: uma
+# chave de outro par, uma senha errada ou um Docker de outra máquina param
+# antes da rede, da limpeza de entrega/ e do Windows.
+conferir_chave
+conferir_destino_do_docker
 # **A identidade do Mac antes de qualquer efeito.** O ponto de encontro e o
 # preflight falam com a rede, e o limpar_entrega apaga arquivos: um Mac
 # oficial sem identidade, time ou credencial tem de parar antes deles, e não
@@ -3348,7 +3433,6 @@ conferir_identidade_do_mac
 conferir_ponto_de_encontro
 preflight_de_ativacao
 limpar_entrega
-conferir_chave
 conferir_docker
 conferir_windows
 conferir_github

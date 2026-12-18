@@ -762,6 +762,15 @@ impl Bancada {
             &ajudante,
             false,
         );
+        // E o do destino do Docker, de verdade: só lê o ambiente e o
+        // `docker context inspect`, que o dublê responde.
+        let docker_local =
+            std::fs::read_to_string(publicar().with_file_name("docker-local.sh")).expect("legível");
+        escrever(
+            &repo.join("empacotar/docker-local.sh"),
+            &docker_local,
+            false,
+        );
 
         // Os empacotadores, que aqui anotam a chamada e deixam em `entrega/` um
         // arquivo com o nome que os de verdade deixariam.
@@ -810,8 +819,13 @@ echo deb > "$raiz/entrega/seele_$1_amd64.deb"
 # `FALSO_LINUX_ARQUIVOS` acrescenta arquivos (nomes com `%s` no lugar da
 # versão): o `.sig` do `.deb` e a CLI, no controle dos anexos do release.
 for molde in ${FALSO_LINUX_ARQUIVOS:-}; do
+    # O `.sig` em base64, como o do Tauri, para chegar ao `minisign`.
+    case "$molde" in
+        *.sig) conteudo='YXNzaW5hdHVyYSBkZSBtZW50aXJhCg==' ;;
+        *) conteudo="$molde" ;;
+    esac
     # shellcheck disable=SC2059
-    echo "$molde" > "$raiz/entrega/$(printf "$molde" "$1")"
+    echo "$conteudo" > "$raiz/entrega/$(printf "$molde" "$1")"
 done
 "#,
             true,
@@ -1003,10 +1017,38 @@ print("bancada do convite cego da VPS: tudo passou")
 
         // Os dublês das ferramentas caras, fora do repositório para não sujarem
         // a árvore que o próprio script confere.
+        // O `docker context inspect` responde o destino do contexto em uso
+        // (`FALSO_DOCKER_CONTEXTO`, um socket local por padrão; `falha` faz o
+        // comando falhar), como o de verdade, sem falar com daemon nenhum. No
+        // diário ele não leva a palavra «docker»: os testes que procuram
+        // «docker» procuram pergunta ao daemon, e esta leitura é só da
+        // configuração desta máquina.
         escrever(
             &base.join("ferramentas/docker"),
-            "#!/bin/sh\nprintf 'docker %s\\n' \"$1\" >> \"$SEELE_TESTE_DIARIO\"\n\
-             [ \"${FALSO_DOCKER:-ok}\" = ok ] || exit 1\nexit 0\n",
+            r#"#!/bin/sh
+if [ "$1 $2" = "context inspect" ]; then
+    printf 'contexto local inspecionado\n' >> "$SEELE_TESTE_DIARIO"
+    [ "${FALSO_DOCKER_CONTEXTO:-}" = falha ] && { echo 'context "x": context not found' >&2; exit 1; }
+    printf '%s\n' "${FALSO_DOCKER_CONTEXTO:-unix:///var/run/docker.sock}"
+    exit 0
+fi
+printf 'docker %s\n' "$1" >> "$SEELE_TESTE_DIARIO"
+[ "${FALSO_DOCKER:-ok}" = ok ] || exit 1
+exit 0
+"#,
+            true,
+        );
+        // O `minisign`: a prova do par da chave (`provar_par_da_chave`) e a
+        // conferência dos `.sig` de entrega/ usam a pública dos clientes. O de
+        // verdade, se houver um no PATH, recusaria a assinatura de mentira;
+        // este aceita. `FALSO_MINISIGN_PROVA=recusa` faz o papel da chave de
+        // outro par, e `FALSO_MINISIGN=recusa`, o de um `.sig` de pacote que
+        // não confere.
+        escrever(
+            &base.join("ferramentas/minisign"),
+            "#!/bin/sh\nprintf 'minisign %s\\n' \"$*\" >> \"$SEELE_TESTE_DIARIO\"\n\
+             case \"$*\" in *prova.txt*) m=\"${FALSO_MINISIGN_PROVA:-ok}\" ;; *) m=\"${FALSO_MINISIGN:-ok}\" ;; esac\n\
+             [ \"$m\" = ok ] || { echo 'Signature verification failed' >&2; exit 1; }\nexit 0\n",
             true,
         );
         // **O dublê do `cargo`, que existe por causa de um defeito.**
@@ -1130,13 +1172,26 @@ case "$*" in
         exit 0
         ;;
     *'tauri signer sign'*)
-        if [ "${FALSO_ASSINATURA:-ok}" != ok ]; then
+        alvo=
+        for argumento in "$@"; do alvo="$argumento"; done
+        # A prova do par da chave (`provar_par_da_chave`) tem o seu dublê,
+        # FALSO_ASSINATURA_PROVA, para que FALSO_ASSINATURA continue testando
+        # a assinatura dos pacotes, lá no fim.
+        case "$alvo" in
+            *prova.txt) modo="${FALSO_ASSINATURA_PROVA:-ok}" ;;
+            *) modo="${FALSO_ASSINATURA:-ok}" ;;
+        esac
+        # Um signatário que «dá certo» sem deixar o .sig.
+        if [ "$modo" = sem-sig ]; then
+            echo 'Your signature was generated successfully'
+            exit 0
+        fi
+        if [ "$modo" != ok ]; then
             echo 'Error failed to decode base64 secret key' >&2
             exit 1
         fi
-        alvo=
-        for argumento in "$@"; do alvo="$argumento"; done
-        printf 'assinatura de mentira\n' > "$alvo.sig"
+        # Em base64, como o do Tauri, para chegar ao `minisign`.
+        printf 'YXNzaW5hdHVyYSBkZSBtZW50aXJhCg==\n' > "$alvo.sig"
         echo 'Your signature was generated successfully'
         exit 0
         ;;
@@ -1552,6 +1607,10 @@ exec "{}" "$@"
             .env_remove("GITHUB_TOKEN")
             .env_remove("GH_TOKEN")
             .env_remove("TAURI_SIGNING_PRIVATE_KEY_PASSWORD")
+            // O destino do Docker de quem roda os testes não decide nada aqui:
+            // o dublê responde o contexto, e cada teste que quer outro o pede.
+            .env_remove("DOCKER_HOST")
+            .env_remove("DOCKER_CONTEXT")
             // Quem publica pode tê-la exportada (o publicar-2.0.0.zsh exporta), e
             // ela muda a linha da bateria: cada teste que a quer, a pede.
             .env_remove("SEELE_BATERIA_SEM_WINDOWS")
@@ -7095,14 +7154,16 @@ exit 1
         "#!/bin/sh\nprintf 'minisign %s\\n' \"$*\" >> \"$SEELE_TESTE_DIARIO\"\n\
          # `FALSO_MINISIGN_ESCREVE`: na chamada número `FALSO_MINISIGN_ESCREVE_NA`, um\n\
          # arquivo aparece em entrega/ (outro processo escrevendo durante a conferência).\n\
-         if [ -n \"${FALSO_MINISIGN_ESCREVE:-}\" ]; then\n\
+         # A prova do par da chave, no começo, não conta: só as conferências do que sobe.\n\
+         if [ -n \"${FALSO_MINISIGN_ESCREVE:-}\" ] && case \"$*\" in *prova.txt*) false ;; *) true ;; esac; then\n\
              contador=\"$(dirname \"$0\")/../minisign.chamadas\"\n\
              echo x >> \"$contador\"\n\
              if [ \"$(wc -l < \"$contador\" | tr -d ' ')\" = \"${FALSO_MINISIGN_ESCREVE_NA:-1}\" ]; then\n\
                  echo tardio > \"$(dirname \"$0\")/../repo/entrega/$FALSO_MINISIGN_ESCREVE\"\n\
              fi\n\
          fi\n\
-         [ \"${FALSO_MINISIGN:-ok}\" = ok ] || { echo 'Signature verification failed' >&2; exit 1; }\nexit 0\n",
+         case \"$*\" in *prova.txt*) m=\"${FALSO_MINISIGN_PROVA:-ok}\" ;; *) m=\"${FALSO_MINISIGN:-ok}\" ;; esac\n\
+         [ \"$m\" = ok ] || { echo 'Signature verification failed' >&2; exit 1; }\nexit 0\n",
         true,
     );
     true
@@ -9800,6 +9861,8 @@ fn a_conferencia_do_mac_le_a_copia_aprovada_que_sobe() {
         chamadas.join("\n")
     );
     // No `local`, a mesma regra para o `.sig` do atualizador (o `minisign`).
+    // A prova do par da chave, no começo, confere um arquivo de nada numa
+    // pasta temporária, e não é conferência do que sobe.
     let Some(bancada) = Bancada::nova() else {
         return;
     };
@@ -9810,7 +9873,7 @@ fn a_conferencia_do_mac_le_a_copia_aprovada_que_sobe() {
     let conferencias: Vec<&str> = saida
         .diario
         .lines()
-        .filter(|l| l.starts_with("minisign ") && l.contains(" -m "))
+        .filter(|l| l.starts_with("minisign ") && l.contains(" -m ") && !l.contains("prova.txt"))
         .collect();
     assert!(
         !conferencias.is_empty(),
@@ -10135,4 +10198,286 @@ fn um_link_de_nome_com_dois_pontos_tambem_para_antes_de_qualquer_efeito() {
     if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
         panic!("{efeito}\n{}\n{}", saida.texto, saida.diario);
     }
+}
+
+// =========================================================================
+// A chave do atualizador e o destino do Docker, antes de qualquer efeito.
+// =========================================================================
+
+#[test]
+fn a_chave_privada_tem_de_provar_que_e_o_par_da_publica_antes_da_rede() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    for (variavel, valor, recusa) in [
+        ("FALSO_ASSINATURA_PROVA", "nao", "não assinou"),
+        (
+            "FALSO_ASSINATURA_PROVA",
+            "sem-sig",
+            "sem deixar o .sig da prova",
+        ),
+        (
+            "FALSO_MINISIGN_PROVA",
+            "recusa",
+            "NÃO é o par da pública dos clientes",
+        ),
+    ] {
+        com_resto(&bancada);
+        let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &[(variavel, valor)]);
+        assert_ne!(
+            saida.estado, 0,
+            "{variavel}={valor}: a chave passou sem provar o par:\n{}",
+            saida.texto
+        );
+        assert!(
+            saida.texto.contains(recusa),
+            "{variavel}={valor}:\n{}",
+            saida.texto
+        );
+        if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
+            panic!(
+                "{variavel}={valor}: {efeito}\n{}\n{}",
+                saida.texto, saida.diario
+            );
+        }
+    }
+    // O controle, numa bancada nova (o diário acumula): a prova roda, com a
+    // pública dos clientes, e passa.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    let saida = bancada.rodar(&["1.2.3", "--conferir"], &[]);
+    assert_eq!(saida.estado, 0, "{}", saida.texto);
+    assert!(
+        saida.diario.contains("tauri signer sign") && saida.diario.contains("minisign -V"),
+        "a prova do par não rodou:\n{}",
+        saida.diario
+    );
+    assert!(
+        saida.texto.contains("confere com a pública dos clientes"),
+        "{}",
+        saida.texto
+    );
+}
+
+#[test]
+fn sem_assinatura_a_chave_do_ambiente_nao_assina_nada() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    let saida = bancada.rodar(
+        &["1.2.3", "--sem-bateria", "--sem-assinatura"],
+        &[("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "uma-senha-de-mentira")],
+    );
+    assert_eq!(saida.estado, 0, "{}", saida.texto);
+    assert!(
+        saida.texto.contains("--sem-assinatura a tirou dele"),
+        "o aviso tem de dizer que a chave saiu do ambiente:\n{}",
+        saida.texto
+    );
+    assert!(
+        !saida.diario.contains("tauri signer sign") && !saida.diario.contains("minisign"),
+        "--sem-assinatura usou a chave:\n{}",
+        saida.diario
+    );
+    assert!(
+        !bancada
+            .repo
+            .join("entrega/SEELE_1.2.3_x64-instalador.exe.sig")
+            .exists(),
+        "o instalador do Windows saiu assinado sob --sem-assinatura"
+    );
+}
+
+#[test]
+fn a_chave_nao_vai_a_um_docker_de_outra_maquina() {
+    // Um destino herdado de outra máquina e a chave no ambiente: o
+    // publicar.sh para antes de qualquer efeito.
+    for (variavel, valor) in [
+        ("DOCKER_HOST", "tcp://192.0.2.10:2376"),
+        ("DOCKER_HOST", "ssh://empacotador@192.0.2.10"),
+        ("FALSO_DOCKER_CONTEXTO", "ssh://empacotador@192.0.2.10"),
+        ("FALSO_DOCKER_CONTEXTO", "tcp://127.0.0.1:2375"),
+        ("FALSO_DOCKER_CONTEXTO", "falha"),
+    ] {
+        let Some(bancada) = Bancada::nova() else {
+            return;
+        };
+        com_resto(&bancada);
+        let saida = bancada.rodar(
+            &["1.2.3", "--sem-bateria"],
+            &[
+                (variavel, valor),
+                ("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "uma-senha-de-mentira"),
+            ],
+        );
+        assert_ne!(
+            saida.estado, 0,
+            "{variavel}={valor}: a chave seguiu para outro Docker:\n{}",
+            saida.texto
+        );
+        assert!(
+            saida
+                .texto
+                .contains("o Docker deste ambiente não é desta máquina"),
+            "{variavel}={valor}: a recusa tem de dizer o destino:\n{}",
+            saida.texto
+        );
+        if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
+            panic!(
+                "{variavel}={valor}: {efeito}\n{}\n{}",
+                saida.texto, saida.diario
+            );
+        }
+    }
+    // Os controles: um socket local passa; sem o Linux, ou sem a chave
+    // (--sem-assinatura), nenhum segredo vai, e nada é exigido.
+    for (argumentos, ambiente) in [
+        (
+            &["1.2.3", "--conferir"][..],
+            &[("DOCKER_HOST", "unix:///var/run/docker.sock")][..],
+        ),
+        (
+            &["1.2.3", "--conferir", "--pular", "linux"][..],
+            &[("DOCKER_HOST", "tcp://192.0.2.10:2376")][..],
+        ),
+        (
+            &["1.2.3", "--conferir", "--sem-assinatura"][..],
+            &[("DOCKER_HOST", "tcp://192.0.2.10:2376")][..],
+        ),
+    ] {
+        let Some(bancada) = Bancada::nova() else {
+            return;
+        };
+        let saida = bancada.rodar(argumentos, ambiente);
+        assert_eq!(
+            saida.estado, 0,
+            "{argumentos:?} {ambiente:?}:\n{}",
+            saida.texto
+        );
+    }
+}
+
+/// O `linux.sh` de verdade, com um `docker` de mentira que anota os
+/// argumentos e se a chave chegou ao ambiente dele.
+fn rodar_linux_sh(ambiente: &[(&str, &str)]) -> Option<(i32, String, String)> {
+    if falta_ao_banco().is_some() {
+        return None;
+    }
+    let base = std::env::temp_dir().join(format!(
+        "seele-linux-sh-{}-{}",
+        std::process::id(),
+        CONTADOR.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&base);
+    for nome in ["linux.sh", "docker-local.sh"] {
+        let corpo = std::fs::read_to_string(publicar().with_file_name(nome)).expect("legível");
+        escrever(
+            &base.join("repo/empacotar").join(nome),
+            &corpo,
+            nome == "linux.sh",
+        );
+    }
+    let diario = base.join("diario.txt");
+    escrever(
+        &base.join("ferramentas/docker"),
+        r#"#!/bin/sh
+if [ "$1 $2" = "context inspect" ]; then
+    printf '%s\n' "${FALSO_DOCKER_CONTEXTO:-unix:///var/run/docker.sock}"
+    exit 0
+fi
+cat > /dev/null
+printf 'docker %s\n' "$*" >> "$DIARIO"
+[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || printf 'o docker tem a chave no ambiente\n' >> "$DIARIO"
+[ -z "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ] || printf 'o docker tem a senha no ambiente\n' >> "$DIARIO"
+exit 0
+"#,
+        true,
+    );
+    let mut comando = Command::new(interpretador());
+    comando
+        .arg(base.join("repo/empacotar/linux.sh"))
+        .arg("1.2.3")
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                base.join("ferramentas").display(),
+                std::env::var("PATH").unwrap_or_default()
+            ),
+        )
+        .env("DIARIO", &diario)
+        .env_remove("DOCKER_HOST")
+        .env_remove("DOCKER_CONTEXT")
+        .env_remove("TAURI_SIGNING_PRIVATE_KEY")
+        .env_remove("TAURI_SIGNING_PRIVATE_KEY_PASSWORD");
+    for (chave, valor) in ambiente {
+        comando.env(chave, valor);
+    }
+    let saida = comando.output().expect("o linux.sh tem de rodar");
+    let resultado = (
+        saida.status.code().unwrap_or(-1),
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&saida.stdout),
+            String::from_utf8_lossy(&saida.stderr)
+        ),
+        std::fs::read_to_string(&diario).unwrap_or_default(),
+    );
+    let _ = std::fs::remove_dir_all(&base);
+    Some(resultado)
+}
+
+#[test]
+fn o_linux_sh_nao_entrega_a_chave_a_um_docker_de_outra_maquina_nem_a_poe_no_argv() {
+    let chave = "SENTINELA-DA-CHAVE";
+    let senha = "SENTINELA-DA-SENHA";
+    for (variavel, valor) in [
+        ("DOCKER_HOST", "tcp://192.0.2.10:2376"),
+        ("FALSO_DOCKER_CONTEXTO", "ssh://empacotador@192.0.2.10"),
+    ] {
+        let Some((estado, texto, diario)) = rodar_linux_sh(&[
+            (variavel, valor),
+            ("TAURI_SIGNING_PRIVATE_KEY", chave),
+            ("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", senha),
+        ]) else {
+            return;
+        };
+        assert_ne!(estado, 0, "{variavel}={valor}: o linux.sh seguiu:\n{texto}");
+        assert!(texto.contains("não é desta máquina"), "{texto}");
+        assert!(
+            !diario.contains("docker run"),
+            "{variavel}={valor}: o contêiner foi criado:\n{diario}"
+        );
+    }
+    // Local: o contêiner nasce, a chave e a senha chegam pelo ambiente do
+    // docker, e nenhuma das duas aparece nos argumentos.
+    let Some((estado, texto, diario)) = rodar_linux_sh(&[
+        ("TAURI_SIGNING_PRIVATE_KEY", chave),
+        ("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", senha),
+    ]) else {
+        return;
+    };
+    assert_eq!(estado, 0, "{texto}");
+    assert!(diario.contains("docker run"), "{diario}");
+    assert!(
+        !diario.contains(chave) && !diario.contains(senha),
+        "o segredo foi na linha de comando do docker:\n{diario}"
+    );
+    assert!(
+        diario.contains("-e TAURI_SIGNING_PRIVATE_KEY ")
+            && diario.contains("o docker tem a chave no ambiente")
+            && diario.contains("o docker tem a senha no ambiente"),
+        "a chave e a senha têm de ir pelo nome, do ambiente:\n{diario}"
+    );
+    // Sem segredo nenhum, o destino fica com quem o escolheu.
+    let Some((estado, texto, diario)) = rodar_linux_sh(&[("DOCKER_HOST", "tcp://192.0.2.10:2376")])
+    else {
+        return;
+    };
+    assert_eq!(estado, 0, "{texto}");
+    assert!(
+        diario.contains("docker run") && !diario.contains("tem a chave"),
+        "{diario}"
+    );
 }
