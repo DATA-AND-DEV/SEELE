@@ -754,13 +754,19 @@ mod a_sala_pessoal {
         sala.encerrar().await;
     }
 
-    #[tokio::test]
-    async fn a_porta_ocupada_e_dita() {
+    #[test]
+    fn a_porta_ocupada_e_dita() {
+        // O teste do modo local muda a variável do processo. Mantenha o
+        // mesmo modo da primeira escuta até a última, sem mudar o ambiente.
+        let _vez = crate::a_entrada_velha_que_chega_tarde::vez();
+        crate::a_entrada_velha_que_chega_tarde::runtime().block_on(conferir_ocupantes());
+    }
+
+    async fn conferir_ocupantes() {
         // **Três ocupantes, e não só o `[::]` do `std`** (pendência 65): este
         // teste rodou pela primeira vez no Windows em 15/10 e reprovou — o
         // `[::]` do `std` lá é só IPv6, e a sala subia ao lado dele, só em IPv4.
-        // Outra sala na porta, um programa só IPv4 e um só IPv6: os três são
-        // «a porta 8385 está em uso».
+        // Na escuta completa, os três são «a porta 8385 está em uso».
         let casa = casa_com_a_chave(3);
         let outra_casa = casa_com_a_chave(4);
         let Ok(outra) = subir_em(
@@ -775,24 +781,35 @@ mod a_sala_pessoal {
         };
         let porta = outra.endereco().port();
         let so_quatro = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
-        let so_seis = {
-            use socket2::{Domain, Protocol, Socket, Type};
-            let socket = Socket::new(Domain::IPV6, Type::DGRAM, Some(Protocol::UDP)).unwrap();
-            socket.set_only_v6(true).unwrap();
-            socket
-                .bind(&std::net::SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, 0)).into())
-                .unwrap();
-            socket
-        };
-        for (quem, porta) in [
-            ("outra sala", porta),
+        // A porta sorteada pelo IPv6 pode já estar ocupada em IPv4, até
+        // pelo vizinho acima. Confira que o terceiro caso isola mesmo o IPv6.
+        let so_seis = (0..8)
+            .find_map(|_| {
+                use socket2::{Domain, Protocol, Socket, Type};
+                let socket = Socket::new(Domain::IPV6, Type::DGRAM, Some(Protocol::UDP)).unwrap();
+                socket.set_only_v6(true).unwrap();
+                socket
+                    .bind(&std::net::SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, 0)).into())
+                    .unwrap();
+                let porta = socket.local_addr().unwrap().as_socket().unwrap().port();
+                match std::net::UdpSocket::bind(("127.0.0.1", porta)) {
+                    Ok(_) => Some(socket),
+                    Err(erro) if erro.kind() == std::io::ErrorKind::AddrInUse => None,
+                    Err(erro) => panic!("não foi possível conferir a porta local: {erro}"),
+                }
+            })
+            .expect("uma porta ocupada só em IPv6");
+        for (quem, porta, so_ipv6) in [
+            ("outra sala", porta, false),
             (
                 "um programa só IPv4",
                 so_quatro.local_addr().unwrap().port(),
+                false,
             ),
             (
                 "um programa só IPv6",
                 so_seis.local_addr().unwrap().as_socket().unwrap().port(),
+                true,
             ),
         ] {
             let subida = subir_em(
@@ -802,6 +819,17 @@ mod a_sala_pessoal {
                 super::sem_atencoes,
             )
             .await;
+            if so_ipv6 && crate::modo_local() {
+                // O modo local pede exclusivamente 127.0.0.1. O socket
+                // IPV6_V6ONLY não ocupa esse endereço nem essa família.
+                let sala = subida.expect("a porta IPv4 local continua disponível");
+                assert_eq!(
+                    sala.endereco(),
+                    std::net::SocketAddr::from(([127, 0, 0, 1], porta))
+                );
+                sala.encerrar().await;
+                continue;
+            }
             assert_eq!(
                 subida.as_ref().err(),
                 Some(&FalhaDaSala::PortaOcupada),

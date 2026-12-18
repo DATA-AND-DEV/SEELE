@@ -1171,34 +1171,60 @@ fn neither_side_of_the_bridge_collapses_whitespace() {
 
 #[test]
 fn the_script_reads_the_field_names_a_match_actually_serialises() {
-    // `Match` carries no `serde(rename)`, so the payload says `message`,
-    // `start`, `end`. Portuguese names would destructure to `undefined`, slice
-    // to nothing, and paint empty marks — with no error anywhere.
-    //
-    // **Scoped to the screen that draws matches**, and not to every script.
-    // The ban used to be on the bare substring `inicio` anywhere in the
-    // frontend, and it caught an offset parameter in the MODs' file API — a
-    // guard that is right about one screen and blind to which screen it is
-    // will keep stopping work it was never about.
-    let script = without_comments(&read("ui/tela-sessao.js"));
-
+    // Match é uma ocorrência da busca. Seletores como ".mensagem-avatar"
+    // não leem campos. Confira só os consumidores e entregue a eles o JSON
+    // real, com dois acertos depois de um caractere fora do plano básico.
+    let tela = read("ui/tela-sessao.js");
+    let script = ["guardarCasamentos", "desenharBusca", "corpoComRealce"]
+        .map(|nome| js_function(&tela, &format!("function {nome}(")))
+        .join("\n");
     for field in ["message", "start", "end"] {
-        assert!(
-            script.contains(field),
-            "the script never names `{field}`, which is what a Match serialises to"
-        );
+        assert!(script.contains(field), "a busca não lê `{field}` de Match");
     }
-    // **O nome de um ponto não é a leitura de um campo.** A região
-    // `conversa.mensagem` da API 6 (tarefa 5) tem `.mensagem` no nome, e o
-    // guarda de «quem aplica» exige o nome como argumento de uma chamada aqui.
-    // Só o literal exato sai da busca: `casamento.mensagem` continua reprovando.
-    let script = script.replace("\"conversa.mensagem\"", "\"ponto-da-api\"");
     for wrong in [".mensagem", ".inicio", ".fim"] {
-        assert!(
-            !script.contains(wrong),
-            "the script reads `{wrong}` off a Match, which serialises no such field"
-        );
+        assert!(!script.contains(wrong), "Match não tem o campo `{wrong}`");
     }
+
+    let texto = "🌙 Lua e lua.";
+    let mut busca = seele_ffi::search::Search::new(["Sol", texto], "lua");
+    busca.next_match();
+    let (posicao, total) = busca.position();
+    let estado = serde_json::json!({
+        "casamentos": busca.matches(),
+        "atual": busca.current(),
+        "ordinal": busca.ordinal_in_message(),
+        "posicao": posicao,
+        "total": total,
+    });
+    rodar_node(
+        "os campos de Match chegam ao realce da busca",
+        &r##"
+const m = mundo({});
+let destino;
+vm.runInContext("let casamentosPorMensagem, ocorrenciaAtual;", m.ctx);
+m.$("lista-mensagens").querySelector = s => s === ".realce-atual" ? null : { scrollIntoView() { destino = s; } };
+Object.assign(m.ctx, {
+  desenharMensagens() {}, comLinks: texto => [texto],
+  elemento: (tipo, classe, texto) => ({ tipo, classe, texto }),
+});
+for (const nome of ["guardarCasamentos", "desenharBusca", "corpoComRealce"]) {
+  vm.runInContext(funcao("tela-sessao.js", nome), m.ctx);
+}
+m.ctx.desenharBusca(ESTADO_DA_BUSCA);
+const { indice, ordinal } = vm.runInContext("ocorrenciaAtual", m.ctx);
+const intervalos = vm.runInContext("casamentosPorMensagem.get(1)", m.ctx);
+confere("contador da busca", m.$("busca-contador").textContent === "[2/2]");
+confere("cursor na segunda ocorrência da segunda mensagem", indice === 1 && ordinal === 1);
+confere("rolagem para a mensagem correta", destino === '[data-mensagem="1"]');
+const partes = m.ctx.corpoComRealce(TEXTO_DA_BUSCA, intervalos, ordinal);
+const marcas = partes.filter(p => p.tipo === "mark");
+confere("os dois intervalos mantêm o texto original", marcas.length === 2 && marcas[0].texto === "Lua" && marcas[1].texto === "lua");
+confere("só o segundo está aceso", marcas[0]?.classe === "realce" && marcas[1]?.classe === "realce realce-atual");
+confere("a mensagem continua inteira", partes.map(p => p.texto ?? p).join("") === TEXTO_DA_BUSCA);
+"##
+        .replace("ESTADO_DA_BUSCA", &estado.to_string())
+        .replace("TEXTO_DA_BUSCA", &serde_json::json!(texto).to_string()),
+    );
 }
 
 #[test]
@@ -19532,11 +19558,35 @@ fn os_interruptores_de_mod_editam_um_rascunho_e_salvar_aplica_de_uma_vez() {
 
     // E sair sem salvar avisa: a seleção pendente é uma decisão, e descartá-la
     // calado é «o produto sabe e não conta».
-    let server = without_comments(&read("ui/tela-server.js"));
-    let fechar = js_function(&server, "function fecharServer(");
-    assert!(
-        fechar.contains("haRascunhoPorSalvar()") && fechar.contains("abrirConfirmacao"),
-        "fechar a tela descarta o rascunho sem perguntar: {fechar}"
+    // Fechar delega a saída ao mesmo fluxo usado pelo modal do Ramal.
+    // O pedido, sozinho, não pode descartar nem fechar antes da resposta.
+    rodar_node(
+        "sair dos mods com e sem rascunho",
+        r##"
+const m = mundo({});
+const acoes = [];
+let confirmar, pendente = true;
+Object.assign(m.ctx, {
+  haRascunhoPorSalvar: () => pendente,
+  abrirConfirmacao: (_titulo, _motivo, _botao, sim) => { acoes.push("perguntar"); confirmar = sim; },
+  descartarORascunho: () => { acoes.push("descartar"); pendente = false; },
+  fecharServerMesmo: () => acoes.push("fechar"),
+});
+for (const nome of ["aoSairDosMods", "fecharServer"]) {
+  vm.runInContext(funcao("tela-server.js", nome), m.ctx);
+}
+m.ctx.fecharServer();
+confere("a saída aguarda a confirmação", acoes.join() === "perguntar" && typeof confirmar === "function");
+// Cancelar não chama a continuação. Na nova tentativa a pergunta reaparece.
+confirmar = null;
+m.ctx.fecharServer();
+confere("cancelar conservou a edição", acoes.join() === "perguntar,perguntar");
+confirmar();
+confere("o sim descarta antes de fechar, uma só vez", acoes.join() === "perguntar,perguntar,descartar,fechar");
+acoes.length = 0;
+m.ctx.fecharServer();
+confere("sem alteração fecha direto", acoes.join() === "fechar");
+"##,
     );
 }
 
@@ -24361,6 +24411,7 @@ class El {
   replaceChildren(...c) { this.children = c; }
   setAttribute(k, v) { this.attrs[k] = v; }
   getAttribute(k) { return this.attrs[k]; }
+  hasAttribute(k) { return Object.hasOwn(this.attrs, k); }
   select() {}
   async emitir(t, ev = {}) { for (const f of this.handlers[t] ?? []) await f({ preventDefault() {}, ...ev }); await tick(); }
   click() { return this.emitir("click"); }
@@ -28928,10 +28979,10 @@ async function cenarios(pecas) {
       guardarFoco() {}, voltarParaTela() {}, atualizar: async () => {},
     });
     const abrir = `
-      let relogioDoTeste = null, corteMedidoDbfs = null, telaDeOrigem = null, abrindoOServer = false, controlesDaVoz = null;
+      let relogioDoTeste = null, corteMedidoDbfs = null, telaDeOrigem = null, aberturaDosAjustes = 1, abrindoOServer = false, controlesDaVoz = null;
       const SERVER_ESTREITO = { matches: true };
       ${pecas.vistaDoServer}\n${pecas.abrirSecao}\n${pecas.parar}\n${pecas.abandonar}\n${pecas.fechar}\n${pecas.bloco}\n${pecas.secoes}
-      globalThis.__estado = () => ({ relogio: relogioDoTeste, vivo: testeVivo });
+      globalThis.__estado = () => ({ relogio: relogioDoTeste, vivo: testeVivo, abertura: aberturaDosAjustes });
       globalThis.__abandonar = abandonarServer; globalThis.__fechar = fecharServerMesmo; globalThis.__parar = pararOTesteDeMicrofone;
       globalThis.__abrirSecao = abrirSecao; globalThis.__modoOrigem = (v) => { abrindoOServer = v; };`;
     vm.runInContext(abrir, m.ctx, { filename: "tela-server-recortada.js" });
@@ -28946,6 +28997,7 @@ async function cenarios(pecas) {
   { const c = await montar();
     const p = c.comecar(); await tick();
     c.ctx.__fechar();
+    chk("(a) o fechar invalida a abertura pendente", c.ctx.__estado().abertura === 2);
     await tick();
     const antes = c.fechados();
     c.pendentes[0].r(null); await p; await tick();
@@ -28955,6 +29007,7 @@ async function cenarios(pecas) {
   { const c = await montar();
     const p = c.comecar(); await tick();
     c.ctx.__abandonar();
+    chk("(b) a queda invalida a abertura pendente", c.ctx.__estado().abertura === 2);
     await tick();
     const antes = c.fechados();
     c.pendentes[0].r(null); await p; await tick();
@@ -29106,6 +29159,8 @@ fn o_foco_de_configuracoes_fica_preso_dentro_e_o_esc_devolve_a_quem_abriu() {
 const fonte = ler("tela-server.js");
 const pecas = {
   lista: funcao("tela-server.js", "focaveisDaConfiguracao"),
+  focavel: funcao("base.js", "focavel"),
+  sobreposta: funcao("tela-server.js", "outraCaixaSobreOsAjustes"),
   prender: funcao("tela-server.js", "prenderOFocoDaConfiguracao"),
   registro: 'window.addEventListener("keydown", prenderOFocoDaConfiguracao);',
   fechar: funcao("tela-server.js", "fecharServerMesmo"),
@@ -29131,13 +29186,18 @@ async function cenario(pecas) {
   raiz.hidden = false; raiz.querySelectorAll = () => todos; raiz.contains = (n) => n === raiz || todos.includes(n);
   raiz.focus = () => { ativo = raiz; foco.push("tela-server"); };
   const fora = botao("fora-da-camada");
+  // Uma camada embutida continua sob o foco de Ajustes. Uma confirmação
+  // visível fora dele é quem deve receber Tab até ser fechada.
+  b.isConnected = true;
+  fora.isConnected = false;
   Object.assign(m.ctx, {
-    document: { get activeElement() { return ativo; } },
+    document: { get activeElement() { return ativo; }, querySelectorAll: () => [raiz, b, fora] },
     window: { addEventListener: (t, f) => ouvintes.push([t, f]) },
     guardarFoco: (t) => foco.push("guardar:" + t), voltarParaTela: (t) => foco.push("voltar:" + t),
     pararOTesteDeMicrofone: async () => {}, atualizar: async () => {}, telaDeOrigem: null,
   });
-  vm.runInContext(`let telaDeOrigem = "tela-sessao";\n${pecas.lista}\n${pecas.prender}\n${pecas.registro}\n${pecas.fechar}
+  vm.runInContext(`let telaDeOrigem = "tela-sessao", aberturaDosAjustes = 1;
+    ${pecas.focavel}\n${pecas.sobreposta}\n${pecas.lista}\n${pecas.prender}\n${pecas.registro}\n${pecas.fechar}
     globalThis.__prender = prenderOFocoDaConfiguracao; globalThis.__fechar = fecharServerMesmo;`, m.ctx, { filename: "tela-server-recortada.js" });
   chk("o ouvinte de keydown foi registrado", ouvintes.some(([t]) => t === "keydown"));
   const tab = (shift = false) => { let barrado = false; const ev = { key: "Tab", shiftKey: shift, preventDefault() { barrado = true; } }; for (const [, f] of ouvintes) f(ev); return barrado; };
@@ -29157,6 +29217,9 @@ async function cenario(pecas) {
   chk("o foco de fora volta ao primeiro com Tab", tab(false) && foco.at(-1) === "a");
   ativo = fora; foco.length = 0;
   chk("o foco de fora volta ao último com Shift+Tab", tab(true) && foco.at(-1) === "c");
+  fora.isConnected = true; ativo = fora; foco.length = 0;
+  chk("uma caixa por cima recebe Tab e Shift+Tab", !tab() && !tab(true) && foco.length === 0);
+  fora.isConnected = false;
   // Camada escondida: o ouvinte não se mete.
   raiz.hidden = true; ativo = c; foco.length = 0;
   chk("com a camada escondida o Tab segue livre", tab(false) === false && foco.length === 0);
@@ -29178,6 +29241,7 @@ async function cenario(pecas) {
 const reais = await cenario(pecas);
 confere("o código real passa: " + reais.join("; "), reais.length === 0);
 const mutantes = [
+  ["sem respeitar outra caixa", { prender: pecas.prender.replace(" || outraCaixaSobreOsAjustes()", "") }],
   ["sem distinguir a aba móvel", { prender: pecas.prender.replace(' || raiz.getAttribute("aria-modal") !== "true"', "") }],
   ["sem a volta ao primeiro", { prender: pecas.prender.replace("    primeiro.focus();\n  }\n}", "  }\n}") }],
   ["sem a volta ao último", { prender: pecas.prender.replace("    ultimo.focus();\n  } else if", "  } else if") }],
@@ -29372,6 +29436,13 @@ async function cenario(c, pecas) {
   chk("o foco de fora volta ao primeiro", tab(false) && foco.at(-1) === "a");
   raiz.hidden = true; ativo = z; foco.length = 0;
   chk("escondida, o Tab segue livre", tab(false) === false && foco.length === 0);
+  if (c.nome === "cargos") {
+    raiz.hidden = false;
+    raiz.setAttribute("data-embutido", "");
+    chk("embutido, deixa o Tab com os ajustes do servidor", !tab() && foco.length === 0);
+    ativo = a;
+    chk("embutido, deixa Shift+Tab voltar aos ajustes", !tab(true) && foco.length === 0);
+  }
   return erros;
 }
 
@@ -29386,6 +29457,9 @@ for (const c of camadas) {
     ["sem a volta ao último", { prender: pecas.prender.replace("    ultimo.focus();\n  } else if", "  } else if") }],
     ["o ouvinte sem registrar", { registro: "" }],
   ];
+  if (c.nome === "cargos") {
+    mutantes.push(["sem distinguir cargos embutidos", { prender: pecas.prender.replace(' || $("cargos").hasAttribute("data-embutido")', "") }]);
+  }
   for (const [nome, troca] of mutantes) {
     const [chave, valor] = Object.entries(troca)[0];
     if (valor === pecas[chave]) { falhas.push("o mutante «" + nome + "» de " + c.nome + " não mudou o código: o guarda ficou cego"); continue; }
