@@ -17,7 +17,7 @@
 //!    um [`ErroCego::SemChave`] é «ainda sem a chave», não um erro: a
 //!    mensagem abre quando a chave chegar ([`Recebido::chaves_novas`]).
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 
 use seele_proto::cego::{
     self, ChaveDeEnvelope, ChaveDeMembro, ChaveDoGrupo, Conteudo, EnvelopeDaChave, ErroCego, Grupo,
@@ -100,7 +100,8 @@ struct QuemSela {
 struct Contatos {
     origem: Option<(String, Grupo)>,
     etapa: Etapa,
-    por_codigo: HashMap<Codigo, Option<PersonId>>,
+    // Codigo não implementa Ord. Sua forma canônica inclui o verificador.
+    por_codigo: BTreeMap<String, Option<PersonId>>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -294,7 +295,7 @@ impl Chaveiro {
             return;
         };
         let ids = &mut self.contatos.por_codigo;
-        ids.insert(Codigo::da_chave(minha), None);
+        ids.insert(Codigo::da_chave(minha).to_string(), None);
         for p in &lista.pessoas {
             let Some(registro) = p.linhas.iter().rev().find_map(|linha| {
                 self.lista
@@ -310,7 +311,7 @@ impl Chaveiro {
             };
             let id = (p.tem_a_atual && p.situacao == Situacao::Conferida && p.pessoa != self.eu)
                 .then_some(p.pessoa);
-            ids.entry(Codigo::da_chave(chave))
+            ids.entry(Codigo::da_chave(chave).to_string())
                 .and_modify(|id| *id = None)
                 .or_insert(id);
         }
@@ -326,7 +327,11 @@ impl Chaveiro {
         if instancia != origem || self.grupo != Some(*grupo) || self.eu != eu {
             return None;
         }
-        self.contatos.por_codigo.get(codigo).copied().flatten()
+        self.contatos
+            .por_codigo
+            .get(&codigo.to_string())
+            .copied()
+            .flatten()
     }
 
     /// **Os registros assinados**, em mensagens para o servidor. Cada
