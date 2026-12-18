@@ -770,6 +770,25 @@ jobs:
       - run: node apps/seele-app/bancada/mesa-de-texto.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # O Ramal usa Chromium e WebKit com a ponte simulada, sem compilar o motor de MODs.
+      - run: node apps/seele-app/bancada/chamada-flutuante.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/divisorias-do-ramal.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/modais-do-ramal.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/perfis-no-chat.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/personalizar-perfil.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/rolagem-dos-mods.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/camera.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5

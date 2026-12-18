@@ -137,22 +137,36 @@ async function caso(navegador, url, width, height) {
 
   // A câmera já está no ar. Eventos de uma tela de mesmo número no Clube
   // não podem interromper a captura. O pedido da própria sala continua válido.
-  await pagina.evaluate(async () => {
+  const previaLigada = await pagina.evaluate(async () => {
     const c = banca.sessoes[0];
     c.tela_em_curso = 21;
     banca.fotos[0].minha_transmissao = { tela: 21, e_minha: true, de: 1 };
+    // A prévia precisa de um MediaStream em video.srcObject. Uma trilha
+    // do canvas permite testar a liberação sem abrir a câmera física.
+    const midia = document.createElement("canvas").captureStream(0);
+    const [trilha] = midia.getVideoTracks();
+    const parar = trilha.stop.bind(trilha);
+    trilha.stop = () => { banca.soltou++; parar(); };
+    banca.trilha = trilha;
     Object.assign(cameraDaJanela, { estado: "no-ar", carimbo: c.carimbo, tela: 21,
-      noRetrato: true, chave: false, midia: { getTracks: () => [{ stop: () => banca.soltou++ }] } });
+      noRetrato: true, chave: false, midia });
     await recarregarSessoes();
+    desenharAPreviaDaCamera();
+    return $("camera-previa").srcObject === midia;
   });
+  assert.equal(previaLigada, true);
   await outro();
   await pagina.evaluate(() => banca.emitir(2, { ScreenClosed: { screen: 21 } }));
-  assert.deepEqual(await pagina.evaluate(() => [cameraLigada(), banca.soltou]), [true, 0]);
+  assert.deepEqual(await pagina.evaluate(() => [
+    cameraLigada(), banca.soltou, banca.trilha.readyState,
+  ]), [true, 0, "live"]);
   await pagina.evaluate(() => banca.emitir(1, { CameraKeyFrameRequested: { screen: 21 } }));
   assert.equal(await pagina.evaluate(() => cameraDaJanela.chave), true);
   await clicar("#painel-chamada-camera");
   await pagina.waitForFunction(() => !cameraLigada() && !banca.sessoes[0].tela_em_curso);
-  assert.deepEqual(await pagina.evaluate(() => [vistaDaJanela.sessao, banca.soltou]), [2, 1]);
+  assert.deepEqual(await pagina.evaluate(() => [
+    vistaDaJanela.sessao, banca.soltou, banca.trilha.readyState,
+  ]), [2, 1, "ended"]);
   await inicio();
   await pagina.evaluate(async () => { banca.sessoes[0].tela_em_curso = 22; await recarregarSessoes(); });
   await clicar('#painel-chamada-tela[aria-pressed="true"]');
