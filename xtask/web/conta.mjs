@@ -131,20 +131,24 @@ confere("criar", criar.codigo === 0 && criar.saida.cofre, JSON.stringify(criar.s
 
 // 4. As listas.
 {
+  // Um nome com espaço não pode ocorrer por acaso no alfabeto base64url
+  // do identificador ou do item cifrado.
+  const nome = "Bia da Serra";
   const mudou = conta({
     acao: "listas_mudar", identidade: b64(identidade), lista: null,
-    conteudo: { tipo: "amigo", codigo: "bia-5678", nome: "Bia" }, agora_ms: Date.now(), aparelho: "navegador",
+    conteudo: { tipo: "amigo", codigo: "bia-5678", nome }, agora_ms: Date.now(), aparelho: "navegador",
   });
   confere("listas", mudou.codigo === 0, JSON.stringify(mudou.saida));
   const envio = conta({ acao: "listas_enviar", identidade: b64(identidade), lista: mudou.saida.lista, acaso: acaso(12) });
   confere("listas", envio.codigo === 0 && envio.saida.pedido.itens.length === 1, JSON.stringify(envio.saida));
-  confere("listas", !JSON.stringify(envio.saida).includes("Bia"), "o nome do amigo subiu às claras");
   const item = envio.saida.pedido.itens[0];
+  confere("listas", !JSON.stringify(envio.saida).includes(nome), "o nome do amigo subiu às claras");
+  confere("listas", !Buffer.from(item.cifrado, "base64url").includes(nome), "o nome do amigo subiu só em base64url");
   const juntou = conta({
     acao: "listas_juntar", identidade: b64(identidade), lista: null,
     resposta: { itens: [{ ...item, versao: 1 }], versao: 1 },
   });
-  confere("listas", juntou.saida.amigos?.[0]?.nome === "Bia", JSON.stringify(juntou.saida));
+  confere("listas", juntou.saida.amigos?.[0]?.nome === nome, JSON.stringify(juntou.saida));
 }
 
 // 5. Criar pela página.
