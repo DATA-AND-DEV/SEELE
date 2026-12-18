@@ -1924,12 +1924,16 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #ramal-mods .ramal-modal-caixa { width: min(100%, 980px); height: min(100%, 840px); }
 #ramal-mods #painel-mods:not([hidden]) {
   display: flex;
+  /* Na janela, a lista precisa caber abaixo do título e rolar por dentro. */
+  flex: 1;
   flex-direction: column;
   gap: 16px;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 18px 22px 24px;
 }
+#ramal-mods #painel-mods:focus-visible { outline: 2px solid var(--seele-ramal-foco); outline-offset: -3px; }
 #ramal-mods #painel-mods > * { flex: none; }
 #ramal-mods #mods-instalar { position: static; }
 @media (min-width: 1101px) {

@@ -321,7 +321,7 @@
     botao.setAttribute("aria-expanded", "false");
     let volta;
     let sessao;
-    function abrir(origem = botao) {
+    function abrir(origem = botao, focoInicial = sair) {
       if (!camada.hidden || tela.hidden) return;
       volta = origem;
       sessao = geracaoDaSessao;
@@ -329,7 +329,7 @@
       painel.hidden = false;
       botao.setAttribute("aria-expanded", "true");
       paineis.inert = true;
-      sair.focus({ preventScroll: true });
+      focoInicial.focus({ preventScroll: true });
     }
     function fechar() {
       if (camada.hidden) return;
@@ -368,7 +368,7 @@
     };
     CASCA.depoisDeDesenhar.push(conferir);
     new MutationObserver(conferir).observe(tela, { attributeFilter: ["hidden"] });
-    return { camada, caixa, abrir, fechar };
+    return { camada, caixa, abrir, fechar, sair };
   }
 
   function montarModaisDoServidor(pessoas, mods) {
@@ -386,6 +386,7 @@
     const titulo = novo("h2", "ramal-modal-titulo", F.mods);
     titulo.id = "ramal-mods-titulo";
     gestao.setAttribute("aria-labelledby", titulo.id);
+    gestao.tabIndex = 0;
     porId("secao-mods").closest("ul").remove();
     porId("server-grupo-mods").remove();
     porId("mods-local-do-aceite").textContent = F.permissoesDosMods;
@@ -396,6 +397,17 @@
       else concluir();
     }
     const janela = modalDaTrilha("ramal-mods", mods, titulo, gestao, pedirSaida);
+    gestao.addEventListener("keydown", (evento) => {
+      // Deixe o navegador rolar sem disparar a tecla de falar da sessão.
+      if ([" ", "PageDown", "PageUp", "Home", "End", "ArrowDown", "ArrowUp"].includes(evento.key)) {
+        evento.stopPropagation();
+      }
+      // O WebKit pode pular o botão Fechar na navegação reversa.
+      if (evento.target === gestao && evento.key === "Tab" && evento.shiftKey) {
+        evento.preventDefault();
+        janela.sair.focus();
+      }
+    });
     const atalhos = novo("div", "ramal-configuracoes");
     atalhos.hidden = true;
     gestao.prepend(atalhos);
@@ -406,7 +418,8 @@
 
     function abrirMods(origem = mods) {
       if (tela.hidden || !janela.camada.hidden) return;
-      janela.abrir(origem);
+      janela.abrir(origem, gestao);
+      gestao.scrollTop = 0;
       desenharMods().catch((erro) => console.warn(F.mods, erro));
     }
 
@@ -463,7 +476,7 @@
       if (janela.camada.hidden) return;
       gestao.hidden = false;
       const anterior = [...atalhos.querySelectorAll("button")].find((botao) => botao.dataset.modDaAcao === id);
-      (anterior ?? janela.caixa.querySelector(".ramal-modal-fechar")).focus();
+      (anterior ?? janela.sair).focus();
     }).observe(conteudo, { childList: true, subtree: true, attributeFilter: ["hidden"] });
 
     return {
