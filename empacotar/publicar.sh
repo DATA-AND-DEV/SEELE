@@ -2373,6 +2373,7 @@ anexos_conhecidos() {
         "SEELE_${VERSAO}_amd64.deb" "SEELE_${VERSAO}_amd64.deb.sig" \
         "seele_${VERSAO}_amd64.deb" "seele_${VERSAO}_amd64.deb.sig" \
         "seele-cli-$VERSAO-linux.tar.gz" "seele-cli-$VERSAO-linux-arm64.tar.gz" \
+        "SEELE_${VERSAO}_arm64.apk" \
         latest.json SHA256SUMS
 }
 e_anexo_conhecido() {
@@ -2812,6 +2813,32 @@ conferir_destino_do_docker() {
             "Nada foi apagado, perguntado à rede, enviado ou compilado."
     fi
     passo "Docker local ($DOCKER_DESTINO): a chave do atualizador não sai desta máquina"
+}
+
+# **O `.apk` do Android, quando ele está em entrega/.** Nenhum empacotador
+# daqui o produz: quem publica o gera com `gerar-apk-release.sh` num worktree
+# limpo do commit da publicação e o copia para
+# `entrega/SEELE_<versão>_arm64.apk`. Daí em diante ele é um anexo como os
+# outros (o inventário, o `SHA256SUMS` e o envio), fora do latest.json.
+#
+# Só o de produção sobe: assinado pela chave definitiva, com o pacote, a
+# versão e o versionCode desta publicação (`empacotar/apk-do-android.sh`).
+# Conferido três vezes: no começo, antes de qualquer efeito; antes de montar o
+# corpo do release, que traz o certificado; e na cópia aprovada, que é o que
+# sobe. Sem `.apk`, nada é exigido.
+#
+#   conferir_android <pasta> <o que não aconteceu, para a recusa>
+conferir_android() {
+    APK_CERTIFICADO_SHA256=""
+    can_apk="$1/SEELE_${VERSAO}_arm64.apk"
+    [ -e "$can_apk" ] || [ -L "$can_apk" ] || return 0
+    . "$RAIZ/empacotar/apk-do-android.sh"
+    if ! conferir_apk_do_android "$can_apk" "$VERSAO"; then
+        morrer "o .apk do Android em entrega/ não é o de produção de v$VERSAO (logo acima)." \
+            "Ele não sobe assim. Tire-o de entrega/ para publicar sem o Android." \
+            "$2"
+    fi
+    passo "Android: SEELE_${VERSAO}_arm64.apk é $PACOTE_DO_ANDROID $VERSAO, assinado pela chave definitiva (certificado SHA-256 $APK_CERTIFICADO_SHA256)"
 }
 
 conferir_windows() {
@@ -3417,6 +3444,9 @@ conferir_marcadores
 conferir_arvore
 conferir_validacao
 conferir_config_tauri
+# O `.apk` que já está em entrega/, antes de qualquer efeito: um de teste para
+# aqui, e não depois de três horas de bateria e de build.
+conferir_android "$RAIZ/entrega" "Nada foi apagado, perguntado à rede, enviado ou compilado."
 # **A chave do atualizador e o destino do Docker antes de qualquer efeito.** A
 # prova do par e a leitura do contexto do Docker só usam esta máquina: uma
 # chave de outro par, uma senha errada ou um Docker de outra máquina param
@@ -3743,6 +3773,26 @@ montar_corpo() {
         printf '\n---\n\n'
         cat "$RAIZ/.github/NOTAS-DE-RELEASE.md"
     fi
+    # O Android, quando o `.apk` está nesta publicação (`conferir_android`,
+    # logo antes do corpo, deixa o certificado). O certificado vai por
+    # extenso: é ele, e não o nome do arquivo, que diz se o `.apk` é nosso.
+    if [ -n "${APK_CERTIFICADO_SHA256:-}" ]; then
+        printf '\n---\n\n'
+        printf '%s\n' \
+"## Android" \
+"" \
+"O SEELE para Android é o \`SEELE_${VERSAO}_arm64.apk\` desta página (celulares de 64 bits," \
+"Android 8 ou mais novo). Baixe-o no celular, abra-o e permita a instalação quando" \
+"o Android pedir. Antes de abrir, confira:" \
+"" \
+"- a soma do arquivo, contra a linha dele no \`SHA256SUMS\` desta página;" \
+"- o certificado que o assinou, SHA-256 \`$APK_CERTIFICADO_SHA256\`. Toda versão do" \
+"  SEELE para Android sai com este mesmo certificado, e o Android só instala uma por" \
+"  cima da outra quando ele é o mesmo." \
+"" \
+"No Android o SEELE não se atualiza sozinho: a versão nova sai aqui, e instalá-la por" \
+"cima mantém os dados do app."
+    fi
     printf '\n---\n\n'
     printf '%s\n' \
 "## Como esta versão foi montada" \
@@ -3785,6 +3835,8 @@ montar_corpo() {
 # resto cabe, o script para **antes** de falar com o GitHub, dizendo o que
 # encurtar.
 LIMITE_DO_CORPO="${SEELE_LIMITE_DO_CORPO:-125000}"
+conferir_android "$RAIZ/entrega" "Nada foi ao GitHub."
+APK_DO_CORPO="$APK_CERTIFICADO_SHA256"
 montar_corpo > "$NOTAS"
 mc_tamanho=$(wc -c < "$NOTAS" | tr -d ' ')
 if [ "$mc_tamanho" -gt "$LIMITE_DO_CORPO" ]; then
@@ -4082,6 +4134,16 @@ conferir_assinaturas_da_entrega() {
     passo "todos os .sig do que sobe conferem com a chave pública dos clientes"
 }
 conferir_assinaturas_da_entrega
+
+# O `.apk` aprovado, que é o que sobe, conferido de novo, e com o mesmo
+# certificado que o corpo do release anuncia (ou nenhum dos dois).
+conferir_android "$APROVADOS" "Nada foi ao GitHub."
+if [ "$APK_CERTIFICADO_SHA256" != "$APK_DO_CORPO" ]; then
+    morrer "o .apk aprovado e o corpo do release não falam do mesmo Android:" \
+        "  no corpo:   ${APK_DO_CORPO:-sem Android}" \
+        "  o aprovado: ${APK_CERTIFICADO_SHA256:-sem .apk}" \
+        "entrega/ mudou entre a montagem do corpo e a aprovação. Nada foi ao GitHub."
+fi
 
 # **O conjunto do laço de envio, pela mesma lista do Mac** (revisão 4 do
 # Snake). O laço logo abaixo sobe tudo o que está em entrega/; aqui, antes do

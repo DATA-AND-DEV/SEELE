@@ -771,6 +771,16 @@ impl Bancada {
             &docker_local,
             false,
         );
+        // E o da conferência do `.apk` do Android, de verdade: as ferramentas
+        // do SDK que ele chama (`apksigner` e `aapt2`) são dublês, abaixo.
+        let apk_do_android =
+            std::fs::read_to_string(publicar().with_file_name("apk-do-android.sh"))
+                .expect("legível");
+        escrever(
+            &repo.join("empacotar/apk-do-android.sh"),
+            &apk_do_android,
+            false,
+        );
 
         // Os empacotadores, que aqui anotam a chamada e deixam em `entrega/` um
         // arquivo com o nome que os de verdade deixariam.
@@ -1035,6 +1045,38 @@ fi
 printf 'docker %s\n' "$1" >> "$SEELE_TESTE_DIARIO"
 [ "${FALSO_DOCKER:-ok}" = ok ] || exit 1
 exit 0
+"#,
+            true,
+        );
+        // O `apksigner` e o `aapt2` do Android SDK, com as respostas que os de
+        // verdade dão a um `.apk` (`FALSO_APK_DN`, `FALSO_APK_SIGNATARIOS`,
+        // `FALSO_APKSIGNER=falha`; `FALSO_APK_PACOTE`, `FALSO_APK_VERSAO`,
+        // `FALSO_APK_CODIGO`). Por padrão, o de produção da 1.2.3.
+        escrever(
+            &base.join("ferramentas/apksigner"),
+            r#"#!/bin/sh
+printf 'apksigner %s\n' "$*" >> "$SEELE_TESTE_DIARIO"
+if [ "${FALSO_APKSIGNER:-ok}" = falha ]; then
+    echo 'DOES NOT VERIFY' >&2
+    echo 'ERROR: APK Signature Scheme v2 signer #1: APK integrity check failed' >&2
+    exit 1
+fi
+n=1
+while [ "$n" -le "${FALSO_APK_SIGNATARIOS:-1}" ]; do
+    printf 'Signer #%s certificate DN: %s\n' "$n" "${FALSO_APK_DN:-CN=SEELE, O=DataDev, C=BR}"
+    printf 'Signer #%s certificate SHA-256 digest: %s\n' "$n" "${FALSO_APK_CERTIFICADO:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}"
+    n=$((n + 1))
+done
+"#,
+            true,
+        );
+        escrever(
+            &base.join("ferramentas/aapt2"),
+            r#"#!/bin/sh
+printf 'aapt2 %s\n' "$*" >> "$SEELE_TESTE_DIARIO"
+printf "package: name='%s' versionCode='%s' versionName='%s' platformBuildVersionName='16' platformBuildVersionCode='36'\n" \
+    "${FALSO_APK_PACOTE:-tech.datadev.seele}" "${FALSO_APK_CODIGO:-1002003}" "${FALSO_APK_VERSAO:-1.2.3}"
+echo "minSdkVersion:'26'"
 "#,
             true,
         );
@@ -1611,6 +1653,8 @@ exec "{}" "$@"
             // o dublê responde o contexto, e cada teste que quer outro o pede.
             .env_remove("DOCKER_HOST")
             .env_remove("DOCKER_CONTEXT")
+            // O certificado fixado do Android, idem.
+            .env_remove("SEELE_ANDROID_CERTIFICADO_SHA256")
             // Quem publica pode tê-la exportada (o publicar-2.0.0.zsh exporta), e
             // ela muda a linha da bateria: cada teste que a quer, a pede.
             .env_remove("SEELE_BATERIA_SEM_WINDOWS")
@@ -10581,4 +10625,216 @@ fn sem_assinatura_nenhum_sig_sobe() {
         saida.texto
     );
     assert!(saida.corpos.is_empty(), "foi ao GitHub:\n{}", saida.corpos);
+}
+
+// =========================================================================
+// O `.apk` do Android: só o de produção sobe, e fora do latest.json.
+// =========================================================================
+
+const APK_DE_PRODUCAO: &str = "entrega/SEELE_1.2.3_arm64.apk";
+const CERTIFICADO_DO_APK: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+#[test]
+fn o_apk_de_producao_sobe_no_sha256sums_e_no_corpo_e_fica_fora_do_latest_json() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    escrever(
+        &bancada.repo.join(APK_DE_PRODUCAO),
+        "apk de mentira\n",
+        false,
+    );
+    let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &[]);
+    assert_eq!(saida.estado, 0, "{}", saida.texto);
+    assert!(
+        subiu(&saida, "SEELE_1.2.3_arm64.apk"),
+        "o .apk não subiu:\n{}",
+        saida.diario
+    );
+    // Conferido no começo, antes do corpo e na cópia aprovada.
+    assert!(
+        saida
+            .diario
+            .lines()
+            .filter(|l| l.starts_with("apksigner verify --print-certs"))
+            .count()
+            >= 3,
+        "o .apk não foi conferido nas três vezes:\n{}",
+        saida.diario
+    );
+    let casa = recebidos(&bancada, "DATA-AND-DEV/SEELE-RELEASES");
+    let somas =
+        String::from_utf8_lossy(casa.get("SHA256SUMS").expect("o SHA256SUMS subiu")).into_owned();
+    assert!(
+        somas.contains(&format!(
+            "{}  SEELE_1.2.3_arm64.apk",
+            sha256(b"apk de mentira\n")
+        )),
+        "o .apk não está no SHA256SUMS com a soma dele:\n{somas}"
+    );
+    if let Some(latest) = casa.get("latest.json") {
+        assert!(
+            !String::from_utf8_lossy(latest).contains(".apk"),
+            "o .apk foi ao latest.json"
+        );
+    }
+    assert!(
+        saida.corpos.contains("## Android")
+            && saida.corpos.contains("SEELE_1.2.3_arm64.apk")
+            && saida.corpos.contains(CERTIFICADO_DO_APK),
+        "o corpo do release não fala do Android com o certificado:\n{}",
+        saida.corpos
+    );
+}
+
+#[test]
+fn sem_apk_nada_do_android_e_exigido_nem_dito() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &[]);
+    assert_eq!(saida.estado, 0, "{}", saida.texto);
+    assert!(!saida.diario.contains("apksigner"), "{}", saida.diario);
+    assert!(!saida.corpos.contains("## Android"), "{}", saida.corpos);
+}
+
+#[test]
+fn o_apk_assinado_pela_chave_de_teste_e_recusado_antes_de_qualquer_efeito() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    for dn in [
+        "CN=SEELE teste, O=DataDev, C=BR",
+        "C=US, O=Android, CN=Android Debug",
+    ] {
+        com_resto(&bancada);
+        escrever(
+            &bancada.repo.join(APK_DE_PRODUCAO),
+            "apk de mentira\n",
+            false,
+        );
+        let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &[("FALSO_APK_DN", dn)]);
+        assert_ne!(
+            saida.estado, 0,
+            "{dn}: o .apk de teste passou:\n{}",
+            saida.texto
+        );
+        assert!(
+            saida.texto.contains("chave de TESTE ou de depuração"),
+            "{dn}: a recusa tem de dizer a chave:\n{}",
+            saida.texto
+        );
+        if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
+            panic!("{dn}: {efeito}\n{}\n{}", saida.texto, saida.diario);
+        }
+    }
+}
+
+#[test]
+fn o_apk_de_outra_chave_outro_pacote_ou_outra_versao_e_recusado_antes_de_qualquer_efeito() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    for (variavel, valor, recusa) in [
+        (
+            "FALSO_APKSIGNER",
+            "falha",
+            "o apksigner não aceitou a assinatura",
+        ),
+        ("FALSO_APK_SIGNATARIOS", "2", "tem 2 signatários"),
+        (
+            "FALSO_APK_DN",
+            "CN=Outra Pessoa, O=Outra, C=BR",
+            "e a chave definitiva é",
+        ),
+        (
+            "SEELE_ANDROID_CERTIFICADO_SHA256",
+            "ff:ee",
+            "não é o fixado em SEELE_ANDROID_CERTIFICADO_SHA256",
+        ),
+        (
+            "FALSO_APK_PACOTE",
+            "tech.datadev.outro",
+            "não é o SEELE 1.2.3 para Android",
+        ),
+        (
+            "FALSO_APK_VERSAO",
+            "1.2.2",
+            "não é o SEELE 1.2.3 para Android",
+        ),
+        (
+            "FALSO_APK_CODIGO",
+            "1002002",
+            "não é o SEELE 1.2.3 para Android",
+        ),
+    ] {
+        com_resto(&bancada);
+        escrever(
+            &bancada.repo.join(APK_DE_PRODUCAO),
+            "apk de mentira\n",
+            false,
+        );
+        let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &[(variavel, valor)]);
+        assert_ne!(
+            saida.estado, 0,
+            "{variavel}={valor}: o .apk passou:\n{}",
+            saida.texto
+        );
+        assert!(
+            saida.texto.contains(recusa),
+            "{variavel}={valor}:\n{}",
+            saida.texto
+        );
+        if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
+            panic!(
+                "{variavel}={valor}: {efeito}\n{}\n{}",
+                saida.texto, saida.diario
+            );
+        }
+    }
+    // O controle: o certificado fixado igual ao do `.apk` passa (outra
+    // bancada, sem o resto de outra versão).
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    escrever(
+        &bancada.repo.join(APK_DE_PRODUCAO),
+        "apk de mentira\n",
+        false,
+    );
+    let saida = bancada.rodar(
+        &["1.2.3", "--conferir"],
+        &[(
+            "SEELE_ANDROID_CERTIFICADO_SHA256",
+            &CERTIFICADO_DO_APK.to_uppercase(),
+        )],
+    );
+    assert_eq!(saida.estado, 0, "{}", saida.texto);
+}
+
+#[test]
+fn um_apk_com_outro_nome_para_antes_de_tudo() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    com_resto(&bancada);
+    escrever(
+        &bancada.repo.join("entrega/SEELE_1.2.3_arm64-v8a_teste.apk"),
+        "apk de mentira\n",
+        false,
+    );
+    let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &[]);
+    assert_ne!(
+        saida.estado, 0,
+        "um .apk de nome desconhecido passou:\n{}",
+        saida.texto
+    );
+    assert!(
+        saida.texto.contains("SEELE_1.2.3_arm64-v8a_teste.apk"),
+        "{}",
+        saida.texto
+    );
+    if let Err(efeito) = nenhum_efeito(&bancada, &saida) {
+        panic!("{efeito}\n{}\n{}", saida.texto, saida.diario);
+    }
 }
