@@ -2223,7 +2223,10 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   background: var(--seele-ramal-selecao);
   color: var(--seele-ramal-selecao-texto);
 }
-.ramal-tema:has(:focus-visible) { outline: 2px solid var(--seele-ramal-foco); outline-offset: 3px; }
+/* O cartão mostra um único anel mesmo quando o WebKit não aplica
+   :focus-visible ao rádio depois de uma troca pelas setas. */
+.ramal-tema:focus-within { outline: 3px solid var(--seele-ramal-foco); outline-offset: 2px; }
+.ramal-tema:focus-within input:focus { outline: none; }
 .ramal-tema-amostra {
   grid-column: 1 / -1;
   display: grid;

@@ -106,7 +106,11 @@ async function conferir(p, url, motor, largura) {
   await opcao("Claro").focus();
   await p.keyboard.press("ArrowRight");
   await conferirTema("Escuro", "escuro");
-  assert.ok(await opcao("Escuro").evaluate(no => no === document.activeElement));
+  assert.ok(await opcao("Escuro").evaluate(no => {
+    const cartao = getComputedStyle(no.labels[0]);
+    return no === document.activeElement && cartao.outlineStyle === "solid"
+      && parseFloat(cartao.outlineWidth) >= 3 && cartao.outlineColor !== "rgba(0, 0, 0, 0)";
+  }), "a seleção pelas setas precisa manter um contorno de foco no cartão");
   await recarregar("Escuro", "escuro");
   await capturar("escuro");
 

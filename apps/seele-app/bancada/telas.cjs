@@ -185,6 +185,7 @@ function respostas(extra = {}) {
   return {
     abertura: null,
     plataforma: "macos",
+    tema_da_janela: "escuro",
     apelido_local: "Alex",
     meu_retrato: null,
     versoes_instaladas: [],
