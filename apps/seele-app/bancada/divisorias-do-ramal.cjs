@@ -67,7 +67,7 @@ async function fotos(pagina) {
   })));
   assert.equal(imagens.length, 6);
   for (const im of imagens) {
-    assert.ok(im.largura >= 24 && im.largura <= 32);
+    assert.equal(im.largura, 32, "uma continuação tem o mesmo avatar da primeira fala");
     if (im.pessoa === "3") assert.equal(im.fundo, "none");
     else {
       assert.ok(im.fundo.includes(im.pessoa === "1" ? minha : outra), "foto de " + im.pessoa);

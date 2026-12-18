@@ -878,6 +878,8 @@ impl Room {
         // quadro — deixaria de pé a identidade do servidor anterior, e o
         // produto acharia que os dois são o mesmo. Uma identidade herdada é
         // pior que nenhuma: nenhuma diz «não sei», herdada afirma errado.
+        #[cfg(feature = "cego")]
+        self.reabrir_contatos();
         self.instancia = String::new();
         self.identidades_apresentadas.clear();
         // Cleared, and not left alone, because this runs again on every
@@ -1521,6 +1523,10 @@ impl Room {
             // `Session`, e um servidor de antes desta versão não o manda: aí a
             // identidade fica vazia, que quer dizer «não sei».
             ServerMessage::Instancia { identidade } => {
+                #[cfg(feature = "cego")]
+                if self.instancia != *identidade {
+                    self.reabrir_contatos();
+                }
                 self.instancia = identidade.clone();
             }
             ServerMessage::Session {

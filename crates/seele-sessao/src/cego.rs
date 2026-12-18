@@ -17,17 +17,18 @@
 //!    um [`ErroCego::SemChave`] é «ainda sem a chave», não um erro: a
 //!    mensagem abre quando a chave chegar ([`Recebido::chaves_novas`]).
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use seele_proto::cego::{
     self, ChaveDeEnvelope, ChaveDeMembro, ChaveDoGrupo, Conteudo, EnvelopeDaChave, ErroCego, Grupo,
     MAX_ENVELOPES_POR_MENSAGEM, MAX_EPOCAS_NO_CONVITE,
 };
 use seele_proto::cifra_de_midia::ChaveDaEpoca;
+use seele_proto::codigo::Codigo;
 use seele_proto::control::{ClientMessage, ServerMessage};
 use seele_proto::ids::{ChannelId, PersonId};
 use seele_proto::quem_tem_a_chave::{
-    self, EntradaDaLista, ListaConferida, RegistroDaChave, BYTES_DO_RESUMO,
+    self, EntradaDaLista, ListaConferida, RegistroDaChave, Situacao, BYTES_DO_RESUMO,
     MAX_REGISTROS_POR_MENSAGEM,
 };
 
@@ -94,6 +95,23 @@ struct QuemSela {
     agora: u64,
 }
 
+/// Só do Room armado. Não vai ao retrato nem ao Debug do chaveiro.
+#[derive(Clone, Default)]
+struct Contatos {
+    origem: Option<(String, Grupo)>,
+    etapa: Etapa,
+    por_codigo: HashMap<Codigo, Option<PersonId>>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Etapa {
+    #[default]
+    SemEstado,
+    SemLista,
+    SemEnvelope,
+    Pronta,
+}
+
 /// As chaves do grupo que este app tem, num servidor cego.
 #[derive(Clone)]
 pub struct Chaveiro {
@@ -104,6 +122,7 @@ pub struct Chaveiro {
     chaves: BTreeMap<u32, ChaveDoGrupo>,
     segredo_do_convite: Option<[u8; 32]>,
     lista: Lista,
+    contatos: Contatos,
     quem_sela: Option<QuemSela>,
     /// Este chaveiro criou a época 1 (respondeu ao `CegoGire` dela): a
     /// conferência da lista sabe que a origem é ele.
@@ -137,6 +156,7 @@ impl Chaveiro {
             chaves: BTreeMap::new(),
             segredo_do_convite: None,
             lista: Lista::default(),
+            contatos: Contatos::default(),
             quem_sela: None,
             criei_a_primeira: false,
             primeira_do_convite: false,
@@ -149,6 +169,7 @@ impl Chaveiro {
     /// como a 2.0.0, e confere a lista sem saber quem é.
     #[must_use]
     pub fn com_identidade(mut self, identidade: Vec<u8>, material: Vec<u8>) -> Self {
+        self.contatos.por_codigo.clear();
         self.quem_sela = Some(QuemSela {
             identidade,
             material,
@@ -201,6 +222,111 @@ impl Chaveiro {
             },
             &entradas,
         ))
+    }
+
+    /// As chaves duram pela reconexão. A associação com um perfil, não.
+    pub(crate) fn reabrir_contatos(&mut self) {
+        self.contatos.etapa = Etapa::SemEstado;
+        self.contatos.por_codigo.clear();
+    }
+
+    /// Confere uma vez, tanto para o retrato quanto para a consulta. O
+    /// envelope local vem depois da última parte da lista. Na volta, até
+    /// uma lista idêntica precisa desse novo sinal para liberar os contatos.
+    pub(crate) fn lista_da_sala(
+        &mut self,
+        instancia: &str,
+        mensagem: &ServerMessage,
+        chaves_novas: bool,
+    ) -> (Option<ListaConferida>, bool) {
+        use Etapa::{Pronta, SemEnvelope, SemEstado, SemLista};
+        let lista = self.lista_conferida();
+        let c = &mut self.contatos;
+        let antes = c.etapa;
+        c.por_codigo.clear();
+        match mensagem {
+            ServerMessage::CegoEstado { grupo, epoca } if !instancia.is_empty() => {
+                let (sala, esperado) = c
+                    .origem
+                    .get_or_insert_with(|| (instancia.to_owned(), *grupo));
+                if sala != instancia || esperado != grupo || *epoca < self.epoca_atual {
+                    c.etapa = SemEstado;
+                } else if antes == SemEstado {
+                    c.etapa = SemLista;
+                }
+            }
+            ServerMessage::CegoLista { de_novo: true, .. } if antes != SemEstado => {
+                c.etapa = SemEnvelope;
+            }
+            ServerMessage::CegoChaves { envelopes } if antes == SemEnvelope => {
+                if envelopes
+                    .iter()
+                    .any(|e| e.para == self.eu && e.epoca == self.epoca_atual)
+                {
+                    c.etapa = Pronta;
+                }
+            }
+            ServerMessage::CegoEnvelopeDoConvite { .. } if antes == SemEnvelope && chaves_novas => {
+                c.etapa = Pronta;
+            }
+            _ => {}
+        }
+        let pronta = c.etapa == Pronta;
+        if pronta && self.tem_a_chave() {
+            if let Some(lista) = &lista {
+                self.indexar_contatos(lista);
+            }
+        }
+        (lista, pronta != (antes == Pronta))
+    }
+
+    /// A conferência garante uma chave por pessoa entre épocas. Outra
+    /// pessoa com o mesmo código, mesmo pendente, veta a associação.
+    fn indexar_contatos(&mut self, lista: &ListaConferida) {
+        if lista.alarmes != 0 || lista.duas_origens || !lista.sumidas.is_empty() {
+            return;
+        }
+        let Some(minha) = self
+            .quem_sela
+            .as_ref()
+            .and_then(|q| q.identidade.as_slice().try_into().ok())
+        else {
+            return;
+        };
+        let ids = &mut self.contatos.por_codigo;
+        ids.insert(Codigo::da_chave(minha), None);
+        for p in &lista.pessoas {
+            let Some(registro) = p.linhas.iter().rev().find_map(|linha| {
+                self.lista
+                    .linhas
+                    .get(&(linha.epoca, p.pessoa))?
+                    .registro
+                    .as_ref()
+            }) else {
+                continue;
+            };
+            let Ok(chave) = registro.identidade_para.as_slice().try_into() else {
+                continue;
+            };
+            let id = (p.tem_a_atual && p.situacao == Situacao::Conferida && p.pessoa != self.eu)
+                .then_some(p.pessoa);
+            ids.entry(Codigo::da_chave(chave))
+                .and_modify(|id| *id = None)
+                .or_insert(id);
+        }
+    }
+
+    pub(crate) fn pessoa_do_contato(
+        &self,
+        eu: PersonId,
+        instancia: &str,
+        codigo: &Codigo,
+    ) -> Option<PersonId> {
+        let (origem, grupo) = self.contatos.origem.as_ref()?;
+        if instancia != origem || self.grupo != Some(*grupo) || self.eu != eu {
+            return None;
+        }
+        self.contatos.por_codigo.get(codigo).copied().flatten()
     }
 
     /// **Os registros assinados**, em mensagens para o servidor. Cada

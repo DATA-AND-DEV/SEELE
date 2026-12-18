@@ -123,8 +123,8 @@ async function conferirRolagem(navegador, servidor) {
       assert.ok(Math.abs(limite - topo) <= 1, "a última mensagem ficou " + (limite - topo) + " px abaixo da janela");
     };
 
-    // Sem a barra superior cabem mais mensagens antes da primeira rolagem.
-    exigirFim(await preencher(22));
+    // Com retratos uniformes de 32 px, 18 falas só cabem na janela maior.
+    exigirFim(await preencher(18));
     assert.equal((await redimensionar(1590, 1050)).limite, 0);
     exigirFim(await redimensionar(1440, 868));
     exigirFim(await redimensionar(720, 448));

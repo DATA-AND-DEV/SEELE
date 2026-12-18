@@ -1288,7 +1288,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
    Preserve espaço para autor, foto e ações, mesmo nesse caso. */
 @media (max-width: 599px) {
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) .paineis {
-    --ramal-chat-minimo: 210px;
+    --ramal-chat-minimo: 258px;
     overflow-x: auto;
   }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > #painel-chamada#painel-chamada:not([hidden]) { position: absolute; }
@@ -1513,6 +1513,36 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   padding-top: 4px;
   justify-content: flex-start;
 }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens :where(button):is(.mensagem-avatar, .mensagem-autor) {
+  appearance: none;
+  display: block;
+  box-sizing: border-box;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  background: transparent;
+  box-shadow: none;
+  letter-spacing: normal;
+  text-transform: none;
+  cursor: pointer;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens button.mensagem-autor {
+  justify-self: stretch;
+  text-align: start;
+  max-width: 100%;
+  white-space: normal;
+  border-radius: 3px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens button.mensagem-autor:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens button.mensagem-avatar:hover {
+  outline: 2px solid var(--seele-ramal-selecao-texto);
+  outline-offset: -2px;
+}
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-avatar {
   grid-column: 2;
   grid-row: 1;
@@ -1531,20 +1561,11 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   line-height: 32px;
   text-align: center;
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-segue > .mensagem-avatar {
-  width: 24px;
-  height: 24px;
-  line-height: 24px;
-  justify-self: center;
-  margin-top: 2px;
-}
-/* A mesma matiz que já acompanha o nome distingue as iniciais, sem
-   escolher cores pelo apelido nem substituir o retrato da pessoa. */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem:has(.mensagem-autor[data-matiz="3"]) > .mensagem-avatar {
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-avatar[data-matiz="3"] {
   background-color: var(--seele-ramal-avatar-verde-fundo);
   color: var(--seele-ramal-avatar-verde-texto);
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem:has(.mensagem-autor[data-matiz="2"]) > .mensagem-avatar {
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-avatar[data-matiz="2"] {
   background-color: var(--seele-ramal-avatar-roxo-fundo);
   color: var(--seele-ramal-avatar-roxo-texto);
 }
@@ -1732,8 +1753,18 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .anexo > button:enabled:hover {
   background: var(--seele-ramal-selecao);
 }
+/* Um anexo sem legenda cabe na linha da foto. A prévia aberta continua
+   com a largura toda disponível abaixo dos botões de resposta. */
+@container (min-width: 680px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .corpo:empty:has(+ .anexo) {
+    display: none;
+  }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .corpo:empty + .anexo:not(.anexo-com-figura, .anexo-com-recusa) {
+    grid-column: 4;
+  }
+}
 @container (max-width: 460px) {
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem .mensagem-conteudo > .anexo {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem .mensagem-conteudo > .anexo {
     grid-column: 1 / -1;
   }
 }
@@ -3993,7 +4024,7 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
   color: var(--seele-ramal-texto);
 }
 #ramal-agenda .amigo-cartao {
-  grid-template-columns: 36px minmax(0, 1fr) auto;
+  grid-template-columns: 120px minmax(0, 1fr) auto;
   grid-template-areas: "avatar texto acoes";
   border: 0;
   border-bottom: 1px solid var(--seele-ramal-borda);
@@ -4001,17 +4032,48 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
   background: transparent;
   padding: 9px 0;
 }
+#ramal-agenda .amigo-imagens {
+  grid-area: avatar;
+  display: flex;
+  align-items: center;
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  height: 58px;
+  padding-inline: 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--seele-ramal-painel);
+}
+#ramal-agenda .amigo-capa {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-size: cover;
+  background-position: center;
+}
 #ramal-agenda .amigo-avatar {
-  width: 36px;
-  height: 36px;
+  position: relative;
+  overflow: hidden;
+  width: 42px;
+  height: 42px;
   align-self: center;
   border: 0;
+  box-shadow: 0 0 0 2px var(--seele-ramal-fundo);
   border-radius: 50%;
   background: var(--seele-ramal-pressionado);
   color: var(--seele-ramal-texto);
   font-weight: 600;
   font-size: 13px;
   font-family: var(--seele-ui);
+}
+#ramal-agenda .amigo-avatar:has(.amigo-foto) { color: transparent; }
+#ramal-agenda .amigo-foto {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 #ramal-agenda .amigo-nome {
   min-height: 0;
@@ -4035,7 +4097,7 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
 #ramal-agenda button:not(:disabled):hover { background: var(--seele-ramal-pressionado); }
 #ramal-agenda .amigo-ligar:disabled { color: var(--seele-ramal-secundario); border-color: var(--seele-ramal-borda); }
 @media (max-width: 480px) {
-  #ramal-agenda .amigo-cartao { grid-template-columns: 36px minmax(0, 1fr); grid-template-areas: "avatar texto" "acoes acoes"; }
+  #ramal-agenda .amigo-cartao { grid-template-columns: 88px minmax(0, 1fr); grid-template-areas: "avatar texto" "acoes acoes"; }
   #ramal-agenda .amigo-acoes { justify-content: flex-end; }
 }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-esq .servidores-lista .servidor-linha:hover {

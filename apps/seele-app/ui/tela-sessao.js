@@ -2276,22 +2276,10 @@ function divisorDeDia(segundos) {
 /**
  * Uma mensagem da conversa.
  *
- * `segue` diz que esta continua a rajada da anterior — mesma pessoa, mesmo
- * dia, e perto no relógio. Nesse caso o avatar e o nome não são repetidos: um
- * nome que se repete seis vezes seguidas é seis leituras para descobrir que
- * ninguém mudou. **A hora não some junto**: ela desce para a calha de 34px do
- * avatar, porque uma hora que só aparece ao passar o ponteiro é uma hora que
- * não está na tela, e este produto já gastou uma tela inteira desfazendo essa
- * lição.
+ * Na sequência de falas da mesma pessoa, o nome aparece uma vez.
+ * No desktop o avatar abre o perfil até quando a primeira fala já rolou.
  */
 function itemDeMensagem(mensagem, indice, segue) {
-  // A grade do comp v3: 34px de avatar, o resto para autor, hora e corpo. A
-  // hora saiu da coluna própria de 76px e foi para o lado do nome — é o que
-  // devolveu a largura que o avatar ocupa, e é onde o comp a põe.
-  //
-  // A marca de 2px à esquerda é onde o comp distingue mensagem de sistema e
-  // de alerta — `Message` não tem tipo (inventário §16), então só duas
-  // larguras existem aqui: a própria e a dos outros.
   const item = elemento("li", mensagem.own ? "mensagem propria" : "mensagem");
   if (segue) item.classList.add("mensagem-segue");
   // O índice viaja no nó, e é por isso que `desenharBusca` não conta filhos.
@@ -2319,11 +2307,16 @@ function itemDeMensagem(mensagem, indice, segue) {
       elemento("span", "mensagem-hora mensagem-hora-calha", relogio(mensagem.at_seconds)),
     );
   }
-  // No desktop, o começo do grupo pode já ter saído da área de leitura.
-  if (!segue || $("tela-sessao")?.dataset?.moldura === "ramal") {
-    const avatar = elemento("span", "mensagem-avatar", iniciaisDoApelido(mensagem.author_nickname));
-    avatar.setAttribute("aria-hidden", "true");
-    // E o retrato de quem escreveu, quando essa pessoa pôs um.
+  const ramal = $("tela-sessao")?.dataset?.moldura === "ramal";
+  const nome = apelidoApresentado(mensagem.author, mensagem.author_nickname);
+  const pessoa = ramal && mensagem.author != null ? { id: mensagem.author, nome } : null;
+  const matiz = String(Number(mensagem.author) % 5);
+  if (!segue || ramal) {
+    const letras = iniciaisDoApelido(nome);
+    const avatar = pessoa ? botaoDaFicha(pessoa, letras, "mensagem-avatar")
+      : elemento("span", "mensagem-avatar", letras);
+    if (!pessoa) avatar.setAttribute("aria-hidden", "true");
+    if (ramal) avatar.dataset.matiz = matiz;
     vestirAvatar(avatar, mensagem.author);
     item.append(avatar);
   }
@@ -2331,10 +2324,9 @@ function itemDeMensagem(mensagem, indice, segue) {
   const conteudo = elemento("span", "mensagem-conteudo");
   const cabeca = elemento("span", "mensagem-cabeca");
   if (!segue) {
-    const autor = elemento("span", "mensagem-autor", apelidoApresentado(mensagem.author, mensagem.author_nickname));
-    // Uma de cinco cores por pessoa, pelo identificador: quem escreve se
-    // reconhece de relance numa conversa sem avatares. É pintura, não dado.
-    autor.setAttribute("data-matiz", String(Number(mensagem.author) % 5));
+    const autor = pessoa ? botaoDaFicha(pessoa, nome, "mensagem-autor")
+      : elemento("span", "mensagem-autor", nome);
+    autor.setAttribute("data-matiz", matiz);
     cabeca.append(autor);
     cabeca.append(elemento("span", "mensagem-hora", relogio(mensagem.at_seconds)));
   }
@@ -2701,7 +2693,10 @@ function desenharMensagens() {
 
   // Só rola sozinho se já estava no fim: puxar alguém de volta para baixo no
   // meio de uma leitura é pior do que não acompanhar.
-  const noFim = lista.scrollHeight - lista.scrollTop - lista.clientHeight < 32;
+  // Ao clicar na foto, no nome ou em um anexo, uma revisão que chega
+  // entre apertar e soltar o botão não pode deslocar o alvo do ponteiro.
+  const noFim = lista.scrollHeight - lista.scrollTop - lista.clientHeight < 32
+    && !lista.querySelector("button:active");
 
   const itens = [];
   // O mesmo dia pode abrir dois divisores — a hora é do servidor, e a ordem é
@@ -4228,8 +4223,8 @@ const pessoasDaLista = new Map();
  * O alvo que abre a ficha de uma pessoa. Sem `rotulo`, ele é a linha inteira
  * (esticado por cima dela pela folha); com, um botão visível («⋯»).
  */
-function botaoDaFicha(pessoa, rotulo = null) {
-  const botao = elemento("button", "pessoa-abrir", rotulo ?? undefined);
+function botaoDaFicha(pessoa, rotulo = null, classe = "pessoa-abrir") {
+  const botao = elemento("button", classe, rotulo ?? undefined);
   botao.type = "button";
   botao.dataset.fichaPessoa = String(pessoa.id);
   // O nome que a linha mostra, no rótulo: na nativa, o nome exibido
@@ -4487,7 +4482,9 @@ function conferirAFichaAberta(snapshot) {
   const id = fichaAberta.id;
   if (id === null) return;
   const conectada = pessoasDaLista.has(id);
-  if (!conectada && !aPessoaExisteAqui(id)) {
+  // Uma mensagem antiga ainda tem autor quando ele já não integra a lista.
+  const doChat = fichaAberta.focoAntes?.matches?.(".mensagem-autor, .mensagem-avatar");
+  if (!conectada && !aPessoaExisteAqui(id) && !doChat) {
     const membrosPorBuscar = buscandoForaDoAr || snapshot.fora_do_ar_revision !== revisaoDoForaDoAr;
     if (!membrosPorBuscar) fecharFichaDaPessoa({ devolverOFoco: false });
     return;
@@ -7728,12 +7725,14 @@ function mandarOVolumeDaFicha(evento) {
 // dela — abre o modal. Por delegação, na lista inteira: as linhas são
 // reconciliadas a cada quadro, e o alvo é o botão do produto
 // (`data-ficha-pessoa`), nunca o que um MOD desenhou.
-$("lista-roster").addEventListener("click", (evento) => {
+function abrirFichaPelaLista(evento) {
   const alvo = evento.target.closest?.("button[data-ficha-pessoa]");
   if (!alvo) return;
   // No Mac, clicar numa linha pode deixar o foco na tela atrás do modal.
   abrirFichaDaPessoa(alvo.dataset.fichaPessoa, alvo);
-});
+}
+$("lista-roster").addEventListener("click", abrirFichaPelaLista);
+$("lista-mensagens").addEventListener("click", abrirFichaPelaLista);
 
 if ($("ficha-pessoa")) {
   $("ficha-pessoa-fechar").addEventListener("click", () => fecharFichaDaPessoa());
@@ -7863,6 +7862,9 @@ window.addEventListener("keydown", (evento) => {
     alternarPessoas(false);
     return;
   }
+  // Espaço e Enter ativam a ficha do autor sem acionar o microfone.
+  if ((evento.key === " " || evento.key === "Enter") &&
+      evento.target.closest?.("#lista-mensagens button[data-ficha-pessoa]")) return;
   if (evento.code === teclaDeFalar && !digitando() && !evento.repeat) {
     evento.preventDefault();
     teclaQueAbriuAFala = evento.code;

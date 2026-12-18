@@ -196,7 +196,13 @@ function linhaDoAmigo(contato) {
   avatar.className = "amigo-avatar";
   avatar.setAttribute("aria-hidden", "true");
   avatar.textContent = iniciaisDe(quem);
-  if (typeof lerPerfilPessoalWeb === "function") void lerPerfilPessoalWeb(contato.codigo).then(perfil => {
+  let imagens = avatar;
+  if ($("tela-sessao")?.dataset?.moldura === "ramal") {
+    imagens = document.createElement("span");
+    imagens.className = "amigo-imagens";
+    imagens.setAttribute("aria-hidden", "true");
+    imagens.append(avatar);
+  } else if (typeof lerPerfilPessoalWeb === "function") void lerPerfilPessoalWeb(contato.codigo).then(perfil => {
     if (typeof perfil?.retrato !== "string" || perfil.retrato.length > 11000 || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(perfil.retrato) || !avatar.isConnected) return;
     const imagem = document.createElement("img"); imagem.src = perfil.retrato; imagem.alt = "";
     imagem.style.width = "100%"; imagem.style.height = "100%"; imagem.style.objectFit = "cover";
@@ -263,12 +269,71 @@ function linhaDoAmigo(contato) {
   const acoes = document.createElement("div");
   acoes.className = "amigo-acoes";
   acoes.append(ligar, tirar);
-  linha.append(avatar, texto, acoes);
+  linha.append(imagens, texto, acoes);
   return linha;
+}
+
+// A lista também é montada na inicialização. Só o modal aberto precisa de
+// imagens. Cada resposta pinta a sua própria linha, sem recriar os campos.
+let vezDosAmigos = 0;
+let vezDasImagensDosAmigos = 0;
+let atualizarFotosDosAmigos = null;
+let esperaDasFotosDosAmigos;
+
+function fotosDosAmigosAoEvento({ payload }) {
+  if (!atualizarFotosDosAmigos || !$("ramal-agenda")?.open) return;
+  const evento = payload?.evento ?? payload;
+  if (evento !== "ServerChanged" && !evento?.PerfisChanged && !evento?.Ended) return;
+  // O vínculo pode ter mudado. Agregar os avisos de uma mesma atualização
+  // sem perder o foco nem apagar o apelido que está sendo editado.
+  ++vezDasImagensDosAmigos;
+  clearTimeout(esperaDasFotosDosAmigos);
+  esperaDasFotosDosAmigos = setTimeout(() => atualizarFotosDosAmigos?.(), 150);
+}
+listen("seele://event", fotosDosAmigosAoEvento);
+
+async function vestirAmigos(amigos, linhas, vez) {
+  const agenda = $("ramal-agenda");
+  if (!agenda?.open || !amigos.length) return;
+  const lote = ++vezDasImagensDosAmigos;
+  const meuCodigo = $("boot-codigo-valor").value || await invoke("meu_codigo").catch(() => null);
+  const atual = () => agenda.open && vez === vezDosAmigos && lote === vezDasImagensDosAmigos;
+  let proximo = 0;
+  async function carregar() {
+    while (atual() && proximo < amigos.length) {
+      const i = proximo++;
+      const { codigo, bloqueado } = amigos[i];
+      const caixa = linhas[i].querySelector(".amigo-imagens");
+      if (!codigo || bloqueado || !caixa) continue;
+      let imagens;
+      try {
+        if (codigo === meuCodigo) {
+          // Uma agenda antiga pode conter o próprio aparelho.
+          const padrao = perfilPadraoAtual() ?? await invoke("perfil_padrao");
+          imagens = { foto: padrao?.foto?.url || await invoke("meu_retrato"), capa: padrao?.capa?.url };
+        } else {
+          imagens = await invoke("imagens_do_amigo", { codigo });
+        }
+      } catch {
+        imagens = null;
+      }
+      if (!atual() || !caixa.isConnected) continue;
+      const avatar = caixa.querySelector(".amigo-avatar");
+      pintarImagemDaEntrada(caixa, "amigo-capa", imagens?.capa, true);
+      pintarImagemDaEntrada(avatar, "amigo-foto", imagens?.foto);
+      const foto = avatar.querySelector(".amigo-foto");
+      if (foto) foto.onerror = () => foto.remove();
+    }
+  }
+  // Limita downloads e decodificações, inclusive com uma agenda grande.
+  await Promise.all([carregar(), carregar()]);
 }
 
 /** A lista de AMIGOS da entrada; escondida onde a agenda não existe. */
 async function desenharAmigos() {
+  const vez = ++vezDosAmigos;
+  clearTimeout(esperaDasFotosDosAmigos);
+  atualizarFotosDosAmigos = null;
   $("boot-amigos-erro").hidden = true;
   $("boot-amigos-tentar").hidden = true;
   let amigos;
@@ -279,6 +344,7 @@ async function desenharAmigos() {
     amigos = null;
     falhou = falha;
   }
+  if (vez !== vezDosAmigos) return;
   const bloco = $("boot-amigos");
   // **Só a recusa esperada do navegador esconde o bloco**: ali a agenda não
   // existe. Uma falha do desktop (NaoGravou, ou outra) aparece, com a frase e o
@@ -296,7 +362,12 @@ async function desenharAmigos() {
     bloco.hidden = false;
     return;
   }
-  $("boot-amigos-lista").replaceChildren(...amigos.map(linhaDoAmigo));
+  const linhas = amigos.map(linhaDoAmigo);
+  $("boot-amigos-lista").replaceChildren(...linhas);
+  if ($("ramal-agenda")?.open) {
+    atualizarFotosDosAmigos = () => vestirAmigos(amigos, linhas, vez);
+    void atualizarFotosDosAmigos();
+  }
   $("boot-amigos-vazia").textContent = SALA_PESSOAL.amigos.vazia;
   $("boot-amigos-vazia").hidden = amigos.length > 0;
   $("boot-amigos-nota").textContent = amigos.length > 0 ? SALA_PESSOAL.amigos.tirarDiz : "";

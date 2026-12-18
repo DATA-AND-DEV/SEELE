@@ -7252,7 +7252,6 @@ async fn drive(
                         let geracao = shared.nova_geracao();
                         tracing::info!(geracao, "o enlace voltou: geração nova do carimbo");
                         shared.tela_ligada_nova_geracao();
-                        shared.gravar_enlace(seele_core::Link::Online, None);
                         // A volta pode ter caído num servidor de outra versão.
                         shared.perfis.guardar_o_protocolo(client.versao_negociada());
                         // A pessoa volta sentada onde o motor a sentou de novo:
@@ -7261,6 +7260,8 @@ async fn drive(
                         if let Ok(mut room) = shared.room.lock() {
                             readotar_na_volta(&mut room, &sessao, &config.nickname, voice_room);
                         }
+                        // Só depois de invalidar os perfis e os vínculos da volta anterior.
+                        shared.gravar_enlace(seele_core::Link::Online, None);
                         // Conexão nova, `ssrc` novo, canal de mídia novo: sem
                         // reabrir, a voz sairia por uma conexão morta.
                         remember_media(&shared, (*media).clone(), sessao.ssrc);

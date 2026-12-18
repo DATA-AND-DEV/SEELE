@@ -63,6 +63,8 @@ mod firewall;
 // redefinição da permissão deste app (o laço relatado na 1.0.0).
 mod gravacao_de_tela;
 mod icone;
+#[cfg(desktop)]
+mod imagens_dos_amigos;
 mod ligar;
 mod maquina;
 mod mods;
@@ -16725,6 +16727,8 @@ fn main() {
             contatos_da_agenda,
             dar_nome_na_agenda,
             amigos,
+            #[cfg(desktop)]
+            imagens_dos_amigos::imagens_do_amigo,
             adicionar_amigo,
             tirar_dos_amigos,
             bloquear,

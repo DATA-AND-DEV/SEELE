@@ -177,6 +177,7 @@
     function fechar() {
       if (!agenda.open) return;
       agenda.close();
+      for (const imagem of agenda.querySelectorAll(".amigo-foto, .amigo-capa")) imagem.remove();
       contatos.open = false;
       agenda.hidden = true;
       origem.setAttribute("aria-expanded", "false");
@@ -215,7 +216,7 @@
         const codigo = porId("boot-amigo-codigo");
         if (!porId("boot-amigos-lista").childElementCount && focavel(codigo)) codigo.focus();
         if (meuCodigo.hidden) desenharCodigoNaEntrada();
-        if (!tela.hidden) desenharOsAmigosDaConta();
+        desenharOsAmigosDaConta();
       });
       botao.setAttribute("aria-haspopup", "dialog");
       botao.setAttribute("aria-controls", agenda.id);

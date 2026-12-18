@@ -461,8 +461,9 @@ mod armado {
     use std::collections::VecDeque;
 
     use seele_proto::cego::{ChaveDeEnvelope, Conteudo, ErroCego};
+    use seele_proto::codigo::Codigo;
     use seele_proto::control::{ClientMessage, ServerMessage};
-    use seele_proto::ids::{ChannelId, MessageId};
+    use seele_proto::ids::{ChannelId, MessageId, PersonId};
 
     use super::{Aberta, AnexoReal};
     use crate::cego::Chaveiro;
@@ -595,6 +596,26 @@ mod armado {
             self.cego.armado.as_ref()?.chaveiro.as_ref()
         }
 
+        pub(crate) fn reabrir_contatos(&mut self) {
+            if let Some(chaveiro) = self.cego.armado.as_mut().and_then(|a| a.chaveiro.as_mut()) {
+                chaveiro.reabrir_contatos();
+            }
+        }
+
+        /// O único outro membro confirmado pelo código nesta sessão cega.
+        /// Não depende de a pessoa estar em uma chamada ou presente agora.
+        #[must_use]
+        pub fn pessoa_do_contato(&self, codigo: &Codigo) -> Option<PersonId> {
+            let chaveiro = self.chaveiro()?;
+            if self.ended.is_some()
+                || !self.e_cego()
+                || self.cego.epoca_do_servidor != chaveiro.epoca_atual()
+            {
+                return None;
+            }
+            chaveiro.pessoa_do_contato(self.me?, &self.instancia, codigo)
+        }
+
         /// O acaso do `Room` armado.
         #[must_use]
         pub fn acaso_cego(&self) -> Option<Acaso> {
@@ -716,7 +737,8 @@ mod armado {
             }
             // Conferida de novo a cada mensagem cega (são raras): a época atual,
             // as chaves e a lista mudam a conferência.
-            let lista = Some(chaveiro.lista_conferida());
+            let (lista, contatos_mudaram) =
+                chaveiro.lista_da_sala(&self.instancia, mensagem, recebido.chaves_novas);
             let criou_a_primeira = recebido
                 .enviar
                 .iter()
@@ -728,9 +750,7 @@ mod armado {
             );
             self.cego.a_mandar.extend(recebido.enviar);
             let mut changed = self.chaves_do_chaveiro(tem, atual, epocas, criou_a_primeira);
-            if let Some(lista) = lista {
-                changed.server |= self.lista_do_chaveiro(lista).server;
-            }
+            changed.server |= self.lista_do_chaveiro(lista).server || contatos_mudaram;
             if recebido.chaves_novas {
                 let abertas = self.abrir_com_o_chaveiro(None);
                 changed.messages |= abertas.messages;
@@ -962,6 +982,8 @@ mod testes {
         use seele_proto::cego::{
             material, o_que_se_assina, ChaveDeEnvelope, ChaveDeMembro, Conteudo, EnvelopeDaChave,
         };
+        use seele_proto::codigo::Codigo;
+        use seele_proto::quem_tem_a_chave::EntradaDaLista;
 
         fn acaso(buf: &mut [u8]) {
             let _ = getrandom_de_teste(buf);
@@ -1027,13 +1049,18 @@ mod testes {
             }
         }
 
-        /// **O `Room` armado registra o que sela** num servidor que guarda a
-        /// lista: o `CegoRegistrar` sai depois do `CegoNovaEpoca`, assinado
-        /// pela identidade, e a lista conferida chega ao retrato.
-        #[test]
-        fn o_room_armado_registra_o_que_sela_e_mostra_a_lista() {
+        fn codigo(pessoa: PersonId) -> Codigo {
+            Codigo::da_chave(&membro(pessoa).identidade.try_into().unwrap())
+        }
+
+        fn com_registros(
+            membros: Vec<ChaveDeMembro>,
+        ) -> (Room, Vec<EntradaDaLista>, ServerMessage) {
             use ed25519_dalek::Signer as _;
             let mut room = armada();
+            room.apply(&ServerMessage::Instancia {
+                identidade: "casa".into(),
+            });
             let eu = membro(EU);
             let chave = ed25519_dalek::SigningKey::from_bytes(&semente(EU));
             room.assinar_registros_cegos(
@@ -1057,35 +1084,160 @@ mod testes {
                 resposta: false,
             });
             assert!(retrato_cego(&room).unwrap().lista.is_some());
-            room.apply(&ServerMessage::CegoGire {
-                epoca: 1,
-                membros: vec![membro(EU), membro(ANA)],
-            });
+            let quantidade = membros.len();
+            room.apply(&ServerMessage::CegoGire { epoca: 1, membros });
             let mandar = room.cego_a_mandar();
             let [ClientMessage::CegoNovaEpoca { envelopes, .. }, ClientMessage::CegoRegistrar { registros }] =
                 &mandar[..]
             else {
                 panic!("{mandar:?}");
             };
-            assert_eq!(registros.len(), 2);
+            assert_eq!(registros.len(), quantidade);
             let entradas: Vec<_> = envelopes
                 .iter()
-                .map(|e| seele_proto::quem_tem_a_chave::EntradaDaLista {
+                .map(|e| EntradaDaLista {
                     epoca: e.epoca,
                     para: e.para,
                     registro: registros.iter().find(|r| r.para == e.para).cloned(),
                 })
                 .collect();
-            room.apply(&chaves_para(envelopes, EU));
+            let chaves = chaves_para(envelopes, EU);
+            room.apply(&chaves);
             room.apply(&ServerMessage::CegoLista {
-                entradas,
+                entradas: entradas.clone(),
                 de_novo: false,
                 resposta: true,
             });
+            (room, entradas, chaves)
+        }
+
+        /// **O `Room` armado registra o que sela** num servidor que guarda a
+        /// lista: o `CegoRegistrar` sai depois do `CegoNovaEpoca`, assinado
+        /// pela identidade, e a lista conferida chega ao retrato.
+        #[test]
+        fn o_room_armado_registra_o_que_sela_e_mostra_a_lista() {
+            let (room, ..) = com_registros(vec![membro(EU), membro(ANA)]);
             let lista = retrato_cego(&room).unwrap().lista.unwrap();
             assert_eq!(lista.pessoas.len(), 2);
             assert_eq!(lista.alarmes + lista.para_conferir, 0, "{lista:#?}");
             assert!(lista.pessoas.iter().all(|p| p.tem_a_atual));
+        }
+
+        #[test]
+        fn contato_so_pelo_codigo_inteiro_de_uma_pessoa_confirmada() {
+            let (mut room, mut entradas, _) = com_registros(vec![membro(EU), membro(ANA)]);
+            let ana = codigo(ANA);
+            assert_eq!(room.pessoa_do_contato(&ana), Some(ANA));
+            assert_eq!(room.pessoa_do_contato(&codigo(EU)), None);
+            // Código válido com os mesmos 70 bits iniciais da identidade fictícia.
+            let quase = Codigo::ler("D8W0-7NFG-B682-M70P").unwrap();
+            assert_eq!(&ana.dado()[..14], &quase.dado()[..14]);
+            assert_eq!(room.pessoa_do_contato(&quase), None);
+
+            // Um alarme até em outra pessoa invalida a associação.
+            let eu = entradas.iter_mut().find(|e| e.para == EU).unwrap();
+            eu.registro.as_mut().unwrap().assinatura.clear();
+            room.apply(&ServerMessage::CegoLista {
+                entradas,
+                de_novo: false,
+                resposta: false,
+            });
+            assert_eq!(room.cego.lista.as_ref().unwrap().alarmes, 1);
+            assert_eq!(room.pessoa_do_contato(&ana), None);
+        }
+
+        #[test]
+        fn contato_ambiguo_mesmo_com_duas_assinaturas_validas() {
+            let mut outra = membro(ANA);
+            outra.pessoa = PersonId(3);
+            let (room, ..) = com_registros(vec![membro(EU), membro(ANA), outra]);
+            let lista = room.cego.lista.as_ref().unwrap();
+            assert_eq!(lista.pessoas.len(), 3);
+            assert_eq!(lista.alarmes + lista.para_conferir, 0);
+            assert_eq!(room.pessoa_do_contato(&codigo(ANA)), None);
+        }
+
+        #[test]
+        fn contato_na_volta_espera_a_lista_e_o_envelope_da_mesma_sala() {
+            let (mut room, entradas, chaves) = com_registros(vec![membro(EU), membro(ANA)]);
+            let ana = codigo(ANA);
+            let instancia = ServerMessage::Instancia {
+                identidade: "casa".into(),
+            };
+            room.apply(&ServerMessage::Session {
+                id: SessionId(2),
+                person: EU,
+                ssrc: Ssrc(10),
+                server: "Casa".into(),
+                voice_rooms: vec![],
+                channels: vec![],
+                roles: vec![],
+                permissions: vec![],
+            });
+            room.apply(&instancia);
+            room.apply(&estado());
+            room.apply(&ServerMessage::CegoLista {
+                entradas: entradas.clone(),
+                de_novo: false,
+                resposta: false,
+            });
+            room.apply(&chaves);
+            assert_eq!(room.pessoa_do_contato(&ana), None, "só um delta");
+            room.apply(&ServerMessage::CegoLista {
+                entradas,
+                de_novo: true,
+                resposta: false,
+            });
+            assert_eq!(room.pessoa_do_contato(&ana), None, "lista ainda em partes");
+            assert!(room.apply(&chaves).server, "a tela precisa reler o vínculo");
+            assert_eq!(room.pessoa_do_contato(&ana), Some(ANA));
+            room.apply(&ServerMessage::Instancia {
+                identidade: "outra".into(),
+            });
+            assert_eq!(room.pessoa_do_contato(&ana), None);
+            room.apply(&instancia);
+            assert_eq!(
+                room.pessoa_do_contato(&ana),
+                None,
+                "sem ressuscitar a lista"
+            );
+        }
+
+        #[test]
+        fn contato_nao_reaparece_ao_alternar_de_grupo() {
+            let (mut room, ..) = com_registros(vec![membro(EU), membro(ANA)]);
+            let ana = codigo(ANA);
+            room.apply(&ServerMessage::CegoEstado {
+                grupo: Grupo([2; 16]),
+                epoca: 1,
+            });
+            assert_eq!(room.pessoa_do_contato(&ana), None);
+            room.apply(&estado());
+            assert_eq!(room.pessoa_do_contato(&ana), None);
+        }
+
+        #[test]
+        fn contato_sem_origem_nao_basta_mesmo_com_assinatura_valida() {
+            use ed25519_dalek::Signer as _;
+            use seele_proto::quem_tem_a_chave::o_que_o_registro_assina;
+            let (mut room, mut entradas, _) = com_registros(vec![membro(EU), membro(ANA)]);
+            let e = entradas.iter_mut().find(|e| e.para == ANA).unwrap();
+            let r = e.registro.as_mut().unwrap();
+            r.por = PersonId(3);
+            r.identidade_por = membro(r.por).identidade;
+            let terceira = ed25519_dalek::SigningKey::from_bytes(&semente(r.por));
+            r.assinatura = terceira
+                .sign(&o_que_o_registro_assina(&Grupo([1; 16]), r))
+                .to_bytes()
+                .to_vec();
+            room.apply(&ServerMessage::CegoLista {
+                entradas,
+                de_novo: false,
+                resposta: false,
+            });
+            let lista = room.cego.lista.as_ref().unwrap();
+            assert_eq!((lista.alarmes, lista.para_conferir), (0, 1));
+            assert_eq!(room.pessoa_do_contato(&codigo(ANA)), None);
         }
 
         #[test]

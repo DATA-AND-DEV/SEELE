@@ -21180,7 +21180,7 @@ fn o_volume_chega_a_janela_por_volumes_locais_e_a_janela_nao_guarda_o_dela() {
     // nada chegava ao áudio (bancada do celular, `aba-pessoas`).
     assert!(
         sessao.contains("$(\"ficha-pessoa\").addEventListener(\"input\", mandarOVolumeDaFicha)")
-            && body_of(&sessao, "function abrirFichaDaPessoa(id) {")
+            && body_of(&sessao, "function abrirFichaDaPessoa(")
                 .contains("corpo.addEventListener(\"input\", mandarOVolumeDaFicha)"),
         "a ficha do computador e a folha do celular não mandam o volume pelo mesmo ouvinte"
     );
@@ -24380,7 +24380,7 @@ function mundo(comandos) {
     return typeof r === "function" ? r(args) : r;
   };
   const ctx = vm.createContext({
-    console, setTimeout, $, invoke, PONTE_NO_LUGAR_DO_TAURI: false,
+    console, setTimeout, clearTimeout, $, invoke, PONTE_NO_LUGAR_DO_TAURI: false,
     listen: async (nome, f) => { ouvintes[nome] = f; },
     document: Object.assign(new EventTarget(), { createElement: () => new El(""), querySelectorAll: () => [] }),
     Event, CustomEvent, window: {},

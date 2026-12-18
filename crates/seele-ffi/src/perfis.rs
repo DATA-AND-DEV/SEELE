@@ -150,6 +150,25 @@ impl CacheDeImagens {
 }
 
 impl Connection {
+    /// A pessoa deste contato na lista conferida do servidor cego atual.
+    /// Sem confirmação única, em alarme ou durante a reconexão, devolve `None`.
+    /// Use o id só nesta conexão. Após uma espera, valide o carimbo com
+    /// [`Self::com`] e consulte de novo antes de mostrar o perfil.
+    #[must_use]
+    pub fn pessoa_do_contato(&self, codigo: &crate::Codigo) -> Option<u64> {
+        use std::sync::atomic::Ordering::Acquire;
+        let room = self.shared.room.lock().ok()?;
+        if !self.shared.running.load(Acquire)
+            || self.shared.link_battery.load(Acquire)
+            || crate::link_state_from_byte(self.shared.link_state.load(Acquire))
+                != crate::LinkTrust::Verified
+        {
+            return None;
+        }
+        room.pessoa_do_contato(codigo)
+            .map(seele_core::PersonId::get)
+    }
+
     /// Os perfis públicos que esta sessão conhece, em ordem de pessoa, na forma
     /// da casca ([`PerfilNaTela`]: a cor em `#rrggbb`, o hash em hexadecimal).
     ///
@@ -749,6 +768,21 @@ mod testes {
             foto: None,
             capa: None,
         }
+    }
+
+    #[test]
+    fn contato_sem_lista_nao_se_deduz_da_ligacao_nem_do_perfil() {
+        let (mut c, mut fila) = conexao(seele_core::PROTOCOL_VERSION);
+        let codigo = crate::Codigo::da_chave(&[8; 32]);
+        c.ligacao = Some(codigo);
+        c.shared.link_state.store(
+            crate::link_state_byte(crate::LinkTrust::Verified),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        crate::receber(&c.shared, &ServerMessage::PerfilMudou(perfil(8, 1)));
+        assert!(c.perfil_de(8).is_some());
+        assert_eq!(c.pessoa_do_contato(&codigo), None);
+        assert!(fila.try_recv().is_err());
     }
 
     struct Anota(Trava<Vec<Event>>);

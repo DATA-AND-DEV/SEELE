@@ -462,7 +462,9 @@ function apelidoETagDe(id) {
   // Um membro FORA DO AR sem identidade apresentada: o apelido da lista de
   // membros (2.0.5), e não «pessoa 7».
   const membro = typeof foraDoAr !== "undefined" ? foraDoAr.find((m) => String(m.id) === String(id)) : null;
-  const nome = typeof apelidoApresentado === "function" ? apelidoApresentado(Number(id), membro?.nickname ?? "") : "";
+  const antigo = !membro && typeof mensagens !== "undefined"
+    ? mensagens.find((fala) => String(fala.author) === String(id))?.author_nickname : null;
+  const nome = typeof apelidoApresentado === "function" ? apelidoApresentado(Number(id), membro?.nickname ?? antigo ?? "") : "";
   return { apelido: nome || `pessoa ${id}`, tag: "" };
 }
 

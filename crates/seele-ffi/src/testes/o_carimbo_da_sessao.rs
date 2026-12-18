@@ -297,6 +297,11 @@ fn nenhum_evento_sai_sem_carimbo_e_a_volta_sobe_a_geracao() {
     };
     let geracao = braco.find("shared.nova_geracao()");
     let online = braco.find("shared.gravar_enlace(");
+    let readocao = braco.find("readotar_na_volta(");
+    assert!(
+        matches!((readocao, online), (Some(r), Some(o)) if r < o),
+        "o vínculo do contato da sessão anterior ainda existiria com o enlace online"
+    );
     assert!(
         matches!((geracao, online), (Some(g), Some(o)) if g < o),
         "no braço da volta, a geração não sobe antes do primeiro evento: um \
