@@ -50,8 +50,25 @@ if ! command -v docker >/dev/null 2>&1; then
     exit 1
 fi
 
+# **A chave só entra em Docker desta máquina** (revisão 3 do Snake): com um
+# DOCKER_HOST ou um contexto herdados que apontem para outra máquina, o
+# `docker run` abaixo entregaria a chave e a senha a um daemon que ninguém
+# aprovou. Sem nenhuma das duas no ambiente não há segredo a proteger, e o
+# destino fica com quem o escolheu. `empacotar/docker-local.sh` diz o que conta
+# como local.
+if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || [ -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]; then
+    . "$RAIZ/empacotar/docker-local.sh"
+    if ! exigir_docker_local_para_a_chave; then
+        echo "Nada foi compilado, e o contêiner não foi criado." >&2
+        exit 1
+    fi
+fi
+
 echo "→ compilando em contêiner x86_64 (emulado se esta máquina for ARM)"
 
+# A chave e a senha pelo **nome**, sem o valor (`-e NOME`): o docker as lê do
+# próprio ambiente, e o valor não aparece na linha de comando dele, que
+# qualquer `ps` desta máquina lê. Ausentes do ambiente, não entram.
 docker run --rm -i \
     --platform linux/amd64 \
     -v "$RAIZ:/work" \
@@ -60,8 +77,8 @@ docker run --rm -i \
     -e VERSAO="$VERSAO" \
     -e SEELE_VERSAO="$VERSAO" \
     -e DEBIAN_FRONTEND=noninteractive \
-    -e TAURI_SIGNING_PRIVATE_KEY="${TAURI_SIGNING_PRIVATE_KEY:-}" \
-    -e TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" \
+    -e TAURI_SIGNING_PRIVATE_KEY \
+    -e TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
     rust:1-bookworm sh -s <<'DENTRO'
 set -eu
 
@@ -147,6 +164,13 @@ cargo install tauri-cli --version "^2" --locked --quiet
 # `.deb` e não AppImage: é o único formato que instala `plug` e `seeled` em
 # `/usr/bin`, e o pedido era um arquivo que traga as duas metades.
 echo "→ empacotando o .deb"
+# O `.sig` de um `.deb` de compilação anterior sai antes (varredura da revisão
+# 3 do Snake): um build sem a chave, ou um que não assinou, deixaria o de antes
+# no `target-linux/`, e ele seria copiado abaixo ao lado do `.deb` novo, com
+# uma assinatura que não confere com ele.
+if [ -d /work/target-linux ]; then
+    find /work/target-linux -type f -name '*.deb.sig' -exec rm -f {} +
+fi
 cd apps/seele-app
 cargo tauri build --bundles deb
 cd /work
@@ -172,8 +196,21 @@ if [ "$encontrados" != "1" ]; then
 fi
 find target-linux -type f -name "$padrao" -exec cp {} "$DESTINO/" \;
 
-# A assinatura do atualizador, quando este empacotamento teve a chave.
-find target-linux -type f -name "${padrao}.sig" -exec cp {} "$DESTINO/" \; 2>/dev/null || true
+# A assinatura do atualizador, quando este empacotamento teve a chave. A cópia
+# não engole erro (varredura da revisão 3 do Snake): antes um `|| true` fazia
+# um `.sig` que existia e não copiou virar «sem assinatura», e o `.deb` saía
+# fora do latest.json sem ninguém saber. Nenhum `.sig` continua valendo (sem
+# chave, ou o Tauri não assinou o `.deb`); dois são ambiguidade.
+assinaturas=$(find target-linux -type f -name "${padrao}.sig")
+case "$(printf '%s' "$assinaturas" | grep -c . || true)" in
+    0) echo "→ sem .sig do .deb nesta compilação" ;;
+    1) cp "$assinaturas" "$DESTINO/" ;;
+    *)
+        echo "achei mais de um .sig de .deb de ${VERSAO}:" >&2
+        printf '%s\n' "$assinaturas" >&2
+        exit 1
+        ;;
+esac
 
 # O arquivo da CLI, que é o que o `install.sh` baixa.
 tar -czf "$DESTINO/seele-cli-$VERSAO-linux.tar.gz" -C target-linux/release seeled

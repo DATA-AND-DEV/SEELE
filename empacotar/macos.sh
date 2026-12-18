@@ -259,6 +259,12 @@ fi
 # construído — o `.dmg` é uma imagem com ele dentro —, mas pedi-lo por nome é o
 # que faz sair o `.app.tar.gz` que o atualizador baixa.
 echo "→ empacotando o .dmg"
+# O pacote de atualização de uma compilação anterior sai antes (varredura da
+# revisão 3 do Snake): ele não leva versão no nome, e um build sem a chave
+# deixaria o `SEELE.app.tar.gz` e o `.sig` de antes no lugar, para serem
+# copiados abaixo com o nome desta versão — com uma assinatura válida para o
+# conteúdo velho.
+rm -f "$RAIZ"/target/release/bundle/macos/*.app.tar.gz "$RAIZ"/target/release/bundle/macos/*.app.tar.gz.sig
 # A mesma versão que foi para o seeled, e pelo mesmo motivo: o `Hello` do
 # cliente se apresenta com ela. Sem isto o app empacotado aqui diria
 # "connection/local" — ver `quem_sou_eu` em seele-core/src/client.rs.
