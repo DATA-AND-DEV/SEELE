@@ -194,6 +194,11 @@ if [ "$encontrados" != "1" ]; then
     find target-linux -type f -name "$padrao" >&2
     exit 1
 fi
+# O `.sig` de um `.deb` desta versão que já estava em entrega/ sai antes da
+# cópia (revisão 4 do Snake): um `.deb` novo sem assinatura nova ficava ao
+# lado da assinatura antiga, que não confere com ele. O de agora, se houver,
+# é copiado logo abaixo.
+rm -f "$DESTINO"/$padrao.sig
 find target-linux -type f -name "$padrao" -exec cp {} "$DESTINO/" \;
 
 # A assinatura do atualizador, quando este empacotamento teve a chave. A cópia
