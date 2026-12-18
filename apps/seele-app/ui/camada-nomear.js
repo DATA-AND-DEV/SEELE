@@ -259,7 +259,8 @@ async function abrirPerfil(titulo) {
   // O primeiro controle, no alto e sem rolar: o foco num campo abriria o
   // teclado do celular e rolaria o corpo para longe da prévia.
   document.querySelector("#perfil .perfil-corpo").scrollTop = 0;
-  $(editorDoPerfil.oficial ? "perfil-foto-escolher" : "perfil-escolher").focus({ preventScroll: true });
+  const primeiro = desktop ? "perfil-apelido" : (editorDoPerfil.oficial ? "perfil-foto-escolher" : "perfil-escolher");
+  $(primeiro).focus({ preventScroll: true });
   // O título que está escrito, e não um fixo: na pergunta do nome, quem não vê
   // a tela precisa ouvir a pergunta, e não «seu perfil».
   const cabeca = $("perfil-titulo").textContent;

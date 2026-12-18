@@ -1710,11 +1710,15 @@ async function desenharPerfilDaEntrada() {
 
   // Sem nome escolhido, o travessão — e não um exemplo. Um nome de exemplo no
   // rodapé é um nome que a pessoa acha que já é o dela.
-  $("boot-perfil-nome").textContent = apelido || "—";
+  // No desktop o rodapé e o editor mostram o mesmo nome. O apelido desta
+  // máquina pode ser anterior ao perfil e continua disponível como reserva.
+  const exibido = CASCA.perfilDesktop && padrao?.nome_exibido?.trim();
+  const nome = exibido || apelido;
+  $("boot-perfil-nome").textContent = nome || "—";
   // COMEÇAR e JÁ TENHO AS 24 PALAVRAS são de quem ainda não escolheu o nome
   // (a primeira abertura, com a identidade recém-criada pelo app). Com um nome
   // escolhido, a pessoa já começou: as duas saem da boas-vindas.
-  porOEscondido($("boas-vindas-acoes"), Boolean(apelido));
+  porOEscondido($("boas-vindas-acoes"), Boolean(nome));
 
   // As variáveis vão no botão: o contorno é o dele, e a bolinha herda o miolo.
   const botao = $("boot-perfil");
@@ -1738,7 +1742,7 @@ async function desenharPerfilDaEntrada() {
     for (const no of [...quadrado.childNodes]) if (no.nodeType === Node.TEXT_NODE) no.remove();
   } else {
     delete quadrado.dataset.comRetrato;
-    quadrado.textContent = (apelido || "?").trim().charAt(0).toUpperCase();
+    quadrado.textContent = (nome || "?").trim().charAt(0).toUpperCase();
   }
   pintarImagemDaEntrada(quadrado, "boot-perfil-foto", miolo);
 }

@@ -17,7 +17,7 @@ function montar() {
     efeito: "Nenhum", revisao: 2, status: "", foto: null, capa: null };
   return {
     ...respostas({ snapshot, messages: [], microfones: [], saidas: [] }),
-    apelido_local: padrao.nome_exibido, perfil_padrao: padrao,
+    apelido_local: "Apelido antigo", perfil_padrao: padrao,
     perfis: [{ ...padrao, pessoa: 1, nome_exibido: "Lua", bio: "Só neste servidor" }],
     seguimento_do_perfil_padrao: { servidor: "oficina", segue: false, revisao_aplicada: 1 },
     sessoes: [{ carimbo: { sessao: 2, geracao: 1 }, endereco: "outro", nome: "Rádio do Pátio", na_vista: false,
@@ -92,6 +92,19 @@ async function conferir(motor, url) {
   try {
     await pagina.addInitScript(ponte, montar());
     await pagina.goto(url);
+    await pagina.waitForFunction(() => perfilPadraoAtual()?.nome_exibido && CASCA.perfilDesktop);
+    await pagina.waitForFunction(() => $("boot-perfil-nome").textContent === dados.perfil_padrao.nome_exibido);
+    assert.equal(await pagina.locator("#boot-perfil").getAttribute("title"), "Perfil padrão");
+    assert.equal(await pagina.locator("#boot-perfil-nome").textContent(), "Lia", "a Início usa o nome exibido do padrão, mesmo se o apelido da máquina for diferente");
+    assert.equal(await pagina.locator("#boot-perfil-inicial").textContent(), "L");
+    assert.equal(await pagina.evaluate(() => dados.apelido_local), "Apelido antigo");
+    await clicar("#boot-perfil");
+    await visto("#perfil");
+    assert.equal(await ler("#perfil-apelido"), "Lia");
+    assert.equal(await pagina.evaluate(() => document.activeElement.id), "perfil-apelido");
+    await pagina.keyboard.press("Escape");
+    await visto("#perfil", false);
+    assert.deepEqual(await escritos(), []);
     await pagina.evaluate(async () => {
       $("tela-boot").hidden = true;
       $("tela-sessao").hidden = false;
@@ -162,6 +175,7 @@ async function conferir(motor, url) {
     assert.deepEqual(await escritos(), ["gravar_perfil", "escolher_apelido_local", "gravar_perfil_padrao"]);
     assert.equal(await pagina.evaluate(() => dados.perfis[0].bio), "Só a oficina vê");
     await clicar("#trilha-inicio");
+    await pagina.waitForFunction(() => $("boot-perfil-nome").textContent === "Lina");
     await clicar("#boot-perfil");
     await visto("#perfil");
     await visto(servidor, false);

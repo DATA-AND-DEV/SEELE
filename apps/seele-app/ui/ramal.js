@@ -253,11 +253,12 @@
     marca.replaceChildren(marca.querySelector(".boot-simbolo"), marca.querySelector(".boot-nome"));
     const ajustes = porId("botao-server");
     ajustes.setAttribute("aria-label", F.ajustes);
-  ajustes.title = F.preferencias.pessoal;
+    ajustes.title = F.preferencias.pessoal;
     ajustes.setAttribute("aria-controls", "tela-server");
     ajustes.replaceChildren(icone("M3 6h18M3 12h18M3 18h18m-13-15v6m8 0v6m-6 0v6"), rotulo(F.ajustes));
     const perfil = porId("boot-perfil");
     perfil.setAttribute("aria-labelledby", "boot-perfil-nome boot-perfil-rotulo");
+    perfil.title = F.personalizar.padrao;
     perfil.setAttribute("aria-haspopup", "dialog");
     const nome = porId("boot-perfil-nome");
     const acao = perfil.querySelector(".operador-rotulo");
@@ -1157,6 +1158,7 @@
       };
     }
     CASCA.perfilDesktop = montarDestinosDoPerfil();
+    if (perfilPadraoAtual()) redesenharAEntradaDoPadrao();
     const xis = icone("M6 6l12 12M18 6 6 18");
     const porOSairNoCanto = (noCanto) => {
       if (!sairDoPerfil || !rodapeDoPerfil) return;
