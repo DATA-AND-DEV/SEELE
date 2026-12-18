@@ -1437,7 +1437,7 @@ async function abrirChamada() {
   const sessao = vistaDaJanela.sessao;
   mostrarDestinoNativo();
   // Na ligação pessoal o chat (a conversa sobreposta) não se fecha por abrir a grade.
-  if (!naVistaPessoal()) $("vista-conversa").hidden = true;
+  if (!naVistaPessoal()) $("vista-conversa").hidden = $("tela-sessao")?.dataset?.ramalChamadaAoLado !== "sim";
   $("vista-ligacao-fora").hidden = true;
   $("vista-chamada").hidden = false;
   // Antes do desenho, porque é ela que decide se o botão de compartilhar

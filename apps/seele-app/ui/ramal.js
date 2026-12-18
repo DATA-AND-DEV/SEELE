@@ -859,6 +859,14 @@
     const nome = novo("strong", "ramal-conta-nome");
     const identificacao = novo("small", "", F.seuPerfil);
     conta.append(avatar, nome, identificacao);
+    // A foto local pode terminar de carregar depois do histórico.
+    const fotoLocal = porId("boot-perfil-inicial");
+    if (fotoLocal) new MutationObserver(() => {
+      if (idDoRetratoLocal == null) return;
+      for (const no of tela.querySelectorAll("[data-pessoa-do-avatar]")) {
+        if (no.dataset.pessoaDoAvatar === idDoRetratoLocal) aplicarAvatar(no);
+      }
+    }).observe(fotoLocal, { childList: true, subtree: true, attributeFilter: ["src"] });
     conta.dataset.corPropria = "sim";
     CASCA.depoisDeDesenhar.push((snapshot) => {
       vestirCapa(conta, snapshot.me);
@@ -1273,7 +1281,166 @@
   // sem espaço, ou na ligação pessoal, ela volta ao lugar de sempre, no lugar
   // da conversa, como antes. «Recolher» é o «Voltar à conversa» de sempre
   // (`fecharChamada`).
-  const espaco = matchMedia("(min-width: 1201px) and (min-height: 681px)");
+  const espaco = matchMedia("(min-width: 1000px) and (min-height: 620px)");
+  // Cada medida pertence à janela, não à sala que está em foco. Guardamos a
+  // escolha em pixels. Se a janela encolher, só o valor exibido é limitado.
+  function instalarDivisorias() {
+    const chave = "seele.ramal.divisorias.v1";
+    const nomes = F.divisorias;
+    const painelExtra = porId("palco-de-paineis");
+    const partes = new Map();
+    const salvas = {};
+    let arraste = null;
+    try {
+      const dados = JSON.parse(localStorage.getItem(chave));
+      for (const nome of ["lateral", "canais", "voz", "chamada"]) {
+        if (Number.isSafeInteger(dados?.[nome]) && dados[nome] > 0) salvas[nome] = dados[nome];
+      }
+    } catch {
+      // O armazenamento pode estar indisponível. O ajuste ainda vale nesta janela.
+    }
+
+    function guardar() {
+      try {
+        if (Object.keys(salvas).length) localStorage.setItem(chave, JSON.stringify(salvas));
+        else localStorage.removeItem(chave);
+      } catch {
+        // Mantém as medidas em memória.
+      }
+    }
+
+    function medir(nome, padrao, minimo, maximo) {
+      const parte = partes.get(nome);
+      const pedido = arraste?.parte === parte ? arraste.valor : salvas[nome];
+      const limite = Math.max(minimo, maximo);
+      const valor = Math.min(limite, Math.max(minimo, Math.round(pedido ?? padrao)));
+      // Sem ajuste da lateral, a faixa da janela e a coluna devem seguir
+      // juntas a regra de 900 px do CSS, já no primeiro quadro do resize.
+      const usaCss = nome === "lateral" && pedido == null;
+      if (valor !== parte.valor || minimo !== parte.min || limite !== parte.max || usaCss !== parte.usaCss) {
+        Object.assign(parte, { valor, min: minimo, max: limite, usaCss });
+        if (usaCss) parte.estilo.removeProperty(parte.propriedade);
+        else parte.estilo.setProperty(parte.propriedade, valor + "px");
+        parte.no.setAttribute("aria-valuemin", minimo);
+        parte.no.setAttribute("aria-valuemax", limite);
+        parte.no.setAttribute("aria-valuenow", valor);
+        parte.no.setAttribute("aria-valuetext", nomes.pixels(valor));
+      }
+      return valor;
+    }
+
+    function ajustar() {
+      const largura = paineis.clientWidth;
+      const altura = paineis.clientHeight;
+      if (!largura || !altura) return;
+      const dupla = espaco.matches;
+      // O painel opcional ocupa a própria coluna só acima de 900 px.
+      const extra = largura > 900 && painelExtra && !painelExtra.hidden ? painelExtra.offsetWidth : 0;
+      const leitura = Math.min(396, Math.max(270, largura - extra - 284));
+      const lateral = medir("lateral", largura <= 900 ? 94 : 108, 94,
+        Math.min(216, largura - (dupla ? 860 : 560), largura - extra - leitura - 176));
+      medir("canais", 176, 160, Math.max(176, Math.min(460, largura - extra - lateral - leitura)));
+      // A faixa da janela já está descontada em paineis.clientHeight.
+      // O cabeçalho compacto do CSS usa a altura da janela inteira.
+      const compacta = window.innerHeight <= 680;
+      medir("voz", dupla ? 224 : compacta ? 100 : 156, dupla ? 156 : compacta ? 74 : 90, altura - 288);
+      if (dupla) medir("chamada", largura * 0.4, 400, largura - lateral - 460);
+      alinharMenu();
+    }
+
+    function definir(parte, valor) {
+      if (valor == null) delete salvas[parte.nome];
+      else salvas[parte.nome] = Math.min(parte.max, Math.max(parte.min, valor));
+      ajustar();
+      guardar();
+    }
+
+    function soltar(confirmar) {
+      if (!arraste) return;
+      const { parte, ponteiro, valor, inicial } = arraste;
+      arraste = null;
+      delete paineis.dataset.arrastando;
+      delete parte.no.dataset.ativa;
+      if (parte.no.hasPointerCapture(ponteiro)) parte.no.releasePointerCapture(ponteiro);
+      if (confirmar && valor !== inicial) definir(parte, valor);
+      else ajustar();
+    }
+
+    function divisoria(nome, alvo, propriedade) {
+      const no = novo("div", "ramal-divisoria");
+      const horizontal = nome === "voz";
+      const eixo = horizontal ? "clientY" : "clientX";
+      // A coluna da chamada fica à direita da própria divisória.
+      const sentido = nome === "chamada" ? -1 : 1;
+      const estilo = nome === "lateral" ? document.body.style : tela.style;
+      const parte = { nome, no, estilo, propriedade };
+      partes.set(nome, parte);
+      if (!alvo.id) alvo.id = "ramal-area-" + nome;
+      no.dataset.divisoria = nome;
+      no.tabIndex = 0;
+      no.setAttribute("role", "separator");
+      no.setAttribute("aria-label", nomes[nome]);
+      no.setAttribute("aria-controls", alvo.id);
+      no.setAttribute("aria-orientation", horizontal ? "horizontal" : "vertical");
+      no.title = nomes.dica(nomes[nome]);
+      no.addEventListener("pointerdown", (evento) => {
+        if (arraste || !evento.isPrimary || evento.button !== 0) return;
+        evento.preventDefault();
+        no.focus({ preventScroll: true });
+        no.setPointerCapture(evento.pointerId);
+        arraste = { parte, ponteiro: evento.pointerId, inicio: evento[eixo], inicial: parte.valor, valor: parte.valor };
+        paineis.dataset.arrastando = horizontal ? "linha" : "coluna";
+        no.dataset.ativa = "sim";
+      });
+      no.addEventListener("pointermove", (evento) => {
+        if (!arraste || arraste.ponteiro !== evento.pointerId || arraste.parte !== parte) return;
+        arraste.valor = arraste.inicial + Math.round(evento[eixo] - arraste.inicio) * sentido;
+        ajustar();
+      });
+      for (const tipo of ["pointerup", "pointercancel", "lostpointercapture"]) {
+        no.addEventListener(tipo, (evento) => {
+          if (arraste?.ponteiro === evento.pointerId && arraste.parte === parte) soltar(tipo === "pointerup");
+        });
+      }
+      no.addEventListener("dblclick", () => definir(parte, null));
+      no.addEventListener("keydown", (evento) => {
+        if (arraste || evento.altKey || evento.metaKey || evento.ctrlKey) return;
+        const passo = (evento.shiftKey ? 1 : 8) * sentido;
+        const tecla = evento.key;
+        let valor;
+        if (tecla === (horizontal ? "ArrowDown" : "ArrowRight")) valor = parte.valor + passo;
+        else if (tecla === (horizontal ? "ArrowUp" : "ArrowLeft")) valor = parte.valor - passo;
+        else if (tecla === "Home") valor = parte.min;
+        else if (tecla === "End") valor = parte.max;
+        else if (tecla === "Enter") valor = null;
+        else return;
+        evento.preventDefault();
+        evento.stopPropagation();
+        definir(parte, valor);
+      });
+      paineis.append(no);
+    }
+
+    divisoria("lateral", coluna, "--ramal-coluna-trilha");
+    divisoria("voz", voz, "--ramal-altura-voz");
+    divisoria("chamada", painelDaSala, "--ramal-largura-sala");
+    divisoria("canais", paineis.querySelector(".painel-canais"), "--ramal-coluna-canais");
+    window.addEventListener("keydown", (evento) => {
+      if (arraste && evento.key === "Escape") {
+        evento.preventDefault();
+        evento.stopImmediatePropagation();
+        soltar(false);
+      }
+    }, true);
+    window.addEventListener("blur", () => soltar(false));
+    const medidas = new ResizeObserver(ajustar);
+    medidas.observe(paineis);
+    if (painelExtra) medidas.observe(painelExtra);
+    espaco.addEventListener("change", ajustar);
+    ajustar();
+  }
+  instalarDivisorias();
+
   const lugarDaVista = vistaDaChamada ? { pai: vistaDaChamada.parentElement, depois: vistaDaChamada.nextSibling } : null;
   const cabecaDaChamada = novo("div", "ramal-sala-cabeca");
   const recolher = novo("button", "ramal-sala-recolher", F.recolher);
@@ -1331,6 +1498,13 @@
     return comImagem ? palcoCheio : null;
   };
   telaCheia.addEventListener("click", () => alvoDaTelaCheia()?.click());
+  // Ao fechar a tela cheia, o botão de saída desaparece. Devolver o foco ao
+  // controle da grade evita que o WebKit perca o próximo Tab na troca de tamanho.
+  new MutationObserver(() => {
+    if (document.body.dataset.cinema || document.activeElement !== document.body || tela.hidden) return;
+    const voltar = telaCheia.getClientRects().length ? telaCheia : alvoDaTelaCheia();
+    voltar?.focus({ preventScroll: true });
+  }).observe(document.body, { attributes: true, attributeFilter: ["data-cinema"] });
   const porATelaCheia = () => {
     const some = !alvoDaTelaCheia();
     if (telaCheia.hidden !== some) telaCheia.hidden = some;
@@ -1546,7 +1720,8 @@
     conta.classList.add("voice_room-lugares");
     conta.textContent = F.lugares(sala.people.length);
     if (sala.occupied_by_us) {
-      const aqui = novo("span", "voice_room-aqui-ramal", F.aqui);
+      const aqui = novo("span", "voice_room-aqui-ramal");
+      aqui.append(novo("span", "ramal-aqui-rotulo", F.aqui));
       const foto = novo("span", "voice_room-pessoa-foto");
       foto.setAttribute("aria-hidden", "true");
       vestirAvatar(foto, snapshot.me, iniciaisDoApelido(snapshot.nickname || "?"));

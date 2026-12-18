@@ -2314,20 +2314,13 @@ function itemDeMensagem(mensagem, indice, segue) {
   if (mensagem.id && mensagem.id === mensagemApontada) item.classList.add("mensagem-apontada");
 
   if (segue) {
-    // A calha de 34px do avatar recebe a hora quando o avatar não vem. É o que
-    // mantém toda linha datada sem repetir o nome seis vezes seguidas — e o
-    // que impede a solução comum, que é esconder a hora até alguém passar o
-    // ponteiro por cima dela.
+    // A hora continua visível mesmo nas falas que não repetem o nome.
     item.append(
       elemento("span", "mensagem-hora mensagem-hora-calha", relogio(mensagem.at_seconds)),
     );
-  } else {
-    // O avatar de iniciais. Desenho e não dado: o nome inteiro está a doze
-    // pixels dali, então ele sai `aria-hidden` — anunciar `KM` antes de
-    // `RODRIGUES.M` é ler a mesma coisa duas vezes, uma delas em código.
-    //
-    // O `m.selo` do comp, ao lado do autor, **não** entra: ver o §1.2 do
-    // inventário v3 e a frase no rodapé da coluna de canais.
+  }
+  // No desktop, o começo do grupo pode já ter saído da área de leitura.
+  if (!segue || $("tela-sessao")?.dataset?.moldura === "ramal") {
     const avatar = elemento("span", "mensagem-avatar", iniciaisDoApelido(mensagem.author_nickname));
     avatar.setAttribute("aria-hidden", "true");
     // E o retrato de quem escreveu, quando essa pessoa pôs um.
@@ -6265,7 +6258,7 @@ async function alternarCanal(evento) {
   if (!item) return;
   // Um canal escolhido é o centro de volta à conversa: o diretório «Perfis» sai.
   if (item.dataset.linha && typeof fecharDiretorioDosPerfis === "function") fecharDiretorioDosPerfis();
-  let entrou = false;
+  let mostrarChamada = false;
   try {
     if (item.dataset.voice_room) {
       const voice_room = Number(item.dataset.voice_room);
@@ -6273,7 +6266,7 @@ async function alternarCanal(evento) {
         // Já se está dentro: isto é navegação, e não saída. O `leave_voice_room` que
         // morava aqui foi para o `SAIR DA SALA` do operador — ver o comentário
         // na fileira, em `desenharVoiceRooms`.
-        entrou = true;
+        mostrarChamada = true;
       } else {
         // `voiceRoom` e não `voice_room`: o Tauri converte o nome do
         // argumento para camelCase antes de procurá-lo no que o JS mandou
@@ -6326,7 +6319,9 @@ async function alternarCanal(evento) {
           ? { sessao: vistaDaJanela.sessao, sala: daVoz.na_sala_de_voz, servidor: nomeDaSessao(daVoz) }
           : null;
         await invoke("enter_voice_room", { voiceRoom: voice_room, senha });
-        entrou = true;
+        // Sem espaço para dois painéis, a conversa fica aberta até a pessoa
+        // escolher «Ver sala» ou «Voltar à chamada».
+        mostrarChamada = $("tela-sessao")?.dataset?.ramalChamadaAoLado !== "nao";
       }
     } else if (item.dataset.linha) {
       // O que está escrito fica **com o canal em que foi escrito**, e o do canal
@@ -6355,17 +6350,7 @@ async function alternarCanal(evento) {
     await atualizar();
     // A lista de mensagens acabou de ser trocada inteira. Ver `refazerBusca`.
     await refazerBusca();
-    // Entrou numa sala de voz: a chamada abre.
-    //
-    // Uma sala de voz é onde se fala, e depois de entrar não há nada a fazer na
-    // operação — quem está lá quer ver quem está junto, o microfone e a tela.
-    // Ficar na lista de canais depois de escolher um é a tela pedindo de novo
-    // uma decisão que acabou de ser tomada, e é o mesmo gesto que a caixa de
-    // compartilhar já faz quando a transmissão começa.
-    //
-    // Só ao **entrar**. Sair de uma sala de voz devolve à operação, que é para onde
-    // quem saiu está indo.
-    if (entrou) await abrirChamada();
+    if (mostrarChamada) await abrirChamada();
   } catch (falha) {
     console.warn("canal:", falha);
   }
@@ -7135,6 +7120,9 @@ botaoDeCanais.setAttribute("aria-controls", "painel-canais");
  */
 function alternarCanais(abrir) {
   const tela = $("tela-sessao");
+  // No Ramal os canais já estão fixos na grade. Uma gaveta invisível
+  // consumiria o Escape destinado à janela aberta pelo menu do servidor.
+  if (tela.dataset?.moldura === "ramal") return;
   const aberta = tela.dataset.canais === "abertos";
   const querAbrir = abrir ?? !aberta;
   if (querAbrir === aberta) return;
@@ -8425,8 +8413,8 @@ function aplicarAvatar(quadrado) {
     : (typeof avatarContribuido === "function" ? avatarContribuido(id) : null)
       || (typeof fotoOficial === "function" ? fotoOficial(id) : null)
       || retratos.get(Number(id)) || retratos.get(id)
-      || (quadrado.matches?.(".ramal-trilha-avatar, .voice_room-pessoa-foto, .chamada-avatar")
-        && $("tela-sessao")?.dataset.moldura === "ramal" && idDoRetratoLocal === id
+      || (quadrado.matches?.(".ramal-trilha-avatar, .voice_room-pessoa-foto, .chamada-avatar, .mensagem-avatar")
+        && $("tela-sessao")?.dataset?.moldura === "ramal" && idDoRetratoLocal === id
         && !CASCA.perfilDesktop?.perfilProprioNaVista()
         && (perfilPadraoAtual()?.foto?.url || $("boot-perfil-inicial")?.querySelector(".boot-perfil-foto")?.src));
   if (uri) {

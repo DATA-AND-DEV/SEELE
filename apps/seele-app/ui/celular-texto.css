@@ -1222,19 +1222,19 @@
 :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala-titulo { font-size: max(12px, calc(28px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala-texto { font-size: max(12px, calc(13px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .linha-barra > .ramal-data { font-size: max(12px, calc(12px * var(--cel-escala))); }
-@media (min-width: 1201px) and (min-height: 681px) {
+@media (min-width: 1000px) and (min-height: 620px) {
   :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala-cabeca .ramal-sala-titulo { font-size: max(12px, calc(22px * var(--cel-escala))); }
 }
-@media (min-width: 1201px) and (min-height: 681px) {
+@media (min-width: 1000px) and (min-height: 620px) {
   :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala-conectada { font-size: max(12px, calc(11px * var(--cel-escala))); }
 }
-@media (min-width: 1201px) and (min-height: 681px) {
+@media (min-width: 1000px) and (min-height: 620px) {
   :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala-recolher { font-size: max(12px, calc(13px * var(--cel-escala))); }
 }
-@media (min-width: 1201px) and (min-height: 681px) {
+@media (min-width: 1000px) and (min-height: 620px) {
   :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade:not([data-foco]) #palco-quadro :is(.chamada-palco-acao, .chamada-palco-foco, .chamada-palco-cheia) { font-size: max(12px, calc(11px * var(--cel-escala))); }
 }
-@media (min-width: 1201px) and (min-height: 681px) {
+@media (min-width: 1000px) and (min-height: 620px) {
   :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] :is(.ramal-sala-ampliar, .ramal-sala-tela-cheia) { font-size: max(12px, calc(13px * var(--cel-escala))); }
 }
 :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao .chamada-avatar { font-size: max(12px, calc(10px * var(--cel-escala))); }

@@ -262,8 +262,8 @@
 }
 
 /* ==== 2. A grade ====
-   A coluna ocupa as quatro linhas. À direita dela ficam servidor, voz,
-   controles da chamada e a conversa com sua lista de canais de texto. */
+   A lateral atravessa as duas faixas. As salas e a chamada ficam acima dos
+   canais e da conversa. As divisórias controlam as faixas, sem medir a lista. */
 /* A última coluna só precisa de espaço com um painel de MOD aberto.
    Sem ele, o recuo da faixa acima tiraria 18 px da borda direita. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis:has(> .palco-de-paineis:not([hidden])) {
@@ -280,12 +280,11 @@
   max-width: 100%;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis {
-  --ramal-coluna-canais: 176px;
   position: relative;
   overflow: clip;
   display: grid !important;
-  grid-template-columns: var(--ramal-coluna-trilha) var(--ramal-coluna-canais) minmax(0, 1fr) var(--ramal-coluna-mod, 0px) !important;
-  grid-template-rows: auto minmax(0, 1fr) !important;
+  grid-template-columns: var(--ramal-coluna-trilha) var(--ramal-coluna-canais, 176px) minmax(var(--ramal-chat-minimo, 0px), 1fr) var(--ramal-coluna-mod, 0px) !important;
+  grid-template-rows: var(--ramal-altura-voz, auto) minmax(0, 1fr) !important;
   grid-template-areas:
     "trilha voz voz voz"
     "trilha canais linha painelmod" !important;
@@ -294,7 +293,12 @@
   background: var(--seele-ramal-fundo);
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .trilha { display: contents !important; overflow: visible; }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-vista="ligacao"] .paineis { --ramal-coluna-trilha: 0px; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-vista="ligacao"] .paineis {
+  --ramal-coluna-trilha: 0px;
+  --ramal-coluna-canais: 176px;
+  --ramal-altura-voz: auto;
+  --ramal-largura-sala: 40%;
+}
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .ramal-voz { grid-area: voz; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-canais {
   grid-area: canais !important;
@@ -321,6 +325,61 @@ body:has(#tela-sessao[data-moldura="ramal"]) { --ramal-coluna-trilha: 108px; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis:has(> .palco-de-paineis:not([hidden])) { --ramal-coluna-mod: 0px; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .palco-de-paineis { grid-area: linha !important; }
 }
+
+/* As bordas acompanham as próprias faixas da grade. O traço fino não tira
+   largura do conteúdo e deixa onze pixels para acertar com o ponteiro. */
+#tela-sessao[data-moldura="ramal"] .ramal-divisoria {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  color: var(--seele-ramal-forte);
+  outline: none;
+}
+#tela-sessao[data-moldura="ramal"] .ramal-divisoria[aria-orientation="vertical"] {
+  inset: 5px -5px 5px auto;
+  width: 11px;
+  cursor: col-resize;
+}
+#tela-sessao[data-moldura="ramal"] .ramal-divisoria[data-divisoria="lateral"] { grid-area: trilha; }
+#tela-sessao[data-moldura="ramal"] .ramal-divisoria[data-divisoria="canais"] { grid-area: canais; }
+#tela-sessao[data-moldura="ramal"] .ramal-divisoria[data-divisoria="chamada"] { grid-area: voz; }
+#tela-sessao[data-moldura="ramal"] .ramal-divisoria[data-divisoria="voz"] {
+  grid-column: 2 / -1;
+  grid-row: 1 / 2;
+  inset: auto 0 -5px 5px;
+  height: 11px;
+  cursor: row-resize;
+}
+#tela-sessao[data-moldura="ramal"] .ramal-divisoria::before,
+#tela-sessao[data-moldura="ramal"] .ramal-divisoria::after {
+  content: "";
+  grid-area: 1 / 1;
+  border-radius: 3px;
+  background-color: currentColor;
+}
+#tela-sessao[data-moldura="ramal"] .ramal-divisoria::before { width: 2px; height: 100%; opacity: 0; }
+#tela-sessao[data-moldura="ramal"] .ramal-divisoria::after { width: 4px; height: 32px; }
+#tela-sessao[data-moldura="ramal"] .ramal-divisoria[aria-orientation="horizontal"]::before { width: 100%; height: 2px; }
+#tela-sessao[data-moldura="ramal"] .ramal-divisoria[aria-orientation="horizontal"]::after { width: 32px; height: 4px; }
+#tela-sessao[data-moldura="ramal"] .ramal-divisoria:is(:hover, :focus-visible, [data-ativa]) {
+  color: var(--seele-ramal-foco);
+}
+#tela-sessao[data-moldura="ramal"] .ramal-divisoria:is(:hover, :focus-visible, [data-ativa])::before { opacity: 1; }
+#tela-sessao[data-moldura="ramal"] .paineis[data-arrastando],
+#tela-sessao[data-moldura="ramal"] .paineis[data-arrastando] * {
+  cursor: var(--ramal-cursor) !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#tela-sessao[data-moldura="ramal"] .paineis[data-arrastando="linha"] { --ramal-cursor: row-resize; }
+#tela-sessao[data-moldura="ramal"] .paineis[data-arrastando="coluna"] { --ramal-cursor: col-resize; }
+#tela-sessao[data-moldura="ramal"]:is([data-vista="ligacao"], [data-ramal-ampliada="sim"]) .ramal-divisoria,
+#tela-sessao[data-moldura="ramal"]:not([data-ramal-chamada-ao-lado="sim"]) .ramal-divisoria[data-divisoria="chamada"],
+body[data-cinema="sim"] #tela-sessao[data-moldura="ramal"] .ramal-divisoria { display: none; }
 
 /* ==== 3. A barra da janela, com a sessão à vista ==== */
 body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden])) .barra-janela {
@@ -619,7 +678,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 /* ==== 6. As salas de voz, como ramais ==== */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz {
   min-width: 0;
-  max-height: 34vh;
+  min-height: 0;
   overflow-y: auto;
   padding: 10px 26px 12px;
   background: var(--seele-ramal-mapa);
@@ -646,6 +705,8 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   background: var(--seele-ramal-mapa);
   box-shadow: 0 -10px 0 var(--seele-ramal-mapa), 0 6px 0 var(--seele-ramal-mapa);
 }
+/* O menu sai do cabeçalho fixo e cruza a borda do chat. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz > .canais-cabeca:has(#menu-servidor:not([hidden])) { z-index: 7; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz .painel-titulo {
   margin: 0;
   font-family: var(--seele-display);
@@ -666,6 +727,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   color: var(--seele-ramal-texto);
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms {
+  container: salas / inline-size;
   display: grid;
   gap: 0;
   max-width: 820px;
@@ -745,6 +807,10 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+/* Manter a foto junto ao botão mesmo ao estreitar a lista de salas. */
+@container salas (max-width: 530px) {
+  #tela-sessao[data-moldura="ramal"] .ramal-aqui-rotulo { display: none; }
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms li.aberto :is(.voice_room-lugares, .voice_room-pessoa, .voice_room-pessoa *) { color: var(--seele-ramal-texto); }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-voice_rooms .voice_room-lugares {
@@ -858,7 +924,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   z-index: 6;
   left: calc(var(--ramal-coluna-trilha) + 4px);
   bottom: 12px;
-  width: 168px;
+  width: min(168px, calc(var(--ramal-coluna-canais, 176px) - 8px));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 5px;
@@ -984,7 +1050,8 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 }
 /* O cartão deixa o último canal e os botões dos cartões da Início acessíveis. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis:has(> #painel-chamada:not([hidden])) .painel-canais .canais-rolagem {
-  margin-bottom: var(--ramal-reserva-voz, 126px);
+  padding-bottom: var(--ramal-reserva-voz, 126px);
+  scroll-padding-bottom: var(--ramal-reserva-voz, 126px);
 }
 #tela-boot#tela-boot[data-moldura="ramal"]:has(> #painel-chamada:not([hidden])) > .boot-caixa {
   padding-bottom: var(--ramal-reserva-voz, 126px);
@@ -1055,7 +1122,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   box-sizing: border-box;
   height: 42px;
   margin: 0 -13px 10px -18px;
-  padding: 22px 1px 0 24px;
+  padding: 22px 1px 0 clamp(6px, calc(var(--ramal-coluna-canais, 176px) - 152px), 24px);
   gap: 0;
   background: var(--seele-ramal-canal-fundo);
   border: none;
@@ -1082,10 +1149,16 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-linhas {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+/* Na largura mínima os comandos de edição não devem alcançar o centro do botão. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-linhas .linha-controles {
+  right: 3px;
+  padding-right: 0;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-linhas button.linha {
   display: flex;
@@ -1105,6 +1178,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   line-height: 21px;
   box-shadow: none;
 }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-linhas .linha-fileira:has(.linha-controles):is(:hover, :focus-within) button.linha { padding-right: 60px; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-linhas button.linha:hover { background: var(--seele-ramal-pressionado); }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-linhas button.linha[aria-current="true"] {
   background: var(--seele-ramal-selecao);
@@ -1209,6 +1283,24 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   min-width: 0;
   padding: 0 28px;
   background: var(--seele-ramal-fundo);
+}
+/* Com zoom a área em CSS pode ser menor que os 720 px da janela.
+   Preserve espaço para autor, foto e ações, mesmo nesse caso. */
+@media (max-width: 599px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) .paineis {
+    --ramal-chat-minimo: 210px;
+    overflow-x: auto;
+  }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > #painel-chamada#painel-chamada:not([hidden]) { position: absolute; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem { gap: 4px; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-enviar > :is(.ramal-rotulo, .ramal-salvar) {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .painel-linha { padding-inline: 8px; }
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .linha-barra {
   display: flex;
@@ -1427,6 +1519,9 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   width: 32px;
   height: 32px;
   border-radius: 50%;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
   background-color: var(--seele-ramal-avatar-fundo);
   color: var(--seele-ramal-avatar-texto);
   box-shadow: inset 0 0 0 1px var(--seele-ramal-sombra);
@@ -1435,6 +1530,13 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   font-size: 12px;
   line-height: 32px;
   text-align: center;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-segue > .mensagem-avatar {
+  width: 24px;
+  height: 24px;
+  line-height: 24px;
+  justify-self: center;
+  margin-top: 2px;
 }
 /* A mesma matiz que já acompanha o nome distingue as iniciais, sem
    escolher cores pelo apelido nem substituir o retrato da pessoa. */
@@ -1558,7 +1660,6 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-acoes {
     grid-column: 4;
   }
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-hora-calha { grid-column: 1 / 3; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem .mensagem-conteudo > :not(.mensagem-cabeca),
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem:has(> .mensagem-conteudo > :is(.mensagem-citacao, .mensagem-citacao-ausente)) .corpo,
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem .mensagem-cabeca > :is(.editada, .mensagem-chamou-marca) {
@@ -1566,6 +1667,22 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
        O texto longo fica livre mesmo quando a primeira linha já subiu. */
     grid-column: 2 / 4;
     grid-row: auto;
+  }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem-segue .mensagem-conteudo > :not(.mensagem-cabeca) {
+    grid-column: 3;
+  }
+}
+@container (max-width: 300px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+  }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-avatar { grid-area: 1 / 1 / 3 / 2; align-self: center; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-autor { grid-area: 1 / 2; margin-top: 0; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-hora { grid-area: 2 / 2; padding-top: 0; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem-acoes { grid-area: 1 / 3 / 3 / 4; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagem .mensagem-conteudo > :not(.mensagem-cabeca),
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .mensagem .mensagem-cabeca > :is(.editada, .mensagem-chamou-marca) {
+    grid-column: 1 / -1;
   }
 }
 @media (hover: none) {
@@ -1832,19 +1949,17 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   box-shadow: none;
 }
 
-/* ==== 12. A vista da chamada (fatia 2) ====
-   Pele, não lugar: a vista continua na coluna da conversa, onde
-   `painel-da-chamada.cjs` e `alto-da-conversa.cjs` a medem (o protótipo a
-   desenha num painel ao lado das salas; mudar de lugar é decisão aberta no
-   mapa). O que muda é o desenho do Ramal: cartões planos de painel com a
-   borda do Ramal e canto de 5 px, quem fala com a borda verde da fala, o
-   avatar redondo do protótipo, o quadro da tela em filme e a bandeja com os
-   botões de 4 px do «Sua chamada». Só `background-color` nos cartões: a capa
-   e a cor do perfil moram na `.capa-camada`, por cima. `#chamada-grade` duas
-   vezes vence as regras do palco (`palco-da-chamada.css`, 4 ids). */
+/* ==== 12. A vista da chamada ====
+   Na janela compacta «Ver sala» usa o espaço da conversa. O painel
+   simultâneo fica na seção 21. A capa e a cor ficam na .capa-camada. */
 /* Em janelas menores devolvemos as margens da grade ao vídeo em destaque. */
-@media (max-width: 1200px), (max-height: 680px) {
-  #tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) #vista-chamada .vista-chamada-barra { padding-block: 6px 2px; }
+@media (max-width: 999px), (max-height: 619px) {
+  #tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) #vista-chamada .vista-chamada-barra { padding-block: 0 2px; }
+  #tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) #vista-chamada .chamada-chat {
+    grid-area: chat;
+    min-height: 34px;
+    padding-inline: 10px;
+  }
   #tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) #vista-chamada #chamada-grade { padding-block: 6px; }
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .vista-chamada-barra .chamada-nome {
@@ -2018,7 +2133,6 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 @media (max-height: 680px) {
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] { --freq-cabeca-altura: 48px; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz {
-    max-height: 66px;
     padding-top: 4px;
     padding-bottom: 4px;
   }
@@ -2135,43 +2249,46 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 }
 
 /* ==== 21. O painel da sala, ao lado das salas (marco 2, item 4) ====
-   Com espaço (de 1201 px de largura e 681 de altura para cima), as salas
-   dividem a faixa com o painel da sala, como no protótipo: 40% da largura,
-   com o filete à esquerda. Fora da voz, «Fora da voz»; na chamada com a
-   conversa à frente, «Chamada recolhida». Sem espaço, o painel sai e fica o
-   que era. */
+   A mesma área recebe a chamada aberta, o resumo ou o estado fora da voz.
+   Na janela compacta a grade abre ao pedir para ver a sala. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .ramal-sala { display: none; }
-@media (min-width: 1201px) and (min-height: 681px) {
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis {
-    grid-template-columns: var(--ramal-coluna-trilha) var(--ramal-coluna-canais) minmax(0, 1fr) minmax(0, 40%) var(--ramal-coluna-mod, 0px) !important;
-    grid-template-areas:
-      "trilha voz voz sala sala"
-      "trilha canais linha linha painelmod" !important;
+@media (min-width: 1000px) and (min-height: 620px) {
+  /* As duas divisões são independentes. Um painel extra no fim da
+     conversa não pode deslocar a divisória da chamada lá em cima. */
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-ramal-ampliada="sim"]) .paineis > .ramal-voz {
+    margin-right: var(--ramal-largura-sala, 40%);
+  }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-ramal-ampliada="sim"]) .paineis > .ramal-sala {
+    grid-area: voz;
+    justify-self: end;
+    width: var(--ramal-largura-sala, 40%);
+  }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-divisoria[data-divisoria="chamada"] {
+    right: calc(var(--ramal-largura-sala, 40%) - 5px);
   }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .ramal-sala:is([data-estado="fora"], [data-estado="recolhida"], [data-estado="aberta"]) {
-    grid-area: sala;
     display: block;
     min-width: 0;
+    min-height: 0;
+    overflow: hidden;
     padding: 7px 18px 7px 0;
     background: var(--seele-ramal-mapa);
     border-bottom: 1px solid var(--seele-ramal-borda);
   }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .ramal-sala:not(:is([data-estado="fora"], [data-estado="recolhida"], [data-estado="aberta"])) {
-    grid-area: sala;
     display: block;
     background: var(--seele-ramal-mapa);
     border-bottom: 1px solid var(--seele-ramal-borda);
   }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz { padding-right: 14px; }
-  /* Com a chamada no painel, a faixa tem a altura do painel: as salas a
-     enchem, com o fundo delas, e rolam por dentro (a lista não a estica). */
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-ramal-sala="aberta"] .ramal-voz { height: 0; min-height: 100%; max-height: none; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz :is(.canais-cabeca, #lista-voice_rooms) { max-width: none; }
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala-cartao {
   display: none;
   height: 100%;
-  min-height: 140px;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
   box-sizing: border-box;
   padding: 9px 0 9px 13px;
   border-left: 1px solid var(--seele-ramal-borda);
@@ -2273,11 +2390,10 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
    da sala na barra da vista sai (o cabeçalho já o diz); a conexão e «3 na
    chamada» ficam. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > .ramal-sala-cabeca { display: none; }
-@media (min-width: 1201px) and (min-height: 681px) {
+@media (min-width: 1000px) and (min-height: 620px) {
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > .ramal-sala[data-estado="aberta"] {
     display: flex;
     flex-direction: column;
-    min-height: auto;
   }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala[data-estado="aberta"] > .ramal-sala-cabeca {
     display: flex;
@@ -2323,11 +2439,11 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
      (`tela-chamada.css`, `palco-da-chamada.css`), que medem o lugar deles
      (`container-type: size`) e põem os quadros em 16:9, do mesmo tamanho. */
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada:not([hidden]) {
-    flex: 0 0 auto;
+    flex: 1 1 auto;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    height: clamp(190px, 36vh, 420px);
+    height: auto;
     min-height: 0;
     margin: 0;
     padding: 0 0 0 13px;
@@ -2362,7 +2478,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
    inteira; o `wide4` do protótipo tem 28%) e a chamada à direita;
    os canais, a conversa, Pessoas e a página de MOD saem da frente até
    «Restaurar tamanho» (ou o Escape). Só na janela larga, onde o painel existe. */
-@media (min-width: 1201px) and (min-height: 681px) {
+@media (min-width: 1000px) and (min-height: 620px) {
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] :is(.ramal-sala-ampliar, .ramal-sala-tela-cheia) {
     flex: 0 0 auto;
     display: inline-flex;
@@ -2384,6 +2500,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] :is(.ramal-sala-ampliar, .ramal-sala-tela-cheia):hover { background: var(--seele-ramal-pressionado); }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] :is(.ramal-sala-ampliar, .ramal-sala-tela-cheia):focus-visible { outline: 3px solid var(--seele-ramal-foco); outline-offset: 2px; }
 
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-ramal-ampliada="sim"] .paineis > .ramal-sala { grid-area: sala; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-ramal-sala="aberta"][data-ramal-ampliada="sim"] .paineis {
     grid-template-columns: var(--ramal-coluna-trilha) minmax(400px, 34%) 0px minmax(0, 1fr) auto !important;
     grid-template-rows: minmax(0, 1fr) 0px !important;
@@ -2392,10 +2509,6 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
       "trilha canais linha linha painelmod" !important;
   }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-ramal-sala="aberta"][data-ramal-ampliada="sim"] .paineis > :is(.painel-canais, .painel-linha, .painel-pessoas, .palco-de-paineis) { display: none !important; }
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-ramal-sala="aberta"][data-ramal-ampliada="sim"] .ramal-sala > #vista-chamada:not([hidden]) {
-    flex: 1 1 auto;
-    height: auto;
-  }
 }
 /* A tela cheia cobre a janela inteira. As regras do quadro
    (`tela-chamada.css`: `#palco-quadro .chamada-palco-imagem`;
