@@ -382,7 +382,7 @@ const COMANDOS_DA_PONTE = new Set([
   // (`contaDaPagina().servidoresNaVps()`; relato do dono de 05/12).
   "servidores_na_vps_da_conta",
   "avisos_dos_dados_locais",
-  "meu_codigo", "amigos", "contatos_da_agenda", "adicionar_amigo", "tirar_dos_amigos",
+  "meu_codigo", "amigos", "imagens_do_amigo", "contatos_da_agenda", "adicionar_amigo", "tirar_dos_amigos",
   "dar_nome_na_agenda", "bloquear", "estado_da_sala", "receber_ligacoes", "atender", "recusar", "encerrar_a_ligacao",
   "tela_cheia",
   "abertura", "abrir_no_navegador", "abrir_o_teste_de_rede", "aceitar_mods", "aceite_de_mods",
@@ -3900,6 +3900,7 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   },
   meu_codigo: () => meuCodigoPessoalWeb(),
   amigos: () => contatosPessoaisWeb(true),
+  imagens_do_amigo: ({ codigo } = {}) => imagensDoAmigoWeb(codigo),
   contatos_da_agenda: () => contatosPessoaisWeb(),
   adicionar_amigo: ({ codigo, nome } = {}) => {
     const dado = nomeNaAgendaPessoalWeb(nome);
@@ -5040,7 +5041,7 @@ async function invocarNaPonte(comando, args) {
  * Os comandos cujo `carimbo` é o argumento deles (a sessão a que se refere), e
  * não a sessão do pedido: trazer a voz, sair de uma sessão.
  */
-const SEM_SESSAO_DO_CARIMBO = new Set(["meu_codigo", "amigos", "contatos_da_agenda", "adicionar_amigo", "tirar_dos_amigos", "dar_nome_na_agenda", "bloquear", "estado_da_sala", "receber_ligacoes", "atender", "recusar", "encerrar_a_ligacao", "focar_voz", "encerrar_sessao", "connect", "sessoes", "foco_de_voz", "ver_sessao"]);
+const SEM_SESSAO_DO_CARIMBO = new Set(["meu_codigo", "amigos", "imagens_do_amigo", "contatos_da_agenda", "adicionar_amigo", "tirar_dos_amigos", "dar_nome_na_agenda", "bloquear", "estado_da_sala", "receber_ligacoes", "atender", "recusar", "encerrar_a_ligacao", "focar_voz", "encerrar_sessao", "connect", "sessoes", "foco_de_voz", "ver_sessao"]);
 
 /** Quem ouve cada evento. */
 const OUVINTES_DA_PONTE = new Map();

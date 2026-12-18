@@ -202,12 +202,17 @@ function linhaDoAmigo(contato) {
     imagens.className = "amigo-imagens";
     imagens.setAttribute("aria-hidden", "true");
     imagens.append(avatar);
-  } else if (typeof lerPerfilPessoalWeb === "function") void lerPerfilPessoalWeb(contato.codigo).then(perfil => {
-    if (typeof perfil?.retrato !== "string" || perfil.retrato.length > 11000 || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(perfil.retrato) || !avatar.isConnected) return;
-    const imagem = document.createElement("img"); imagem.src = perfil.retrato; imagem.alt = "";
-    imagem.style.width = "100%"; imagem.style.height = "100%"; imagem.style.objectFit = "cover";
-    avatar.replaceChildren(imagem);
-  }).catch(() => {});
+  } else if (!contato.bloqueado && typeof lerPerfilPessoalWeb === "function") {
+    const retrato = PONTE_NO_LUGAR_DO_TAURI
+      ? invoke("imagens_do_amigo", { codigo: contato.codigo }).then(imagens => imagens?.foto)
+      : lerPerfilPessoalWeb(contato.codigo).then(perfil => perfil?.retrato);
+    void retrato.then(foto => {
+      if (typeof foto !== "string" || foto.length > 11000 || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(foto) || !avatar.isConnected) return;
+      const imagem = document.createElement("img"); imagem.src = foto; imagem.alt = "";
+      imagem.style.width = "100%"; imagem.style.height = "100%"; imagem.style.objectFit = "cover";
+      avatar.replaceChildren(imagem);
+    }).catch(() => {});
+  }
 
   const nome = document.createElement("input");
   nome.className = "amigo-nome";

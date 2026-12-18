@@ -24516,6 +24516,79 @@ confere("a recusa da web não esconde o bloco dos amigos", web.$("boot-amigos").
     );
 }
 
+/// O cartão da web só usa o retrato que pertence à chave verificada do amigo.
+/// A agenda pode mudar enquanto o navegador decodifica a imagem.
+#[test]
+fn as_imagens_do_amigo_na_web_respeitam_a_chave_e_a_agenda_atual() {
+    rodar_node(
+        "a foto local do amigo na página",
+        r##"
+const m = mundo({});
+const codigo = "K9P2-CSM7-NBFR-AYQ3", pino = "0a".repeat(32);
+const contato = { codigo, chavePublica: pino, amigo: true, bloqueado: false };
+const perfil = { codigo, apelido: "Ana", retrato: "foto conferida" };
+const lojas = {
+  contatos: new Map([[codigo, contato]]),
+  identidade: new Map([["perfil:" + codigo + ":" + pino, perfil]]),
+};
+let durante = () => {};
+Object.assign(m.ctx, {
+  noBancoPessoalWeb: async (loja, modo, ler) => {
+    confere("a consulta não altera a agenda", modo === "readonly");
+    return structuredClone(ler(lojas[loja]));
+  },
+  codigoPessoalWebLido: async c => c,
+  operarCodigoPessoalWeb: async ({ chave }) => chave?.length === 32 && chave.every(b => b === 10) ? codigo : "outro",
+  validarPerfilDaChamadaPessoal: async p => {
+    durante();
+    if (p.retrato !== "foto conferida") throw Error("imagem inválida");
+    return p;
+  },
+});
+for (const nome of ["chaveDoPerfilPessoal", "lerPerfilPessoalWeb", "imagensDoAmigoWeb"]) {
+  vm.runInContext(funcao("identidade-web.js", nome), m.ctx);
+}
+// O comando da agenda independe da sessão apontada pela tela anterior.
+m.ctx.navigator = {};
+m.ctx.window.matchMedia = () => ({ matches: true });
+m.ctx.document.documentElement = { dataset: {} };
+carregar(m, "ponte-web.js");
+const lerFoto = () => m.ctx.window.__TAURI__.core.invoke("imagens_do_amigo", { codigo, carimbo: { sessao: 42 } });
+const imagens = await lerFoto();
+confere("só a foto verificada, sem capa inventada", imagens?.foto === perfil.retrato && imagens.capa === null);
+contato.chavePublica = null;
+confere("sem pino não há leitura por prefixo", await lerFoto() === null);
+contato.chavePublica = "0b".repeat(32);
+lojas.identidade.set("perfil:" + codigo + ":" + contato.chavePublica, perfil);
+confere("outra chave não corresponde ao código", await lerFoto() === null);
+contato.chavePublica = pino;
+perfil.retrato = "imagem inválida";
+confere("retrato inválido fica nas iniciais", await lerFoto() === null);
+perfil.retrato = "foto conferida";
+durante = () => { contato.amigo = false; };
+confere("remoção durante a leitura", await lerFoto() === null);
+m.ctx.amigosDaContaNaPagina = () => [{ codigo }];
+durante = () => {};
+confere("amigo da conta com chave conferida", (await lerFoto())?.foto === perfil.retrato);
+durante = () => { contato.bloqueado = true; };
+confere("bloqueio prevalece inclusive sobre a conta", await lerFoto() === null);
+contato.amigo = true; contato.bloqueado = false;
+durante = () => { contato.chavePublica = "0b".repeat(32); };
+confere("mudança de chave invalida a leitura em andamento", await lerFoto() === null);
+
+// A lista do navegador não usa a leitura antiga por prefixo.
+const web = mundo({ estado_da_sala: { estado: "Desligada" }, amigos: [], imagens_do_amigo: null });
+web.ctx.PONTE_NO_LUGAR_DO_TAURI = true;
+web.ctx.lerPerfilPessoalWeb = async () => { falhas.push("a lista leu sem verificar a chave"); };
+carregar(web, "frases.js", "camada-sala.js");
+web.ctx.linhaDoAmigo({ codigo, nome: "Ana", amigo: true });
+web.ctx.linhaDoAmigo({ codigo, nome: "Ana", amigo: true, bloqueado: true });
+const pedidos = so(web, "imagens_do_amigo");
+confere("consulta apenas o amigo não bloqueado", pedidos.length === 1 && pedidos[0].args.codigo === codigo);
+"##,
+    );
+}
+
 #[test]
 fn os_amigos_adicionam_ligam_renomeiam_e_saem_pelo_comando_certo() {
     rodar_node(

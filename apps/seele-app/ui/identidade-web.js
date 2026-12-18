@@ -1326,6 +1326,38 @@ async function lerPerfilPessoalWeb(codigo, publica = null) {
   const registros = await noBancoPessoalWeb("identidade", "readonly", loja => loja.getAll(IDBKeyRange.bound(prefixo, prefixo + "\uffff")));
   return registros.filter(p => p.id.startsWith(prefixo)).sort((a,b) => b.visto - a.visto)[0] || null;
 }
+
+// O perfil da chamada pessoal traz foto, sem capa. Só vale a cópia da
+// chave conferida para este amigo, mesmo que haja outra mais recente.
+async function imagensDoAmigoWeb(codigo) {
+  codigo = await codigoPessoalWebLido(codigo);
+  async function pinoDoAmigo() {
+    const contato = await noBancoPessoalWeb("contatos", "readonly", loja => loja.get(codigo));
+    if (!contato?.chavePublica || contato.bloqueado) return null;
+    if (contato.amigo) return contato.chavePublica;
+    // CONTA-WEB-INICIO — o amigo pode estar apenas na conta aberta.
+    if (typeof amigosDaContaNaPagina === "function" && amigosDaContaNaPagina().some(c => c.codigo === codigo)) {
+      return contato.chavePublica;
+    }
+    // CONTA-WEB-FIM
+    return null;
+  }
+  const pino = await pinoDoAmigo();
+  if (typeof pino !== "string" || !/^[0-9a-f]{64}$/.test(pino)) return null;
+  const publica = pino.match(/../g).map(par => parseInt(par, 16));
+  if (await operarCodigoPessoalWeb({ acao: "codigo_da_chave", chave: publica }) !== codigo) return null;
+  const perfil = await lerPerfilPessoalWeb(codigo, publica);
+  if (perfil?.codigo !== codigo || !perfil.retrato) return null;
+  try {
+    await validarPerfilDaChamadaPessoal({ v: 1, apelido: perfil.apelido, retrato: perfil.retrato });
+  } catch {
+    return null;
+  }
+  // A pessoa pode ter sido bloqueada ou removida durante a decodificação.
+  if (await pinoDoAmigo() !== pino) return null;
+  return { foto: perfil.retrato, capa: null };
+}
+
 async function retratoParaChamadaPessoal(uri) {
   if (typeof uri !== "string" || uri.length > 100000 || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(uri)) return null;
   let bytes;
