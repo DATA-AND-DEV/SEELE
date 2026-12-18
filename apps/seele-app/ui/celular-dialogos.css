@@ -126,7 +126,7 @@
   color: var(--seele-ramal-texto);
   background: var(--seele-ramal-painel);
   font: 450 calc(14px * var(--cel-escala))/1.25 var(--seele-ui);
-  max-height: min(62dvh, 72%);
+  max-height: min(62dvh, 72%, max(66px, 100% - 56px * var(--cel-escala)));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -219,8 +219,12 @@
     max-height: max(var(--cel-alvo), 1lh + 8px, 100cqh - 128px);
     padding-block: 4px;
   }
+}
+/* No SE sobram 283 px com o teclado. A busca de cinco linhas precisa
+   de mais espaço que o compositor para mostrar o trecho sem rolá-lo. */
+@container conversa-digitando (max-height: 440px) {
   :root[data-casca="celular"] #tela-sessao#tela-sessao #vista-conversa #form-busca:not([hidden]) {
-    max-height: max(66px, 100cqh - 76px);
+    max-height: max(66px, 100cqh - max(76px, 56px * var(--cel-escala)));
     grid-template-columns: minmax(0, 1fr) repeat(3, var(--cel-alvo));
     grid-template-rows: var(--cel-alvo) auto auto;
   }
