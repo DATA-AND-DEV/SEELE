@@ -33,14 +33,39 @@ async function conferir(pagina, url) {
   ).toString("base64");
   const foto = arte("#a45628"), capa = arte("#356dae"), banner = arte("#d3cd42");
   await pagina.addInitScript(tabela => {
+    window.exclusoes = [];
     window.__TAURI__ = {
-      core: { invoke: async cmd => Object.hasOwn(tabela, cmd) ? tabela[cmd] : null },
+      core: { invoke: async cmd => {
+        if (cmd === "snapshot") return window.cenaAtual ?? null;
+        if (["apagar_voice_room", "tirar_dos_amigos", "esquecer"].includes(cmd)) window.exclusoes.push(cmd);
+        return Object.hasOwn(tabela, cmd) ? tabela[cmd] : null;
+      } },
       event: { listen: async () => () => {} },
       window: { getCurrentWindow: () => ({ onCloseRequested() {}, isMaximized: async () => false }) },
     };
-  }, respostas({ microfones: [], saidas: [], amigos: [], contatos_da_agenda: [], banner_do_servidor: banner }));
+  }, respostas({
+    microfones: [], saidas: [], contatos_da_agenda: [], banner_do_servidor: banner,
+    amigos: [{ codigo: "DEMO-0000-0000-0001", nome: "Sol", amigo: true, bloqueado: false }],
+  }));
   await pagina.goto(url);
   await pagina.waitForSelector(".ramal-inicio-casa");
+  await pagina.evaluate(() => desenharServidoresNaEntrada([{ nome: "Ateliê", alvo: "127.0.0.1:8383", apelido: "Lua" }]));
+  await pagina.click(".servidor-esquecer");
+  await pagina.waitForSelector("#ramal-remover");
+  assert.match(await pagina.textContent("#ramal-remover-titulo"), /Ateliê/);
+  await pagina.click("#ramal-remover .botao-fantasma");
+  assert.ok(await pagina.locator(".servidor-esquecer:focus").isVisible());
+  await pagina.evaluate(() => desenharServidoresNaEntrada([]));
+  await pagina.click(".ramal-inicio-amigos");
+  await pagina.click("#ramal-agenda .amigo-tirar");
+  await pagina.waitForSelector("#ramal-remover");
+  assert.match(await pagina.textContent("#ramal-remover-titulo"), /Sol/);
+  await pagina.keyboard.press("Escape");
+  await pagina.waitForSelector("#ramal-remover", { state: "detached" });
+  assert.ok(await pagina.locator("#ramal-agenda .amigo-tirar:focus").isVisible());
+  await pagina.keyboard.press("Escape");
+  await pagina.waitForSelector("#ramal-agenda", { state: "hidden" });
+  assert.deepEqual(await pagina.evaluate(() => window.exclusoes), []);
   await pagina.evaluate(({ foto, capa, r }) => {
     for (const t of document.querySelectorAll("section.tela")) t.hidden = t.id !== "tela-sessao";
     estadoDoPadrao.atual = { foto: { url: foto }, capa: { url: capa } };
@@ -119,6 +144,30 @@ async function conferir(pagina, url) {
   assert.ok(lista.y + lista.height <= convite.y, "o convite cobre a lista");
   await pagina.keyboard.press("Escape");
   await pagina.waitForSelector("#ramal-pessoas", { state: "hidden" });
+
+  // Ver a consequência não executa o comando. O teclado volta ao mesmo botão.
+  await pagina.evaluate(r => {
+    r.voice_rooms.push({ ...r.voice_rooms[0], id: 2, name: "Ensaio", channel: 2, occupied_by_us: false, people: [] });
+    window.cenaAtual = r;
+    desenhar(r);
+  }, retrato());
+  const lixeira = pagina.locator('.voice_room-apagar[data-apagar-voice-room="2"]');
+  await pagina.locator("#lista-voice_rooms .canal-cabeca").nth(1).hover();
+  await lixeira.click();
+  await pagina.waitForSelector("#moderar");
+  assert.match(await pagina.textContent("#moderar-titulo"), /Ensaio/);
+  await pagina.click("#moderar-cancelar");
+  assert.ok(await lixeira.evaluate(no => no === document.activeElement));
+  await pagina.keyboard.press("Enter");
+  await pagina.waitForSelector("#moderar");
+  await pagina.keyboard.press("Escape");
+  await pagina.waitForSelector("#moderar", { state: "hidden" });
+  assert.deepEqual(await pagina.evaluate(() => window.exclusoes), []);
+  await pagina.evaluate(r => {
+    window.cenaAtual = r;
+    desenhar(r);
+  }, retrato());
+  assert.ok(await pagina.locator(".voice_room-apagar").isDisabled());
 
   await pagina.evaluate(instalarEditor);
   const editor = pagina.locator('#ramal-mods .ramal-configuracao [role="region"]');

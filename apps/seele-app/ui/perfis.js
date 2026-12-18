@@ -1031,6 +1031,10 @@ function atualizarEditorDoPerfil() {
     });
   // A amostra inicial do seletor não é uma cor escolhida pela pessoa.
   // Na primeira edição, a prévia começa como a ficha sem capa.
+  if (typeof CASCA !== "undefined" && CASCA.perfilDesktop) {
+    const apelido = cartao.querySelector(".perfil-cartao-apelido");
+    if (apelido && apelido.textContent === cartao.querySelector(".perfil-cartao-nome")?.textContent) apelido.remove();
+  }
   if (cartao.dataset.comCor && editorDoPerfil.modo === "oficial"
       && rascunho.cor === COR_PADRAO_DO_PERFIL && !perfilOficial(me)?.cor) {
     delete cartao.dataset.comCor;
@@ -1137,6 +1141,7 @@ function depoisDeDesenhar() {
  * ou a recusa — o HEIC pelo nome.
  */
 async function escolherImagemDoPerfil(lado) {
+  if (typeof CASCA !== "undefined" && CASCA.perfilDesktop && !CASCA.perfilDesktop.podeGravar()) return;
   // Na tela inicial, a imagem vai para o perfil padrão desta máquina.
   if (editorDoPerfil.modo === "padrao") return escolherImagemDoPadrao(lado);
   editorDoPerfil.estadoDaImagem[lado] = "enviando";
@@ -1151,6 +1156,11 @@ async function escolherImagemDoPerfil(lado) {
     }
     dizerNoBlocoDaImagem(lado, FRASES_DOS_PERFIS.enviando);
     await depoisDeDesenhar();
+    if (typeof CASCA !== "undefined" && CASCA.perfilDesktop && !CASCA.perfilDesktop.podeGravar()) {
+      editorDoPerfil.estadoDaImagem[lado] = "";
+      dizerNoBlocoDaImagem(lado, "");
+      return;
+    }
     feito = await invoke("enviar_imagem_do_perfil", { lado, alca: escolhida.alca, recorte: escolhida.recorte });
   } catch (falha) {
     console.warn(`enviar_imagem_do_perfil (${lado}):`, falha);
@@ -1194,6 +1204,7 @@ async function escolherImagemDoPadrao(lado) {
 }
 
 async function removerImagemDoPerfil(lado) {
+  if (typeof CASCA !== "undefined" && CASCA.perfilDesktop && !CASCA.perfilDesktop.podeGravar()) return;
   const doPadrao = editorDoPerfil.modo === "padrao";
   editorDoPerfil.estadoDaImagem[lado] = "enviando";
   dizerNoBlocoDaImagem(lado, FRASES_DOS_PERFIS.removendo);

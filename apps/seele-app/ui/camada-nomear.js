@@ -195,51 +195,44 @@ async function abrirPerfil(titulo) {
     $("perfil-titulo").textContent = "Seu perfil";
     perguntandoONome = false;
   }
-  focoAntesDoPerfil = document.activeElement;
+  if ($("perfil").hidden) {
+    const daFicha = typeof CASCA !== "undefined" && CASCA.perfilDesktop && !$("ficha-pessoa").hidden;
+    focoAntesDoPerfil = daFicha ? fichaAberta.focoAntes : document.activeElement;
+  }
   $("perfil-erro").hidden = true;
 
-  // **Dois modos, e a diferença é haver servidor.**
-  //
-  // Dentro de uma sessão, o perfil é o daquele servidor: o apelido vem do
-  // `snapshot` e a troca é um comando de protocolo, porque o nome é único lá e
-  // o roster de todo mundo tem de saber.
-  //
-  // Antes de conectar não há servidor nem sessão — e a tela de entrada da 0.9.0
-  // abre o perfil justamente aí, porque tirou o campo de apelido de si mesma.
-  // O que se edita então é a preferência desta máquina: o nome com que se entra
-  // quando não se diz outro.
+  // A tela inicial sempre edita o padrão. Dentro de um servidor o
+  // desktop oferece as duas identidades, sem misturar os apelidos.
+  const desktop = !perguntandoONome && typeof CASCA !== "undefined" && CASCA.perfilDesktop;
+  const inicial = desktop && !$("tela-boot").hidden;
+  const origem = desktop && desktop.origem();
   let snapshot = null;
-  try {
-    snapshot = await invoke("snapshot");
-  } catch (falha) {
-    // `NotConnected` não é falha: é a tela de entrada.
-    if (falha !== "NotConnected") console.warn("snapshot:", falha);
+  if (!inicial) {
+    try {
+      snapshot = await invoke("snapshot");
+    } catch (falha) {
+      if (falha !== "NotConnected") console.warn("snapshot:", falha);
+    }
   }
 
   const identidade = snapshot?.identidades_apresentadas?.[String(snapshot.me)];
-  let apelido = identidade?.[0] ?? snapshot?.nickname ?? "";
-  if (!snapshot) {
+  const apelido = identidade?.[0] ?? snapshot?.nickname ?? "";
+  let local = "";
+  let padrao = null;
+  if (!snapshot || desktop) {
     try {
-      apelido = (await invoke("apelido_local")) ?? "";
+      local = (await invoke("apelido_local")) ?? "";
     } catch (falha) {
       console.warn("apelido_local:", falha);
     }
+    if (!perguntandoONome && typeof lerOPerfilPadrao === "function") padrao = await lerOPerfilPadrao();
   }
-  $("perfil-apelido").value = apelido;
-  // **Os campos do perfil oficial** (0.19, `perfis.js`): com perfis no servidor
-  // da vista, o «Seu perfil» ganha a prévia, a foto, a capa e os textos. **Fora
-  // de sessão, os mesmos campos editam o perfil padrão desta máquina**
-  // (`perfil-padrao.js`), que vale em cada servidor onde ainda não há perfil.
-  // Num servidor 0.18 — e na pergunta do nome, que é só o nome —, é o de sempre.
-  let padrao = null;
-  if (!snapshot && !perguntandoONome && typeof lerOPerfilPadrao === "function") {
-    padrao = await lerOPerfilPadrao();
+  $("perfil-apelido").value = snapshot ? apelido : local;
+  if (desktop) {
+    if (!desktop.abrir({ origem, snapshot, inicial, apelido, local, padrao })) return;
+  } else {
+    prepararOEditorDoPerfil(snapshot, snapshot ? apelido : local, padrao);
   }
-  prepararOEditorDoPerfil(snapshot, apelido, padrao);
-  // **A capa de quem usa no cabeçalho** (D-capa-1, do dono; rascunho da API 6,
-  // §4, «o SEU PERFIL nativo, por um aplicador do produto»): dentro de uma
-  // sessão, a do `me`; antes de conectar não há pessoa, e a camada sai. Com o
-  // perfil oficial, a capa vai na prévia do cartão, e o cabeçalho fica limpo.
   if (typeof vestirCapa === "function") {
     vestirCapa(document.querySelector("#perfil .perfil-cabeca"), editorDoPerfil.oficial ? null : snapshot?.me ?? null);
   }
@@ -261,7 +254,7 @@ async function abrirPerfil(titulo) {
   // ter consequência.
   // Com o perfil oficial, a foto e a capa do perfil tomam o lugar dela.
   $("perfil-imagem").hidden = editorDoPerfil.oficial;
-  await desenharPrevia(apelido);
+  await desenharPrevia(editorDoPerfil.apelido);
   $("perfil").hidden = false;
   // O primeiro controle, no alto e sem rolar: o foco num campo abriria o
   // teclado do celular e rolaria o corpo para longe da prévia.
@@ -356,6 +349,7 @@ async function perguntarONome() {
 function fecharPerfil() {
   $("perfil").hidden = true;
   // O editor do perfil solta quem esperava um SALVAR, e volta ao rodapé de sempre.
+  if (typeof CASCA !== "undefined") CASCA.perfilDesktop?.fechar();
   soltarOEditorDoPerfil();
   // As notas da pergunta do nome são da pergunta, e ela acabou.
   perguntandoONome = false;
@@ -432,13 +426,21 @@ async function guardarOApelido(escolhido) {
   const modo = editorDoPerfil.modo;
   if (modo !== "nativo" && escolhido === editorDoPerfil.apelido.trim()) return true;
 
+  // Uma chamada pode continuar em segundo plano na Início. O destino do
+  // nome depende da escolha no editor, não da presença dessa conexão.
+  const desktop = typeof CASCA !== "undefined" && CASCA.perfilDesktop;
   let naSessao = false;
-  try {
-    naSessao = (await invoke("snapshot")) !== null;
-  } catch (falha) {
-    // `NotConnected` é a resposta, e não uma falha: quem não está num servidor
-    // grava nesta máquina.
-    if (falha !== "NotConnected") console.warn("snapshot:", falha);
+  if (modo !== "padrao" && !(desktop && desktop.naInicial())) {
+    try {
+      naSessao = (await invoke("snapshot")) !== null;
+    } catch (falha) {
+      if (falha !== "NotConnected") console.warn("snapshot:", falha);
+    }
+  }
+  if (desktop && !desktop.podeGravar()) return false;
+  if (modo === "oficial" && !naSessao) {
+    recusarPerfil(FRASES_DO_RAMAL.personalizar.mudou);
+    return false;
   }
 
   try {
@@ -491,7 +493,10 @@ async function salvarOPerfil() {
     dizerNoNome(recusa);
     return false;
   }
+  const desktop = typeof CASCA !== "undefined" && CASCA.perfilDesktop;
+  if (desktop && !desktop.podeGravar()) return false;
   if (!(await guardarOApelido(nome))) return false;
+  if (desktop && !desktop.podeGravar()) return false;
   return gravarOPerfilOficial();
 }
 
@@ -499,11 +504,14 @@ async function salvarOPerfil() {
 // valendo — são a mesma porta, e não duas.
 $("perfil-forma").addEventListener("submit", (evento) => {
   evento.preventDefault();
+  const desktop = typeof CASCA !== "undefined" && CASCA.perfilDesktop;
+  if (desktop && !desktop.iniciarEnvio()) return;
   salvarOPerfil()
     .then((deuCerto) => {
       if (deuCerto) fecharPerfil();
     })
-    .catch((falha) => console.warn("salvar o perfil:", falha));
+    .catch((falha) => console.warn("salvar o perfil:", falha))
+    .finally(() => { if (desktop) desktop.fimDoEnvio(); });
 });
 
 /**
@@ -517,6 +525,7 @@ $("perfil-forma").addEventListener("submit", (evento) => {
  */
 function pedirParaSairDoPerfil() {
   if ($("perfil").hidden) return;
+  if (typeof CASCA !== "undefined" && CASCA.perfilDesktop?.interromperSaida()) return;
   if (perguntandoSeDescarta()) return;
   if (perfilTemAlteracoes()) {
     mostrarRodapeDeSaida(true);
@@ -527,10 +536,14 @@ function pedirParaSairDoPerfil() {
 
 $("perfil-cancelar").addEventListener("click", pedirParaSairDoPerfil);
 $("perfil-continuar").addEventListener("click", () => {
+  if (typeof CASCA !== "undefined" && CASCA.perfilDesktop?.cancelarPergunta()) return;
   mostrarRodapeDeSaida(false);
   $("perfil-salvar").focus();
 });
-$("perfil-descartar").addEventListener("click", fecharPerfil);
+$("perfil-descartar").addEventListener("click", () => {
+  if (typeof CASCA !== "undefined" && CASCA.perfilDesktop?.confirmarPergunta()) return;
+  fecharPerfil();
+});
 
 $("operador-quem").addEventListener("click", () => {
   abrirPerfil().catch((falha) => console.warn("abrir o perfil:", falha));
@@ -557,7 +570,7 @@ window.addEventListener(
 function focaveisDoPerfil() {
   const seletor = 'button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
   return [...$("perfil").querySelectorAll(seletor)]
-    .filter((e) => !e.disabled && !e.closest("[hidden]") && e.getClientRects().length > 0);
+    .filter((e) => !e.disabled && !e.closest("[hidden], [inert]") && e.getClientRects().length > 0);
 }
 
 function prenderOFocoDoPerfil(evento) {

@@ -1151,9 +1151,13 @@ const MEDIDOR = `
       await entrada.screenshot({ path: path.join(capturas, `v2-entrada-${navegador}-${rotulo}.png`) });
       await atalho.click();
       await agenda.waitFor({ state: "visible" });
-      for (const seletor of ["#boot-codigo-valor", "#boot-copiar-codigo", "#boot-amigos-lista button", "#boot-amigo-adicionar"]) {
+      for (const seletor of ["#boot-codigo-valor", "#boot-copiar-codigo", "#boot-amigos-lista button", "#boot-amigo-adicionar", "#perfil-receber", ".ramal-contatos summary"]) {
         assert.ok(await visivelNaPagina(seletor), `(Ramal ${rotulo}) ${seletor} fora de Amigos`);
       }
+      await agenda.locator(".ramal-contatos summary").focus();
+      await entrada.keyboard.press("Enter");
+      await agenda.locator(".ramal-contatos[open]").waitFor({ state: "visible", timeout: 3000 });
+      await agenda.locator("#perfil-agenda-vazia:visible, .perfil-agenda-linha:visible").first().waitFor({ state: "visible", timeout: 3000 });
       assert.ok(await agenda.evaluate(d => d.scrollWidth <= d.clientWidth + 1), "Amigos rola na horizontal");
       await entrada.keyboard.press("Escape");
       await agenda.waitFor({ state: "hidden" });
@@ -1162,9 +1166,7 @@ const MEDIDOR = `
     await entrada.setViewportSize(VIEWPORT);
     await entrada.waitForTimeout(300);
 
-    // O modal do PERFIL e a confirmação: o mesmo respiro em todas as seções, e
-    // a saída (o CANCELAR do rodapé preso, desde a 0.19 sem FECHAR no
-    // cabeçalho) e as ações ao alcance também em 390 px.
+    // Só o centro do editor rola. O perfil não recebe a agenda ou controles de ligação.
     for (const [rotulo, largura, altura] of [["1280", 1280, 800], ["390", 390, 844]]) {
       await entrada.setViewportSize({ width: largura, height: altura });
       await entrada.waitForTimeout(300);
@@ -1179,26 +1181,22 @@ const MEDIDOR = `
         corpo.scrollTop = corpo.scrollHeight;
         return {
           caixaDentro: dentro(caixa.getBoundingClientRect()), fecharDentro: antes, fecharDepoisDeRolar: dentro($("perfil-cancelar").getBoundingClientRect()),
-          paddingDoForm: getComputedStyle($("perfil-forma")).paddingLeft, paddingDaSala: getComputedStyle(document.querySelector(".perfil-cartao-codigo")).paddingLeft,
           paddingDaCabeca: getComputedStyle(document.querySelector("#perfil .nomear-cabeca")).paddingLeft,
-          // As bordas: o cartão de «Ligações diretas» e o formulário.
-          bordaDaSala: Math.round(document.querySelector(".perfil-cartao-codigo").getBoundingClientRect().left),
-          // O formulário é `display: contents` na 0.19: a borda dele é a do
-          // conteúdo do corpo que o arruma.
+          contatos: $("perfil").querySelectorAll("#perfil-sala, #perfil-agenda, #perfil-receber").length,
+          rodapeLivre: document.querySelector("#perfil .perfil-fim").getBoundingClientRect().top >= corpo.getBoundingClientRect().bottom - 1,
+          bordaDoPainel: Math.round(document.querySelector("#perfil .perfil-painel").getBoundingClientRect().left),
           bordaDoForm: Math.round(corpo.getBoundingClientRect().left + parseFloat(getComputedStyle(corpo).paddingLeft)),
-          direitaDaSala: Math.round(document.querySelector(".perfil-cartao-codigo").getBoundingClientRect().right),
+          direitaDoPainel: Math.round(document.querySelector("#perfil .perfil-painel").getBoundingClientRect().right),
           direitaDoForm: Math.round(corpo.getBoundingClientRect().right - parseFloat(getComputedStyle(corpo).paddingRight)
             - (corpo.offsetWidth - corpo.clientWidth - parseFloat(getComputedStyle(corpo).borderLeftWidth) - parseFloat(getComputedStyle(corpo).borderRightWidth))),
         };
       });
       assert.ok(modal.caixaDentro, `(v2 perfil ${rotulo}) a caixa do perfil passa da janela: ${JSON.stringify(modal)}`);
       assert.ok(modal.fecharDentro && modal.fecharDepoisDeRolar, `(v2 perfil ${rotulo}) a saída (CANCELAR) some ao rolar: ${JSON.stringify(modal)}`);
-      // **O respiro é a borda, e não o `padding`** (0.19): «Ligações diretas»
-      // virou o cartão de vidro de 18px do desenho (`camada-nomear.css`), que
-      // precisa do recuo dele por dentro da borda. O que se mede é o que se vê:
-      // o cartão alinhado ao formulário dos dois lados.
-      assert.ok(Math.abs(modal.bordaDaSala - modal.bordaDoForm) <= 1 && Math.abs(modal.direitaDaSala - modal.direitaDoForm) <= 1,
-        `(v2 perfil ${rotulo}) a seção SEU CÓDIGO tem outro respiro que o formulário: ${JSON.stringify(modal)}`);
+      assert.equal(modal.contatos, 0, "a agenda ou as ligações apareceram no perfil");
+      assert.ok(modal.rodapeLivre, "o rodapé do perfil cobre o formulário");
+      assert.ok(Math.abs(modal.bordaDoPainel - modal.bordaDoForm) <= 1 && Math.abs(modal.direitaDoPainel - modal.direitaDoForm) <= 1,
+        `(v2 perfil ${rotulo}) painel fora do formulário: ${JSON.stringify(modal)}`);
       assert.ok(parseFloat(modal.paddingDaCabeca) >= 16, `(v2 perfil ${rotulo}) a cabeça do modal tem outro respiro: ${JSON.stringify(modal)}`);
       await entrada.screenshot({ path: path.join(capturas, `v2-perfil-${navegador}-${rotulo}.png`) });
       await entrada.keyboard.press("Escape");

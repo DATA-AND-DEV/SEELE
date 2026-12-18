@@ -9,8 +9,7 @@
 // 1. **o botão Ajustes da barra abre a porta pessoal**: «Configurações», com
 //    os grupos deste dispositivo, dos MODs e do aplicativo, e sem ESTE SERVIDOR;
 // 2. **o nome do servidor abre o menu**, com os itens de quem hospeda
-//    (configurações do servidor, convidar, pedidos, cargos, MODs, meus
-//    servidores, sair), o foco no primeiro, as setas andando e o Escape
+//    (configurações do servidor, convidar, pedidos, cargos, MODs, sair), o foco no primeiro, as setas andando e o Escape
 //    fechando e devolvendo o foco;
 // 3. **«Configurações do servidor» abre a porta do servidor**: o título dela,
 //    ESTE SERVIDOR à vista, e nada de microfone, atalhos ou conta;
@@ -126,7 +125,7 @@ function lerATela() {
     casos[nome] = ok;
     if (!ok) console.error(`REPROVOU ${nome}: ${JSON.stringify(dado)}`);
   };
-  const F = await aba.evaluate(() => ({ c: FRASES_DAS_CONFIGURACOES, m: FRASES_DO_MENU_DO_SERVIDOR, menuDe: FRASES_DO_MENU_DO_SERVIDOR.abrir("Casa do Lago") }));
+  const F = await aba.evaluate(() => ({ c: FRASES_DO_RAMAL.preferencias, m: FRASES_DO_MENU_DO_SERVIDOR, menuDe: FRASES_DO_MENU_DO_SERVIDOR.abrir("Casa do Lago") }));
 
   // 8. uma engrenagem só, no rodapé
   let tela = await aba.evaluate(lerATela);
@@ -140,7 +139,7 @@ function lerATela() {
   tela = await aba.evaluate(lerATela);
   const pessoais = tela.secoesVisiveis;
   confere("a engrenagem abre a porta pessoal, sem ESTE SERVIDOR",
-    tela.aberta && tela.porta === "pessoal" && tela.titulo === F.c.pessoal.titulo &&
+    tela.aberta && tela.porta === "pessoal" && tela.titulo === F.c.pessoal &&
       pessoais.includes("secao-audio") && pessoais.includes("secao-atalhos") && pessoais.includes("secao-conta") &&
       !pessoais.includes("secao-porta") && !pessoais.includes("secao-servidor") &&
       !tela.gruposVisiveis.includes("server-grupo-servidor"), tela);
@@ -202,7 +201,7 @@ function lerATela() {
   confere("o nome do servidor abre o menu de quem hospeda, com o foco no primeiro item",
     tela.menu && tela.expandido === "true" && tela.foco === "menu-servidor-configuracoes" &&
       ["menu-servidor-configuracoes", "menu-servidor-convidar", "menu-servidor-pedidos", "menu-servidor-cargos",
-        "menu-servidor-moderacao", "menu-servidor-banidos", "menu-servidor-mods", "menu-servidor-meus", "menu-servidor-sair"].every((id) => tela.itens.includes(id)), tela);
+        "menu-servidor-moderacao", "menu-servidor-banidos", "menu-servidor-mods", "menu-servidor-sair"].every((id) => tela.itens.includes(id)), tela);
   await aba.screenshot({ path: path.join(saida, "configuracoes-menu.png") });
 
   // 9. os ícones do protótipo
@@ -244,7 +243,7 @@ function lerATela() {
   tela = await aba.evaluate(lerATela);
   const doServidor = tela.secoesVisiveis;
   confere("«Configurações do servidor» abre a porta do servidor, sem os ajustes pessoais",
-    tela.aberta && !tela.menu && tela.porta === "servidor" && tela.titulo === F.c.servidor.titulo &&
+    tela.aberta && !tela.menu && tela.porta === "servidor" && tela.titulo === F.c.gerenciar &&
       doServidor.includes("secao-porta") && doServidor.includes("secao-servidor") &&
       !doServidor.includes("secao-audio") && !doServidor.includes("secao-atalhos") && !doServidor.includes("secao-conta") &&
       tela.gruposVisiveis.includes("server-grupo-servidor") && !tela.gruposVisiveis.includes("server-grupo-dispositivo") &&
@@ -257,7 +256,65 @@ function lerATela() {
   const soma = new Set([...pessoais, ...doServidor, ...escondidasPorRegra]);
   confere("a soma das duas portas é a lista inteira de seções",
     tela.todas.every((id) => soma.has(id)), { faltam: tela.todas.filter((id) => !soma.has(id)) });
+  // Os editores do servidor são seções. Uma saída por vez, sem perder a navegação.
+  await aba.click("#secao-porta");
+  await aba.click("#portaria-abrir");
+  await aba.waitForSelector("#portaria");
+  await aba.keyboard.press("Escape");
+  tela = await aba.evaluate(lerATela);
+  confere("Esc fecha só as regras de entrada e devolve o foco ao controle que as abriu",
+    tela.aberta && tela.atual === "secao-porta" && tela.foco === "portaria-abrir" &&
+    await aba.isHidden("#portaria"), tela);
+  await aba.click("#secao-servidor");
+  await aba.click("#secao-cargos");
+  for (const nome of ["cargos", "pessoas", "explicar"]) {
+    await aba.click("#cargos-aba-" + nome);
+    tela = await aba.evaluate(lerATela);
+    confere("Cargos na mesma janela com a aba " + nome, tela.aberta && tela.atual === "secao-cargos" &&
+      await aba.isVisible("#tela-server #cargos[data-embutido] #cargos-painel-" + nome) &&
+      await aba.isVisible(".ramal-ajustes-voltar") && await aba.isVisible("#server-fechar") &&
+      await aba.isHidden("#cargos-fechar"), tela);
+  }
+  await aba.click(".ramal-ajustes-voltar");
+  tela = await aba.evaluate(lerATela);
+  confere("Voltar de Cargos recupera a seção anterior, inclusive o foco",
+    tela.aberta && tela.atual === "secao-servidor" && tela.foco === "secao-servidor" &&
+    await aba.isHidden("#cargos"), tela);
+  await aba.click("#secao-cargos");
+  await aba.click("#secao-conexao");
+  confere("é possível sair de Cargos diretamente pela coluna",
+    await aba.isVisible("#painel-conexao") && await aba.isHidden("#cargos"), null);
   await aba.click("#server-fechar");
+  await aba.click("#menu-servidor-abrir");
+  await aba.click("#menu-servidor-cargos");
+  await aba.waitForSelector("#tela-server #cargos");
+  await aba.keyboard.press("Escape");
+  tela = await aba.evaluate(lerATela);
+  confere("o atalho de Cargos também volta à administração", tela.aberta && tela.porta === "servidor" &&
+    tela.atual !== "secao-cargos" && await aba.isHidden("#cargos"), tela);
+  await aba.keyboard.press("Escape");
+  await aba.waitForTimeout(250);
+  tela = await aba.evaluate(lerATela);
+  confere("o segundo Esc devolve o foco ao menu no servidor",
+    !tela.aberta && tela.foco === "menu-servidor-abrir", tela);
+  await aba.click("#trilha-inicio");
+  await aba.click("#botao-server");
+  await aba.waitForTimeout(650);
+  tela = await aba.evaluate(lerATela);
+  confere("Início só abre ajustes pessoais mesmo com o servidor conectado",
+    tela.aberta && tela.porta === "pessoal" && tela.titulo === F.c.pessoal &&
+    !tela.gruposVisiveis.includes("server-grupo-servidor") && !tela.secoesVisiveis.includes("secao-cargos") &&
+    !tela.secoesVisiveis.includes("secao-porta") && !tela.secoesVisiveis.includes("secao-servidor") &&
+    !tela.secoesVisiveis.includes("secao-conexao") && tela.secoesVisiveis.includes(tela.atual), tela);
+  await aba.click("#server-fechar");
+  confere("ao fechar, o foco volta para Ajustes da Início", (await aba.evaluate(lerATela)).foco === "botao-server", null);
+  await aba.evaluate((r) => {
+    $("tela-boot").hidden = true;
+    $("tela-sessao").hidden = false;
+    desenhar(r);
+    guardarOLinkDaPorta("seele://127.0.0.1:8383?fp=00&convite=AAA");
+  }, R);
+
   await aba.waitForTimeout(250);
 
   // 4. convidar
@@ -387,7 +444,7 @@ function lerATela() {
     tela.menu && !tela.itens.includes("menu-servidor-configuracoes") && !tela.itens.includes("menu-servidor-convidar") &&
       !tela.itens.includes("menu-servidor-pedidos") && !tela.itens.includes("menu-servidor-mods") &&
       !tela.itens.includes("menu-servidor-moderacao") && !tela.itens.includes("menu-servidor-banidos") &&
-      tela.itens.includes("menu-servidor-meus") && tela.itens.includes("menu-servidor-sair"), tela);
+      !tela.itens.includes("menu-servidor-meus") && tela.itens.includes("menu-servidor-sair"), tela);
   await aba.keyboard.press("Escape");
 
   confere("a coluna também esconde o convite sem permissão",

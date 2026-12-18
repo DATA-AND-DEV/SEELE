@@ -56,9 +56,9 @@
       rotulo.append(entrada);
       const grupo = document.createElement("div"); grupo.className = "inicio-conectar-linha";
       grupo.append(rotulo, acao); conectar.append(grupo);
-      const seguir = async () => {
+      const seguir = async (origem) => {
         const valor = entrada.value.trim();
-        await abrirServidores();
+        await abrirServidores(celular ? document.activeElement : origem);
         if (valor) {
           document.getElementById("servidores-endereco").value = valor;
           entrada.value = "";
@@ -66,9 +66,9 @@
         }
       };
       const botao = acao.querySelector("#botao-conectar");
-      botao.addEventListener("click", event => { event.stopImmediatePropagation(); seguir(); }, true);
+      botao.addEventListener("click", event => { event.stopImmediatePropagation(); seguir(botao); }, true);
       entrada.addEventListener("keydown", event => {
-        if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); seguir(); }
+        if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); seguir(entrada); }
       });
     }
     if (dica) dica.remove();

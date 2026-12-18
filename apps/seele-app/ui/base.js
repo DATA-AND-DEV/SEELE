@@ -685,6 +685,8 @@ async function passaDoTeto(campo, texto) {
 const CASCA = Object.seal({
   depoisDeDesenhar: [],
   modaisDoServidor: null,
+  perfilDesktop: null,
+  confirmarRemocao: null,
   pedirSenhaDaSala: async () => window.prompt("Senha da sala"),
   enterEnvia: true,
   avisoDeFone: () => AVISO_DE_FONE,

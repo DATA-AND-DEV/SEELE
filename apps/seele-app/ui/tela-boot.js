@@ -1344,6 +1344,7 @@ async function cumprirAAbertura() {
 // **O desvio.** HOSPEDAR AQUI não hospeda mais direto: ele abre a tela onde as
 // três escolhas cabem. Quem hospeda continua sendo `hospedar()`, chamada de lá.
 $("botao-hospedar").addEventListener("click", () => {
+  if (CASCA.modaisDoServidor) $("botao-hospedar").focus({ preventScroll: true });
   abrirHospedagem().catch((falha) => console.warn("hospedar:", falha));
 });
 
@@ -1355,7 +1356,8 @@ $("botao-hospedar").addEventListener("click", () => {
  * tela de criar toda vez foi o que a tela de preparar fez de errado no dia em
  * que nasceu.
  */
-async function abrirHospedagem() {
+async function abrirHospedagem(aoVoltar = null) {
+  voltaDaHospedagem = aoVoltar;
   // **Com o servidor guardado no ar, HOSPEDAR AQUI volta a ele** (tarefa 18 da
   // F7). Desde a tarefa 19 sair não o derruba, e quem aperta HOSPEDAR AQUI com
   // ele no ar quer o servidor que já hospeda: hospedar de novo daria «JÁ ESTOU
@@ -1525,10 +1527,26 @@ async function hospedarGuardado(id) {
   await hospedar();
 }
 
-$("servidores-voltar").addEventListener("click", () => {
-  $("tela-servidores").hidden = true;
+// Cancelar a criação só retorna à sessão se a pessoa começou por "Novo servidor".
+let voltaDaHospedagem = null;
+function voltarDaHospedagem() {
+  const aoVoltar = voltaDaHospedagem;
+  voltaDaHospedagem = null;
   $("tela-boot").hidden = false;
   voltarParaTela("tela-boot");
+  if (aoVoltar) aoVoltar().catch((falha) => console.warn("voltar ao servidor:", falha));
+}
+
+$("servidores-voltar").addEventListener("click", () => {
+  $("tela-servidores").hidden = true;
+  voltarDaHospedagem();
+});
+
+$("tela-servidores").addEventListener("keydown", (evento) => {
+  if (!CASCA.modaisDoServidor || evento.key !== "Escape" || evento.isComposing || evento.defaultPrevented) return;
+  if ([...document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]')].some(focavel)) return;
+  evento.preventDefault();
+  $("servidores-voltar").click();
 });
 
 let prepararVeioDaLista = false;
@@ -1589,7 +1607,7 @@ document.addEventListener("DOMContentLoaded", () => {
 // respostas.
 
 $("botao-conectar").addEventListener("click", () => {
-  abrirServidores().catch((falha) => console.warn("abrir servidores:", falha));
+  abrirServidores($("botao-conectar")).catch((falha) => console.warn("abrir servidores:", falha));
 });
 
 /**
@@ -1726,6 +1744,7 @@ async function desenharPerfilDaEntrada() {
 }
 
 $("boot-perfil").addEventListener("click", () => {
+  if (CASCA.perfilDesktop) $("boot-perfil").focus({ preventScroll: true });
   abrirPerfil()
     .then(desenharPerfilDaEntrada)
     .catch((falha) => console.warn("abrir o perfil:", falha));
@@ -1946,9 +1965,9 @@ async function abrirPreparar(existente = null) {
 function fecharPreparar() {
   esquecerASenhaPreparada();
   $("tela-preparar").hidden = true;
-  const destino = prepararVeioDaLista ? "tela-servidores" : "tela-boot";
-  $(destino).hidden = false;
-  voltarParaTela(destino);
+  if (!prepararVeioDaLista) return voltarDaHospedagem();
+  $("tela-servidores").hidden = false;
+  voltarParaTela("tela-servidores");
 }
 
 // ------------------------------------------- quem pode entrar no servidor novo

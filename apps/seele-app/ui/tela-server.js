@@ -36,6 +36,7 @@
 
 /** Para onde VOLTAR devolve. `null` enquanto esta tela está fechada. */
 let telaDeOrigem = null;
+let aberturaDosAjustes = 0;
 
 /**
  * O id escolhido, ou `null` para o padrão da máquina.
@@ -146,7 +147,8 @@ function secaoNaPorta(botao, porta) {
 function porNaPorta(porta) {
   const tela = $("tela-server");
   if (tela.dataset.porta !== porta) tela.dataset.porta = porta;
-  const f = FRASES_DAS_CONFIGURACOES[porta] ?? FRASES_DAS_CONFIGURACOES.pessoal;
+  const f = CASCA.modaisDoServidor?.ajustes.titulo(porta) ??
+    FRASES_DAS_CONFIGURACOES[porta] ?? FRASES_DAS_CONFIGURACOES.pessoal;
   const titulo = $("server-marca-titulo");
   if (titulo && titulo.textContent !== f.titulo) titulo.textContent = f.titulo;
   tela.dataset.anuncio = f.anuncio;
@@ -160,7 +162,7 @@ function porNaPorta(porta) {
 function primeiraSecaoDaPorta(porta) {
   const visiveis = [...document.querySelectorAll(".server-secao[data-painel]")]
     .filter((botao) => secaoNaPorta(botao, porta) && !botao.closest("li")?.hidden);
-  return visiveis.find((botao) => portaDaSecao(botao) === porta) ?? visiveis[0] ?? null;
+  return visiveis.find((botao) => portaDaSecao(botao) === porta && botao.id !== "secao-cargos") ?? visiveis[0] ?? null;
 }
 
 function abrirSecao(id) {
@@ -173,6 +175,7 @@ function abrirSecao(id) {
   const portaAgora = $("tela-server").dataset.porta;
   if (daSecao !== "ambas" && portaAgora !== "tudo" && daSecao !== portaAgora) porNaPorta(daSecao);
   // Qualquer abertura de seção que não seja a do próprio abrirServer (o toque na lista, um atalho de outra tela) mostra a seção.
+  if (typeof CASCA === "object") CASCA.modaisDoServidor?.ajustes?.secao(id);
   const vinhaDoIndice = $("tela-server").dataset.vista === "indice";
   if (!abrindoOServer && SERVER_ESTREITO && SERVER_ESTREITO.matches) vistaDoServer("secao");
   if (id === "secao-mods" && $("secao-mods").hidden) id = "secao-audio";
@@ -515,6 +518,16 @@ function desenharModos(snapshot, gravado) {
  */
 function desenharIdentidade(snapshot) {
   const alvo = $("server-apelido");
+  if (CASCA.modaisDoServidor) {
+    const f = FRASES_DO_RAMAL.preferencias;
+    const padrao = perfilPadraoAtual()?.nome_exibido?.trim() || $("boot-perfil-nome")?.textContent.trim();
+    const nome = padrao && padrao !== "—" ? padrao : "";
+    porOTexto(alvo.parentElement.querySelector(".rotulo"), f.nomePadrao);
+    porOTexto(alvo, nome || f.semNome);
+    alvo.classList.toggle("ausente", !nome);
+    porOTexto($("server-identidade-frase"), f.identidade);
+    return;
+  }
   const apelido = apelidoApresentado(snapshot?.me, snapshot?.nickname ?? "", snapshot?.identidades_apresentadas ?? {});
   // **Fora de servidor, o travessão não responde nada** — U09.
   //
@@ -884,14 +897,11 @@ async function escolherModo(modo) {
 async function abrirServer(origem, porta = origem === "tela-sessao" ? "pessoal" : "tudo") {
   // Com a tela de origem ainda visível, ou não há foco a lembrar: é o que
   // devolve a engrenagem — ou o TERMINAL SERVER da entrada — a quem a apertou.
+  const vez = ++aberturaDosAjustes;
   guardarFoco(origem);
-  // A porta por onde se entrou (Interface 2.0): a engrenagem junto ao nome é a
-  // `pessoal`; o menu do nome do servidor, a `servidor`. Fora da sessão (a
-  // engrenagem da entrada) não há menu do servidor ao lado, e a camada abre na
-  // `tudo`, a lista inteira de antes: quem hospeda pela entrada continua
-  // alcançando A PORTA. A seção lembrada da
-  // outra porta dá lugar à primeira desta **já no primeiro quadro**, antes de
-  // qualquer espera: o painel à vista é sempre um que o índice lista.
+  // A Início pode manter uma sessão conectada em segundo plano. No desktop
+  // só uma ação explícita de administração abre as opções do servidor.
+  if (CASCA.modaisDoServidor && porta === "tudo") porta = "pessoal";
   porNaPorta(porta);
   const lembrada = document.querySelector('.server-secao[aria-current="true"]');
   if (!lembrada || lembrada.closest("li")?.hidden || !secaoNaPorta(lembrada, porta)) {
@@ -935,7 +945,11 @@ async function abrirServer(origem, porta = origem === "tela-sessao" ? "pessoal" 
   // faixa em vez de com a certa.
   atualizarServer().catch((falha) => console.warn("configuração:", falha));
   await desenharDispositivos();
+  if (vez !== aberturaDosAjustes) return;
   await atualizarServer();
+  if (vez !== aberturaDosAjustes) return;
+  // A janela pode ter aberto uma caixa sobre ela durante o carregamento.
+  if (outraCaixaSobreOsAjustes()) return;
   // A seção lembrada precisa reler a sessão: ela pode ter aberto antes de hospedar.
   const selecionada = document.querySelector('.server-secao[aria-current="true"]');
   abrindoOServer = true;
@@ -1054,6 +1068,12 @@ function desenharContextoDaSessao() {
   // `desenhado` mora em `tela-sessao.js` e é o último retrato colhido. Fora de
   // sessão ele é nulo, que é a resposta certa.
   const retrato = typeof desenhado === "object" ? desenhado : null;
+  if (CASCA.modaisDoServidor && ($("tela-server").dataset.porta === "servidor" || telaDeOrigem !== "tela-sessao")) {
+    const servidor = $("tela-server").dataset.porta === "servidor" ? retrato?.server ?? "" : "";
+    porOTexto(faixa, servidor);
+    porOEscondido(faixa, !servidor);
+    return;
+  }
   if (!retrato) {
     faixa.hidden = true;
     faixa.textContent = "";
@@ -1135,6 +1155,8 @@ function aoSairDosMods(sair) {
 
 /** O fechamento propriamente dito, depois de a pergunta acima ter passado. */
 function fecharServerMesmo() {
+  aberturaDosAjustes += 1;
+  if (typeof CASCA === "object") CASCA.modaisDoServidor?.ajustes?.sair();
   guardarFoco("tela-server");
   // **O teste de microfone morre com a tela.** Um microfone aberto por uma tela
   // que ninguém está olhando é um microfone esquecido — a mesma regra do
@@ -1164,6 +1186,8 @@ function fecharServerMesmo() {
  * telas empilhadas, porque toda `.tela` tem a altura da janela.
  */
 function abandonarServer() {
+  aberturaDosAjustes += 1;
+  if (typeof CASCA === "object") CASCA.modaisDoServidor?.ajustes?.sair();
   // A tela some sem fechar por `fecharServerMesmo` (a queda, `mostrarFim`): o teste do microfone morre com ela, e só ele.
   pararOTesteDeMicrofone().catch((falha) => console.warn("teste de microfone:", falha));
   $("tela-server").hidden = true;
@@ -1224,7 +1248,9 @@ async function atualizarServer() {
   desenharServidor(snapshot);
   await desenharEstadoDoServidor();
   const grupoServidor = document.querySelector('[aria-labelledby="server-grupo-servidor"]');
-  const temDestino = Array.from(grupoServidor?.children ?? []).some(item => !item.hidden);
+  const deServidor = $("tela-server").dataset.porta === "servidor";
+  const temDestino = (!CASCA.modaisDoServidor || deServidor)
+    && Array.from(grupoServidor?.children ?? []).some(item => !item.hidden);
   if (grupoServidor) grupoServidor.hidden = !temDestino;
   $("server-grupo-servidor").hidden = !temDestino;
   await sincronizarIcone(snapshot);
@@ -1395,14 +1421,16 @@ function desenharServidor(snapshot) {
   $("secao-conexao-item").hidden = !snapshot || typeof desenharDetalhesDaConexao !== "function";
   if (snapshot && !$("painel-conexao").hidden) desenharDetalhesDaConexao(snapshot);
 
-  // Perder a permissão — ou a sessão — com a seção aberta deixaria o painel de
-  // pé com o botão que o abre já apagado da coluna. Volta para a primeira, que
-  // é a que existe sempre.
-  if (!pode && $("secao-servidor").getAttribute("aria-current") === "true") {
-    abrirSecao("secao-audio");
-  }
-  // E a CONEXÃO sem sessão, pelo mesmo motivo.
-  if (!snapshot && $("secao-conexao").getAttribute("aria-current") === "true") {
+  // Quando uma permissão cai, não passe de administração para preferências.
+  if (CASCA.modaisDoServidor && $("tela-server").dataset.porta === "servidor") {
+    const ativa = document.querySelector('.server-secao[aria-current="true"]');
+    if (ativa?.closest("li")?.hidden) {
+      const outra = primeiraSecaoDaPorta("servidor");
+      if (outra) abrirSecao(outra.id);
+      else if (!$("tela-server").hidden) fecharServer();
+    }
+  } else if ((!pode && $("secao-servidor").getAttribute("aria-current") === "true")
+      || (!snapshot && $("secao-conexao").getAttribute("aria-current") === "true")) {
     abrirSecao("secao-audio");
   }
   // O bloco «Banner» (protocolo 18), em `banner-do-servidor.js`: ele mesmo se
@@ -1952,7 +1980,10 @@ async function instalarAtualizacao(confirmada = null) {
 
 // ------------------------------------------------------------------- ligação
 
-$("botao-server").addEventListener("click", () => abrirServer("tela-boot"));
+$("botao-server").addEventListener("click", () => {
+  if (CASCA.modaisDoServidor) $("botao-server").focus({ preventScroll: true });
+  abrirServer("tela-boot");
+});
 // A engrenagem junto ao nome: a porta pessoal. A do servidor é o menu do nome
 // do servidor (`menu-servidor.js`).
 $("botao-server-sessao").addEventListener("click", () => abrirServer("tela-sessao", "pessoal"));
@@ -1971,13 +2002,11 @@ for (const botao of document.querySelectorAll(".server-secao[data-painel]")) {
   botao.addEventListener("click", () => abrirSecao(botao.id));
 }
 
-// **CARGOS E PERMISSÕES** (G, cargos-ui): a gestão é uma camada que se abre
-// olhando a sala, e não um painel destas configurações. Para todos numa
-// sessão: quem não gere vê a hierarquia e por que pode o que pode, com os
-// controles desligados e o motivo (`cargos.js`). As configurações fecham antes,
-// para a camada ficar sobre a sala de que ela fala.
+// No desktop os cargos são uma seção da administração. Nas outras cascas
+// o editor conserva sua própria janela.
 $("secao-cargos").addEventListener("click", () => {
   if (typeof abrirCargos !== "function") return;
+  if (CASCA.modaisDoServidor) return abrirSecao("secao-cargos");
   fecharServer();
   abrirCargos({});
 });
@@ -2067,10 +2096,20 @@ listen("seele://atualizacao", (evento) => {
   desenharAndamentoDoDownload(evento.payload);
 });
 
+function outraCaixaSobreOsAjustes() {
+  const janela = $("tela-server");
+  const abertas = document.querySelectorAll('[role="dialog"]:not([hidden]),[role="alertdialog"]:not([hidden])');
+  return [...abertas].some((no) => no !== janela && !janela.contains(no) && focavel(no));
+}
+
 // Escape fecha, que é o que uma tela sobreposta faz. Só com ela na frente, ou
 // engoliria a tecla de quem está fechando uma busca na sessão.
 window.addEventListener("keydown", (evento) => {
-  if (evento.key === "Escape" && !$("tela-server").hidden) {
+  if (evento.key === "Escape" && !$("tela-server").hidden && !evento.defaultPrevented && !outraCaixaSobreOsAjustes()) {
+    if (CASCA.modaisDoServidor?.ajustes.voltar({ pelaTecla: true })) {
+      evento.preventDefault();
+      return;
+    }
     evento.preventDefault();
     fecharServer();
   }
@@ -2090,7 +2129,7 @@ function focaveisDaConfiguracao() {
 
 function prenderOFocoDaConfiguracao(evento) {
   const raiz = $("tela-server");
-  if (evento.key !== "Tab" || raiz.hidden || raiz.getAttribute("aria-modal") !== "true") return;
+  if (evento.key !== "Tab" || raiz.hidden || raiz.getAttribute("aria-modal") !== "true" || outraCaixaSobreOsAjustes()) return;
   const lista = focaveisDaConfiguracao();
   if (lista.length === 0) {
     evento.preventDefault();

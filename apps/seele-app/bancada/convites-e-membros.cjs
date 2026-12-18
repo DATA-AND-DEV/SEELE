@@ -338,7 +338,11 @@ const CEGO = { tem_a_chave: true, epoca: 1, epocas: [1], esperando: false, aviso
       confere("clicar na linha de Lia abre a ficha dela", ficha.aberta && /Lia/.test(ficha.titulo), ficha);
       await aba.screenshot({ path: path.join(saida, `membros-ficha-1440-${sufixo}.png`) });
       await aba.keyboard.press("Escape");
+      confere("sair da ficha volta à linha da pessoa dentro de Pessoas", await aba.isHidden("#ficha-pessoa")
+        && await aba.isVisible("#ramal-pessoas") && await aba.isVisible("#lista-roster button[data-ficha-pessoa]:focus"));
       await aba.keyboard.press("Escape");
+      confere("sair de Pessoas volta ao botão da coluna", await aba.isHidden("#ramal-pessoas")
+        && await aba.isVisible(".ramal-trilha-pessoas:focus"));
       await aba.waitForTimeout(150);
 
       // A casinha: a entrada, sem `encerrar_sessao` nem `disconnect`.

@@ -1598,14 +1598,16 @@ function cargosVigiar() {
 }
 
 /** Fecha e devolve o teclado. O estado da sessão fica: reabrir volta onde estava. */
-function fecharCargos() {
+function fecharCargos({ devolverFoco = true } = {}) {
   if (cargosNaTela) {
     cargosGuardarCampos(cargosNaTela);
     cargosNaTela.aberta = false;
   }
   cargosEsconder();
-  if (focavel(cargosFocoDeVolta)) cargosFocoDeVolta.focus();
-  else if (focavel($("tela-sessao"))) $("tela-sessao").focus();
+  if (devolverFoco) {
+    if (focavel(cargosFocoDeVolta)) cargosFocoDeVolta.focus();
+    else if (focavel($("tela-sessao"))) $("tela-sessao").focus();
+  }
   cargosFocoDeVolta = null;
 }
 
@@ -1907,7 +1909,9 @@ async function cargosConfirmarAtribuicao(estado) {
 // ------------------------------------------------------------------- ligação
 
 $("cargos-fechar").addEventListener("click", fecharCargos);
-fecharAoClicarFora("cargos", fecharCargos);
+fecharAoClicarFora("cargos", () => {
+  if (!$("cargos").hasAttribute("data-embutido")) fecharCargos();
+});
 cargosVigia = setInterval(cargosVigiar, 250);
 
 /**
@@ -1954,8 +1958,9 @@ const CARGOS_COLUNA = typeof window.matchMedia === "function"
   ? window.matchMedia("(min-width: 761px) and (min-height: 501px)")
   : null;
 function cargosOrientarAbas() {
+  const coluna = CARGOS_COLUNA?.matches && !$("cargos").hasAttribute("data-embutido");
   document.querySelector("#cargos .cargos-abas")
-    ?.setAttribute("aria-orientation", CARGOS_COLUNA?.matches ? "vertical" : "horizontal");
+    ?.setAttribute("aria-orientation", coluna ? "vertical" : "horizontal");
 }
 cargosOrientarAbas();
 CARGOS_COLUNA?.addEventListener?.("change", cargosOrientarAbas);
@@ -1977,7 +1982,7 @@ $("cargos").addEventListener("keydown", (evento) => {
 // Escape fecha, só com esta camada por cima: com a confirmação da moderação
 // aberta acima dela, o Escape é daquela caixa.
 window.addEventListener("keydown", (evento) => {
-  if (evento.key !== "Escape" || $("cargos").hidden || !$("moderar").hidden) return;
+  if (evento.key !== "Escape" || $("cargos").hidden || !$("moderar").hidden || $("cargos").hasAttribute("data-embutido")) return;
   evento.preventDefault();
   fecharCargos();
 });
@@ -2182,7 +2187,7 @@ function focaveisDosCargos() {
 }
 
 function prenderOFocoDosCargos(evento) {
-  if (evento.key !== "Tab" || $("cargos").hidden) return;
+  if (evento.key !== "Tab" || $("cargos").hidden || $("cargos").hasAttribute("data-embutido")) return;
   const raiz = $("cargos");
   const lista = focaveisDosCargos();
   if (lista.length === 0) {

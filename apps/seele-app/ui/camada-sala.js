@@ -156,7 +156,7 @@ function mostrarErroDaAgenda(falha) {
   erro.hidden = false;
 }
 
-/** A agenda no PERFIL. */
+/** Os contatos locais, inclusive os que ainda não são amigos. */
 async function desenharAgenda() {
   $("perfil-agenda-erro").hidden = true;
   let contatos = [];
@@ -252,7 +252,9 @@ function linhaDoAmigo(contato) {
   tirar.textContent = SALA_PESSOAL.amigos.tirar;
   tirar.title = SALA_PESSOAL.amigos.tirarDe(quem);
   tirar.setAttribute("aria-label", SALA_PESSOAL.amigos.tirarDe(quem));
-  tirar.addEventListener("click", () => {
+  tirar.addEventListener("click", async () => {
+    if (typeof CASCA !== "undefined" && CASCA.confirmarRemocao &&
+        !await CASCA.confirmarRemocao(tirar, "amigo", quem)) return;
     invoke("tirar_dos_amigos", { codigo: contato.codigo })
       .then(() => Promise.all([desenharAmigos(), desenharAgenda()]))
       .catch((falha) => mostrarErroDosAmigos(falha));
@@ -312,6 +314,7 @@ $("boot-amigos-form").addEventListener("submit", (evento) => {
     .then(() => {
       $("boot-amigo-codigo").value = "";
       $("boot-amigo-nome").value = "";
+      if ($("perfil-agenda").closest("details[open]")) desenharAgenda();
       return desenharAmigos();
     })
     .catch((falha) => mostrarErroDosAmigos(falha));
@@ -360,7 +363,7 @@ async function desenharSalaNoPerfil() {
 // nome), e quem o abre é o `camada-nomear.js`. O bloco da sala se redesenha
 // quando o diálogo aparece, sem que aquele arquivo precise saber dele.
 new MutationObserver(() => {
-  if (!$("perfil").hidden) {
+  if (!$("perfil").hidden && $("perfil").contains($("perfil-sala"))) {
     desenharSalaNoPerfil().catch((falha) => console.warn("a sala no perfil:", falha));
   }
 }).observe($("perfil"), { attributes: true, attributeFilter: ["hidden"] });

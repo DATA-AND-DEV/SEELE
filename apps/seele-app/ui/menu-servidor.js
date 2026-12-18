@@ -84,7 +84,7 @@ const ITENS_DO_MENU_DO_SERVIDOR = [
     texto: () => FRASES_DO_MENU_DO_SERVIDOR.cargos,
     // Os cargos são de um servidor: com uma sessão desenhada (a regra de `desenharServidor`).
     mostra: () => retratoDoMenuDoServidor !== null && typeof abrirCargos === "function",
-    fazer: () => abrirCargos({}),
+    fazer: () => CASCA.modaisDoServidor ? CASCA.modaisDoServidor.ajustes.abrirCargos() : abrirCargos({}),
   },
   {
     id: "menu-servidor-moderacao",
@@ -118,7 +118,7 @@ const ITENS_DO_MENU_DO_SERVIDOR = [
   {
     id: "menu-servidor-meus",
     texto: () => FRASES_DO_MENU_DO_SERVIDOR.meus,
-    mostra: () => typeof abrirServidores === "function",
+    mostra: () => !CASCA.modaisDoServidor && typeof abrirServidores === "function",
     fazer: () => abrirServidores($("menu-servidor-abrir")),
   },
   {
@@ -167,7 +167,7 @@ function itensVisiveisDoMenu() {
 }
 
 function abrirOMenuDoServidor() {
-  focoAntesDoMenuDoServidor = document.activeElement;
+  focoAntesDoMenuDoServidor = CASCA.modaisDoServidor ? $("menu-servidor-abrir") : document.activeElement;
   rotularOMenuDoServidor();
   desenharOMenuDoServidor();
   $("menu-servidor").hidden = false;
@@ -192,6 +192,7 @@ for (const item of ITENS_DO_MENU_DO_SERVIDOR) {
   $(item.id).addEventListener("click", () => {
     // Fecha antes: o que o item abre leva o foco, e o menu não fica por baixo.
     fecharOMenuDoServidor(false);
+    if (CASCA.modaisDoServidor) $("menu-servidor-abrir").focus({ preventScroll: true });
     Promise.resolve(item.fazer()).catch((falha) => console.warn(`${item.id}:`, falha));
   });
 }

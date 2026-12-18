@@ -65,15 +65,18 @@ const TELAS = [
   { tela: "celular-ajustes", raiz: "#tela-sessao", barra: null, caixa: "#tela-sessao", so_celular: true,
     cenaPropria: { nome: "celular-ajustes", casca: "celular", sessao: true, passos: `document.getElementById("tela-sessao").dataset.aba = "ajustes";`, espera: 800 } },
   // Os diálogos e camadas que ocupam a janela, ou que têm de continuar legíveis como diálogo (cenas ESCRITAS; a primeira corrida da bancada as confere).
-  // **Um diálogo de 560px** no desenho da 0.19 (`Perfil.dc.html`: «Seu perfil» num modal), e não uma tela larga: mede-se como diálogo.
-  { tela: "perfil-com-agenda", raiz: "#perfil", barra: null, caixa: "#perfil .perfil-caixa", dialogo: true,
-    cenaPropria: { nome: "perfil-com-agenda", casca: "app", espera: 900,
+  { tela: "perfil", raiz: "#perfil", barra: null, caixa: "#perfil .perfil-caixa", dialogo: true,
+    cenaPropria: { nome: "perfil", casca: "app", espera: 600,
+      resposta: { apelido_local: "Lia", perfil_padrao: { nome_exibido: "Lia", revisao: 1 } },
+      passos: `abrirPerfil()` } },
+  { tela: "amigos-com-agenda", raiz: "#ramal-agenda", barra: null, caixa: "#ramal-agenda", dialogo: true,
+    cenaPropria: { nome: "amigos-com-agenda", casca: "app", espera: 900,
       resposta: {
         meu_codigo: "ALEX-EXMP-9999-ZZZZ", estado_da_sala: { estado: "NoAr", registro: { registro: "Registrado" }, firewall: null },
         contatos_da_agenda: Array.from({ length: 12 }, (_, i) => ({ codigo: `AGE${String(i).padStart(2, "0")}-EXMP-00${i}1-AAAA`, nome: i % 3 ? `Contato ${i}` : null, apelido: i % 3 ? null : `amigo${i}`,
           visto_em: Math.floor(Date.now() / 1000) - 3600 * (i + 1), direcao: i % 2 ? "recebi" : "liguei", bloqueado: i === 5, amigo: i % 4 === 0 })),
       },
-      passos: `abrirPerfil()` } },
+      passos: `document.querySelector(".ramal-inicio-amigos").click(); document.querySelector(".ramal-contatos summary").click();` } },
   { tela: "cargos", raiz: "#cargos", barra: null, caixa: "#cargos .cargos-caixa", largo: true,
     cenaPropria: { nome: "cargos", casca: "app", celularNoToque: true, sessao: true, espera: 1200,
       resposta: { pedir_cargos: { quadro: { revisao: 1, combinacao: "restringe_vence", proprietario: 1, eu: { pessoa: 1, proprietario: true },
@@ -288,7 +291,7 @@ function medirNaPagina({ raiz, barra, caixa }) {
     const info = (b) => { const r = b.getBoundingClientRect(); const topo = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { top: Math.round(r.top), bottom: Math.round(r.bottom), altura: Math.round(r.height), dentro_da_janela: r.top >= 0 && r.bottom <= vh, livre: topo === b || b.contains(topo) }; };
     medida.cargos_acoes = { salvar: info(salvar), cancelar: cancelar ? info(cancelar) : null, fonte_px: getComputedStyle(salvar).fontSize };
   }
-  // A agenda do perfil: a altura do cartão e o último contato alcançável.
+  // A agenda de Amigos: a altura do cartão e o último contato alcançável.
   const agenda = tela.querySelector("#perfil-agenda");
   if (agenda && visivel(agenda)) {
     const cartao = agenda.closest(".perfil-cartao-agenda");
@@ -437,6 +440,7 @@ function veredito(m, t) {
   if (m.grade && m.grade.cartoes_na_primeira_fila > 0 && m.grade.cartoes_na_primeira_fila < m.grade.colunas_possiveis && m.grade.soma_pct < 90) {
     f.push(`os cartões ocupam só ${m.grade.soma_pct}% da grade (${m.grade.cartoes_na_primeira_fila} cartões, ${m.grade.colunas_possiveis} colunas possíveis): coluna vazia`);
   }
+  if (m.tela === "amigos-com-agenda" && m.agenda?.contatos !== 12) f.push("a agenda não abriu com os doze contatos");
   if (m.agenda && m.agenda.ultimo && !(m.agenda.ultimo.visivel && m.agenda.ultimo.hittable)) f.push("o último contato da agenda não é alcançável: " + JSON.stringify(m.agenda.ultimo));
   if (m.agenda && Number(m.janela.split("x")[0]) >= 1100 && m.agenda.altura_pct < 60) f.push(`o cartão da agenda tem só ${m.agenda.altura_pct}% da altura no desktop`);
   if (m.cargos_acoes && !(m.cargos_acoes.salvar.livre && m.cargos_acoes.salvar.dentro_da_janela)) f.push("SALVAR não está à vista nem alcançável: " + JSON.stringify(m.cargos_acoes.salvar));
@@ -735,7 +739,7 @@ async function principal() {
               };
             }
             if (!reduzido && tam.toque && t.barra) m.teclado = await simularTeclado(aba, t);
-            if (!reduzido && tam.toque && (t.tela === "config-audio" || t.tela === "perfil-com-agenda")) m.teclado_no_campo = await simularTecladoNoCampo(aba, t);
+            if (!reduzido && tam.toque && (t.tela === "config-audio" || t.tela === "perfil")) m.teclado_no_campo = await simularTecladoNoCampo(aba, t);
             if (erros.some((e) => e.startsWith("DOMContentLoaded"))) m.erros_de_pagina = erros;
             m.tela = t.tela; m.motor = motor; m.tamanho = nome; m.reduzido_pedido = reduzido; m.erros_de_pagina = erros; m.repeticao = repeticao;
             m.reprovacoes = veredito(m, t);

@@ -4431,7 +4431,7 @@ function apelidoComTag(id) {
 }
 
 /** Abre a ficha: um modal no desktop, a folha que sobe da borda no celular. */
-function abrirFichaDaPessoa(id) {
+function abrirFichaDaPessoa(id, origem = document.activeElement) {
   if (id === null || id === undefined) return;
   const { pessoa, nos } = fichaDaPessoa(id);
   const exibido = (typeof perfilOficial === "function" ? perfilOficial(id)?.nome_exibido : "") || String(pessoa.nome ?? "");
@@ -4450,7 +4450,7 @@ function abrirFichaDaPessoa(id) {
   }
   const camada = $("ficha-pessoa");
   if (!camada) return;
-  if (camada.hidden) fichaAberta.focoAntes = document.activeElement;
+  if (camada.hidden) fichaAberta.focoAntes = origem;
   fichaAberta.id = String(id);
   fichaAberta.conectada = pessoasDaLista.has(String(id));
   $("ficha-pessoa-titulo").textContent = exibido;
@@ -6979,12 +6979,14 @@ async function encerrarBusca() {
 async function alternarBusca(abrir) {
   const barra = $("form-busca");
   const querAbrir = abrir ?? barra.hidden;
+  const devolver = !barra.hidden && !querAbrir && CASCA.modaisDoServidor;
   barra.hidden = !querAbrir;
   $("botao-buscar").setAttribute("aria-expanded", querAbrir ? "true" : "false");
   if (querAbrir) {
     $("campo-busca").focus();
     return;
   }
+  if (devolver && focavel($("botao-buscar"))) $("botao-buscar").focus({ preventScroll: true });
   await encerrarBusca();
 }
 
@@ -7741,7 +7743,8 @@ function mandarOVolumeDaFicha(evento) {
 $("lista-roster").addEventListener("click", (evento) => {
   const alvo = evento.target.closest?.("button[data-ficha-pessoa]");
   if (!alvo) return;
-  abrirFichaDaPessoa(alvo.dataset.fichaPessoa);
+  // No Mac, clicar numa linha pode deixar o foco na tela atrás do modal.
+  abrirFichaDaPessoa(alvo.dataset.fichaPessoa, alvo);
 });
 
 if ($("ficha-pessoa")) {
@@ -7757,7 +7760,7 @@ if ($("ficha-pessoa")) {
     const alvo = evento.target.closest?.("button[data-moderar-pessoa]");
     if (!alvo) return;
     const quem = alvo.dataset.moderarPessoa;
-    fecharFichaDaPessoa({ devolverOFoco: false });
+    fecharFichaDaPessoa({ devolverOFoco: Boolean(CASCA.modaisDoServidor) });
     abrirModeracao(quem);
   });
   // O volume, pelo mesmo caminho do deslizante de antes: `marcarVolume` e o
@@ -8217,7 +8220,8 @@ function aplicarCapa(quadro) {
   // Parada com o movimento reduzido, e fora das capas escolhidas para animar.
   const parada = quadro.dataset.capaAnimada !== "sim"
     || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const padrao = quadro.classList?.contains("ramal-conta") ? perfilPadraoAtual()?.capa : null;
+  const padrao = quadro.classList?.contains("ramal-conta") && !CASCA.perfilDesktop?.perfilProprioNaVista()
+    ? perfilPadraoAtual()?.capa : null;
   const url = capa ? (parada ? capa.estatico : capa.url) : padrao?.url ?? null;
   // **Sem capa, a cor do perfil** (0.19, pedido do dono: «tem que ter a cor do
   // banner escolhido como fundo, caso não tenha imagem»). A mesma camada, o
@@ -8423,6 +8427,7 @@ function aplicarAvatar(quadrado) {
       || retratos.get(Number(id)) || retratos.get(id)
       || (quadrado.matches?.(".ramal-trilha-avatar, .voice_room-pessoa-foto, .chamada-avatar")
         && $("tela-sessao")?.dataset.moldura === "ramal" && idDoRetratoLocal === id
+        && !CASCA.perfilDesktop?.perfilProprioNaVista()
         && (perfilPadraoAtual()?.foto?.url || $("boot-perfil-inicial")?.querySelector(".boot-perfil-foto")?.src));
   if (uri) {
     pintarOFundo(quadrado, uri);

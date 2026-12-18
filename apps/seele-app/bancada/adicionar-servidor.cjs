@@ -256,6 +256,16 @@ async function abrirAba(navegador, porta, varias) {
     !tela.janela && tela.hospedar && tela.saidas.length === 0, tela);
 
   // 7. onde não se hospeda
+  const sessaoAntesDeVoltar = await aba.evaluate(() => __sessoes.find((s) => s.na_vista).carimbo.sessao);
+  await aba.click("#preparar-voltar");
+  await aba.waitForSelector("#entrar-mais");
+  tela = await aba.evaluate(lerATela);
+  confere("Voltar de Criar preserva o servidor de origem e reabre as escolhas", tela.janela && tela.passo === "escolha"
+    && tela.saidas.length === 0 && tela.foco === "adicionar-criar" &&
+    await aba.evaluate(() => vistaDaJanela.sessao) === sessaoAntesDeVoltar, tela);
+  await aba.keyboard.press("Escape");
+  confere("Esc na escolha devolve o foco ao botão Novo servidor", await aba.isVisible("#trilha-adicionar:focus"), null);
+
   await aba.evaluate(async () => {
     for (const secao of document.querySelectorAll("section.tela")) secao.hidden = true;
     document.getElementById("tela-sessao").hidden = false;

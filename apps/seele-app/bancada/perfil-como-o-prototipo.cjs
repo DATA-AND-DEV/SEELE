@@ -1,13 +1,8 @@
-// **A folha «Editar meu perfil» no tamanho e na disposição do protótipo**
-// (2.0.7, marco 5, item 3; revisão da Hild em `8ae9b669`).
+// A folha «Editar meu perfil» do desktop. A largura, antes fixa em 840,
+// agora dá lugar a uma prévia ampla com os comandos da foto e da capa.
+// Em servidor com ou sem perfil próprio, no Chromium e no WebKit:
 //
-// O protótipo (`portfolio-design-2026-12-11/desktop`, a folha de perfil) tem
-// uma caixa de 840 × 550 no meio da janela, os campos à esquerda, a prévia do
-// cartão à direita, e uma saída só: «Fechar», no canto de cima. Na sessão do
-// Ramal, com e sem perfis no servidor, a 1280 × 720 e a 1440 × 900, no
-// Chromium e no WebKit, a bancada exige que:
-//
-//  1. a caixa meça 840 × 550 e fique no meio da janela;
+//  1. a caixa cresce, fica centralizada e não exige rolar numa janela comum;
 //  2. os campos fiquem à esquerda e a prévia do cartão à direita, com o nome
 //     de quem usa (a prévia só mostra dado que o app já tem);
 //  3. «Fechar» fique no canto de cima, à direita, e seja a única saída: não há
@@ -91,6 +86,10 @@ const medir = (pagina) => pagina.evaluate(() => {
     titulo: $("perfil-titulo").textContent,
     janela: { w: innerWidth, h: innerHeight },
     caixa: bx(caixa),
+    rolamento: folha.querySelector(".perfil-corpo").scrollHeight - folha.querySelector(".perfil-corpo").clientHeight,
+    contatos: folha.querySelectorAll("#perfil-sala, #perfil-agenda, #perfil-receber").length,
+    fim: bx(folha.querySelector(".perfil-fim")),
+    corpo: bx(folha.querySelector(".perfil-corpo")),
     cabeca: bx(folha.querySelector(".perfil-cabeca")),
     fechar: bx($("perfil-cancelar")),
     fecharTexto: $("perfil-cancelar").textContent.replace(/\s+/g, " ").trim(),
@@ -109,14 +108,17 @@ async function ensaiar(navegador, servidor, motor, perfis, largura, altura) {
   const { pagina, contexto, erros } = await abrir(navegador, servidor, perfis, largura, altura);
   try {
     const m = await medir(pagina);
+    assert.equal(m.contatos, 0, `${onde}: a agenda e as ligações não pertencem ao perfil`);
+    assert.ok(m.fim.y >= m.corpo.b - 1, `${onde}: rodapé sobreposto aos campos`);
     assert.equal(m.titulo, "Editar meu perfil", `${onde}: o título da folha`);
     assert.ok(m.fechar && m.fecharNaCabeca && m.fecharTexto === "Fechar", `${onde}: «Fechar» não está no cabeçalho: ${JSON.stringify(m)}`);
     assert.equal(m.cancelares, 0, `${onde}: há um «Cancelar» à vista além do «Fechar»`);
     assert.ok(m.salvar && m.salvar.b <= m.caixa.b && m.salvar.b <= m.janela.h, `${onde}: o salvar não está à vista: ${JSON.stringify(m)}`);
     assert.ok(m.fechar.y >= 0 && m.fechar.r <= m.janela.w, `${onde}: «Fechar» sai da janela: ${JSON.stringify(m.fechar)}`);
     if (largura >= 900) {
-      assert.equal(m.salvarTexto, "Salvar perfil", `${onde}: o salvar`);
-      assert.ok(Math.abs(m.caixa.w - 840) <= 2 && Math.abs(m.caixa.h - 550) <= 2, `${onde}: a caixa mede ${m.caixa.w} × ${m.caixa.h}, e a do protótipo 840 × 550`);
+      assert.equal(m.salvarTexto, perfis ? "Salvar neste servidor" : "Salvar perfil", `${onde}: o salvar`);
+      assert.ok(m.caixa.w >= (perfis ? 1060 : 940) && m.caixa.w <= largura - 46, `${onde}: largura inesperada ${m.caixa.w}`);
+      assert.ok(m.rolamento <= 1, `${onde}: o formulário precisa rolar ${m.rolamento}px`);
       const meioX = m.caixa.x + m.caixa.w / 2;
       const meioY = m.caixa.y + m.caixa.h / 2;
       assert.ok(Math.abs(meioX - m.janela.w / 2) <= 2 && Math.abs(meioY - m.janela.h / 2) <= 2, `${onde}: a caixa não está no meio: ${JSON.stringify(m.caixa)}`);
@@ -127,7 +129,7 @@ async function ensaiar(navegador, servidor, motor, perfis, largura, altura) {
       assert.ok(m.nome.b <= m.caixa.b, `${onde}: o campo do nome fica abaixo da caixa`);
       assert.match(m.previaTexto, /lia/, `${onde}: a prévia não mostra o nome de quem usa`);
     } else {
-      assert.equal(m.previa === null || perfis, true, `${onde}: a prévia aparece numa coluna só sem perfis`);
+      assert.ok(m.previa && m.nome && m.previa.x >= m.nome.r, `${onde}: a prévia compacta precisa de uma coluna própria`);
       assert.ok(m.caixa.w <= m.janela.w && m.caixa.b <= m.janela.h, `${onde}: a folha passa da janela: ${JSON.stringify(m.caixa)}`);
     }
 

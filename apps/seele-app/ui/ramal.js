@@ -38,6 +38,19 @@
   const F = FRASES_DO_RAMAL;
   const porId = (id) => document.getElementById(id);
 
+  // No Mac, clicar num botão pode deixar o foco na tela. As caixas guardam
+  // o elemento ativo ao abrir e precisam dele para devolver o teclado ao sair.
+  function lembrarBotao(evento) {
+    const alvo = evento.target.closest([
+      "#nova-linha", "#nova-voice_room", ".linha-renomear", ".linha-apagar",
+      ".voice_room-renomear", ".voice_room-apagar", ".moderar-remover",
+      ".ramal-trilha-convidar", "#server-tecla-falar", "#conta-remover-identidade",
+    ].join(", "));
+    if (focavel(alvo)) alvo.focus({ preventScroll: true });
+  }
+  tela.addEventListener("click", lembrarBotao, true);
+  porId("tela-server").addEventListener("click", lembrarBotao, true);
+
   // ---- o tema: Claro ou Escuro, o da janela ----
   //
   // A janela do app é escura (`tauri.conf.json`), e o Escuro é o padrão. A
@@ -46,6 +59,11 @@
   const janelaClara = matchMedia("(prefers-color-scheme: light)");
   const aplicarTema = () => {
     raiz.dataset.tema = janelaClara.matches ? "claro" : "escuro";
+    const tema = porId("painel-aparencia")?.querySelector(".aparencia-cartao");
+    if (tema) {
+      porOTexto(tema.querySelector(".aparencia-nome"), janelaClara.matches ? F.preferencias.claro : F.preferencias.escuro);
+      porOTexto(tema.querySelector(".nota"), F.preferencias.tema);
+    }
   };
   aplicarTema();
   janelaClara.addEventListener("change", aplicarTema);
@@ -73,6 +91,43 @@
     return svg;
   };
 
+  // Amigos já é um diálogo nativo. A confirmação abre no mesmo plano
+  // do sistema e o Esc só cancela a ação em primeiro plano.
+  CASCA.confirmarRemocao = (origem, tipo, nome) => new Promise((resolver) => {
+    const [pergunta, nota] = F.remover[tipo](nome);
+    const caixa = novo("dialog", "ramal-modal-caixa");
+    caixa.id = "ramal-remover";
+    const titulo = novo("h2", "", pergunta);
+    const texto = novo("p", "", nota);
+    titulo.id = "ramal-remover-titulo";
+    texto.id = "ramal-remover-nota";
+    caixa.setAttribute("aria-labelledby", titulo.id);
+    caixa.setAttribute("aria-describedby", texto.id);
+    const botoes = novo("footer", "");
+    const cancelar = novo("button", "botao-fantasma", F.remover.cancelar);
+    const aceitar = novo("button", "botao", F.remover.aceitar);
+    cancelar.type = aceitar.type = "button";
+    cancelar.autofocus = true;
+    botoes.append(cancelar, aceitar);
+    caixa.append(titulo, texto, botoes);
+    document.body.append(caixa);
+    const sair = (confirmou) => {
+      caixa.close();
+      caixa.remove();
+      if (focavel(origem)) origem.focus({ preventScroll: true });
+      resolver(confirmou);
+    };
+    cancelar.addEventListener("click", () => sair(false));
+    aceitar.addEventListener("click", () => sair(true));
+    caixa.addEventListener("keydown", evento => evento.stopPropagation());
+    caixa.addEventListener("cancel", evento => {
+      evento.preventDefault();
+      sair(false);
+    });
+    fecharAoClicarFora(caixa.id, () => sair(false));
+    caixa.showModal();
+  });
+
   function topoDoModal(titulo) {
     const topo = novo("header", "ramal-modal-topo");
     const sair = novo("button", "ramal-modal-fechar");
@@ -96,7 +151,24 @@
     agenda.setAttribute("aria-labelledby", titulo.id);
     const { topo, sair } = topoDoModal(titulo);
     centro.querySelector(".boot-painel-cabeca").remove();
-    centro.append(porId("boot-codigo"));
+    // O código, o recebimento de ligações e a agenda são da conta.
+    // Reaproveita os controles e os ouvintes da sala pessoal, uma vez só.
+    const meuCodigo = porId("boot-codigo");
+    const sala = porId("perfil-sala");
+    const contatos = novo("details", "ramal-contatos");
+    const sumario = novo("summary");
+    sumario.append(porId("perfil-agenda-titulo"));
+    contatos.append(sumario, sala.querySelector(".perfil-cartao-agenda"));
+    contatos.addEventListener("toggle", () => {
+      if (contatos.open) desenharAgenda();
+    });
+    sala.setAttribute("aria-labelledby", "boot-codigo-titulo");
+    sala.append(sala.querySelector(".perfil-sala-receber"), porId("perfil-sala-firewall"), contatos);
+    sala.querySelector(".perfil-cartao-codigo").hidden = true;
+    // #boot-codigo já esconde a seção inteira se não houver código.
+    meuCodigo.append(sala);
+    sala.hidden = false;
+    centro.append(meuCodigo);
     agenda.append(topo, centro);
     document.body.append(agenda);
 
@@ -105,6 +177,7 @@
     function fechar() {
       if (!agenda.open) return;
       agenda.close();
+      contatos.open = false;
       agenda.hidden = true;
       origem.setAttribute("aria-expanded", "false");
       if (focavel(origem)) origem.focus({ preventScroll: true });
@@ -141,6 +214,7 @@
         centro.scrollTop = 0;
         const codigo = porId("boot-amigo-codigo");
         if (!porId("boot-amigos-lista").childElementCount && focavel(codigo)) codigo.focus();
+        if (meuCodigo.hidden) desenharCodigoNaEntrada();
         if (!tela.hidden) desenharOsAmigosDaConta();
       });
       botao.setAttribute("aria-haspopup", "dialog");
@@ -179,6 +253,7 @@
     marca.replaceChildren(marca.querySelector(".boot-simbolo"), marca.querySelector(".boot-nome"));
     const ajustes = porId("botao-server");
     ajustes.setAttribute("aria-label", F.ajustes);
+  ajustes.title = F.preferencias.pessoal;
     ajustes.setAttribute("aria-controls", "tela-server");
     ajustes.replaceChildren(icone("M3 6h18M3 12h18M3 18h18m-13-15v6m8 0v6m-6 0v6"), rotulo(F.ajustes));
     const perfil = porId("boot-perfil");
@@ -268,8 +343,9 @@
     document.addEventListener("keydown", (evento) => {
       if (camada.hidden || evento.defaultPrevented || evento.isComposing) return;
       // Uma ficha ou uma confirmação pode estar em primeiro plano.
-      if (!camada.contains(evento.target) && evento.target !== document.body) return;
-      if (evento.target === document.body && document.querySelector("#moderar:not([hidden]), #ficha-pessoa:not([hidden])")) return;
+      const semFoco = evento.target === document.body || evento.target === tela;
+      if (!camada.contains(evento.target) && !semFoco) return;
+      if (semFoco && document.querySelector("#moderar:not([hidden]), #ficha-pessoa:not([hidden]), #perfil:not([hidden]), #tela-server:not([hidden])")) return;
       if (evento.key === "Escape") {
         evento.preventDefault();
         evento.stopPropagation();
@@ -279,7 +355,7 @@
           .filter((no) => no.tabIndex >= 0 && !no.closest("[inert]") && focavel(no));
         const primeiro = alvos[0];
         const ultimo = alvos.at(-1);
-        if (primeiro && (evento.target === document.body || evento.target === (evento.shiftKey ? primeiro : ultimo))) {
+        if (primeiro && (semFoco || evento.target === (evento.shiftKey ? primeiro : ultimo))) {
           evento.preventDefault();
           (evento.shiftKey ? ultimo : primeiro).focus();
         }
@@ -403,6 +479,7 @@
         for (const id of presentes.keys()) lista.delete(id);
         return [...lista.values()];
       },
+      ajustes: montarAjustes(),
       mods: (origem) => abrirMods(origem ?? porId("menu-servidor-abrir")),
       modsAbertos: () => !janela.camada.hidden,
       separarConfiguracoes,
@@ -410,11 +487,133 @@
     };
   }
 
+  /** O editor de cargos usa a seção do servidor e o mesmo caminho de volta.
+   * A Moderação pode pedir o retorno à pessoa escolhida. */
+  function montarAjustes() {
+    const f = F.preferencias;
+    const janela = porId("tela-server");
+    const grupo = porId("server-grupo-servidor");
+    const secoes = janela.querySelector('[aria-labelledby="server-grupo-servidor"]');
+    const cargos = porId("cargos");
+    const botao = porId("secao-cargos");
+    const painel = novo("div", "ramal-cargos");
+    painel.id = "painel-cargos";
+    painel.hidden = true;
+    janela.querySelector(".server-painel").append(painel);
+    botao.dataset.painel = painel.id;
+    botao.dataset.titulo = f.cargos;
+    botao.setAttribute("aria-controls", painel.id);
+    botao.classList.remove("server-secao-camada");
+    porId("secao-servidor").dataset.titulo = f.nomeEImagem;
+    for (const [id, nome] of [["secao-versoes", f.versoes], ["secao-atualizacao", f.atualizar]]) {
+      const item = porId(id);
+      item.dataset.titulo = nome;
+      porOTexto(item.querySelector(".server-secao-nome"), nome);
+    }
+    const ajuda = novo("details", "ramal-cargos-regra");
+    ajuda.append(novo("summary", "", f.regras));
+    const regra = cargos.querySelector(".cargos-regra");
+    regra.before(ajuda);
+    ajuda.append(regra);
+
+    const anterior = novo("button", "ramal-ajustes-voltar");
+    anterior.type = "button";
+    anterior.append(icone("M19 12H5m6-6-6 6 6 6"), novo("span", "", f.voltar));
+    anterior.hidden = true;
+    janela.querySelector(".server-faixa").prepend(anterior);
+
+    let origem = null;
+    let lugar = null;
+    let atalho = null;
+    function secao(id) {
+      if (id !== botao.id) {
+        sair();
+        return;
+      }
+      if (lugar) return;
+      const atual = secoes.querySelector('[aria-current="true"]');
+      origem = atalho?.voltar ?? (atual !== botao ? atual : null);
+      anterior.hidden = !origem;
+      if (origem) anterior.title = f.destino(typeof origem === "function"
+        ? f.moderacao : origem.querySelector(".server-secao-nome").textContent);
+      lugar = document.createComment("cargos");
+      cargos.replaceWith(lugar);
+      painel.append(cargos);
+      painel.hidden = false;
+      cargos.dataset.embutido = "";
+      cargosOrientarAbas();
+      cargos.setAttribute("role", "region");
+      cargos.removeAttribute("aria-modal");
+      abrirCargos(atalho?.opcoes ?? {});
+    }
+    function sair() {
+      if (!lugar) return;
+      anterior.hidden = true;
+      ajuda.open = false;
+      fecharCargos({ devolverFoco: false });
+      lugar.replaceWith(cargos);
+      cargos.setAttribute("role", "dialog");
+      cargos.setAttribute("aria-modal", "true");
+      delete cargos.dataset.embutido;
+      cargosOrientarAbas();
+      painel.hidden = true;
+      botao.setAttribute("aria-current", "false");
+      origem = lugar = null;
+    }
+    function voltar({ pelaTecla = false } = {}) {
+      if (!lugar) return false;
+      // O botão do cabeçalho vai à seção anterior. No modo de uma coluna
+      // o editor tem sua própria volta à lista, que Esc percorre primeiro.
+      if (pelaTecla) {
+        const lista = [...painel.querySelectorAll(".cargos-voltar")].find(focavel);
+        if (lista) {
+          lista.click();
+          return true;
+        }
+      }
+      if (!origem) return false;
+      const destino = origem;
+      if (typeof destino === "function") {
+        fecharServer();
+        if (janela.hidden) destino();
+        return true;
+      }
+      if (destino.closest("li")?.hidden) return false;
+      abrirSecao(destino.id);
+      destino.focus({ preventScroll: true });
+      return true;
+    }
+    anterior.addEventListener("click", () => voltar());
+    return {
+      titulo(porta) {
+        const servidor = porta === "servidor";
+        const visivel = servidor && [...secoes.children].some((item) => !item.hidden);
+        grupo.hidden = secoes.hidden = !visivel;
+        return servidor
+          ? { titulo: f.gerenciar, anuncio: f.gerenciarAjuda }
+          : { titulo: f.pessoal, anuncio: f.pessoalAjuda };
+      },
+      secao, sair, voltar,
+      abrirCargos(opcoes, voltar) {
+        atalho = { opcoes, voltar };
+        try {
+          const abrindo = abrirServer("tela-sessao", "servidor");
+          abrirSecao(botao.id);
+          return abrindo;
+        } finally {
+          atalho = null;
+        }
+      },
+    };
+  }
+
   // O menu conserva os comandos da sessão, sem repetir a capa da coluna.
   const servidor = paineis.querySelector(".canais-servidor");
   const abrirMenu = porId("menu-servidor-abrir");
   const menu = porId("menu-servidor");
-  abrirMenu.querySelector(".menu-servidor-seta").replaceChildren(icone("M3 6h18M3 12h18M3 18h18m-13-15v6m8 0v6m-6 0v6"));
+  abrirMenu.prepend(novo("span", "ramal-menu-nome", F.preferencias.servidor));
+  abrirMenu.title = F.preferencias.gerenciar;
+  abrirMenu.querySelector(".menu-servidor-seta").replaceChildren(icone("m6 9 6 6 6-6"));
   // A lista de salas rola. O menu aberto deve caber fora dessa rolagem.
   const alinharMenu = () => {
     if (menu.hidden) return;
@@ -624,12 +823,28 @@
 
   const mods = atalho("ramal-trilha-mods", F.mods, "m3 6 9-4 9 4-9 5zM3 6v12l9 4 9-4V6m-9 5v11", () => CASCA.modaisDoServidor.mods(mods));
   CASCA.modaisDoServidor = montarModaisDoServidor(pessoas, mods);
-  const ajustes = atalho("ramal-trilha-configuracoes", F.ajustes, "M3 6h18M3 12h18M3 18h18m-13-15v6m8 0v6m-6 0v6", () => engrenagemPessoal.click());
+  const ajustes = atalho("ramal-trilha-configuracoes", F.ajustes, "M3 6h18M3 12h18M3 18h18m-13-15v6m8 0v6m-6 0v6", () => {
+    ajustes.focus({ preventScroll: true });
+    engrenagemPessoal.click();
+  });
   ajustes.id = "trilha-configuracoes";
+  ajustes.title = F.preferencias.pessoal;
   ajustes.dataset.icone = "ajustes";
   ajustes.setAttribute("aria-haspopup", "dialog");
   ajustes.setAttribute("aria-controls", "tela-server");
   pe.append(convidar, mods, ajustes);
+
+  function vinculoDoPerfil() {
+    const registro = estadoDoPadrao.seguimento;
+    if (!perfisOficiais.disponivel || !registro?.servidor ||
+        registro.chave !== String(vistaDaJanela.sessao) + ":" + perfisOficiais.me) return null;
+    return registro;
+  }
+
+  function perfilProprioNaVista() {
+    const registro = vinculoDoPerfil();
+    return Boolean(registro && !registro.segue && perfilOficial(perfisOficiais.me));
+  }
 
   // O perfil da coluna usa o retrato e o editor do cartão do operador.
   const quem = porId("operador-quem");
@@ -641,7 +856,8 @@
     const avatar = novo("span", "ramal-trilha-avatar");
     avatar.setAttribute("aria-hidden", "true");
     const nome = novo("strong", "ramal-conta-nome");
-    conta.append(avatar, nome, novo("small", "", F.seuPerfil));
+    const identificacao = novo("small", "", F.seuPerfil);
+    conta.append(avatar, nome, identificacao);
     conta.dataset.corPropria = "sim";
     CASCA.depoisDeDesenhar.push((snapshot) => {
       vestirCapa(conta, snapshot.me);
@@ -650,13 +866,22 @@
     });
     function atualizarNome() {
       const texto = (porId("operador-nome")?.textContent ?? "").trim();
-      if (nome.textContent === texto && conta.title) return;
-      nome.textContent = texto;
-      conta.title = texto ? `${F.seuPerfil} · ${texto}` : F.seuPerfil;
-      conta.setAttribute("aria-label", conta.title);
+      const proprio = perfilProprioNaVista();
+      const descricao = proprio ? F.personalizar.proprio
+        : vinculoDoPerfil()?.segue ? F.personalizar.padrao : F.seuPerfil;
+      const padrao = perfilPadraoAtual()?.nome_exibido?.trim();
+      const detalhe = proprio ? F.personalizar.conta(padrao) : descricao;
+      const rotulo = [F.seuPerfil, texto, detalhe !== F.seuPerfil ? detalhe : ""].filter(Boolean).join(" · ");
+      porOTexto(identificacao, descricao);
+      porOTexto(nome, texto);
+      porOTitulo(conta, rotulo);
+      if (conta.getAttribute("aria-label") !== rotulo) conta.setAttribute("aria-label", rotulo);
     }
     new MutationObserver(atualizarNome).observe(porId("operador-nome"), { childList: true, subtree: true, characterData: true });
-    conta.addEventListener("click", () => quem.click());
+    conta.addEventListener("click", () => {
+      conta.focus({ preventScroll: true });
+      quem.click();
+    });
     coluna.append(conta);
   }
 
@@ -708,18 +933,11 @@
   const tituloDoPerfil = porId("perfil-titulo");
   if (caixaDoPerfil && tituloDoPerfil) {
     const servidorDoPerfil = novo("small", "ramal-perfil-servidor");
-    servidorDoPerfil.setAttribute("aria-hidden", "true");
+    servidorDoPerfil.setAttribute("aria-live", "polite");
     servidorDoPerfil.hidden = true;
-    tituloDoPerfil.before(servidorDoPerfil);
-    // **O tamanho e a disposição do protótipo, e o «Fechar» no canto** (marco
-    // 5, item 3). A folha «Editar meu perfil» tem 840 × 550 com os campos à
-    // esquerda e a prévia do cartão à direita (`ramal.css`, seção 30), com e
-    // sem perfis no servidor. A prévia com perfis é a de `perfis.js`
-    // (`#perfil-previa-cartao`); sem perfis (servidor 0.18, ou o perfil desta
-    // máquina) é o mesmo cartão (`montarCartaoDoPerfil`) com o que o app já
-    // tem: o nome do campo, a imagem desta máquina (`#perfil-previa`), a capa
-    // e a tag que o servidor apresenta. Nenhum dado novo.
-    //
+    tituloDoPerfil.after(servidorDoPerfil);
+    // O editor e a prévia usam o mesmo cartão da lista. Nos servidores
+    // antigos a prévia acompanha apenas o nome e a imagem desta máquina.
     // A saída da folha continua uma só (`pedirParaSairDoPerfil`,
     // `camada-nomear.js`): o CANCELAR do rodapé vai para o canto e passa a
     // dizer «Fechar», como no protótipo, que não desenha CANCELAR. É o mesmo
@@ -734,7 +952,211 @@
     previaDoPerfil.hidden = true;
     const previaComPerfis = porId("perfil-previa-cartao");
     if (previaComPerfis) previaComPerfis.dataset.rotulo = F.previa;
-    previaComPerfis?.after(previaDoPerfil);
+    // O formulário abrange a área de edição e o rodapé. Assim Salvar e
+    // Descartar ficam sempre à vista, sem cobrir o último campo ao rolar.
+    const formulario = porId("perfil-forma");
+    const corpo = caixaDoPerfil.querySelector(".perfil-corpo");
+    const painel = corpo.querySelector(".perfil-painel");
+    const fim = formulario.querySelector(".perfil-fim");
+    const campos = novo("div", "ramal-perfil-campos");
+    const visual = novo("div", "ramal-perfil-visual");
+    const imagens = porId("perfil-imagens");
+    imagens.querySelector(".perfil-bloco-imagem[data-lado='Foto'] .perfil-bloco-formato").textContent = F.fotoQuadrada;
+    imagens.querySelector(".perfil-bloco-imagem[data-lado='Capa'] .perfil-bloco-formato").textContent = F.proporcaoCapa;
+    imagens.append(novo("p", "nota ramal-perfil-formatos", F.formatosDoPerfil),
+      novo("p", "nota ramal-perfil-imediatas", F.fotosImediatas));
+    visual.append(previaComPerfis, previaDoPerfil, imagens);
+    rodapeDoPerfil.prepend(porId("perfil-padrao-faixa"));
+    campos.append(...formulario.children);
+    corpo.before(formulario);
+    painel.append(campos, visual);
+    formulario.append(corpo, fim);
+    // Os dois destinos usam o mesmo formulário, as mesmas validações e
+    // a mesma prévia. Trocar de destino nunca grava nem copia um perfil.
+    function montarDestinosDoPerfil() {
+      const frases = F.personalizar;
+      const destinos = novo("div", "ramal-perfil-destinos");
+      destinos.setAttribute("role", "group");
+      destinos.setAttribute("aria-label", frases.onde);
+      destinos.hidden = true;
+      function destinoDoPerfil(rotulo) {
+        const botao = novo("button", "");
+        botao.type = "button";
+        botao.setAttribute("aria-controls", "perfil-forma");
+        const miniatura = novo("span", "ramal-perfil-miniatura");
+        miniatura.setAttribute("aria-hidden", "true");
+        const nome = novo("small", "");
+        botao.append(miniatura, novo("span", "", rotulo), nome);
+        destinos.append(botao);
+        function mostrar(texto, foto) {
+          porOTexto(nome, texto);
+          porOTitulo(botao, texto ? rotulo + " · " + texto : rotulo);
+          porOTexto(miniatura, foto ? "" : (Array.from(texto)[0] || "·").toUpperCase());
+          pintarOFundo(miniatura, foto || null);
+        }
+        return { botao, mostrar };
+      }
+      const padraoDaConta = destinoDoPerfil(frases.padrao);
+      const nesteServidor = destinoDoPerfil(frases.aqui);
+      const geral = padraoDaConta.botao;
+      const aqui = nesteServidor.botao;
+      cabecaDoPerfil.append(destinos);
+      const pergunta = porId("perfil-fim-descartar").querySelector(".perfil-fim-pergunta");
+      const cancelar = porId("perfil-continuar");
+      const confirmar = porId("perfil-descartar");
+      const usar = porId("perfil-padrao-usar");
+      const textos = [pergunta.textContent, cancelar.textContent, confirmar.textContent];
+      const origem = () => String(vistaDaJanela.sessao) + ":" + vistaDaJanela.geracao;
+      let contexto = null;
+      let pendente = null;
+      let enviando = false;
+
+      function ocupado() {
+        return enviando || Object.values(editorDoPerfil.estadoDaImagem).includes("enviando");
+      }
+      function podeGravar() {
+        if (!contexto || editorDoPerfil.modo === "padrao" || contexto.inicial) return true;
+        if (contexto.origem === origem() && !tela.hidden && contexto.snapshot?.me === perfisOficiais.me) return true;
+        recusarPerfil(frases.mudou);
+        return false;
+      }
+      function textoDeSalvar() {
+        if (!contexto || editorDoPerfil.modo === "nativo") return F.salvarPerfil;
+        return editorDoPerfil.modo === "padrao" ? frases.salvarPadrao : frases.salvarAqui;
+      }
+      function descrever(modo, texto, tom) {
+        if (!contexto) return texto;
+        const { nome, inicial } = contexto;
+        const proprio = !inicial && perfilProprioNaVista();
+        const exibido = contexto.duplo && (perfilOficial(contexto.snapshot.me)?.nome_exibido?.trim() || contexto.apelido);
+        if (contexto.duplo) {
+          const base = perfilPadraoAtual() ?? contexto.padrao;
+          const conta = base.nome_exibido?.trim() || contexto.local || F.preferencias.semNome;
+          const pessoa = contexto.snapshot.me;
+          const foto = base.foto?.url;
+          padraoDaConta.mostrar(conta, foto);
+          nesteServidor.mostrar(exibido || conta, fotoOficial(pessoa) || (!proprio && foto));
+        }
+        geral.setAttribute("aria-pressed", String(modo === "padrao"));
+        aqui.setAttribute("aria-pressed", String(modo === "oficial"));
+        const onde = inicial ? frases.padrao : !contexto.duplo ? nome
+          : proprio ? frases.naoSegue(nome) : estadoDoPadrao.seguimento?.segue ? frases.segue(nome) : nome;
+        servidorDoPerfil.textContent = onde;
+        servidorDoPerfil.title = onde;
+        servidorDoPerfil.hidden = !onde;
+        salvarOPerfil.textContent = textoDeSalvar();
+        usar.textContent = frases.usar;
+        if (tom === "erro" || (modo === "oficial" && estadoDoPadrao.aplicando)) return texto;
+        if (modo === "padrao" && inicial) return frases.inicio;
+        if (modo === "padrao") return proprio ? frases.excecao(nome, exibido) : frases.vale;
+        if (modo === "oficial" && estadoDoPadrao.seguimento?.segue) return frases.personalizar(nome);
+        return modo === "oficial" ? frases.local(nome) : texto;
+      }
+      function selecionar(noServidor) {
+        const { inicial, snapshot, apelido, local, padrao } = contexto;
+        porId("perfil-erro").hidden = true;
+        if (noServidor && !inicial) {
+          prepararOEditorDoPerfil(snapshot, apelido);
+        } else {
+          prepararOEditorDoPerfil(null, local, perfilPadraoAtual() ?? padrao);
+        }
+        corpo.scrollTop = 0;
+        desenharNotasDoApelido();
+      }
+      function abrir(dados) {
+        if (dados.origem !== origem() || dados.inicial !== !porId("tela-boot").hidden) return false;
+        const nome = !dados.inicial ? porId("canais-servidor-nome")?.textContent.trim() : "";
+        const duplo = Boolean(!dados.inicial && dados.padrao && dados.snapshot?.me != null && perfisOficiais.disponivel);
+        contexto = { ...dados, nome: nome || F.preferencias.servidor, duplo };
+        destinos.hidden = !duplo;
+        selecionar(Boolean(dados.snapshot && (!dados.padrao || (duplo && perfilProprioNaVista()))));
+        return true;
+      }
+      function pedir(acao) {
+        if (pendente || perguntandoSeDescarta() || ocupado()) return;
+        pendente = acao;
+        const repor = acao === "repor";
+        const alvo = perfilPadraoAtual()?.nome_exibido?.trim() || contexto.local;
+        pergunta.textContent = repor ? frases.pergunta(contexto.nome, alvo) : frases.descartar;
+        cancelar.textContent = repor ? frases.fechar : textos[1];
+        confirmar.textContent = repor ? frases.repor : textos[2];
+        corpo.inert = true;
+        destinos.inert = true;
+        mostrarRodapeDeSaida(true);
+      }
+      function limparPergunta() {
+        pendente = null;
+        corpo.inert = false;
+        destinos.inert = false;
+        [pergunta.textContent, cancelar.textContent, confirmar.textContent] = textos;
+        mostrarRodapeDeSaida(false);
+      }
+      function cancelarPergunta() {
+        if (!pendente) return false;
+        const foco = pendente === "repor" ? usar : editorDoPerfil.modo === "padrao" ? geral : aqui;
+        limparPergunta();
+        (foco.hidden ? salvarOPerfil : foco).focus();
+        return true;
+      }
+      function confirmarPergunta() {
+        if (!pendente) return false;
+        const acao = pendente;
+        limparPergunta();
+        if (acao === "repor") {
+          if (!podeGravar() || estadoDoPadrao.aplicando) return true;
+          bloquearEnvio(true);
+          conferirOPadrao({ forcar: true })
+            .catch((falha) => console.warn("perfil padrão:", falha))
+            .finally(() => {
+              bloquearEnvio(false);
+              if (contexto) salvarOPerfil.focus();
+            });
+        } else trocar(acao, true);
+        return true;
+      }
+      function trocar(acao, confirmado = false) {
+        if (!contexto?.duplo || ocupado() || perguntandoSeDescarta() || editorDoPerfil.modo === acao) return;
+        if (contexto.origem !== origem() || tela.hidden || contexto.snapshot.me !== perfisOficiais.me) {
+          recusarPerfil(frases.mudou);
+          return;
+        }
+        if (!confirmado && perfilTemAlteracoes()) return pedir(acao);
+        const local = acao === "oficial";
+        selecionar(local);
+        (local ? aqui : geral).focus({ preventScroll: true });
+      }
+      function bloquearEnvio(estado) {
+        enviando = estado;
+        salvarOPerfil.disabled = estado;
+        destinos.inert = estado;
+        formulario.setAttribute("aria-busy", String(estado));
+      }
+      geral.addEventListener("click", () => trocar("padrao"));
+      aqui.addEventListener("click", () => trocar("oficial"));
+      return {
+        abrir, origem, podeGravar, textoDeSalvar, descrever, cancelarPergunta, confirmarPergunta, perfilProprioNaVista,
+        naInicial: () => Boolean(contexto?.inicial),
+        pedirPadrao() {
+          if (!contexto || editorDoPerfil.modo !== "oficial") return false;
+          if (podeGravar()) pedir("repor");
+          return true;
+        },
+        interromperSaida: () => ocupado() || cancelarPergunta(),
+        iniciarEnvio() {
+          if (ocupado() || perguntandoSeDescarta()) return false;
+          bloquearEnvio(true);
+          return true;
+        },
+        fimDoEnvio() { bloquearEnvio(false); },
+        fechar() {
+          contexto = null;
+          destinos.hidden = servidorDoPerfil.hidden = true;
+          limparPergunta();
+          bloquearEnvio(false);
+        },
+      };
+    }
+    CASCA.perfilDesktop = montarDestinosDoPerfil();
     const xis = icone("M6 6l12 12M18 6 6 18");
     const porOSairNoCanto = (noCanto) => {
       if (!sairDoPerfil || !rodapeDoPerfil) return;
@@ -747,7 +1169,7 @@
         sairDoPerfil.replaceChildren(document.createTextNode(F.cancelar));
         sairDoPerfil.classList.remove("ramal-perfil-fechar");
       }
-      const palavra = noCanto ? F.salvarPerfil : F.salvar;
+      const palavra = noCanto ? CASCA.perfilDesktop.textoDeSalvar() : F.salvar;
       if (salvarOPerfil && salvarOPerfil.textContent !== palavra) salvarOPerfil.textContent = palavra;
     };
     const quemEdita = () => {
@@ -788,11 +1210,7 @@
       if (caixaDoPerfil.hidden) return;
       if (tituloDoPerfil.textContent === "Seu perfil") tituloDoPerfil.textContent = F.editarMeuPerfil;
       const editar = tituloDoPerfil.textContent === F.editarMeuPerfil;
-      const servidor = !tela.hidden && editar
-        ? (porId("canais-servidor-nome")?.textContent.trim() ?? "")
-        : "";
-      if (servidorDoPerfil.textContent !== servidor) servidorDoPerfil.textContent = servidor;
-      if (servidorDoPerfil.hidden !== !servidor) servidorDoPerfil.hidden = !servidor;
+      if (!editar) servidorDoPerfil.hidden = true;
       const folha = editar ? "editar" : "";
       if ((caixaDoPerfil.dataset.ramalFolha ?? "") !== folha) {
         if (folha) caixaDoPerfil.dataset.ramalFolha = folha;

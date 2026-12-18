@@ -979,6 +979,10 @@ async function cliqueNaListaDeServidores(evento, doDialogo) {
   // procurar a linha antes o pegaria como se fosse ela.
   const esquecer = evento.target.closest("button[data-esquecer]");
   if (esquecer) {
+    if (typeof CASCA !== "undefined" && CASCA.confirmarRemocao) {
+      const linha = esquecer.closest("li")?.querySelector("button[data-alvo]");
+      if (!await CASCA.confirmarRemocao(esquecer, "servidor", linha?.dataset.nome || esquecer.dataset.esquecer)) return;
+    }
     try {
       await invoke("esquecer", { alvo: esquecer.dataset.esquecer });
       anunciar("Servidor removido da lista.");
@@ -1632,8 +1636,16 @@ function criarUmServidor() {
     return;
   }
   if (typeof variasSessoes === "function" && variasSessoes()) {
+    const sessao = vistaDaJanela.sessao;
+    const aoVoltar = async () => {
+      if (!sessoesAbertas().some((s) => s.carimbo.sessao === sessao)) return;
+      await verSessao(sessao);
+      if (vistaDaJanela.sessao !== sessao || $("tela-sessao").hidden) return;
+      abrirEntrarEmMaisUm($("trilha-adicionar"));
+      $("adicionar-criar").focus({ preventScroll: true });
+    };
     irParaAEntradaSemSair();
-    abrir();
+    abrirHospedagem(CASCA.modaisDoServidor ? aoVoltar : null).catch((falha) => console.warn("hospedar:", falha));
     return;
   }
   pedirAEntrada(abrir);

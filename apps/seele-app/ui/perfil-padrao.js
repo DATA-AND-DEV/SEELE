@@ -150,6 +150,10 @@ async function seguimentoDaVista(carimbo) {
   const chave = `${carimbo.sessao}:${perfisOficiais.me}`;
   if (estadoDoPadrao.seguimento?.chave === chave) return estadoDoPadrao.seguimento;
   const lido = await invoke("seguimento_do_perfil_padrao", { carimbo });
+  const atual = carimboDoPadrao();
+  // Uma resposta da sessão anterior não pode decidir qual perfil editar.
+  if (atual?.sessao !== carimbo.sessao || atual.geracao !== carimbo.geracao ||
+      chave !== String(atual.sessao) + ":" + perfisOficiais.me) throw { ForaDaVista: true };
   estadoDoPadrao.seguimento = { ...lido, chave };
   return estadoDoPadrao.seguimento;
 }
@@ -506,6 +510,9 @@ function desenharFaixaDoPadrao() {
       mostrarUsar = true;
     }
   }
+  if (typeof CASCA !== "undefined" && CASCA.perfilDesktop) {
+    texto = CASCA.perfilDesktop.descrever(modo, texto, tom);
+  }
   linha.textContent = texto;
   linha.hidden = texto === "";
   linha.dataset.tom = tom;
@@ -520,6 +527,7 @@ function desenharFaixaDoPadrao() {
   // mesma pede o desenho, `redesenharAEntradaDoPadrao`).
   lerOPerfilPadrao();
   $("perfil-padrao-usar")?.addEventListener("click", () => {
+    if (typeof CASCA !== "undefined" && CASCA.perfilDesktop?.pedirPadrao()) return;
     conferirOPadrao({ forcar: true }).catch((falha) => console.warn("perfil padrão:", falha));
   });
   // **O perfil chegou da conta** (outro aparelho o salvou): relido, levado aos

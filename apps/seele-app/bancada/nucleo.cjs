@@ -177,9 +177,20 @@ for (const acento of ACENTOS_DO_TEXTO) TEMAS[`acento ${acento}`] = { ...TEMAS.ho
         ['aceite', () => abrirAceiteDeMods('127.0.0.1:8384', [{ id: 'teste/mesa', nome: 'MESA', hash: 'h', versao: '1.0.0', api: 6 }], 'c1', null), null, () => fecharAceiteDeMods()],
         ['sala pessoal', async () => {
           testTable.meu_codigo = 'K9P2-CSM7-NBFR-AYQ3';
-          await abrirPerfil();
+          // Enquanto alguém liga, o aviso de chamada tem prioridade. Teste a
+          // agenda depois do toque, e devolva o aviso à cena que vem a seguir.
+          for (const ouvir of window.__ouvintes?.['seele://toque'] ?? []) {
+            ouvir({ payload: { evento: 'Parou', quem: 'aa11bb22', desfecho: 'recusada' } });
+          }
+          document.querySelector(".ramal-trilha-amigos").click();
           await new Promise((ok) => setTimeout(ok, 200));
-        }, null, () => fecharPerfil()],
+        }, null, () => {
+          document.querySelector("#ramal-agenda .ramal-modal-fechar").click();
+          for (const ouvir of window.__ouvintes?.['seele://toque'] ?? []) {
+            ouvir({ payload: { evento: 'Tocou', quem: 'aa11bb22', codigo: testTable.meu_codigo, apelido: 'rafa',
+              nome_na_agenda: null, com_som: true } });
+          }
+        }],
       ];
     }, { temas: { claro: TEMAS.claro, hostil: TEMAS.hostil } });
 
@@ -316,10 +327,8 @@ for (const acento of ACENTOS_DO_TEXTO) TEMAS[`acento ${acento}`] = { ...TEMAS.ho
       ['portaria', ['#portaria-batendo-texto', '#portaria-batendo-ver']],
       ['moderação', ['#moderar-titulo', '#moderar-fechar']],
       ['aceite', ['#mods-titulo', '#mods-aceitar']],
-      // **A ligação, no PERFIL** (`itens[6]`): o SEU CÓDIGO, o COPIAR e o
-      // «receber ligações», que a sala pessoal da F7 põe no PERFIL. (O
-      // CHAMANDO ainda não existe na tela: é a tarefa 7f da F7.)
-      ['sala pessoal', ['#perfil-sala-titulo', '#perfil-copiar-codigo', '#perfil-receber']],
+      // Ligações e agenda ficam em Amigos, acessível em toda a sessão.
+      ['sala pessoal', ['#boot-codigo-titulo', '#boot-copiar-codigo', '#perfil-receber', '.ramal-contatos summary']],
     ];
     for (const [item, seletores] of ESCONDIDOS) {
       const visto = await page.evaluate(async ({ indice, seletores }) => {

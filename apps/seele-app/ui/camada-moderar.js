@@ -375,8 +375,24 @@ function desenharModeracao(snapshot) {
     botao.addEventListener("click", () => {
       const quem = quemEstaEscolhido();
       if (!quem) return;
+      const opcoes = { pessoa: quem.id, aba: "pessoas" };
+      if (typeof CASCA === "object" && CASCA.modaisDoServidor) {
+        const campos = ["moderar-motivo", "moderar-para", "moderar-ate"]
+          .map((id) => $(id)).filter(Boolean).map((campo) => [campo, campo.value]);
+        const sessao = vistaDaJanela.sessao;
+        fecharModeracao();
+        return CASCA.modaisDoServidor.ajustes.abrirCargos(opcoes, async () => {
+          if (sessao !== vistaDaJanela.sessao || $("tela-sessao").hidden) return;
+          await abrirModeracao(quem.id);
+          if (quemEstaEscolhido()?.id !== quem.id) return;
+          for (const [campo, valor] of campos) {
+            if (!campo.options || [...campo.options].some((o) => o.value === valor)) campo.value = valor;
+          }
+          if (focavel(botao)) botao.focus();
+        });
+      }
       fecharModeracao();
-      abrirCargos({ pessoa: quem.id, aba: "pessoas" });
+      abrirCargos(opcoes);
     });
     portaDosCargos.append(botao);
     $("moderar-sobre").append(portaDosCargos);
@@ -985,7 +1001,7 @@ $("lista-mensagens").addEventListener("click", (evento) => {
 // pela sala e pela pessoa (`reconciliarALista`, lote AX), e o ouvinte delegado
 // lê os `data-*` de agora, que o `vestirComo` atualiza a cada quadro.
 $("lista-voice_rooms").addEventListener("click", async (evento) => {
-  const alvo = evento.target.closest("button[data-apagar-voice_room]");
+  const alvo = evento.target.closest("button[data-apagar-voice-room]");
   if (!alvo) return;
   const id = Number(alvo.dataset.apagarVoiceRoom);
   const snapshot = await lerSnapshot();
@@ -1198,7 +1214,7 @@ $("moderar-confirmar").addEventListener("click", async () => {
 // Escape fecha, como em toda coisa que se põe por cima nesta janela. Só com a
 // caixa na frente, ou engoliria a tecla de quem está fechando uma busca.
 window.addEventListener("keydown", (evento) => {
-  if (evento.key === "Escape" && !$("moderar").hidden) {
+  if (evento.key === "Escape" && !$("moderar").hidden && !evento.defaultPrevented) {
     evento.preventDefault();
     fecharModeracao();
   }

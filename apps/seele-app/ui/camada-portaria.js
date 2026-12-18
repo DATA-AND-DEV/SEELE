@@ -1001,6 +1001,7 @@ setInterval(() => {
 }, PORTA_A_CADA_MS);
 
 $("portaria-abrir").addEventListener("click", () => {
+  if (typeof CASCA === "object" && CASCA.modaisDoServidor) $("portaria-abrir").focus({ preventScroll: true });
   abrirPortaria().catch((falha) => console.warn("portaria:", falha));
 });
 
@@ -1020,7 +1021,10 @@ $("portaria-fechar").addEventListener("click", fecharPortaria);
 fecharAoClicarFora("portaria", fecharPortaria);
 
 $("portaria").addEventListener("keydown", (evento) => {
-  if (evento.key === "Escape") fecharPortaria();
+  if (evento.key === "Escape") {
+    evento.preventDefault();
+    fecharPortaria();
+  }
 });
 
 $("portaria-por-senha").addEventListener("click", () => {
@@ -1505,7 +1509,13 @@ $("porta-copiar").addEventListener("click", () => {
 
 $("porta-configuracoes").addEventListener("click", async () => {
   fecharPorta();
-  await abrirServer($("tela-sessao").hidden ? "tela-boot" : "tela-sessao");
+  const origem = $("tela-sessao").hidden ? "tela-boot" : "tela-sessao";
+  if (CASCA.modaisDoServidor) {
+    const abriu = abrirServer(origem, "servidor");
+    abrirSecao("secao-porta");
+    return abriu;
+  }
+  await abrirServer(origem);
   abrirSecao("secao-porta");
 });
 

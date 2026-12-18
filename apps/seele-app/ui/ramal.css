@@ -39,6 +39,8 @@
    «Seu perfil» e a ficha da pessoa também ficam fora da sessão. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"],
 :root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server,
+:root:has(#tela-sessao[data-moldura="ramal"]) :is(#moderar, #portaria, #porta, #banner, #cargos, #recorte, #compartilhar, #nomear, #ajuda,
+  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite),
 #ramal-agenda,
 #tela-boot[data-moldura="ramal"] > :is(.boot-caixa, #painel-chamada),
 :root:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar, #entrar-mais, #servidores),
@@ -124,6 +126,8 @@
    nem o espelho do MOD nem `data-avisos` reescrevem. */
 :root[data-tema="claro"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"],
 :root[data-tema="claro"]:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server,
+:root[data-tema="claro"]:has(#tela-sessao[data-moldura="ramal"]) :is(#moderar, #portaria, #porta, #banner, #cargos, #recorte, #compartilhar, #nomear, #ajuda,
+  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite),
 :root[data-tema="claro"]:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar, #entrar-mais, #servidores),
 :root[data-tema="claro"] #ramal-agenda,
 :root[data-tema="claro"] #tela-boot[data-moldura="ramal"] > :is(.boot-caixa, #painel-chamada),
@@ -586,11 +590,15 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-voz #menu-servidor-abrir {
   position: static;
-  display: grid;
-  place-items: center;
-  width: 30px;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  width: auto;
   height: 28px;
-  padding: 0;
+  padding: 0 8px 0 10px;
+  font-size: 13px;
+  font-weight: 550;
   border: 1px solid var(--seele-ramal-borda);
   border-radius: 5px;
   background: var(--seele-ramal-painel);
@@ -2850,18 +2858,9 @@ body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil #perfil-previa-carta
 }
 /* Com e sem perfis, a folha larga e a prévia à direita estão na seção 30. */
 
-/* ==== 30. «Editar meu perfil» no tamanho e na disposição do protótipo (marco 5, item 3) ====
-   A folha tem 840 × 550 (a do protótipo a 1280 × 720), com os campos à
-   esquerda e a prévia do cartão à direita, com e sem perfis no servidor:
-   com perfis, a prévia é a de `perfis.js` (`#perfil-previa-cartao`); sem
-   perfis, é o mesmo cartão feito com o que o app já tem (`ramal.js`,
-   `.ramal-perfil-previa`). O rodapé (SALVAR PERFIL) fica no pé da folha, e a
-   saída é o «Fechar» do canto, o mesmo botão que era o CANCELAR
-   (`pedirParaSairDoPerfil`). Vale para a folha «Editar meu perfil»
-   (`data-ramal-folha`); a pergunta do nome fica como está. Até 899 px de
-   largura a folha é a coluna de antes, com o «Fechar» no canto, e sem a
-   prévia de quem não tem perfis (a janela mínima não tem lugar para ela).
-   A janela mais baixa que 550 + 48 px encolhe a folha, e o corpo rola. */
+/* ==== 30. Editor do perfil ====
+   O formulário reúne os campos e a prévia. Só seu miolo pode rolar quando
+   a janela é pequena ou o texto aumenta. O rodapé continua no fluxo. */
 body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cabeca { position: relative; padding-right: 136px; }
 body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-cabeca > .ramal-perfil-fechar {
   position: absolute;
@@ -2900,80 +2899,294 @@ body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .ramal-perfil-previa
 @media (max-height: 600px) {
   body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-cabeca > .ramal-perfil-fechar { top: 8px; right: 20px; min-height: 32px; }
 }
-@media (max-width: 899px) {
+@media (max-width: 719px) {
   body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .ramal-perfil-previa { display: none; }
 }
-@media (min-width: 900px) {
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-caixa {
-    width: min(840px, calc(100vw - 48px));
-    max-width: none;
-    height: min(550px, calc(100dvh - 48px));
-    max-height: calc(100dvh - 48px);
-  }
-  /* Com «Ligações diretas» e a agenda (que o protótipo não põe nesta folha:
-     a agenda dele mora em «Amigos»), a folha cresce até a janela, como era,
-     e o RECEBER LIGAÇÕES fica à vista sem rolar dentro dela. */
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-caixa:has(#perfil-sala:not([hidden])) {
-    height: auto;
-  }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-corpo { display: flex; flex-direction: column; }
-  /* Dezesseis linhas para os campos (são no máximo doze), uma que estica e a
-     do rodapé: o rodapé fica no pé da folha mesmo com poucos campos. */
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-painel {
-    flex: 1 0 auto;
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil :is(.ramal-perfil-campos, .ramal-perfil-visual) { display: contents; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-fim {
+  position: static;
+  flex: none;
+  margin: 0;
+  padding: 16px 24px;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil .perfil-corpo { padding-block: 20px; scroll-padding-bottom: 12px; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-caixa { width: 760px; max-width: 100%; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-servidor {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-corpo {
+  padding: var(--perfil-respiro, 24px);
+  overscroll-behavior: contain;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-painel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--perfil-respiro, 24px);
+  align-items: start;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(.ramal-perfil-campos, .ramal-perfil-visual) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--perfil-intervalo, 18px);
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-fim-linha { justify-content: flex-end; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] #perfil-salvar { order: 1; min-width: 140px; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] #perfil-padrao-faixa {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin-right: auto;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-padrao-linha {
+  max-width: 76ch;
+  overflow-wrap: anywhere;
+  color: var(--seele-ramal-secundario);
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-par { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] #perfil-bio { height: clamp(84px, 13dvh, 132px); }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cor-linha { justify-content: space-between; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-amostras { flex: 1 1 auto; justify-content: space-between; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cor-hex { width: 108px; text-align: center; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-segmentos {
+  width: 100%;
+  border-color: var(--seele-ramal-borda);
+  border-radius: 8px;
+  background: var(--seele-ramal-mapa);
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-segmento { flex: 1 1 auto; padding: 0 8px; border-radius: 5px; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-segmento:hover { background: var(--seele-ramal-pressionado); }
+
+/* A prévia usa as imagens do cartão. Os comandos de foto e capa ficam
+   logo abaixo, com o formato de cada uma e o limite em comum. */
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(#perfil-previa-cartao, .ramal-perfil-previa):not([hidden]) {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(#perfil-previa-cartao, .ramal-perfil-previa)::before {
+  content: attr(data-rotulo);
+  margin-bottom: 8px;
+  font-weight: 500;
+  color: var(--seele-ramal-texto);
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-visual .perfil-cartao {
+  max-width: none;
+  width: 100%;
+  background: var(--seele-ramal-mapa);
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 10px;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cartao-capa {
+  display: block;
+  height: clamp(66px, 9dvh, 106px);
+  background: color-mix(in srgb, var(--perfil-cor) 32%, var(--seele-ramal-mapa));
+  border-radius: 0;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cartao-capa[data-com-capa] { height: clamp(100px, 17dvh, 194px); }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cartao-corpo {
+  padding: 16px 18px 18px;
+  gap: 12px 14px;
+  border: 0;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cartao-foto { width: 62px; height: 62px; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-imagens { grid-template-columns: minmax(0, 1fr); gap: 0; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-imagem {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-imagem:first-child { padding-top: 0; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-imagem + .perfil-bloco-imagem { border-top: 1px solid var(--seele-ramal-borda); }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(.perfil-foto-amostra, .perfil-capa-amostra) {
+  flex: 0 0 42px;
+  height: 42px;
+  font-size: 18px;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-capa-amostra { height: auto; aspect-ratio: 16 / 9; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-texto {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  align-items: center;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-acoes { grid-column: 2; grid-row: 1 / 3; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-formato { grid-column: 1; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-estado { grid-column: 1 / -1; overflow-wrap: anywhere; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(.ramal-perfil-formatos, .ramal-perfil-imediatas) { margin: 0; font-size: 12px; line-height: 1.5; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-imagem button { background: transparent; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-acoes button:last-child { border-color: transparent; color: var(--seele-ramal-secundario); }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cabeca {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 14px;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cabeca :is(.nomear-titulo, .ramal-perfil-servidor) { grid-column: 1; min-width: 0; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-destinos:not([hidden]) {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  display: flex;
+  padding: 4px;
+  gap: 4px;
+  background: var(--seele-ramal-mapa);
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 8px;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-destinos button {
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  color: var(--seele-ramal-secundario);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-destinos button:hover { background: var(--seele-ramal-pressionado); color: var(--seele-ramal-texto); }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-destinos button[aria-pressed="true"] {
+  background: var(--seele-ramal-selecao);
+  color: var(--seele-ramal-selecao-texto);
+  box-shadow: inset 0 0 0 1px var(--seele-ramal-marca-canal);
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-destinos button:focus-visible { outline: 2px solid var(--seele-ramal-marca-canal); outline-offset: 1px; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-destinos :where(small, .ramal-perfil-miniatura) { display: none; }
+@media (min-width: 960px) and (min-height: 640px) {
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-destinos button {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
-    grid-template-rows: repeat(16, auto) minmax(0, 1fr) auto;
-    column-gap: 24px;
-    row-gap: 0;
-    align-items: start;
+    grid-template-columns: 32px auto;
+    column-gap: 10px;
+    align-items: center;
+    text-align: left;
+    padding: 6px 12px;
+    line-height: 1.25;
   }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-painel > :not(.perfil-cartao-eu):not(.perfil-sala),
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(.perfil-cartao-eu, .perfil-sala) > :not(.perfil-fim):not(#perfil-previa-cartao):not(.ramal-perfil-previa) {
-    grid-column: 1;
-    margin-bottom: 16px;
-  }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(#perfil-previa-cartao, .ramal-perfil-previa) {
-    grid-column: 2;
-    grid-row: 1 / 18;
-    position: sticky;
-    top: 0;
-    align-self: start;
-    display: flex;
-    flex-direction: column;
-    margin: 0;
-    padding: 0;
-  }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(#perfil-previa-cartao, .ramal-perfil-previa)[hidden] { display: none; }
-  /* Na coluna da esquerda, a foto e a capa uma embaixo da outra, cada uma
-     numa linha (a amostra pequena ao lado dos botões): o nome fica à vista
-     na primeira tela da folha, como os campos do protótipo. */
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-imagens { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-imagem { flex-direction: row; align-items: center; gap: 14px; }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-foto-amostra { flex: 0 0 auto; width: 56px; height: 56px; font-size: 22px; }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-capa-amostra { flex: 0 0 auto; width: 96px; height: 54px; aspect-ratio: auto; }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] #perfil-previa-cartao > .perfil-cartao { max-width: none; width: 100%; }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(#perfil-previa-cartao, .ramal-perfil-previa)::before {
-    content: attr(data-rotulo);
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-destinos small {
     display: block;
-    margin-bottom: 6px;
-    font-size: 13px;
-    color: var(--seele-ramal-secundario);
+    font-size: 12px;
+    font-weight: 450;
+    max-width: 148px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-top: 2px;
   }
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-fim {
-    grid-column: 1 / -1;
-    grid-row: 18;
-    align-self: end;
-  }
-  /* «Ligações diretas» e a agenda (`#perfil-sala`, quando o `meu_codigo`
-     responde) valem na hora e ficam depois do SALVAR, como sempre: na largura
-     inteira da folha, alinhadas ao formulário dos dois lados, abaixo do
-     rodapé (a folha rola por dentro). */
-  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-sala > :not(.perfil-fim):not(#perfil-previa-cartao):not(.ramal-perfil-previa) {
-    grid-column: 1 / -1;
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-destinos .ramal-perfil-miniatura {
+    display: grid;
+    grid-row: 1 / 3;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--seele-ramal-campo) center / cover;
+    color: var(--seele-ramal-texto);
   }
 }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-imediatas { color: var(--seele-ramal-secundario); }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-fim-pergunta { flex: 1 1 234px; min-width: 0; overflow-wrap: anywhere; }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cabeca > .ramal-perfil-fechar { top: 50%; transform: translateY(-50%); }
+body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-padrao-usar { font-size: 13px; padding: 6px 10px; }
+/* Os controles nativos do Mac ficam sobre a faixa de arraste. */
+@media (min-width: 720px) and (max-width: 1280px) {
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] {
+    padding-block: var(--seele-barra-janela, 32px);
+  }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-caixa {
+    max-height: calc(100dvh - 2 * var(--seele-barra-janela, 32px));
+  }
+}
+@media (min-width: 720px) {
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] { --perfil-intervalo: clamp(14px, 2.3dvh, 26px); --perfil-respiro: clamp(20px, 3dvh, 32px); }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-caixa { width: min(1120px, calc(100vw - 48px)); }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-painel { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-visual { position: sticky; top: 0; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"][data-oficial="nao"] .perfil-caixa { width: min(980px, calc(100vw - 48px)); }
+}
+@media (max-width: 1020px) {
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-amostra { width: 28px; height: 28px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-amostras { gap: 4px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cor-hex { width: 96px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-segmento { padding-inline: 6px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-imagem button { padding: 0 8px; }
+}
+@media (max-width: 719px) {
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-previa:not([hidden]) { display: none; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"][data-oficial="nao"] .ramal-perfil-visual { display: none; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-visual { order: -1; }
+}
+@media (max-height: 820px) {
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] { --perfil-intervalo: 14px; --perfil-respiro: 20px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cabeca { padding-block: 13px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-fim { padding-block: 12px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cartao-corpo { padding: 12px 16px; gap: 8px 12px; }
+  #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-visual { gap: 10px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-imagem { padding-block: 9px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cartao-capa[data-com-capa] { height: 112px; }
+}
+@media (max-height: 740px) {
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] { --perfil-intervalo: 12px; --perfil-respiro: 16px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cabeca { padding-block: 10px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-fim { padding-block: 10px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cartao-capa[data-com-capa] { height: 104px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cartao-foto { width: 48px; height: 48px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-imagem { padding-block: 7px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-grupo > legend { margin-bottom: 5px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .nomear-campo { gap: 5px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] #perfil-bio { height: 80px; }
+}
+@media (max-width: 510px) {
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-par, body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-texto { grid-template-columns: minmax(0, 1fr); }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-acoes { grid-area: auto; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-fim { padding: 10px 14px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-fim-linha { gap: 6px; }
+}
 
+
+@media (min-width: 720px) and (max-width: 899px) {
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] { --perfil-respiro: 15px; --perfil-intervalo: 12px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cabeca { padding-inline: 16px 120px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cabeca .nomear-titulo { font-size: 21px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-destinos button { font-size: 13px; padding: 8px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-painel { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-par { gap: 10px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-amostra { width: 22px; height: 22px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cor-linha { gap: 8px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cor-hex { width: 88px; padding-inline: 4px; font-size: 13px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-segmento { padding-inline: 3px; font-size: 12px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-segmentos { gap: 2px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-imagem { gap: 6px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-imagem button { padding-inline: 6px; font-size: 12px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-acoes { gap: 4px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cartao-foto { width: 44px; height: 44px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cartao-corpo { column-gap: 10px; padding: 12px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-fim { padding-inline: 16px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] :is(.perfil-padrao-linha, .perfil-padrao-usar) { font-size: 12px; }
+}
+@media (max-width: 719px) {
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-destinos:not([hidden]) { grid-column: 1 / -1; grid-row: 3; margin-top: 6px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .ramal-perfil-destinos button { flex: 1; padding-inline: 5px; font-size: 13px; }
+}
+@media (max-height: 670px) and (min-width: 720px) {
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] { --perfil-respiro: 12px; --perfil-intervalo: 8px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cabeca { padding-block: 8px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] #perfil-bio { height: 72px; min-height: 64px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cartao-capa[data-com-capa] { height: 82px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-cartao-corpo { padding-block: 8px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-bloco-imagem { padding-block: 5px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #perfil#perfil[data-ramal-folha="editar"] .perfil-fim { padding-block: 8px; }
+}
 /* ==== 31. O palco do painel mais perto do protótipo (marco 5, item 5) ====
    A 1280 × 720 o palco media 498 × 133, e o do protótipo 486 × 200. O painel
    não cresce (a conversa embaixo perderia linhas); o que sobra vem da linha
@@ -3468,6 +3681,47 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
   order: 3;
 }
 #tela-boot#tela-boot[data-moldura="ramal"] .ramal-terminal summary { cursor: pointer; min-height: 24px; }
+#ramal-remover {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(448px, 100% - 32px);
+  max-height: calc(100% - 64px);
+  overflow: auto;
+  padding: 0;
+  font-family: var(--ramal-leitura);
+}
+#ramal-remover::backdrop { background: var(--seele-ramal-veu); }
+#ramal-remover h2 {
+  padding: 24px 24px 8px;
+  margin: 0;
+  line-height: 1.2;
+  font-size: 22px;
+  overflow-wrap: anywhere;
+}
+#ramal-remover p {
+  margin: 0;
+  padding: 0 24px 24px;
+  color: var(--seele-ramal-secundario);
+  line-height: 1.45;
+}
+#ramal-remover footer {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--seele-ramal-filete);
+  padding: 14px 24px;
+}
+#ramal-remover button { min-height: 38px; border-radius: 5px; }
+#ramal-remover button:last-child {
+  color: var(--seele-ramal-sair);
+  background: transparent;
+  border: 1px solid currentColor;
+}
+#ramal-remover button:last-child:is(:hover, :focus-visible) {
+  background: var(--seele-ramal-pressionado);
+}
 /* Amigos se sobrepõe à tela atual. Só o corpo da agenda rola. */
 #ramal-agenda {
   position: fixed;
@@ -3529,6 +3783,39 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
   line-height: 1.45;
   font-family: var(--seele-ui);
 }
+#ramal-agenda #boot-codigo:not([data-recebe="sim"]) #boot-codigo-estado { color: var(--seele-ramal-secundario); }
+#ramal-agenda #perfil-sala {
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 100%;
+  padding: 6px 0 0;
+  border: 0;
+}
+#ramal-agenda .perfil-sala-receber { width: fit-content; gap: 8px; font-size: 14px; cursor: pointer; }
+#ramal-agenda .ramal-contatos { padding-top: 12px; border-top: 1px solid var(--seele-ramal-borda); }
+#ramal-agenda .ramal-contatos summary { cursor: pointer; padding: 4px 0; }
+#ramal-agenda .perfil-agenda-titulo { display: inline; font: inherit; font-weight: 650; }
+#ramal-agenda .perfil-cartao-agenda { padding: 0; margin: 0; border: 0; background: none; }
+#ramal-agenda .perfil-agenda { max-height: none; overflow: visible; }
+#ramal-agenda .perfil-agenda-linha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 12px 0;
+}
+#ramal-agenda .perfil-agenda-linha + .perfil-agenda-linha { border-top: 1px solid var(--seele-ramal-borda); }
+#ramal-agenda .perfil-agenda-quem {
+  grid-area: 2 / 1;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--seele-ramal-secundario);
+}
+#ramal-agenda .perfil-agenda-linha > :nth-child(n+3) { justify-self: end; margin: 0; }
+@media (max-width: 510px) {
+  #ramal-agenda .perfil-agenda-linha { grid-template-columns: minmax(0, 1fr); }
+  #ramal-agenda .perfil-agenda-linha > :nth-child(n+3) { justify-self: stretch; }
+}
 #ramal-agenda #boot-amigos { display: flex; flex-direction: column; gap: 14px; }
 #ramal-agenda #boot-amigos-form {
   display: flex;
@@ -3552,7 +3839,8 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
    menos 32px mesmo quando não há texto, como a engrenagem da sessão. */
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-caixa .campo input,
 #ramal-agenda #boot-codigo-valor,
-#ramal-agenda #boot-amigos-form input {
+#ramal-agenda #boot-amigos-form input,
+#ramal-agenda .perfil-agenda-nome {
   flex: none;
   width: 100%;
   min-height: 36px;
@@ -3572,7 +3860,8 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
 #tela-boot#tela-boot[data-moldura="ramal"] :is(.boot-caixa, .ramal-inicio-andamento) :is(.botao, .botao-fantasma),
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-colunas .boot-saidas :is(#botao-conectar, #botao-hospedar),
 #ramal-agenda .botao-fantasma,
-#ramal-agenda .amigo-acoes button {
+#ramal-agenda .amigo-acoes button,
+#ramal-agenda .perfil-agenda button {
   width: auto;
   min-height: 36px;
   flex: none;
@@ -3662,7 +3951,45 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
 
 }
 
-body:has(#tela-sessao[data-moldura="ramal"]) :is(#entrar-mais, #servidores) { background: var(--seele-ramal-veu); }
+/* O fundo das janelas preserva o contexto e a posição da conversa. */
+:root:has(#tela-sessao[data-moldura="ramal"]) :is(#entrar-mais, #servidores) .nomear-caixa {
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 9px;
+  background: var(--seele-ramal-painel);
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #servidores .servidores-caixa { width: min(100%, 680px); max-width: none; }
+:root:has(#tela-sessao[data-moldura="ramal"]) #servidores .servidores-lista { gap: 10px; }
+:root:has(#tela-sessao[data-moldura="ramal"]) #servidores .servidores-lista li {
+  align-items: center;
+  gap: 12px;
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #servidores .servidor-linha {
+  position: relative;
+  align-items: center;
+  overflow: hidden;
+  padding: 12px;
+  gap: 14px;
+  border: 1px solid var(--seele-ramal-filete);
+  border-radius: 6px;
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #servidores .servidor-linha > .servidor-banner {
+  width: 68px;
+  padding: 0;
+  height: 100%;
+  opacity: .58;
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #servidores .servidor-linha > .servidor-sigla {
+  align-self: center;
+  position: relative;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  background-color: var(--seele-ramal-fundo);
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) #servidores .servidor-linha > .servidor-texto { padding: 0 0 0 6px; }
+:root:has(#tela-sessao[data-moldura="ramal"]) #servidores .servidor-esquecer { padding: 8px 10px; min-height: 36px; }
+:root:has(#tela-sessao[data-moldura="ramal"]) #servidores .servidor-linha:is(:hover, :focus-visible) { border-color: var(--seele-ramal-forte); }
+
 body:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar) :is(.area-cabeca, .area-barra) {
   padding: 16px 24px;
 }
@@ -3678,4 +4005,279 @@ body:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-prepara
   margin: 0 0 4px;
   color: var(--seele-ramal-secundario);
   font-size: 13px;
+}
+
+/* A mesma moldura e a mesma navegação para a administração e seus cargos. */
+#tela-sessao[data-moldura="ramal"] .ramal-voz #menu-servidor-abrir .menu-servidor-seta {
+  display: inline-flex;
+  transform: none;
+}
+#tela-sessao[data-moldura="ramal"] .ramal-voz #menu-servidor-abrir .ramal-icone { width: 14px; height: 14px; }
+#tela-sessao[data-moldura="ramal"] .ramal-voz #menu-servidor-abrir[aria-expanded="true"] .menu-servidor-seta { transform: rotate(180deg); }
+
+#tela-server .server-faixa:has(.ramal-ajustes-voltar:not([hidden])) { padding-right: 168px; }
+#tela-server .ramal-ajustes-voltar {
+  position: absolute;
+  right: 56px;
+  top: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding-inline: 10px 13px;
+  color: var(--seele-ramal-texto);
+  background: var(--seele-ramal-painel);
+  font-family: var(--seele-ui);
+  font-weight: 550;
+  font-size: 13px;
+  line-height: 1;
+  border-radius: 4px;
+  border: 1px solid var(--seele-ramal-forte);
+  cursor: pointer;
+}
+#tela-server .ramal-ajustes-voltar .ramal-icone {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#tela-server .ramal-ajustes-voltar:hover { background: var(--seele-ramal-pressionado); }
+#tela-server :is(.ramal-ajustes-voltar, .ramal-cargos-regra summary):focus-visible {
+  outline: 2px solid var(--seele-ramal-foco);
+  outline-offset: 2px;
+}
+#tela-server .ramal-cargos {
+  flex: 1 0 100%;
+  min-width: 0;
+  min-height: 280px;
+}
+#tela-server #cargos[data-embutido] {
+  position: static;
+  padding: 0;
+  display: block;
+  height: 100%;
+}
+#tela-server #cargos::before,
+#tela-server #cargos :is(.cargos-titulos, .cargos-regra-titulo, .cargos-faixa, .cargos-fechar) { display: none; }
+#tela-server .cargos-caixa {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  gap: 16px;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  overflow: visible;
+  background: none;
+}
+#tela-server .cargos-coluna {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: visible;
+}
+#tela-server .cargos-abas {
+  display: flex;
+  flex-direction: row;
+  gap: 16px;
+  padding: 0;
+  margin: 0;
+  border-bottom: 1px solid var(--seele-ramal-borda);
+}
+#tela-server .cargos-aba {
+  padding: 8px 4px;
+  font-family: var(--seele-ui);
+  font-weight: 550;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--seele-ramal-secundario);
+  background: none;
+  min-height: 38px;
+  margin: 0 0 -1px;
+  width: auto;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+#tela-server .cargos-aba:hover { color: var(--seele-ramal-texto); }
+#tela-server .cargos-aba[aria-selected="true"] {
+  color: var(--seele-ramal-selecao-texto);
+  border-color: currentColor;
+}
+#tela-server .ramal-cargos-regra summary {
+  font-size: 13px;
+  color: var(--seele-ramal-secundario);
+  cursor: pointer;
+  width: fit-content;
+}
+#tela-server .cargos-regra {
+  margin: 8px 0 0;
+  padding: 12px 16px;
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 6px;
+  background: var(--seele-ramal-mapa);
+  gap: 4px;
+}
+#tela-server .cargos-regra-frase { max-width: none; }
+#tela-server .cargos-corpo {
+  flex: 1;
+  padding: 0;
+  min-height: 204px;
+  gap: 12px;
+}
+#tela-server .cargos-corpo :is(.cargos-estado, .cargos-recusa):empty { display: none; }
+#tela-server :is(.cargos-botao, .cargos-voltar, .cargos-salvar, .cargos-item, .cargos-ficha) { border-radius: 5px; }
+#tela-server :is(.cargos-botao, .cargos-voltar) { border-color: var(--seele-ramal-forte); }
+#tela-server .cargos-botao:not(:disabled):hover { background: var(--seele-ramal-pressionado); }
+@media (max-width: 900px), (max-height: 600px) {
+  #tela-server .cargos-abas { gap: 8px; }
+  #tela-server .cargos-aba { font-size: 13px; }
+  #tela-server .cargos-caixa { gap: 8px; }
+  #tela-server .cargos-coluna { gap: 6px; }
+  #tela-server .cargos-corpo { min-height: 260px; }
+}
+@media (max-width: 700px) {
+  #tela-server .server-faixa:has(.ramal-ajustes-voltar:not([hidden])) { padding-right: 16px; }
+  #tela-server .ramal-ajustes-voltar { display: none; }
+}
+
+:root:has(#tela-sessao[data-moldura="ramal"]) :is(#entrar-mais, #servidores, #moderar, #portaria, #porta, #banner, #cargos, #recorte, #compartilhar, #nomear, #ajuda,
+  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite) {
+  background: transparent;
+}
+:root:has(#tela-sessao[data-moldura="ramal"]) :is(#entrar-mais, #servidores, #moderar, #portaria, #porta, #banner, #recorte, #compartilhar, #nomear, #ajuda,
+  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite)::before {
+  background: var(--seele-ramal-veu);
+  opacity: 1;
+}
+/* A confirmação continua sobre o conteúdo de origem. Avisos e consequências
+   mantêm seu próprio destaque mesmo quando o aplicativo segue o tema claro. */
+body:has(#tela-sessao[data-moldura="ramal"]) :is(
+  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite
+) > :first-child {
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px var(--seele-ramal-sombra);
+  color: var(--seele-ramal-texto);
+}
+body:has(#tela-sessao[data-moldura="ramal"]) :is(
+  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite
+) h2 {
+  font-size: 24px;
+  line-height: 1.18;
+  letter-spacing: -.035em;
+}
+/* O painel usa a altura livre mesmo antes de escolher o primeiro cargo. */
+:root:has(#tela-sessao[data-moldura="ramal"]) #tela-server .server-painel:has(> .ramal-cargos:not([hidden])) {
+  flex: 1;
+}
+#tela-server .cargos-abas { order: 0; }
+#tela-server .cargos-painel { min-width: 0; }
+#tela-server :is(.cargos-lista, .cargos-pessoas) { padding: 0; }
+#tela-server .cargos-ordem-botao { border-radius: 4px; }
+#tela-server .cargos-ordem-botao:not(:disabled) { border-color: var(--seele-ramal-forte); }
+#tela-server .cargos-item[aria-current="true"],
+#tela-server .cargos-ficha[aria-current="true"] {
+  background-color: var(--seele-ramal-selecao);
+  color: var(--seele-ramal-selecao-texto);
+}
+#tela-server .cargos-botoes {
+  padding-top: 12px;
+  border-top: 1px solid var(--seele-ramal-filete);
+  gap: 8px;
+}
+#tela-server .cargos-botoes :is(.cargos-botao, .cargos-salvar) { min-height: 36px; padding: 8px 12px; }
+#tela-server .cargos-botoes .cargos-botao-apagar { color: var(--seele-ramal-sair); }
+#tela-server .cargos-botoes .cargos-botao-apagar:not(:disabled):hover { border-color: currentColor; }
+@media (min-width: 961px) and (min-height: 501px) {
+  #tela-server .cargos-painel:not(.cargos-painel-unico) { grid-template-columns: clamp(192px, 18vw, 248px) minmax(0, 1fr); }
+  #tela-server .cargos-mestre { padding-right: 16px; }
+  #tela-server .cargos-detalhe { padding-left: 20px; }
+}
+@media (min-width: 701px) and ((max-width: 960px) or (max-height: 600px)) {
+  :root:has(#tela-sessao[data-moldura="ramal"]) #tela-server {
+    padding: max(12px, var(--seele-barra-janela, 0px)) 12px 12px;
+  }
+  :root:has(#tela-sessao[data-moldura="ramal"]) #tela-server > .server {
+    grid-template-columns: 196px minmax(0, 1fr);
+  }
+  :root:has(#tela-sessao[data-moldura="ramal"]) #tela-server .server-painel { padding: 10px 16px 16px; }
+  #tela-server .cargos-coluna { gap: 6px; }
+  #tela-server .cargos-caixa { height: auto; min-height: 100%; }
+  #tela-server .cargos-corpo { flex: 1 0 auto; }
+  #tela-server .cargos-botoes { flex-wrap: wrap; }
+}
+
+/* Pessoas banidas e moderação compartilham a moldura das outras caixas. */
+body:has(#tela-sessao[data-moldura="ramal"]) #moderar .moderar-caixa {
+  width: min(100%, 740px);
+  background: var(--seele-ramal-painel);
+  border: 1px solid var(--seele-ramal-forte);
+  box-shadow: 0 12px 32px var(--seele-ramal-sombra);
+  border-radius: 8px;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #moderar .moderar-cabeca {
+  flex: none;
+  padding: 18px 24px;
+  gap: 4px;
+  border-bottom: 1px solid var(--seele-ramal-borda);
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #moderar .moderar-titulo {
+  font-size: 24px;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #moderar .moderar-corpo {
+  gap: 12px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--seele-ramal-filete);
+  overscroll-behavior: contain;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #moderar .moderar-sobre { gap: 12px; }
+body:has(#tela-sessao[data-moldura="ramal"]) #moderar .moderar-acao {
+  padding: 12px 16px;
+  border-radius: 6px;
+  gap: 6px 12px;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #moderar .moderar-acao:not(#moderar-acao-banir) {
+  background-color: var(--seele-ramal-mapa);
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #moderar :is(.moderar-verbo, .moderar-fechar, .moderar-select) {
+  min-height: 36px;
+  border-radius: 4px;
+  border-color: var(--seele-ramal-forte);
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #moderar .moderar-fechar {
+  position: static;
+  flex: none;
+  margin: 12px 24px;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #moderar :is(.moderar-verbo, .moderar-fechar):hover {
+  background: var(--seele-ramal-pressionado);
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #moderar #moderar-confirmar {
+  color: var(--seele-ramal-foco);
+  background: var(--seele-ramal-painel);
+  border: 1px solid currentColor;
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #moderar #moderar-confirmar:is(:hover, :focus-visible) {
+  background: var(--seele-ramal-selecao);
+  color: var(--seele-ramal-selecao-texto);
+}
+body:has(#tela-sessao[data-moldura="ramal"]) #moderar :is(#moderar-banir, #moderar-expulsar) {
+  color: var(--seele-ramal-sair);
+}
+@media (max-height: 600px) {
+  body:has(#tela-sessao[data-moldura="ramal"]) #moderar .moderar-cabeca { padding: 10px 16px; }
+  body:has(#tela-sessao[data-moldura="ramal"]) #moderar .moderar-fechar { margin: 8px 16px; }
 }

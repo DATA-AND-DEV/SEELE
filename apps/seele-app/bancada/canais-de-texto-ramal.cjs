@@ -75,6 +75,7 @@ async function conferir(navegador, servidor, largura, altura, tema) {
       document.getElementById(id).textContent.trim()));
     assert.deepEqual(rotulos, ["Buscar", "geral"]);
     await pagina.locator("#busca-fechar").click();
+    assert.ok(await pagina.locator("#botao-buscar").evaluate(no => no === document.activeElement));
     assert.equal(await campo.inputValue(), "antes\nagora\ndepois");
     await campo.fill("");
     await pagina.evaluate(async () => {
