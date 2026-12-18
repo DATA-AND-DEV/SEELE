@@ -10481,3 +10481,104 @@ fn o_linux_sh_nao_entrega_a_chave_a_um_docker_de_outra_maquina_nem_a_poe_no_argv
         "{diario}"
     );
 }
+
+// =========================================================================
+// Todo .sig do que sobe confere com a pública dos clientes.
+// =========================================================================
+
+#[test]
+fn o_sig_velho_do_windows_e_refeito_e_nao_reaproveitado() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    // O `.sig` de uma rodada anterior, ao lado de um instalador que esta
+    // rodada refaz: antes, ele era aceito sem conferência.
+    escrever(
+        &bancada
+            .repo
+            .join("entrega/SEELE_1.2.3_x64-instalador.exe.sig"),
+        "assinatura de outra rodada\n",
+        false,
+    );
+    let saida = bancada.rodar(&["1.2.3", "--sem-bateria"], &[]);
+    assert_eq!(saida.estado, 0, "{}", saida.texto);
+    assert!(
+        saida
+            .diario
+            .lines()
+            .any(|l| l.contains("tauri signer sign")
+                && l.ends_with("SEELE_1.2.3_x64-instalador.exe")),
+        "o instalador não foi assinado de novo:\n{}",
+        saida.diario
+    );
+    let sig = std::fs::read_to_string(
+        bancada
+            .repo
+            .join("entrega/SEELE_1.2.3_x64-instalador.exe.sig"),
+    )
+    .expect("o .sig novo");
+    assert!(!sig.contains("outra rodada"), "o .sig velho ficou: {sig}");
+    assert!(
+        saida.texto.contains("todos os .sig do que sobe conferem"),
+        "{}",
+        saida.texto
+    );
+}
+
+#[test]
+fn um_sig_que_nao_confere_nao_vai_ao_latest_json() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    // O `.sig` do `.deb` de outra chave (o dublê do minisign recusa todo
+    // `.sig` de pacote; a prova do par, no começo, passa).
+    let saida = bancada.rodar(
+        &["1.2.3", "--sem-bateria"],
+        &[
+            ("FALSO_LINUX_ARQUIVOS", "seele_%s_amd64.deb.sig"),
+            ("FALSO_MINISIGN", "recusa"),
+        ],
+    );
+    assert_ne!(
+        saida.estado, 0,
+        "um .sig que não confere subiu:\n{}",
+        saida.texto
+    );
+    assert!(
+        saida
+            .texto
+            .contains("não confere com a chave pública dos clientes"),
+        "{}",
+        saida.texto
+    );
+    assert!(
+        !saida.diario.contains("manifesto "),
+        "o manifesto rodou antes da recusa:\n{}",
+        saida.diario
+    );
+    assert!(saida.corpos.is_empty(), "foi ao GitHub:\n{}", saida.corpos);
+}
+
+#[test]
+fn sem_assinatura_nenhum_sig_sobe() {
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    let saida = bancada.rodar(
+        &["1.2.3", "--sem-bateria", "--sem-assinatura"],
+        &[("FALSO_LINUX_ARQUIVOS", "seele_%s_amd64.deb.sig")],
+    );
+    assert_ne!(
+        saida.estado, 0,
+        "um .sig subiu sob --sem-assinatura:\n{}",
+        saida.texto
+    );
+    assert!(
+        saida
+            .texto
+            .contains("--sem-assinatura, e entrega/ tem .sig"),
+        "{}",
+        saida.texto
+    );
+    assert!(saida.corpos.is_empty(), "foi ao GitHub:\n{}", saida.corpos);
+}

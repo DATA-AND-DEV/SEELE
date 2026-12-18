@@ -3842,12 +3842,16 @@ PEDIDO="$TEMPORARIO/pedido.json"
 # **O portátil passa pelo mesmo laço, e pelo mesmo motivo** (spec 0.16, §1): o
 # `manifesto.py` só o põe no `versions[]` com o `.sig` ao lado, e sem ele a
 # linha não existe no launcher do Windows.
-if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+#
+# **Sempre de novo, aqui.** Um `.sig` que já estava ao lado, de uma rodada
+# anterior numa retomada que refez o instalador, era aceito sem conferência, e
+# o manifesto levava uma assinatura que não confere com o arquivo novo: todo
+# Windows que atualizasse recusaria o pacote. Assinar é barato; a conferência
+# de todos os `.sig`, antes do manifesto, prova o resto.
+if [ "$SEM_ASSINATURA" != sim ] && [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
     for ai_um in "$RAIZ"/entrega/*-instalador.exe "$RAIZ"/entrega/*-portatil.tar.gz; do
         [ -f "$ai_um" ] || continue
-        if [ -f "$ai_um.sig" ]; then
-            continue
-        fi
+        rm -f "$ai_um.sig"
         passo "assinando $(basename "$ai_um")"
         if cargo tauri signer sign "$ai_um" > "$TEMPORARIO/assinatura" 2>&1; then
             # A CLI escreve a assinatura na saída, entre linhas de prosa. O
@@ -4033,6 +4037,51 @@ if [ -n "$adm_alheios" ]; then
         "Tire-o de entrega/ ou dê a ele o nome certo, e rode de novo só a publicação. Nada foi ao GitHub."
 fi
 conferir_par_do_atualizador_do_mac
+
+# **Todo `.sig` do que sobe, conferido antes do manifesto.** O `manifesto.py`
+# monta entrada para todo arquivo com `.sig` ao lado, e ninguém conferia os do
+# Windows e do Linux: um `.sig` velho de uma retomada, ou um que veio de outra
+# máquina, ia para o latest.json, e todo cliente recusaria a atualização. Com
+# a chave, cada um tem de conferir com a pública dos clientes; sob
+# `--sem-assinatura`, nenhum pode estar lá, porque o release promete não ter
+# latest.json. Lê a cópia aprovada, a mesma que o manifesto lê e que sobe.
+#
+# Só o `.sig` com o seu pacote ao lado no inventário: é o que o `manifesto.py`
+# anuncia (o mesmo critério de `manifesto_previsto`). Um `.sig` sozinho não
+# entra no latest.json, e o que a escolha do Mac diz dele continua com
+# `conferir_par_do_atualizador_do_mac`.
+conferir_assinaturas_da_entrega() {
+    cae_sigs=""
+    for cae_nome in $INVENTARIO_APROVADO; do
+        case "$cae_nome" in
+            *.sig)
+                printf '%s\n' "$INVENTARIO_APROVADO" | grep -Fxq -- "${cae_nome%.sig}" || continue
+                cae_sigs="$cae_sigs$APROVADOS/$cae_nome
+"
+                ;;
+        esac
+    done
+    [ -n "$cae_sigs" ] || return 0
+    if [ "$SEM_ASSINATURA" = sim ]; then
+        morrer "--sem-assinatura, e entrega/ tem .sig:" \
+            "$(printf '%s' "$cae_sigs" | while IFS= read -r cae_um; do printf '  entrega/%s\n' "${cae_um##*/}"; done)" \
+            "O manifesto.py os poria no latest.json sem prova de que conferem. Tire-os de entrega/," \
+            "ou publique com a chave (sem --sem-assinatura). Nada foi ao GitHub."
+    fi
+    . "$RAIZ/empacotar/assinatura-do-mac.sh"
+    if ! cae_publica=$(chave_publica_do_atualizador "$RAIZ/$CONFIG_TAURI") || [ -z "$cae_publica" ]; then
+        morrer "não consegui ler a chave pública dos clientes em $CONFIG_TAURI (plugins.updater.pubkey)." \
+            "Nada foi ao GitHub."
+    fi
+    printf '%s' "$cae_sigs" | while IFS= read -r cae_sig; do
+        [ -n "$cae_sig" ] || continue
+        conferir_sig_do_atualizador_do_mac "${cae_sig%.sig}" "$cae_sig" "$cae_publica" || exit 1
+    done || morrer "um .sig de entrega/ não confere com a chave pública dos clientes (plugins.updater.pubkey)." \
+        "O latest.json o anunciaria, e quem atualizasse por ele recusaria o pacote." \
+        "Nada foi ao GitHub."
+    passo "todos os .sig do que sobe conferem com a chave pública dos clientes"
+}
+conferir_assinaturas_da_entrega
 
 # **O conjunto do laço de envio, pela mesma lista do Mac** (revisão 4 do
 # Snake). O laço logo abaixo sobe tudo o que está em entrega/; aqui, antes do
