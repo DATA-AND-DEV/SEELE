@@ -5,8 +5,13 @@
 // 1. **A linha da sala só fala quando há o que dizer.** A sala no ar e achável
 //    não escreve nada (a entrada e a sessão continuam como eram); a porta 8385
 //    ocupada e o código não achável aparecem com a frase de cada um.
-// 2. **O PERFIL mostra o SEU CÓDIGO** num campo só de leitura, com COPIAR, e a
-//    chave de receber ligações, que manda `receber_ligacoes`.
+// 2. **Os AMIGOS mostram o SEU CÓDIGO** num campo só de leitura, à vista, com
+//    COPIAR, a frase do estado da sala e a chave de receber ligações, que manda
+//    `receber_ligacoes`. Desde 0483fd68 o Ramal tira o código, a chave, o
+//    firewall e a agenda do PERFIL e os mostra no modal dos AMIGOS
+//    (`montarAgenda`, `ramal.js`), no campo `#boot-codigo-valor`; o cartão
+//    `#perfil-codigo` fica escondido e vazio. E nenhum campo editável à vista
+//    traz o código.
 // 3. **A agenda** mostra quem já ligou, com o nome que eu dei, o apelido entre
 //    aspas e o código; BLOQUEAR manda `bloquear`, e um nome novo manda
 //    `dar_nome_na_agenda`.
@@ -64,20 +69,42 @@ exigir(
   "o código não achável não foi dito no perfil: «" + texto("perfil-sala-estado") + "»",
 );
 
-// 2. O PERFIL, com o SEU CÓDIGO.
+// 2. Os AMIGOS, com o SEU CÓDIGO.
 SEELE_RESPOSTAS.meu_codigo = CODIGO;
 SEELE_RESPOSTAS.contatos_da_agenda = [
   { codigo: "AAAA-BBBB-CCCC-DDD0", nome: "Rafa", apelido: "rafa", visto_em: 1760000000,
     direcao: "perdida", bloqueado: false },
 ];
-sala({ estado: "NoAr", registro: { registro: "Registrado" },
-       firewall: { motivo: "SemRegra", frase: "o firewall do Windows não tem uma regra que libere este SEELE.", abrir_resolve: true } });
-document.getElementById("boot-perfil").click();
-await ate(() => visivel("perfil-sala") === "VISIVEL", 1500);
-exigir(visivel("perfil-sala") === "VISIVEL", "o PERFIL abriu sem o SEU CÓDIGO");
-const campo = document.getElementById("perfil-codigo");
+const firewallSemRegra = { motivo: "SemRegra", frase: "o firewall do Windows não tem uma regra que libere este SEELE.", abrir_resolve: true };
+sala({ estado: "NoAr", registro: { registro: "Registrado" }, firewall: firewallSemRegra });
+// À vista de verdade: o `visivel` da carga só lê o `hidden` do próprio nó, e o
+// cartão escondido do PERFIL guardava um campo com `hidden` falso.
+const aVista = (no) => no !== null && no.getClientRects().length > 0;
+const amigos = document.querySelector("#tela-boot .ramal-inicio-amigos");
+exigir(amigos !== null, "a Início não tem o atalho dos AMIGOS");
+amigos.click();
+await ate(() => document.getElementById("boot-codigo-valor").value !== "", 1500);
+const campo = document.getElementById("boot-codigo-valor");
+exigir(aVista(campo) && campo.closest("#ramal-agenda")?.open === true,
+  "os AMIGOS abriram sem o SEU CÓDIGO à vista");
 exigir(campo.value === CODIGO && campo.readOnly, "o SEU CÓDIGO não está num campo só de leitura");
+const editaveis = [...document.querySelectorAll("input, textarea, [contenteditable='true']")]
+  .filter((no) => aVista(no) && !no.readOnly && (no.value ?? no.textContent).includes(CODIGO));
+exigir(editaveis.length === 0,
+  "o SEU CÓDIGO está num campo que se edita: " + editaveis.map((no) => "#" + no.id).join(", "));
+// A frase de cada estado é dita onde a pessoa cuida das ligações, à vista.
+const estadoDoCodigo = document.getElementById("boot-codigo-estado");
+sala({ estado: "Falhou", motivo: "PortaOcupada" });
+await ate(() => estadoDoCodigo.textContent.startsWith("Ligações pelo código paradas"), 1000);
+relatar("nos AMIGOS, porta ocupada: " + estadoDoCodigo.textContent.trim());
+exigir(aVista(estadoDoCodigo) && estadoDoCodigo.textContent.startsWith("Ligações pelo código paradas") &&
+    estadoDoCodigo.textContent.includes("8385"),
+  "os AMIGOS não dizem, à vista, que a porta 8385 está em uso: «" + estadoDoCodigo.textContent.trim() + "»");
+sala({ estado: "NoAr", registro: { registro: "Registrado" }, firewall: firewallSemRegra });
+await espera(100);
 const receber = document.getElementById("perfil-receber");
+exigir(aVista(receber) && receber.closest("#ramal-agenda") !== null,
+  "os AMIGOS não mostram a chave de receber ligações");
 exigir(receber.checked, "a sala no ar aparece como «não recebendo»");
 receber.click();
 await ate(() => window.__SEELE_ARGS.receber_ligacoes !== undefined, 1000);
@@ -86,8 +113,13 @@ exigir(
   "desmarcar «receber ligações» não mandou `receber_ligacoes` com falso",
 );
 
-// 3. A agenda.
+// 3. A agenda, que nos AMIGOS vem recolhida e se desenha ao abrir.
+const agenda = document.querySelector("#ramal-agenda details.ramal-contatos");
+exigir(agenda !== null, "os AMIGOS não têm a agenda");
+agenda.querySelector("summary").click();
+await ate(() => document.querySelector("#perfil-agenda li") !== null, 1000);
 const linha = document.querySelector("#perfil-agenda li");
+exigir(aVista(linha), "a agenda aberta não mostra a linha de quem já ligou");
 exigir(linha !== null, "a agenda não desenhou quem já ligou");
 relatar("agenda: " + linha.textContent.replace(/\s+/g, " ").trim());
 exigir(
