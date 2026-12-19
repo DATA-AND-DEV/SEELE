@@ -6567,6 +6567,8 @@ const FRASES_DO_RAMAL = Object.freeze({
     desativaAoSalvar: "Desativa ao salvar",
     necessario: "Necessário",
     falta: "Falta neste computador",
+    naoFunciona: (motivo) => `Não funciona: ${motivo}`,
+    versaoEspecifica: (codigo) => `O servidor pede uma versão específica (código ${codigo}…)`,
     ativos: (n) => n === 1 ? "1 MOD ativo neste servidor" : `${n} MODs ativos neste servidor`,
     pendentes: (n) => n === 1 ? "1 alteração pendente" : `${n} alterações pendentes`,
     nenhumInstalado: "Nenhum MOD instalado",

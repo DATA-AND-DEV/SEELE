@@ -750,7 +750,7 @@
       linha.append(ladrilho(mod), texto(
         nome, mod.version,
         resumo(sobre || (nome !== mod.id ? mod.id : "")),
-        mod.refused ? resumo(`Não funciona: ${RECUSAS_DE_PACOTE[mod.refused] ?? mod.refused}`, "ramal-mods-erro") : null,
+        mod.refused ? resumo(G.naoFunciona(RECUSAS_DE_PACOTE[mod.refused] ?? mod.refused), "ramal-mods-erro") : null,
         fraseDaFase(mod),
         incorporado ? resumo(FRASES_DOS_PERFIS.incorporado) : null,
         outras ? resumo(G.outrasVersoes(outras)) : null,
@@ -824,7 +824,7 @@
         nome, "",
         resumo(sobre || (nome !== id ? id : "")),
         resumo(frase && fase.detalhe ? `${frase} — ${fase.detalhe}`
-          : frase ?? `O servidor pede uma versão específica (código ${String(hash).slice(0, 16)}…)`,
+          : frase ?? G.versaoEspecifica(String(hash).slice(0, 16)),
         fase?.fase === "so-noutra-plataforma" ? "ramal-mods-resumo" : "ramal-mods-erro"),
       ));
       const fim = novo("div", "ramal-mods-fim");
