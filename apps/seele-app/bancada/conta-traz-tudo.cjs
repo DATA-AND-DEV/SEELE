@@ -399,6 +399,13 @@ async function rodar(motor, tipo, pagina0, servico, conta, { celular = false, po
       await pagina.click("#cel-lugar-amigos");
       await pagina.waitForSelector("#boot-codigo", { state: "visible" });
       assert.ok(await pagina.locator('#boot-amigos-lista .amigo-nome').first().isVisible());
+    } else {
+      // Desde a 2.0.7 a página larga tem a moldura do Ramal, como o app: o
+      // SEU CÓDIGO e os amigos moram na janela Amigos (`moldura-so-na-larga.cjs`).
+      await pagina.click("#tela-boot .ramal-inicio-amigos");
+      await pagina.waitForSelector("#ramal-agenda #boot-codigo", { state: "visible" });
+      assert.ok(await pagina.locator('#ramal-agenda #boot-amigos-lista .amigo-nome').first().isVisible(),
+        `${nome}: o amigo da conta não está à vista na janela Amigos`);
     }
 
     // 4. O SEU CÓDIGO no navegador: sem o ponto de encontro, sem tom de erro.
@@ -449,6 +456,7 @@ async function rodar(motor, tipo, pagina0, servico, conta, { celular = false, po
     }
     if (capturas && volta !== "relogio") {
       if (celular) await pagina.click("#cel-lugar-folha .cel-lugar-fechar");
+      else await pagina.keyboard.press("Escape");
       await pagina.locator(celular ? "#cel-lugar-voce" : "#boot-perfil").scrollIntoViewIfNeeded();
       if (celular) await pagina.screenshot({ path: path.join(capturas, `celular-inicio-com-a-conta-390-${motor}.png`), fullPage: true });
       else await pagina.screenshot({ path: path.join(capturas, `${motor}-tela-inicial.png`) });
