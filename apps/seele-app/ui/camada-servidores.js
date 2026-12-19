@@ -972,6 +972,19 @@ function recusarServidor(frase) {
   onde.textContent = frase;
 }
 
+/**
+ * O cartão de um servidor da conta ou da VPS entra pelo link dele como o
+ * CONECTAR entraria, sem o diálogo. Só o servidor que o `lerOQueFoiColado` dá
+ * para entrar segue; o resto (sem link, a recusa, a outra linha, um código de
+ * pessoa) é do `recair`, o diálogo de antes.
+ */
+async function entrarPeloCartao(link, nome, recair) {
+  const lido = link ? await lerOQueFoiColado(link) : null;
+  if (!lido?.entrar) return recair();
+  const { alvo, token, linkColado } = lido.entrar;
+  irParaOServidor(alvo, null, token, nome || undefined, linkColado);
+}
+
 // Uma linha da lista: entra naquele servidor, com o apelido daquela vez. A do
 // diálogo e a da entrada fazem o mesmo gesto; só a do diálogo precisa fechá-lo.
 async function cliqueNaListaDeServidores(evento, doDialogo) {
@@ -1001,13 +1014,22 @@ async function cliqueNaListaDeServidores(evento, doDialogo) {
     return;
   }
   // No navegador, um servidor da conta ou da VPS que esta página ainda não
-  // conhece não tem chave guardada: entra pelo link, como na aba CONTA.
+  // conhece não tem chave guardada: entra pelo link, **direto**, pelo mesmo
+  // caminho do CONECTAR (`lerOQueFoiColado` e `irParaOServidor`). O clique
+  // abria o diálogo e esperava o CONECTAR, com o código no campo ou com o
+  // endereço recusado (defeito de 19/12/2026). O link que não entra assim (a
+  // recusa, a outra linha) ainda cai no diálogo, com a frase dele.
   if (PONTE_NO_LUGAR_DO_TAURI && linha.dataset.chaveDaConta && typeof abrirOServidorDaContaPelaChave === "function") {
-    abrirOServidorDaContaPelaChave(linha.dataset.chaveDaConta);
+    const chave = linha.dataset.chaveDaConta;
+    const link = typeof linkDoServidorDaContaPelaChave === "function"
+      ? await linkDoServidorDaContaPelaChave(chave).catch(() => null) : null;
+    await entrarPeloCartao(link, linha.dataset.nome, () => abrirOServidorDaContaPelaChave(chave));
     return;
   }
   if (PONTE_NO_LUGAR_DO_TAURI && "daVps" in linha.dataset && typeof abrirOServidorDaConta === "function") {
-    abrirOServidorDaConta(linha.dataset.alvo);
+    const alvo = linha.dataset.alvo;
+    const link = typeof alvo === "string" && alvo.startsWith("#") ? `seele://${alvo.slice(1)}` : null;
+    await entrarPeloCartao(link, linha.dataset.nome, () => abrirOServidorDaConta(alvo));
     return;
   }
   irParaOServidor(linha.dataset.alvo, linha.dataset.apelido, null, linha.dataset.nome);

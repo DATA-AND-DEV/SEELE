@@ -771,6 +771,26 @@ function abrirOServidorDaContaPelaChave(chave) {
   return undefined;
 }
 
+/**
+ * **O link inteiro de um servidor da conta**, para o cartão da tela inicial
+ * entrar direto, sem o diálogo. A sincronia do desktop grava o conhecido sem
+ * convite (`do_conhecido`): a chave do item é a impressão do servidor, e o
+ * endereço é o alvo, `IP:porta` ou `#CÓDIGO`. O endereço cru não é link no
+ * navegador; com a impressão ao lado, é: `https://seele.sh/#IP:porta?fp=…`,
+ * a forma que o `ler_entrada` e o `analisar_convite` já leem. A origem é a do
+ * `.wasm` (`origem_dos_links`), e não uma cópia daqui. `null` sem o servidor.
+ */
+async function linkDoServidorDaContaPelaChave(chave) {
+  const servidor = servidoresDaContaNaPagina().find((s) => s.chave === chave);
+  if (!servidor) return null;
+  if (servidor.convite) return servidor.convite;
+  const endereco = String(servidor.endereco ?? "").trim();
+  if (endereco.startsWith("#")) return `seele://${endereco.slice(1)}`;
+  if (!/^[0-9a-f]{64}$/i.test(String(servidor.chave ?? ""))) return null;
+  const { origem_dos_links: origem } = await operarPessoalWeb({ acao: "configuracao" });
+  return `${origem}/#${endereco}?fp=${servidor.chave.toLowerCase()}`;
+}
+
 function itemDoAmigoDaConta(amigo) {
   const li = elemento("li", "server-dispositivo");
   li.dataset.amigoDaConta = amigo.codigo;
