@@ -1763,6 +1763,14 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
     grid-column: 1 / -1;
   }
 }
+/* Na janela estreita a conversa tem 200 px de piso. Com a prévia aberta o
+   cartão ganha moldura e respiro; o nome fica com a fileira inteira e o ícone
+   desce para a do tamanho, para o nome não encolher ao abrir a prévia. */
+@media (max-width: 560px) {
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens .anexo.anexo-com-figura {
+    grid-template-areas: "fig fig fig fig" "nome nome nome nome" "ic tam salvar previa" "est est est est";
+  }
+}
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #lista-mensagens > li.mensagens-dia {
   display: flex;
   align-items: center;
