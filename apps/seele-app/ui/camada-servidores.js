@@ -518,12 +518,38 @@ function codigoComparavel(codigo) {
 }
 
 /**
+ * **Na página, quem confere se um código é o de uma impressão** (ADR 0069,
+ * `codigo_do_servidor_confere` do `.wasm`): é ele que casa o servidor da conta
+ * guardado por `IP:porta`, que traz a impressão e não o código, com o mesmo
+ * servidor na VPS da conta, que traz o código e não a impressão. Fica pronto
+ * antes de cada desenho que lê a rede; antes do `.wasm`, nada casa por ele.
+ */
+let conferidorDoCodigoNaPagina = null;
+async function prepararOConferidorDoCodigo() {
+  if (!PONTE_NO_LUGAR_DO_TAURI || conferidorDoCodigoNaPagina) return;
+  if (typeof carregarOWasmDaPagina !== "function" || typeof conferidorDoWasm !== "function") return;
+  try {
+    conferidorDoCodigoNaPagina = conferidorDoWasm((await carregarOWasmDaPagina()).instancia.exports);
+  } catch (falha) {
+    console.warn("o conferidor do código do servidor não carregou:", falha);
+  }
+}
+
+/**
  * Os conhecidos e, depois deles, os da VPS que faltam, como cartões. Um da VPS
  * que já está entre os conhecidos (o mesmo código, ou o alvo `#CÓDIGO`) não
- * repete.
+ * repete. Na página, um conhecido sem código (o da conta por `IP:porta`, ou um
+ * desta página) casa com o da VPS cujo código confere com a impressão dele: o
+ * cartão ganha o código, e com ele a aparência da VPS, e o da VPS não repete.
  */
 function juntarOsDaVps(conhecidos, daVps) {
   const vps = Array.isArray(daVps) ? daVps : [];
+  const conferir = PONTE_NO_LUGAR_DO_TAURI ? conferidorDoCodigoNaPagina : null;
+  const codigoPelaImpressao = (c) => {
+    const impressao = String(c.impressao || c.chaveDaConta || "").toLowerCase();
+    if (!conferir || c.codigo || !/^[0-9a-f]{64}$/.test(impressao)) return null;
+    return vps.find((s) => codigoComparavel(s?.codigo) && conferir(s.codigo.trim(), impressao))?.codigo.trim() ?? null;
+  };
   // **Na página, a aparência real vai junto** (`imagemDaVpsNaPagina`): no
   // cartão do servidor da VPS e no do conhecido com o mesmo código, que a
   // página não guarda com banner. No app, a lista já traz as imagens
@@ -548,8 +574,10 @@ function juntarOsDaVps(conhecidos, daVps) {
     };
   };
   const lista = (Array.isArray(conhecidos) ? conhecidos : []).map((c) => {
-    const codigo = codigoComparavel(c.codigo || (typeof c.alvo === "string" && c.alvo.startsWith("#") ? c.alvo.slice(1) : ""));
-    return codigo ? comAAparencia(c, codigo) : c;
+    const daImpressao = codigoPelaImpressao(c);
+    const comCodigo = daImpressao ? { ...c, codigo: daImpressao } : c;
+    const codigo = codigoComparavel(comCodigo.codigo || (typeof c.alvo === "string" && c.alvo.startsWith("#") ? c.alvo.slice(1) : ""));
+    return codigo ? comAAparencia(comCodigo, codigo) : comCodigo;
   });
   const vistos = new Set();
   for (const c of lista) {
@@ -593,6 +621,7 @@ async function atualizarOsDaVps() {
   const novos = Array.isArray(lidos) ? lidos : [];
   if (JSON.stringify(novos) === JSON.stringify(servidoresDaVps)) return;
   servidoresDaVps = novos;
+  await prepararOConferidorDoCodigo();
   if (conhecidosDaEntrada !== undefined) desenharServidoresNaEntrada(conhecidosDaEntrada);
   if (!$("servidores").hidden) desenharServidores().catch((falha) => console.warn("servidores:", falha));
 }
@@ -727,7 +756,9 @@ function linhaDoServidor(conhecido, aberta = null) {
 async function desenharServidores() {
   let conhecidos = [];
   try {
-    conhecidos = juntarOsDaVps(await invoke("conhecidos"), servidoresDaVps);
+    const lidos = await invoke("conhecidos");
+    await prepararOConferidorDoCodigo();
+    conhecidos = juntarOsDaVps(lidos, servidoresDaVps);
   } catch (falha) {
     console.warn("conhecidos:", falha);
     $("servidores-vazio").textContent = "Não deu para ler a lista de servidores. Nenhum arquivo foi apagado.";
@@ -819,6 +850,7 @@ async function lerOsServidoresDaEntrada() {
       $("boot-dados-locais").hidden = false;
     }
   }
+  await prepararOConferidorDoCodigo();
   desenharServidoresNaEntrada(conhecidos);
   void trazerAsAparenciasDaVps();
   void trazerAsAparenciasPublicas();
