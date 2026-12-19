@@ -213,6 +213,66 @@ async function ensaiar(navegador, servidor) {
   }
 }
 
+/**
+ * **A coluna dos canais guardada abaixo do mínimo** (2.0.7): a coluna passou de
+ * 176 para 216 px, com mínimo de 216 (o cartão da chamada leva os cinco
+ * controles de 40 px numa fileira). Quem guardou 160 ou 176 px em
+ * `seele.ramal.divisorias.v1` abre com 216, sem nada passando da janela, e o
+ * cartão com os cinco controles inteiros.
+ */
+async function aMedidaAntiga(navegador, servidor, guardada) {
+  const { pagina, contexto, erros } = await abrir(navegador, servidor, { largura: 1440, altura: 900 });
+  try {
+    await pagina.evaluate((canais) => localStorage.setItem("seele.ramal.divisorias.v1", JSON.stringify({ canais })), guardada);
+    await pagina.reload();
+    await pagina.waitForFunction(() => window.mesa && document.querySelector(".ramal-divisoria"));
+    await pagina.evaluate(async () => {
+      for (const tela of document.querySelectorAll("section.tela")) tela.hidden = tela.id !== "tela-sessao";
+      linhaAberta = 1;
+      await atualizar();
+    });
+    await pagina.waitForSelector("#lista-mensagens .mensagem-avatar");
+    // Na sala 1, como em `ocupar` (depois da nova carga a mesa não anota os
+    // comandos de novo; aqui só importa a pessoa estar na voz).
+    await pagina.evaluate(() => document.addEventListener("click", () => {
+      for (const s of mesa.retrato.voice_rooms) {
+        s.occupied_by_us = s.id === 1;
+        s.people = mesa.retrato.presentes.slice(s.occupied_by_us ? 0 : 1, 2);
+      }
+    }, { capture: true, once: true }));
+    await pagina.locator('#lista-voice_rooms button[data-voice_room="1"]').click();
+    await pagina.waitForFunction(() => (desenhado.voice_rooms.find((s) => s.occupied_by_us)?.id ?? 0) === 1);
+    if (await pagina.locator(".ramal-sala-recolher").isVisible()) await pagina.locator(".ramal-sala-recolher").click();
+    await pagina.locator("#painel-chamada:not([hidden])").waitFor();
+    await assentar(pagina);
+    const m = await pagina.evaluate(() => {
+      const d = document.querySelector('[data-divisoria="canais"]');
+      const botoes = [...document.querySelectorAll("#painel-chamada-controles > button")].filter((no) => no.checkVisibility())
+        .sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left)
+        .map((no) => { const r = no.getBoundingClientRect(); return [no.id, Math.round(r.width), Math.round(r.height), Math.round(r.top)]; });
+      const paineis = document.querySelector(".paineis");
+      return {
+        coluna: Math.round(document.querySelector(".painel-canais").getBoundingClientRect().width),
+        divisoria: [Number(d.getAttribute("aria-valuemin")), Number(d.getAttribute("aria-valuenow"))],
+        botoes,
+        estouro: document.documentElement.scrollWidth > innerWidth || paineis.scrollWidth > paineis.clientWidth + 1,
+        campo: document.getElementById("campo-mensagem").checkVisibility(),
+      };
+    });
+    const onde = `guardada ${guardada}: ${JSON.stringify(m)}`;
+    assert.equal(m.coluna, 216, onde);
+    assert.deepEqual(m.divisoria, [216, 216], onde);
+    assert.equal(m.botoes.length, 5, onde);
+    assert.ok(m.botoes.every(([, w, h, topo]) => w >= 40 && h >= 40 && topo === m.botoes[0][3]), onde);
+    assert.match(m.botoes.at(-1)[0], /sair$/, onde);
+    assert.equal(m.estouro, false, onde);
+    assert.equal(m.campo, true, onde);
+    assert.deepEqual(erros, []);
+  } finally {
+    await contexto.close();
+  }
+}
+
 (async () => {
   const servidor = servir();
   await new Promise(ok => servidor.listen(0, "127.0.0.1", ok));
@@ -222,6 +282,8 @@ async function ensaiar(navegador, servidor) {
       try {
         await ensaiar(navegador, servidor);
         console.log(nome, "· retratos, entrada e saída da voz, divisórias, teclado e preferências OK");
+        for (const guardada of [160, 176]) await aMedidaAntiga(navegador, servidor, guardada);
+        console.log(nome, "· a coluna dos canais guardada com 160 e 176 px abre com 216 OK");
       } finally {
         await navegador.close();
       }
