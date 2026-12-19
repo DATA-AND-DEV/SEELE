@@ -2430,6 +2430,18 @@
       if (gradeDaChamada.style.getPropertyValue("--ramal-altura-do-palco")) gradeDaChamada.style.removeProperty("--ramal-altura-do-palco");
       return;
     }
+    // A pílula em duas linhas, com o estado embaixo do nome (o `small` do
+    // protótipo), quando numa linha alguma passa da metade do palco. Mede-se
+    // sempre numa linha; o atributo fica fora do filtro do observador abaixo.
+    const vistos = [...gradeDaChamada.children].filter((no) => no.checkVisibility?.());
+    const palco = vistos.find((no) => getComputedStyle(no).getPropertyValue("--ramal-no-palco").trim() === "1");
+    if (gradeDaChamada.dataset.pilulas) delete gradeDaChamada.dataset.pilulas;
+    if (palco) {
+      const metade = palco.getBoundingClientRect().width / 2;
+      const larga = vistos.some((no) => no !== palco && no.classList.contains("chamada-cartao")
+        && no.getBoundingClientRect().width >= metade);
+      if (larga) gradeDaChamada.dataset.pilulas = "duas-linhas";
+    }
     let topo = Infinity;
     let fundo = -Infinity;
     for (const no of gradeDaChamada.children) {

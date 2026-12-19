@@ -3207,6 +3207,22 @@ body[data-cinema="sim"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal
 /* Sobre a capa de um MOD (`pessoa.capa`) o estado usa a cor do texto, e
    não a de quem fala: a capa não tira o contraste (`capa.cjs`). */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade > .chamada-cartao[data-pessoa-da-capa][data-pessoa-da-capa] .chamada-cartao-estado { color: var(--seele-ramal-texto); }
+/* Pílula em duas linhas (`ramal.js`, `medirOPalco`: numa linha, alguma
+   passava da metade do palco). Como o `small` do protótipo
+   (`.ramo-pessoas`): o retrato à esquerda, o nome inteiro em cima e o estado
+   embaixo, com as barras ao lado do estado. O nome quebra, nunca corta. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade[data-pilulas="duas-linhas"] > .chamada-cartao .chamada-cartao-abrir {
+  display: grid;
+  grid-template-columns: auto minmax(0, max-content) auto;
+  grid-template-areas: "retrato nome nome" "retrato estado sinal";
+  align-items: center;
+  justify-content: start;
+  gap: 0 5px;
+}
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade[data-pilulas="duas-linhas"] > .chamada-cartao .chamada-avatar-caixa { grid-area: retrato; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade[data-pilulas="duas-linhas"] > .chamada-cartao .chamada-cartao-nome { grid-area: nome; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade[data-pilulas="duas-linhas"] > .chamada-cartao .chamada-cartao-estado { grid-area: estado; line-height: 1.1; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-sala > #vista-chamada #chamada-grade#chamada-grade[data-pilulas="duas-linhas"] > .chamada-cartao .chamada-barras:not([hidden]) { grid-area: sinal; }
 
 /* A própria câmera na fila: o vídeo pequeno no lugar do retrato. Um clique
    nele a põe no palco (o clique do núcleo na prévia). */
