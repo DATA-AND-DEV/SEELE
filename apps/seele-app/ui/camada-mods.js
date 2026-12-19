@@ -2926,7 +2926,12 @@ async function desenharCatalogoEmMaos() {
   );
 }
 
-/** Baixa e instala uma versão do catálogo. */
+/**
+ * Baixa e instala uma versão do catálogo.
+ *
+ * Devolve o desfecho (`{ ok, frase }`) para quem desenhou o botão: o modal do
+ * Ramal diz a falha na linha do próprio MOD, e a frase é a mesma desta tela.
+ */
 async function instalarDoCatalogo(id, versao) {
   const estado = $("catalogo-estado");
   estado.classList.remove("mods-recusado");
@@ -2951,10 +2956,11 @@ async function instalarDoCatalogo(id, versao) {
         ? FRASES_DO_CATALOGO.naoLigadoAqui(id, versao)
         : FRASES_DO_CATALOGO.soNestaMaquina(id, versao);
   } catch (falha) {
+    const frase = fraseDeErro(falha);
     estado.classList.add("mods-recusado");
-    estado.textContent = fraseDeErro(falha);
+    estado.textContent = frase;
     await desenharMods();
-    return;
+    return { ok: false, frase };
   }
   estado.textContent = resultado;
   catalogoJaRedesenhou = false;
@@ -2973,6 +2979,7 @@ async function instalarDoCatalogo(id, versao) {
     await desenharCatalogoEmMaos();
     estado.textContent = resultado;
   }
+  return { ok: true, frase: resultado };
 }
 
 // **Uma falha aqui tem de chegar à tela.** Ela já chegou só ao console uma
