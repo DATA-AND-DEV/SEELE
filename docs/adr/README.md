@@ -110,6 +110,7 @@ o ganho é de estética.
 | [0078](0078-a-chama-e-a-marca.md) | A Chama é a marca, e o ícone, em todo lugar | aceito · 03/12/2026 | `07` — a marca na imagem; substitui o símbolo de dois nós do `0034` e o mascote da 1.2 (pedido 7 do pacote da 2.0) |
 | [0079](0079-o-servidor-de-vps-se-anuncia-no-ponto.md) | O servidor de VPS se anuncia no ponto, para o código e o nome o acharem | aceito · 04/12/2026 | `seeled --anunciar`: só o degrau 4, sem escada, com nova tentativa; ligado na frota, no `install.sh` e no Docker; emenda o `0022` e o limite do `0069` |
 | [0080](0080-a-aparencia-publica-de-um-servidor.md) | A aparência pública de um servidor, pedida a ele antes de entrar | aceito por default · 05/12/2026 | `PedirAparencia` antes do `Hello` (82/95), o dono esconde com `DefinirAparenciaPublica` (83/96, protocolo 20); cache por hash; emenda o `0076` no que é público |
+| [0081](0081-a-pagina-com-a-conta-deriva-a-chave-de-envelope-da-semente.md) | A página com a conta aberta deriva a chave de envelope do servidor cego da semente da conta | aceito · 19/12/2026 | emenda o `0076`: com a conta aberta, o `Hello` da página publica a X25519 derivada da semente, como o app; sem conta, segue a sorteada; ressalvas abertas: mídia antes do `CegoEstado` na primeira visita, um material por pessoa, época selada para a chave sorteada |
 
 ## O que ainda não tem ADR
 
