@@ -1209,6 +1209,24 @@
 :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem .compor-enviar { font-size: max(12px, calc(13px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) :is(#tela-sessao, #ramal-agenda) .ramal-modal-topo :is(#titulo-pessoas, .ramal-modal-titulo) { font-size: max(12px, calc(22px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #ramal-mods .superficie-de-mod-sair { font-size: max(12px, calc(14px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods .ramal-modal-caixa { font-size: max(12px, calc(14px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods .ramal-mods-sub { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods .ramal-mods-voltar:not([hidden]) { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods .ramal-mods-aba { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods .ramal-mods-busca:not([hidden]) { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods .ramal-mods-nome strong { font-size: max(12px, calc(15px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods .ramal-mods-versao { font-size: max(12px, calc(12px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods :is(.ramal-mods-resumo, .ramal-mods-erro) { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods .ramal-mods-estado { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods :is(.ramal-mods-botao, .ramal-configurar) { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods .ramal-mods-situacao { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods .ramal-mods-vazio h3 { font-size: max(12px, calc(17px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods .ramal-mods-vazio p { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods .ramal-mods-nota { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods .ramal-mods-nota strong { font-size: max(12px, calc(14px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods .ramal-mods-secao h3 { font-size: max(12px, calc(17px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods .ramal-mods-secao p,
+:where(:root[data-casca="celular"]) #tela-sessao #ramal-mods .ramal-mods-itens { font-size: max(12px, calc(13px * var(--cel-escala))); }
 @media (max-height: 800px) {
   :where(:root[data-casca="celular"]) #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #chamada-grade#chamada-grade > .chamada-cartao:not([data-video]) .chamada-avatar { font-size: max(12px, calc(17px * var(--cel-escala))); }
 }
