@@ -22,7 +22,9 @@
 //    Amigos), nada encavalado e nada passando da janela. Os ajustes que só
 //    a página tem («Como esta página abre», «Disponível só no app») ficam em
 //    Ajustes › Este aparelho. Na gestão de MODs, a página não oferece
-//    instalar de uma pasta, e a lista vazia não fala «deste computador».
+//    instalar de uma pasta, e a lista vazia não fala «deste computador». A
+//    ligação por link fica dentro da moldura: a coluna à esquerda, a barra
+//    da chamada embaixo, sem a faixa de voz.
 // 2. **Celular** (390×844 e 360×800, com toque), e a escolha guardada
 //    `seele.casca = "celular"` num computador de 1440: nenhuma marca da
 //    moldura, nenhuma divisória, e a entrada e a sessão desenham **o mesmo
@@ -35,7 +37,8 @@
 //    origem, `seele.tema-da-janela`).
 // 4. **App do computador** (o `__TAURI__` simulado): a moldura como sempre, e
 //    o que só a página troca não vale lá (o Início, a conversa por link na
-//    janela Amigos, a gestão de MODs e o tema, que vai ao Tauri).
+//    janela Amigos, a gestão de MODs, o tema, que vai ao Tauri, e a ligação
+//    por link, que segue sem a coluna e com a faixa de voz).
 //
 // Rodar:  node apps/seele-app/bancada/moldura-so-na-larga.cjs
 //
@@ -182,6 +185,20 @@ async function osMods(pagina) {
   });
 }
 
+/** A vista da ligação por link, só pelo CSS: a página põe a coluna do Ramal
+ *  e a barra embaixo; o app esconde a coluna e mantém a faixa de voz. */
+async function aLigacao(pagina) {
+  return pagina.evaluate(() => {
+    const tela = document.getElementById("tela-sessao");
+    const antes = tela.dataset.vista;
+    tela.dataset.vista = "ligacao";
+    const exibe = (s) => getComputedStyle(document.querySelector(`#tela-sessao ${s}`)).display;
+    const medida = { coluna: exibe(".ramal-coluna"), voz: exibe(".paineis > .ramal-voz"), canais: exibe(".paineis > .painel-canais") };
+    if (antes === undefined) delete tela.dataset.vista; else tela.dataset.vista = antes;
+    return medida;
+  });
+}
+
 const marcas = () => ({
   casca: document.documentElement.dataset.casca ?? null,
   boot: document.getElementById("tela-boot").dataset.moldura ?? null,
@@ -219,6 +236,10 @@ async function aLarga(navegador, origem, motor) {
       });
       assert.ok(naSessao.coluna > 0, `${caso}: a coluna do Ramal não aparece na sessão da página: ${JSON.stringify(naSessao)}`);
       assert.ok(!naSessao.rolaDeLado, `${caso}: a sessão da página larga rola na horizontal`);
+      // A ligação por link na página: a vista de hoje dentro da moldura.
+      const ligacao = await aLigacao(pagina);
+      assert.deepEqual(ligacao, { coluna: "flex", voz: "none", canais: "contents" },
+        `${caso}: a ligação por link da página não está na moldura com a barra embaixo: ${JSON.stringify(ligacao)}`);
       const mods = await osMods(pagina);
       assert.equal(mods.instalarDePasta, false, `${caso}: a página oferece instalar um MOD de uma pasta`);
       assert.notEqual(mods.vazio, mods.original, `${caso}: a lista vazia de MODs da página fala deste computador`);
@@ -352,6 +373,10 @@ async function oApp(navegador, origem, motor) {
       `${caso}: o app não pediu o tema ao Tauri`);
     await pagina.keyboard.press("Escape");
     await abrirASessao(pagina);
+    // A ligação por link do app é a do Ramal: sem a coluna, com a faixa de voz.
+    const ligacao = await aLigacao(pagina);
+    assert.deepEqual(ligacao, { coluna: "none", voz: "block", canais: "flex" },
+      `${caso}: a ligação por link do app mudou: ${JSON.stringify(ligacao)}`);
     assert.deepEqual(erros, [], `${caso}: o app estourou: ${erros.join(" | ")}`);
     console.log(`✓ ${caso}: a moldura de sempre`);
   } finally {

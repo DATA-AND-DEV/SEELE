@@ -883,8 +883,11 @@ const MEDIDOR = `
     await page.evaluate(() => verSessao(1));
     await page.waitForFunction(() => $("tela-sessao").dataset.vista === "servidor");
     await page.waitForTimeout(500);
+    // Desde a 2.0.7 a página larga tem a moldura do Ramal, como o app: no
+    // servidor, o perfil fica no pé da coluna (`moldura-so-na-larga.cjs`).
+    assert.equal(await page.evaluate(() => $("tela-sessao").dataset.moldura), "ramal", "(10) a página larga está sem a moldura do Ramal");
     for (const [quem, seletor] of Object.entries({
-      "criar sala de voz": "#nova-voice_room", "o perfil do operador": "#operador-quem",
+      "criar sala de voz": "#nova-voice_room", "o perfil (no pé da coluna do Ramal)": ".ramal-coluna .ramal-conta",
       "a lista de salas": "#lista-voice_rooms", "a conversa": "#vista-conversa", "o campo de mensagem": "#campo-mensagem",
     })) assert.ok(await visivel(seletor), `(10) no servidor ${quem} (${seletor}) não está visível`);
     for (const seletor of ["#ligacao-chat", "#ligacao-convidar", "#ligacao-convidar-dito", "#ligacao-convidar-link", "#ligacao-desligar", "#ligacao-cabeca"]) {

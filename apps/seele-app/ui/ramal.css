@@ -4969,3 +4969,34 @@ body:has(#tela-sessao[data-moldura="ramal"]) #moderar :is(#moderar-banir, #moder
 /* Numa janela baixa (1024×768) a apresentação não encolhe por baixo de
    «Meus servidores»: a caixa do Início rola. */
 :root[data-casca="larga"] #tela-boot#tela-boot[data-moldura="ramal"] .boas-vindas { flex-shrink: 0; }
+/* A ligação por link na página larga: a vista de hoje dentro da moldura (o
+   redesenho é depois da 2.0.7). A coluna do Ramal fica, para voltar às outras
+   sessões; no centro, a grade; embaixo, a barra da chamada de sempre. O app
+   continua com a ligação do Ramal. */
+:root[data-casca="larga"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-vista="ligacao"] .paineis {
+  --ramal-coluna-trilha: inherit;
+  grid-template-columns: var(--ramal-coluna-trilha) minmax(0, 1fr) var(--ramal-coluna-mod, 0px) !important;
+  grid-template-rows: minmax(0, 1fr) auto !important;
+  grid-template-areas:
+    "trilha linha painelmod"
+    "trilha barra painelmod" !important;
+}
+:root[data-casca="larga"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-vista="ligacao"] .ramal-coluna { display: flex; }
+:root[data-casca="larga"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-vista="ligacao"] .paineis > .ramal-voz { display: none; }
+:root[data-casca="larga"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-vista="ligacao"] .paineis > .painel-canais { display: contents !important; }
+:root[data-casca="larga"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-vista="ligacao"] .paineis > .painel-canais > :not(.operador) { display: none !important; }
+:root[data-casca="larga"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-vista="ligacao"] .paineis > .painel-canais .operador {
+  grid-area: barra;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  padding: 10px 16px;
+}
+/* Na barra, o microfone, o som e os ajustes voltam ao quadrado de 44 px. */
+:root[data-casca="larga"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"][data-vista="ligacao"] .paineis > .painel-canais .operador .operador-topo > :is(#botao-mudo, #botao-surdo, #botao-server-sessao) {
+  width: 44px;
+  min-width: 44px;
+}
