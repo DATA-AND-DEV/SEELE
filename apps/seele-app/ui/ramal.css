@@ -976,7 +976,6 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 }
 :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada #painel-chamada-sala-nome,
 :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada #painel-chamada-servidor {
-  padding-right: 32px;
   font-size: 12px;
   line-height: 15px;
   font-weight: 500;
@@ -1002,16 +1001,9 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   background: var(--nucleo-fundo);
   color: var(--nucleo-texto);
 }
-:is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada #painel-chamada-controles > :is(#botao-surdo, #painel-chamada-surdo):not([hidden]) {
-  position: absolute;
-  top: 26px;
-  right: 4px;
-  width: 34px;
-  height: 34px;
-  min-height: 34px;
-  background: var(--nucleo-painel);
-}
+/* O som fica na mesma fileira, logo depois do microfone; o SAIR é o último. */
 :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada #painel-chamada-controles > :is(#botao-mudo, #painel-chamada-mudo) { order: 0; }
+:is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada #painel-chamada-controles > :is(#botao-surdo, #painel-chamada-surdo) { order: 0; }
 :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada #painel-chamada-controles > :is(#operador-vista, #painel-chamada-tela) { order: 2; }
 :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada #painel-chamada-controles > :is(#operador-camera, #painel-chamada-camera) { order: 1; }
 :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada #painel-chamada-controles > [data-perigo] { order: 3; }
