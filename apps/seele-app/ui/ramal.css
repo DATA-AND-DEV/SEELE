@@ -4077,6 +4077,9 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
   min-height: 0;
   background: none;
 }
+/* Numa janela baixa (a altura mínima do app é 480 px) a apresentação não
+   encolhe por baixo de «Meus servidores»: a caixa do Início rola. */
+#tela-boot#tela-boot[data-moldura="ramal"] .boas-vindas { flex-shrink: 0; }
 #tela-boot#tela-boot[data-moldura="ramal"] .boas-vindas-texto {
   width: 100%;
   max-width: none;
@@ -4288,7 +4291,10 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
   margin: 0;
   min-width: 0;
 }
-#tela-boot#tela-boot[data-moldura="ramal"] .inicio-conectar .campo input { min-width: 0; flex: 1; }
+/* O campo divide a linha com o rótulo e acaba antes do «Entrar»: a regra
+   geral dos campos da caixa (`width: 100%`, mais abaixo) o fazia passar por
+   baixo do botão. Daí a caixa no seletor, para vencer aquela regra. */
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-caixa .inicio-conectar .campo input { min-width: 0; flex: 1 1 auto; width: auto; }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-saidas { margin: 0; padding: 0; gap: 8px; }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-dir .inicio-hospedar {
   background: none;
