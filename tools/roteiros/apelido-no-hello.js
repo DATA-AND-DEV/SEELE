@@ -50,9 +50,19 @@ await caso("a recusa de gravar o apelido", async () => {
       `o apelido que se escreveu sumiu do campo com a recusa: ele diz «${document.getElementById("perfil-apelido").value}»`);
   } finally {
     delete SEELE_RESPOSTAS.escolher_apelido_local;
+    // **Fechar de verdade, para o caso seguinte começar do zero.** Com o «novo»
+    // escrito e não gravado, o CANCELAR não fecha: o rodapé pergunta
+    // «Descartar alterações?» (a saída única do perfil, `pedirParaSairDoPerfil`).
+    // Antes o perfil ficava aberto com a pergunta, e o caso seguinte só passava
+    // porque o SALVAR gravava por baixo dela; desde 0483fd68 o desktop não grava
+    // com a pergunta aberta (`iniciarEnvio`).
     document.getElementById("perfil-cancelar").click();
+    if (await ate(() => visivel("perfil-fim-descartar") === "VISIVEL", 300)) {
+      document.getElementById("perfil-descartar").click();
+    }
     await ate(() => visivel("perfil") !== "VISIVEL", 300);
   }
+  exigir(visivel("perfil") !== "VISIVEL", "o perfil não fechou depois da recusa de gravar o apelido");
 });
 
 // ------------------------------------- o apelido gravado que o Hello não leva
