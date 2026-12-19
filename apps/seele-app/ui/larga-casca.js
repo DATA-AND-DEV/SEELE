@@ -95,6 +95,20 @@
     h("span", { class: "server-secao-texto" }, h("span", { class: "server-secao-nome", text: PALAVRAS.foraTitulo })));
   document.getElementById("secao-audio").closest("ul").append(h("li", {}, botao));
 
+  // ------------------------------------------------------------- MODs
+  //
+  // A lista vazia da gestão de MODs fala deste computador; na página ela fala
+  // deste aparelho, com a frase do celular (`celular-mods.js`). A lista é
+  // redesenhada a cada mudança, e a troca vem depois de cada desenho.
+  const textoDosMods = FRASES_DO_CELULAR.ferramentas;
+  const listaDeMods = document.getElementById("lista-mods");
+  const trocarOVazio = () => {
+    const vazio = listaDeMods.querySelector(".server-dispositivos-vazio");
+    if (vazio && vazio.textContent === textoDosMods.vazioOriginal) vazio.textContent = textoDosMods.semPacotes;
+  };
+  new MutationObserver(trocarOVazio).observe(listaDeMods, { childList: true });
+  trocarOVazio();
+
   // ---------------------------------------------- como esta página abre
   //
   // A escolha da casca à mão (D-web-3): ela fica guardada neste navegador, e a

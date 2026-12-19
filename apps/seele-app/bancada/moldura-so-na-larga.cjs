@@ -21,7 +21,8 @@
 //    que alguém te mandou»), a conversa por link no Início (e não na janela
 //    Amigos), nada encavalado e nada passando da janela. Os ajustes que só
 //    a página tem («Como esta página abre», «Disponível só no app») ficam em
-//    Ajustes › Este aparelho.
+//    Ajustes › Este aparelho. Na gestão de MODs, a página não oferece
+//    instalar de uma pasta, e a lista vazia não fala «deste computador».
 // 2. **Celular** (390×844 e 360×800, com toque), e a escolha guardada
 //    `seele.casca = "celular"` num computador de 1440: nenhuma marca da
 //    moldura, nenhuma divisória, e a entrada e a sessão desenham **o mesmo
@@ -33,8 +34,8 @@
 //    clara, e continua clara depois de recarregar (a ponte guarda a escolha na
 //    origem, `seele.tema-da-janela`).
 // 4. **App do computador** (o `__TAURI__` simulado): a moldura como sempre, e
-//    o que só a página troca não vale lá (o «Neste computador» do Início, a
-//    entrada de MODs na coluna e o aviso de tema sem gravação).
+//    o que só a página troca não vale lá (o Início, a conversa por link na
+//    janela Amigos, a gestão de MODs e o tema, que vai ao Tauri).
 //
 // Rodar:  node apps/seele-app/bancada/moldura-so-na-larga.cjs
 //
@@ -164,6 +165,23 @@ function oInicio() {
   };
 }
 
+/** A gestão de MODs: o botão de instalar de uma pasta e a frase da lista vazia, redesenhada. */
+async function osMods(pagina) {
+  return pagina.evaluate(async () => {
+    const lista = document.getElementById("lista-mods");
+    const vazio = document.createElement("li");
+    vazio.className = "server-dispositivos-vazio";
+    vazio.textContent = FRASES_DO_CELULAR.ferramentas.vazioOriginal;
+    lista.replaceChildren(vazio);
+    await new Promise((pronto) => setTimeout(pronto, 50));
+    return {
+      instalarDePasta: getComputedStyle(document.getElementById("mods-instalar")).display !== "none",
+      vazio: lista.querySelector(".server-dispositivos-vazio")?.textContent ?? null,
+      original: FRASES_DO_CELULAR.ferramentas.vazioOriginal,
+    };
+  });
+}
+
 const marcas = () => ({
   casca: document.documentElement.dataset.casca ?? null,
   boot: document.getElementById("tela-boot").dataset.moldura ?? null,
@@ -201,6 +219,9 @@ async function aLarga(navegador, origem, motor) {
       });
       assert.ok(naSessao.coluna > 0, `${caso}: a coluna do Ramal não aparece na sessão da página: ${JSON.stringify(naSessao)}`);
       assert.ok(!naSessao.rolaDeLado, `${caso}: a sessão da página larga rola na horizontal`);
+      const mods = await osMods(pagina);
+      assert.equal(mods.instalarDePasta, false, `${caso}: a página oferece instalar um MOD de uma pasta`);
+      assert.notEqual(mods.vazio, mods.original, `${caso}: a lista vazia de MODs da página fala deste computador`);
       assert.deepEqual(erros, [], `${caso}: a página estourou: ${erros.join(" | ")}`);
       console.log(`✓ ${caso}: a página larga tem a moldura na entrada e na sessão`);
     } finally {
@@ -320,6 +341,10 @@ async function oApp(navegador, origem, motor) {
     assert.equal(inicio.rotulo, await pagina.evaluate(() => FRASES_DO_RAMAL.entrada.porConvite), `${caso}: o campo do Início do app mudou de rótulo`);
     assert.equal(await pagina.evaluate(() => !!document.querySelector("#ramal-agenda #boot-conversa-pessoal")), true,
       `${caso}: a conversa por link saiu da janela Amigos do app`);
+    // A gestão de MODs do app é a de sempre: instalar de uma pasta, e a lista
+    // vazia falando deste computador.
+    const mods = await osMods(pagina);
+    assert.deepEqual([mods.instalarDePasta, mods.vazio], [true, mods.original], `${caso}: a gestão de MODs do app mudou: ${JSON.stringify(mods)}`);
     // No app o tema vai ao Tauri (a barra de título e um arquivo), e não à origem.
     const tema = await escolherOTema(pagina, "claro");
     assert.equal(tema.guardado, null, `${caso}: o app guardou o tema na origem, como a página: ${JSON.stringify(tema)}`);

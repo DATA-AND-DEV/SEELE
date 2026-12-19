@@ -25,6 +25,12 @@
   display: none;
 }
 
+/* Os MODs: a página roda MODs no navegador e tem a janela deles, mas instalar
+   de uma pasta é do app (2.0.7, como no celular, `celular-sessao.css`). */
+:root[data-casca="larga"] #painel-mods #mods-instalar {
+  display: none;
+}
+
 /* Código pessoal e agenda também estão disponíveis no navegador (0.17.4). */
 
 :root[data-casca="larga"] .larga-hospedar {
