@@ -150,7 +150,6 @@ const RECUSAS_NOMEADAS = new Map([
   ["abrir_a_porta_no_firewall", RECUSA_REDE],
   ["abrir_ajustes_da_gravacao_de_tela", RECUSA_GRAVACAO_DE_TELA],
   ["abrir_ajustes_de_acessibilidade", RECUSA_SISTEMA],
-  ["tema_da_janela", RECUSA_NATIVO],
   ["abrir_ajustes_do_microfone", RECUSA_SISTEMA],
   ["abrir_versao", RECUSA_VERSOES],
   // A pré-conferência de hospedar (E2 da 0.17): o navegador não hospeda.
@@ -417,6 +416,8 @@ const COMANDOS_DA_PONTE = new Set([
   "send_message", "set_muted", "set_talking", "set_total_isolation",
   "set_voice_mode", "set_volume", "snapshot", "soltar_a_entrada", "soltar_escolhido",
   "som_da_tela", "som_do_mod", "tecla_de_falar", "estado_da_tecla_global", "tirar_minha_imagem",
+  // O tema da moldura, guardado na origem (2.0.7).
+  "tema_da_janela",
   // A notificação do sistema (`notificacao-do-sistema.js`): aqui, a do
   // navegador, pela API `Notification`, com a permissão pedida no gesto.
   "estado_das_notificacoes", "ligar_notificacoes", "notificar_no_sistema",
@@ -2463,7 +2464,12 @@ const CHAVES_DA_ORIGEM = Object.freeze({
   notificacoes: "seele.notificacoes",
   // Os efeitos dos outros (2.0.6), em JSON; sem valor, tudo automático.
   efeitos: "seele.efeitos-dos-outros",
+  // O tema da moldura (2.0.7): `claro`, `escuro` ou `sistema`; sem valor, escuro.
+  tema: "seele.tema-da-janela",
 });
+
+/** Os temas que a moldura escolhe, os mesmos do `TemaDaJanela` do app. */
+const TEMAS_DA_JANELA = Object.freeze(["claro", "escuro", "sistema"]);
 
 /** Um valor de efeito: `true`, `false` ou `null` (automático). */
 function valorDeEfeito(valor) {
@@ -3936,6 +3942,17 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   // (a casca) nomeia. No celular não há tecla: falar apertando é o SEGURAR
   // PARA FALAR da faixa de voz.
   tecla_de_falar: () => (CASCA_DA_PONTE === "larga" ? guardadoNaOrigem(CHAVES_DA_ORIGEM.tecla) : null),
+  // **O tema da moldura** (2.0.7, a moldura na página larga): no app ele vai à
+  // barra de título e a um arquivo; aqui, só à origem. Sem escolha, só
+  // consulta, e o padrão é o do app: escuro. Chamado sem gesto, ao carregar.
+  tema_da_janela: ({ tema } = {}) => {
+    if (tema == null) {
+      const guardado = guardadoNaOrigem(CHAVES_DA_ORIGEM.tema);
+      return TEMAS_DA_JANELA.includes(guardado) ? guardado : "escuro";
+    }
+    if (!TEMAS_DA_JANELA.includes(tema)) return Promise.reject("tema desconhecido");
+    return gravarNaOrigem(CHAVES_DA_ORIGEM.tema, tema) ? tema : Promise.reject("gravar");
+  },
   // Chamado sem gesto (ao carregar, e a cada meio segundo com CONFIGURAÇÕES
   // aberta): uma recusa seria um aviso no console de toda página. `null` é «o
   // navegador não tem atalho para o computador inteiro», e a opção não aparece.

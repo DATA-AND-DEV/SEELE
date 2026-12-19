@@ -22,7 +22,11 @@
 //    DOM e as mesmas caixas** que a página servida sem `ramal.js` e sem
 //    `ramal.css`. Uma regra da moldura que vazasse para o celular, ou uma
 //    guarda que deixasse a moldura entrar nele, muda essa impressão.
-// 3. **App do computador** (o `__TAURI__` simulado): a moldura como sempre, e
+// 3. **O tema na página larga** (1280×720): escolher Claro em Ajustes ›
+//    Aparência não dá o aviso de «não foi possível guardar», a página fica
+//    clara, e continua clara depois de recarregar (a ponte guarda a escolha na
+//    origem, `seele.tema-da-janela`).
+// 4. **App do computador** (o `__TAURI__` simulado): a moldura como sempre, e
 //    o que só a página troca não vale lá (o «Neste computador» do Início, a
 //    entrada de MODs na coluna e o aviso de tema sem gravação).
 //
@@ -82,7 +86,7 @@ async function impressaoParada(pagina) {
 }
 
 /** A página aberta, sem o `__TAURI__` (a ponte no lugar dele), já com a casca escolhida. */
-async function abrirAPagina(navegador, origem, { largura, altura, toque, casca }) {
+async function abrirAPagina(navegador, origem, { largura, altura, toque, casca, comAPonte = false }) {
   const contexto = await navegador.newContext({
     viewport: { width: largura, height: altura },
     hasTouch: toque,
@@ -97,7 +101,8 @@ async function abrirAPagina(navegador, origem, { largura, altura, toque, casca }
   if (casca) await pagina.addInitScript((c) => localStorage.setItem("seele.casca", c), casca);
   await pagina.goto(origem);
   await pagina.waitForFunction(() => typeof desenhar === "function" && document.documentElement.dataset.casca);
-  await pagina.evaluate(async (tabela) => {
+  // `comAPonte`: quem responde é a `ponte-web.js`, sem a tabela combinada.
+  if (!comAPonte) await pagina.evaluate(async (tabela) => {
     await globalThis.identidadePrometida?.catch(() => null);
     window.testTable = tabela;
     window.invoke = async (comando) => testTable[comando] ?? null;
@@ -153,6 +158,41 @@ async function aLarga(navegador, origem, motor) {
   }
 }
 
+/** Ajustes › Aparência, e a escolha do tema pelo rádio da moldura. */
+async function escolherOTema(pagina, tema) {
+  await pagina.locator("#botao-server").click();
+  await pagina.locator("#secao-aparencia").click();
+  await pagina.evaluate((t) => document.querySelector(`input[name="ramal-aparencia"][value="${t}"]`).click(), tema);
+  await pagina.waitForTimeout(300);
+  return pagina.evaluate(() => ({
+    tema: document.documentElement.dataset.tema ?? null,
+    aviso: document.querySelector(".ramal-temas-aviso")?.textContent ?? null,
+    guardado: localStorage.getItem("seele.tema-da-janela"),
+  }));
+}
+
+async function oTemaNaLarga(navegador, origem, motor) {
+  const caso = `${motor} tema na página 1280×720`;
+  const { contexto, pagina, erros } = await abrirAPagina(navegador, origem, { largura: 1280, altura: 720, toque: false, comAPonte: true });
+  try {
+    const escolhido = await escolherOTema(pagina, "claro");
+    assert.deepEqual(escolhido, { tema: "claro", aviso: "", guardado: "claro" },
+      `${caso}: escolher Claro não ficou guardado, ou deu aviso: ${JSON.stringify(escolhido)}`);
+    await pagina.reload();
+    await pagina.waitForFunction(() => typeof desenhar === "function");
+    await pagina.waitForTimeout(400);
+    const depois = await pagina.evaluate(() => ({
+      tema: document.documentElement.dataset.tema ?? null,
+      marcado: document.querySelector('input[name="ramal-aparencia"]:checked')?.value ?? null,
+    }));
+    assert.deepEqual(depois, { tema: "claro", marcado: "claro" }, `${caso}: o Claro não voltou depois de recarregar: ${JSON.stringify(depois)}`);
+    assert.deepEqual(erros, [], `${caso}: a página estourou: ${erros.join(" | ")}`);
+    console.log(`✓ ${caso}: Claro guardado na origem, sem aviso, e de volta depois de recarregar`);
+  } finally {
+    await contexto.close();
+  }
+}
+
 async function oCelular(navegador, origem, referencia, motor) {
   const casos = [
     ...ESTREITAS.map(([largura, altura]) => ({ largura, altura, toque: true, nome: `${largura}×${altura} com toque` })),
@@ -189,6 +229,9 @@ async function oCelular(navegador, origem, referencia, motor) {
   }
 }
 
+/** O app pediu ao Tauri a leitura (`null`) e a gravação do Claro. */
+const testTable_chamado = (pedidos) => pedidos.includes(null) && pedidos.includes("claro");
+
 async function oApp(navegador, origem, motor) {
   const caso = `${motor} app 1280×800`;
   const contexto = await navegador.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
@@ -199,7 +242,12 @@ async function oApp(navegador, origem, motor) {
   await pagina.addInitScript((tabela) => {
     window.testTable = tabela;
     window.__TAURI__ = {
-      core: { invoke: async (comando) => testTable[comando] ?? null },
+      core: {
+        invoke: async (comando, argumentos) => {
+          if (comando === "tema_da_janela") (window.__temasPedidos ??= []).push(argumentos?.tema ?? null);
+          return testTable[comando] ?? null;
+        },
+      },
       event: { listen: async () => () => {} },
       window: { getCurrentWindow: () => ({ onCloseRequested() {}, isMaximized: async () => false }) },
     };
@@ -212,6 +260,12 @@ async function oApp(navegador, origem, motor) {
     assert.equal(naEntrada.casca, null, `${caso}: o app ganhou uma casca do navegador: ${JSON.stringify(naEntrada)}`);
     assert.equal(naEntrada.boot, "ramal", `${caso}: a entrada do app perdeu a moldura`);
     assert.equal(naEntrada.sessao, "ramal", `${caso}: a sessão do app perdeu a moldura`);
+    // No app o tema vai ao Tauri (a barra de título e um arquivo), e não à origem.
+    const tema = await escolherOTema(pagina, "claro");
+    assert.equal(tema.guardado, null, `${caso}: o app guardou o tema na origem, como a página: ${JSON.stringify(tema)}`);
+    assert.ok(testTable_chamado(await pagina.evaluate(() => window.__temasPedidos ?? [])),
+      `${caso}: o app não pediu o tema ao Tauri`);
+    await pagina.keyboard.press("Escape");
     await abrirASessao(pagina);
     assert.deepEqual(erros, [], `${caso}: o app estourou: ${erros.join(" | ")}`);
     console.log(`✓ ${caso}: a moldura de sempre`);
@@ -230,6 +284,7 @@ async function oApp(navegador, origem, motor) {
       const navegador = await motores[motor]().launch({ headless: true });
       try {
         await aLarga(navegador, origem, motor);
+        await oTemaNaLarga(navegador, origem, motor);
         await oCelular(navegador, origem, referencia, motor);
         await oApp(navegador, origem, motor);
       } finally {
