@@ -9,12 +9,17 @@
 // o Tauri segura) com a identidade da conta, que cria a chave do grupo e
 // escreve; um `seele-contas` com a conta dessa identidade; e a página inteira
 // do pacote (`cargo xtask pacote-web`) num navegador de verdade, a 1440×900,
-// que entra na conta pela aba CONTA e no servidor pelo código, como o cartão
-// da VPS entra (`#CÓDIGO`).
+// que entra na conta pela aba CONTA e no servidor **pelo cartão da Início**,
+// como o dono entra (relato do dono de 19/12: «quando clico no card do server,
+// ele não vai direto»). O app é o outro aparelho da mesma conta, e grava o
+// servidor na conta como a sincronia do desktop grava (`do_conhecido`): a
+// chave é a impressão, o endereço é o alvo do conhecido (`#CÓDIGO`; com
+// `--endereco`, `IP:porta`), sem convite. A frota deixa o servidor na VPS da
+// conta com a aparência real (o ícone e o banner, pelo hash).
 //
 //     node apps/seele-app/bancada/cego-pela-conta.cjs \
 //       target/debug/seeled target/debug/seele-contas target/debug/seele-encontro \
-//       target/debug/examples/dono_cego_da_bancada target/pacote-web [--webkit]
+//       target/debug/examples/dono_cego_da_bancada target/pacote-web [--webkit] [--endereco]
 //
 // # A causa que ela prende
 //
@@ -30,14 +35,19 @@
 //
 // # O que se prova
 //
+// 0. o cartão do servidor da conta aparece na Início com a imagem e o banner
+//    da conta (pelos bytes), e o clique entra no servidor sem o diálogo
+//    «Servidores» (sem código);
 // 1. a página tem a chave do grupo (`tem_a_chave`), com a mesma pessoa do app;
-// 2. lê a mensagem que o app escreveu, e escreve;
+// 2. lê a mensagem que o app escreveu, e escreve; na tela, a antiga aparece
+//    aberta (nenhuma `[data-cego]`), e a nova, que o app escreve com a página
+//    dentro, aparece aberta ao vivo;
 // 3. a voz sai, cifrada (nenhum quadro jogado fora por falta da chave);
 // 4. a tela abre, fica no ar e os quadros saem cifrados (Chromium: a
 //    captura falsa);
 // 5. a câmera liga e fica no ar (Chromium: a câmera falsa).
 //
-// No WebKit (`--webkit`), só 1 e 2: o WebKit do Playwright não tem microfone,
+// No WebKit (`--webkit`), só 0, 1 e 2: o WebKit do Playwright não tem microfone,
 // câmera nem tela de mentira.
 //
 // Com `SEELE_CAPTURAS=<pasta>`, guarda a tela da sessão. Sai com 1 no
@@ -52,7 +62,7 @@ const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { spawn, execFileSync } = require("node:child_process");
-const { webcrypto } = require("node:crypto");
+const { webcrypto, createHash } = require("node:crypto");
 const { chromium, webkit } = require("./playwright.cjs");
 const { origemDoProduto } = require("./origem-do-produto.cjs");
 
@@ -68,11 +78,14 @@ if (![seeled, binarioDasContas, encontro, dono, pacote].every((c) => c && fs.exi
 }
 const comWebkit = process.argv.includes("--webkit");
 const capturas = process.env.SEELE_CAPTURAS || null;
+const formaDoCartao = process.argv.includes("--endereco") ? "endereco" : "codigo";
 if (capturas) fs.mkdirSync(capturas, { recursive: true });
 
 const EMAIL = "dona@exemplo.com";
 const SENHA = "Uma senha de bancada, longa o bastante";
 const MENSAGEM_DO_APP = "o segredo da casa, escrito pelo app";
+const MENSAGEM_NOVA = "a mensagem nova, escrita pelo app com a página dentro";
+const NOME_NA_CONTA = "Casa da VPS";
 const PRAZO_MS = 20_000;
 const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".wasm": "application/wasm", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".woff2": "font/woff2",
@@ -117,16 +130,85 @@ function esperarNaSaida(processo, padrao, prazo = 15_000) {
   });
 }
 
-/** A conta, pelo `.wasm` da conta do pacote, como o app a cria: a identidade é a semente dada. */
-async function criarAConta(urlDasContas, registro, semente) {
+/** O `.wasm` da conta do pacote, em Node: o mesmo `conta_operar` da página e do app. */
+function operadorDaConta() {
   const { exports: e } = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(path.join(pacote, "seele_web_conta.wasm"))), {});
-  const operar = (pedido) => {
+  return (pedido) => {
     const bytes = new TextEncoder().encode(JSON.stringify(pedido));
     const p = e.alocar(bytes.length);
     new Uint8Array(e.memory.buffer).set(bytes, p);
     try { e.conta_operar(p, bytes.length); } finally { e.liberar(p, bytes.length); }
     return JSON.parse(new TextDecoder().decode(new Uint8Array(e.memory.buffer).slice(e.saida_ptr(), e.saida_ptr() + e.saida_len())));
   };
+}
+
+/** Um pedido ao serviço de contas, com a sessão quando há. */
+function clienteDasContas(urlDasContas) {
+  return async (metodo, caminho, corpo, sessao = null) => {
+    const r = await fetch(`${urlDasContas}${caminho}`, {
+      method: metodo,
+      headers: { ...(corpo !== undefined ? { "content-type": "application/json" } : {}), ...(sessao ? { authorization: `Bearer ${sessao}` } : {}) },
+      body: corpo !== undefined ? JSON.stringify(corpo) : undefined,
+    });
+    const texto = await r.text();
+    return { status: r.status, corpo: texto ? JSON.parse(texto) : null };
+  };
+}
+
+/**
+ * **O app grava o servidor na conta**, como a sincronia do desktop grava um
+ * conhecido (`seele_core::conta::sincronia`, `do_conhecido`): entra na conta
+ * com o aparelho dele, junta o que há, muda o item e sobe.
+ */
+async function oAppGravaOServidor(urlDasContas, servidor) {
+  const operar = operadorDaConta();
+  const api = clienteDasContas(urlDasContas);
+  const aparelho = "App da bancada";
+  const { corpo: { sal } } = await api("POST", "/v1/sal", { email: EMAIL });
+  const derivou = operar({ acao: "derivar", senha: SENHA, sal });
+  if (derivou.erro) throw new Error(`derivar: ${derivou.erro}`);
+  const entrou = await api("POST", "/v1/entrar", { email: EMAIL, auth: derivou.auth, aparelho });
+  if (entrou.status !== 200) throw new Error(`POST /v1/entrar: ${entrou.status}`);
+  const { sessao, cofre, chave_publica: chavePublica } = entrou.corpo;
+  const aberto = operar({ acao: "abrir", cofre, chave_publica: chavePublica });
+  if (aberto.erro) throw new Error(`abrir: ${aberto.erro}`);
+  const veio = await api("GET", "/v1/listas?desde=0", undefined, sessao);
+  let estado = operar({ acao: "listas_juntar", identidade: aberto.identidade, lista: null, resposta: veio.corpo });
+  if (estado.erro) throw new Error(`listas_juntar: ${estado.erro}`);
+  estado = operar({ acao: "listas_mudar", identidade: aberto.identidade, lista: estado.lista, conteudo: { tipo: "servidor", ...servidor }, agora_ms: Date.now(), aparelho });
+  if (estado.erro) throw new Error(`listas_mudar: ${JSON.stringify(estado.erro)}`);
+  let envio = operar({ acao: "listas_enviar", identidade: aberto.identidade, lista: estado.lista, acaso: b64(webcrypto.getRandomValues(new Uint8Array(12 * 16))) });
+  if (envio.erro === "acaso-curto") envio = operar({ acao: "listas_enviar", identidade: aberto.identidade, lista: estado.lista, acaso: b64(webcrypto.getRandomValues(new Uint8Array(envio.precisa))) });
+  if (envio.erro) throw new Error(`listas_enviar: ${JSON.stringify(envio.erro)}`);
+  const gravou = await api("POST", "/v1/listas", envio.pedido, sessao);
+  if (gravou.status !== 200) throw new Error(`POST /v1/listas: ${gravou.status} ${JSON.stringify(gravou.corpo)}`);
+  await api("POST", "/v1/sair", {}, sessao).catch(() => {});
+}
+
+const sha = (dados) => createHash("sha256").update(dados).digest("hex");
+
+/** Um GIF de um quadro, com pixels sorteados (como o da `conta-traz-tudo.cjs`). */
+function gifDeUmQuadro(w, h) {
+  const partes = [Buffer.from("GIF89a"), Buffer.from([w & 255, w >> 8, h & 255, h >> 8, 0xf7, 0, 0])];
+  const paleta = Buffer.alloc(768);
+  for (let i = 0; i < 256; i++) paleta.set([i, (i * 3) & 255, 255 - i], i * 3);
+  partes.push(paleta);
+  const pixels = webcrypto.getRandomValues(new Uint8Array(w * h));
+  const bytes = [];
+  let acumulado = 0, bits = 0;
+  const codigo = (c) => { acumulado |= c << bits; bits += 9; while (bits >= 8) { bytes.push(acumulado & 255); acumulado >>= 8; bits -= 8; } };
+  for (let i = 0; i < pixels.length; i++) { if (i % 253 === 0) codigo(256); codigo(pixels[i]); }
+  codigo(257);
+  if (bits > 0) bytes.push(acumulado & 255);
+  partes.push(Buffer.from([0x2c, 0, 0, 0, 0, w & 255, w >> 8, h & 255, h >> 8, 0, 8]));
+  for (let i = 0; i < bytes.length; i += 255) { const bloco = bytes.slice(i, i + 255); partes.push(Buffer.from([bloco.length, ...bloco])); }
+  partes.push(Buffer.from([0, 0x3b]));
+  return new Uint8Array(Buffer.concat(partes));
+}
+
+/** A conta, pelo `.wasm` da conta do pacote, como o app a cria: a identidade é a semente dada. Devolve a chave pública. */
+async function criarAConta(urlDasContas, registro, semente) {
+  const operar = operadorDaConta();
   const api = async (metodo, caminho, corpo) => {
     const r = await fetch(`${urlDasContas}${caminho}`, { method: metodo, headers: { "content-type": "application/json" }, body: JSON.stringify(corpo) });
     const texto = await r.text();
@@ -145,6 +227,7 @@ async function criarAConta(urlDasContas, registro, semente) {
     if (!token) await dormir(100);
   }
   if (!token || (await api("POST", "/v1/confirmar", { token })).status !== 200) throw new Error("a conta não foi confirmada");
+  return criada.pedido.chave_publica;
 }
 
 /** Um proxy na frente do sinal: põe a origem do produto no pedido e responde com a CORS da página. */
@@ -202,7 +285,7 @@ function proxyDoSinal(portaDoSinal, origem) {
     processos.push(contas);
     urlDasContas = `http://${(await esperarNaSaida(contas, /ouvindo em (\S+)\r?\n/))[1]}`;
     const semente = webcrypto.getRandomValues(new Uint8Array(32));
-    await criarAConta(urlDasContas, registro, semente);
+    const titular = await criarAConta(urlDasContas, registro, semente);
 
     // --------------------------------------- o ponto e o servidor da VPS
     const portaDoPonto = await portaLivre("udp");
@@ -235,6 +318,26 @@ function proxyDoSinal(portaDoSinal, origem) {
       { encoding: "utf8", timeout: 90_000 }).trim().split("\n").at(-1));
     confere("0 o dono entra pelo app e é o proprietário", doApp.proprietario === true, JSON.stringify(doApp));
 
+    // O app grava o servidor na conta, como o conhecido dele: a impressão (só
+    // o `fp` sai do convite do dono) e o alvo, sem convite.
+    const impressaoDoServidor = conviteDoDono.match(/[?&]fp=([0-9a-fA-F]{64})/)?.[1]?.toLowerCase();
+    if (!impressaoDoServidor) throw new Error("o convite do dono não traz a impressão do servidor");
+    await oAppGravaOServidor(urlDasContas, {
+      chave: impressaoDoServidor, nome: NOME_NA_CONTA, endereco: formaDoCartao === "endereco" ? endereco : `#${doApp.codigo}`,
+      convite: null, icone: null, hospedado_em: null,
+    });
+    // E a frota deixa o servidor na VPS da conta, com a aparência real.
+    const agoraS = Math.floor(Date.now() / 1000);
+    const icone = gifDeUmQuadro(64, 64);
+    const banner = gifDeUmQuadro(300, 100);
+    const bancoDasContas = path.join(pasta, "contas.db");
+    for (const bytes of [icone, banner]) {
+      execFileSync("sqlite3", [bancoDasContas, `INSERT INTO imagens_de_servidor (sha256, tipo, bytes, criado_em) VALUES ('${sha(bytes)}', 'image/gif', X'${Buffer.from(bytes).toString("hex")}', ${agoraS})`]);
+    }
+    const citada = (bytes) => ({ sha256: sha(bytes), tipo: "image/gif", bytes: bytes.length });
+    const aparencia = JSON.stringify({ nome: NOME_NA_CONTA, icone: citada(icone), icone_animado: null, banner: citada(banner) }).replace(/'/g, "''");
+    execFileSync("sqlite3", [bancoDasContas, `INSERT INTO servidores_na_vps (id, conta_titular, codigo_do_servidor, host_da_frota, estado, bancado_por, aparencia_pendente, criado_em, atualizado_em, aparencia_atual) VALUES ('vps-1', '${titular}', '${doApp.codigo}', 'frota-1', 'no_ar', 'teste', NULL, ${agoraS}, ${agoraS}, '${aparencia}')`]);
+
     // ------------------------------- a página: a conta, e o cartão da VPS
     navegador = comWebkit
       ? await webkit().launch()
@@ -261,9 +364,58 @@ function proxyDoSinal(portaDoSinal, origem) {
     await aba.evaluate(({ ponto, urlDoSinal }) => {
       window.pontoDoCodigoDoServidor = async () => ({ ponto, urlDoSinal: () => urlDoSinal });
     }, { ponto, urlDoSinal });
-    await aba.evaluate((codigo) => { irParaOServidor(`#${codigo}`, "Dona"); }, doApp.codigo);
-    await aba.waitForFunction(() => !document.getElementById("tela-sessao").hidden && sessaoDaPonte.atual, null, { timeout: 30_000 })
-      .catch(() => {});
+    const motor = comWebkit ? "webkit" : "chromium";
+    // ------------------------------- 0. o cartão da Início, e o clique
+    const desenho = await aba.waitForFunction((chave) => {
+      const botao = document.querySelector(`#boot-servidores-lista button[data-chave-da-conta="${chave}"]`);
+      if (!botao) return null;
+      const linha = botao.closest(".servidor-linha") ?? botao;
+      const banner = linha.querySelector(".servidor-banner[data-carregado] img")?.getAttribute("src") ?? null;
+      const ladrilho = linha.querySelector(".servidor-sigla");
+      const fundo = ladrilho?.dataset.comImagem === "sim" ? (getComputedStyle(ladrilho).backgroundImage.match(/url\("?(data:[^")]+)"?\)/)?.[1] ?? null) : null;
+      return { cartao: true, banner, fundo, cartoes: document.querySelectorAll("#boot-servidores-lista .servidor-linha").length };
+    }, impressaoDoServidor, { timeout: PRAZO_MS }).then((h) => h.jsonValue()).catch(() => null);
+    // A imagem e o banner chegam depois do cartão: espera-se por eles.
+    let visto = desenho;
+    for (const ate = Date.now() + PRAZO_MS; visto?.cartao && !(visto.banner && visto.fundo) && Date.now() < ate; await dormir(300)) {
+      visto = await aba.evaluate((chave) => {
+        const botao = document.querySelector(`#boot-servidores-lista button[data-chave-da-conta="${chave}"]`);
+        const linha = botao?.closest(".servidor-linha") ?? botao;
+        const banner = linha?.querySelector(".servidor-banner[data-carregado] img")?.getAttribute("src") ?? null;
+        const ladrilho = linha?.querySelector(".servidor-sigla");
+        const fundo = ladrilho?.dataset.comImagem === "sim" ? (getComputedStyle(ladrilho).backgroundImage.match(/url\("?(data:[^")]+)"?\)/)?.[1] ?? null) : null;
+        return { cartao: Boolean(botao), banner, fundo, cartoes: document.querySelectorAll("#boot-servidores-lista .servidor-linha").length };
+      }, impressaoDoServidor);
+    }
+    const dosBytes = (uri) => (uri ? sha(Buffer.from(uri.slice(uri.indexOf(",") + 1), "base64")) : null);
+    confere("0 o cartão do servidor da conta aparece na Início", Boolean(visto?.cartao), JSON.stringify(visto));
+    confere("0 o cartão tem a imagem e o banner da conta (pelos bytes)",
+      dosBytes(visto?.fundo) === sha(icone) && dosBytes(visto?.banner) === sha(banner),
+      JSON.stringify({ forma: formaDoCartao, fundo: Boolean(visto?.fundo), banner: Boolean(visto?.banner), cartoes: visto?.cartoes }));
+    confere("0 o servidor tem um cartão só na Início", visto?.cartoes === 1, `cartões: ${visto?.cartoes}`);
+    if (capturas) await aba.screenshot({ path: path.join(capturas, `inicio-${formaDoCartao}-${motor}-1440.png`) });
+    const visivel = (seletor) => aba.evaluate((s) => {
+      const n = document.querySelector(s);
+      return Boolean(n && !n.closest("[hidden]") && n.getClientRects().length > 0);
+    }, seletor);
+    let entrou = false;
+    let dialogo = false;
+    if (visto?.cartao) {
+      await aba.click(`#boot-servidores-lista button[data-chave-da-conta="${impressaoDoServidor}"]`);
+      let respondeuONome = false;
+      for (const ate = Date.now() + 30_000; Date.now() < ate && !entrou; await dormir(300)) {
+        // A primeira entrada da página pergunta o nome (`perguntarONome`).
+        if (!respondeuONome && await visivel("#perfil-apelido")) {
+          respondeuONome = true;
+          await aba.locator("#perfil-apelido").fill("Dona");
+          await aba.locator("#perfil-apelido").press("Enter");
+        }
+        dialogo = dialogo || await visivel("#servidores");
+        entrou = await visivel("#tela-sessao") && await aba.evaluate(() => Boolean(sessaoDaPonte.atual));
+      }
+    }
+    confere("0 o clique no cartão entra no servidor", entrou, `console: ${doConsole.slice(-6).join(" | ")}`);
+    confere("0 o clique no cartão não abre o diálogo «Servidores»", !dialogo, `dialogo=${dialogo}`);
 
     const estado = () => aba.evaluate(() => {
       const sessao = sessaoDaPonte.atual;
@@ -277,8 +429,29 @@ function proxyDoSinal(portaDoSinal, origem) {
       agora = await estado();
       if (agora?.tem_a_chave) break;
     }
-    confere("1 a página entra no servidor da VPS pelo código, com a conta", Boolean(agora), `não entrou · console: ${doConsole.slice(-6).join(" | ")}`);
+    confere("1 a página entra no servidor da VPS pelo cartão, com a conta", Boolean(agora), `não entrou · console: ${doConsole.slice(-6).join(" | ")}`);
     confere("1 a página tem a chave do grupo que o app criou", Boolean(agora?.tem_a_chave), JSON.stringify(agora));
+    // **O dono na página é o dono**: o servidor diz quem é o proprietário no
+    // quadro dos cargos (`pedir_cargos`), e deixa personalizar o servidor
+    // (`may_customise_server`). O retrato da sessão não tem um campo
+    // `proprietario` no topo: a leitura dele dá sempre `false`.
+    const papel = await aba.evaluate(async () => {
+      const sala = sessaoDaPonte.atual?.retrato()?.sala ?? sessaoDaPonte.atual?.retrato() ?? {};
+      let cargos = null;
+      try { cargos = await invocarNaPonte("pedir_cargos", {}); } catch (e) { cargos = { erro: String(e?.message ?? e) }; }
+      const quadro = cargos?.quadro ?? null;
+      return {
+        personaliza: sala.may_customise_server ?? null,
+        me: sala.me ?? null,
+        proprietarioDoQuadro: quadro?.proprietario ?? null,
+        suasProprietario: cargos?.suas?.proprietario ?? null,
+        erro: cargos?.erro ?? null,
+      };
+    });
+    console.log(`papel do dono na página: ${JSON.stringify(papel)}`);
+    confere("1 a página do dono é a proprietária (cargos) e personaliza o servidor",
+      papel.personaliza === true && (papel.suasProprietario === true || (papel.proprietarioDoQuadro != null && papel.proprietarioDoQuadro === papel.me)),
+      JSON.stringify(papel));
 
     // ------------------------------------------------- 2. a conversa
     const mensagens = () => aba.evaluate(async () => {
@@ -295,6 +468,23 @@ function proxyDoSinal(portaDoSinal, origem) {
       try { await invocarNaPonte("send_message", { channel: 1, body: "oi, pela página" }); return "saiu"; } catch (e) { return typeof e === "string" ? e : JSON.stringify(e); }
     });
     confere("2 a página escreve", envio === "saiu", envio);
+
+    // Na tela: o texto de todas as mensagens (o `textContent`, que não depende
+    // do CSS) e quantas estão trancadas (`corpoDaMensagemCega`).
+    const naTela = () => aba.evaluate(() => {
+      const lista = document.getElementById("lista-mensagens");
+      if (!lista || lista.closest("[hidden]")) return { texto: "", trancadas: -1 };
+      return { texto: lista.textContent, trancadas: lista.querySelectorAll("[data-cego]").length };
+    });
+    let tela = await naTela();
+    for (const ate = Date.now() + PRAZO_MS; !tela.texto.includes(MENSAGEM_DO_APP) && Date.now() < ate; await dormir(300)) tela = await naTela();
+    confere("2 a mensagem antiga aparece aberta na tela, sem nenhuma trancada", tela.texto.includes(MENSAGEM_DO_APP) && tela.trancadas === 0, JSON.stringify(tela).slice(0, 400));
+    // O app volta, com a página dentro, e escreve.
+    execFileSync(dono, [path.join(pasta, "casa-do-dono"), endereco, "-", hex(semente), MENSAGEM_NOVA], { encoding: "utf8", timeout: 90_000 });
+    tela = await naTela();
+    for (const ate = Date.now() + PRAZO_MS; !tela.texto.includes(MENSAGEM_NOVA) && Date.now() < ate; await dormir(300)) tela = await naTela();
+    confere("2 a mensagem nova do app aparece aberta na tela, ao vivo", tela.texto.includes(MENSAGEM_NOVA) && tela.trancadas === 0, JSON.stringify(tela).slice(0, 400));
+    if (capturas) await aba.screenshot({ path: path.join(capturas, `conversa-${formaDoCartao}-${motor}-1440.png`) });
 
     if (!comWebkit) {
       // ------------------------------------------------- 3. a voz
@@ -346,7 +536,9 @@ function proxyDoSinal(portaDoSinal, origem) {
       confere("4 a tela abre, fica no ar e os quadros saem cifrados",
         tela.pedido === "ok" && tela.noAr && tela.quadrosQueSairam > 0 && tela.quadrosSemChave === 0, JSON.stringify(tela));
     }
-    if (capturas) await aba.screenshot({ path: path.join(capturas, `cego-pela-conta-${comWebkit ? "webkit" : "chromium"}.png`) });
+    const estouros = doConsole.filter((linha) => linha.startsWith("pageerror:"));
+    confere("6 nada estoura no console da página", estouros.length === 0, estouros.join(" | "));
+    if (capturas) await aba.screenshot({ path: path.join(capturas, `cego-pela-conta-${formaDoCartao}-${motor}.png`) });
   } catch (falha) {
     falhas.push(String(falha && falha.stack || falha));
     console.error(falha);
