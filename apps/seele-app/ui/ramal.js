@@ -1509,6 +1509,13 @@
   new ResizeObserver(() => {
     if (!chamada.hidden) chamada.parentElement.style.setProperty("--ramal-reserva-voz", (chamada.offsetHeight + 19) + "px");
   }).observe(chamada);
+  // O cartão é fixo na janela. Quando a barra de baixo aparece (os selos de
+  // jogo), o pé dos painéis sobe e o cartão sobe junto, sem cobri-la.
+  new ResizeObserver(() => {
+    if (!paineis.getClientRects().length) return;
+    const pe = Math.max(0, Math.round(innerHeight - paineis.getBoundingClientRect().bottom));
+    paineis.style.setProperty("--ramal-pe-dos-paineis", pe + "px");
+  }).observe(paineis);
   const trocaDeTela = new MutationObserver(seguirAChamada);
   for (const no of [entrada, tela]) trocaDeTela.observe(no, { attributeFilter: ["hidden"] });
   acompanharCameraNaSala();
@@ -2437,6 +2444,18 @@
     if (!vistaDaChamada || vistaDaChamada.parentElement !== painelDaSala || vistaDaChamada.hidden) {
       if (gradeDaChamada.style.getPropertyValue("--ramal-altura-do-palco")) gradeDaChamada.style.removeProperty("--ramal-altura-do-palco");
       return;
+    }
+    // A pílula em duas linhas, com o estado embaixo do nome (o `small` do
+    // protótipo), quando numa linha alguma passa da metade do palco. Mede-se
+    // sempre numa linha; o atributo fica fora do filtro do observador abaixo.
+    const vistos = [...gradeDaChamada.children].filter((no) => no.checkVisibility?.());
+    const palco = vistos.find((no) => getComputedStyle(no).getPropertyValue("--ramal-no-palco").trim() === "1");
+    if (gradeDaChamada.dataset.pilulas) delete gradeDaChamada.dataset.pilulas;
+    if (palco) {
+      const metade = palco.getBoundingClientRect().width / 2;
+      const larga = vistos.some((no) => no !== palco && no.classList.contains("chamada-cartao")
+        && no.getBoundingClientRect().width >= metade);
+      if (larga) gradeDaChamada.dataset.pilulas = "duas-linhas";
     }
     let topo = Infinity;
     let fundo = -Infinity;

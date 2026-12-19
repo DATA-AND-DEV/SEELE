@@ -184,6 +184,12 @@ async function abrir(browser, url, r) {
         window: { getCurrentWindow: () => ({ onCloseRequested() {}, isMaximized: async () => false }) },
       };
 
+      // Na moldura do Ramal (2.0.7, ea23f3ce) Pessoas é um modal: aberto, o
+      // resto da sessão fica inerte; fechado, as linhas não têm caixa e não
+      // recebem foco. Cada medida abre ou fecha Pessoas conforme o que mede.
+      // Fora do Ramal a lista é um painel, e isto não faz nada.
+      window.pessoasAbertas = (sim) => { if (typeof CASCA !== "undefined") CASCA.modaisDoServidor?.pessoas(sim); };
+
       // As linhas pelo apelido, que nesta bancada é único.
       window.linhasPorApelido = () => {
         const linhas = new Map();
@@ -754,6 +760,8 @@ async function abrir(browser, url, r) {
       fecharFichaDaPessoa();
 
       // O alvo de uma linha nativa, focado, atravessa o tique.
+      // As linhas estão no modal de Pessoas, que tem de estar aberto.
+      pessoasAbertas(true);
       const alvo = linhaDe(nativa).querySelector(":scope > button[data-ficha-pessoa]");
       alvo.focus();
       parar = observarALista();
@@ -792,6 +800,8 @@ async function abrir(browser, url, r) {
     ];
     const comCanais = { ...BASE, channels: CANAIS };
     const pagina10 = await abrir(browser, url, comCanais);
+    // Mede a coluna de canais: Pessoas fechado, senão a sessão fica inerte atrás dele.
+    await pagina10.page.evaluate(() => pessoasAbertas(false));
     const caso10 = await pagina10.page.evaluate(async ({ focado, renomeado, nomeNovo, sai, chega }) => {
       const coluna = document.getElementById("lista-linhas");
       const tique = () => new Promise((ok) => setTimeout(ok, 1200));
@@ -1002,6 +1012,8 @@ async function abrir(browser, url, r) {
     //     Um retrato em que outro canal muda de nome não tira nenhum nó de MOD
     //     do documento, e cada um fica no botão do canal dele.
     const pagina10m = await abrir(browser, url, comCanais);
+    // Mede a coluna de canais: Pessoas fechado, senão a sessão fica inerte atrás dele.
+    await pagina10m.page.evaluate(() => pessoasAbertas(false));
     const caso10m = await pagina10m.page.evaluate(async ({ renomeado, nomeNovo }) => {
       registrarMod("bancada/canal", testTable.snapshot.channels.map((c) => ({
         ponto: "canal.item", modo: "adicionar", alvo: String(c.id), prioridade: 0,
@@ -1441,6 +1453,8 @@ async function abrir(browser, url, r) {
           mutacoes: pararDela(),
         };
       };
+      // `#roster-mods` mora no modal de Pessoas: aberto para medir a lista.
+      pessoasAbertas(true);
       const naLista = await passada(acao(lista, "a-lista"), barra);
       const naBarra = await passada(acao(barra, "a-barra"), lista);
       getSelection().removeAllRanges();
@@ -1474,6 +1488,8 @@ async function abrir(browser, url, r) {
 
       // e) O dado da ação muda: o canal aberto passa do 1 ao 2. A ação do
       //    compositor é o mesmo botão, com o foco, e o clique manda o canal 2.
+      // O compositor é da conversa: Pessoas fechado, senão ela fica inerte.
+      pessoasAbertas(false);
       const escrever = acao(compositor, "a-escrever");
       escrever.focus();
       const focadoE = document.activeElement === escrever;
@@ -1505,6 +1521,7 @@ async function abrir(browser, url, r) {
       ]);
       await quadros(3);
       desenhar(testTable.snapshot);
+      pessoasAbertas(true);
       const repetidas = [...lista.querySelectorAll('button[data-acao-de-mod="x"]')];
       const segundo = repetidas.find((b) => b.textContent === "X2") ?? null;
       segundo?.focus();
@@ -1624,6 +1641,8 @@ async function abrir(browser, url, r) {
     }));
     const RETRATO_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
     const pagina14 = await abrir(browser, url, BASE);
+    // Mede a conversa: Pessoas fechado, senão a sessão fica inerte atrás dele.
+    await pagina14.page.evaluate(() => pessoasAbertas(false));
     const caso14 = await pagina14.page.evaluate(async ({ conversa, png }) => {
       const tique = () => new Promise((ok) => setTimeout(ok, 1200));
       const lista = document.getElementById("lista-mensagens");
@@ -2298,9 +2317,10 @@ async function abrir(browser, url, r) {
          * O FORA DO AR passa a ser `membros`: o acessor responde com eles, e o
          * retrato chega com a revisão adiante — e com `chegam` em `presentes`,
          * quando alguém se conectou. Espera o retrato, e a lista que o tique
-         * busca depois dele.
+         * busca depois dele. `esperado` é o FORA DO AR que deve ficar na tela
+         * (por padrão, `membros`).
          */
-        window.irParaFora = async (membros, chegam = []) => {
+        window.irParaFora = async (membros, chegam = [], esperado = membros) => {
           testTable.membros_fora_do_ar = structuredClone(membros);
           const novo = structuredClone(testTable.snapshot);
           novo.fora_do_ar_revision += 1;
@@ -2310,7 +2330,7 @@ async function abrir(browser, url, r) {
           for (let i = 0; i < 100 && revisaoDoForaDoAr !== revisao; i += 1) await quadros(1);
           await quadros(2);
           return retratoChegou && revisaoDoForaDoAr === revisao
-            && JSON.stringify(textosFora()) === JSON.stringify(membros.map((m) => m.nickname));
+            && JSON.stringify(textosFora()) === JSON.stringify(esperado.map((m) => m.nickname));
         };
       };
 
@@ -2450,16 +2470,25 @@ async function abrir(browser, url, r) {
       //     instante a Ana é uma `li.pessoa` e uma `li.membro-fora-do-ar` ao
       //     mesmo tempo, com o mesmo id. Se as chaves fossem a mesma
       //     (`pessoa:<id>`), uma levaria o nó da outra.
+      //
+      //     Na moldura do Ramal (2.0.7, ea23f3ce) a lista única tira de
+      //     Desconectados quem já está em `presentes` (`desconectados`), e a
+      //     duplicata não chega à tela: lá a janela prova a deduplicação, uma
+      //     linha só para a Ana, a de pessoa, num nó que não é o do membro.
       const aberta15 = await abrir(browser, url, base15);
       await aberta15.page.evaluate(preparar15);
       const caso15c =await aberta15.page.evaluate(async ({ todos, restantes, chegada }) => {
         const ok = {};
+        ok.deduplica = typeof CASCA !== "undefined" && Boolean(CASCA.modaisDoServidor);
         ok.montou = await irParaFora(todos);
         const noDaAna = linhasFora().find((li) => nomeFora(li) === "Ana");
         const nosDeOutros = Object.fromEntries(linhasFora().map((li) => [nomeFora(li), li]));
 
         // O retrato com a Ana conectada, e o acessor ainda com a lista velha.
-        ok.chegou = await irParaFora(todos, [chegada]);
+        const naJanela = ok.deduplica ? todos.filter((m) => m.id !== chegada.id) : todos;
+        ok.chegou = await irParaFora(todos, [chegada], naJanela);
+        const nomeDaLinha = (li) => li.matches("li.pessoa")
+          ? (li.querySelector(".pessoa-nome")?.textContent ?? "").replace(" (você)", "") : nomeFora(li);
         const dela = linhasPorApelido().get("Ana");
         ok.janela = {
           linhaDaPessoa: Boolean(dela) && dela.matches("li.pessoa"),
@@ -2467,6 +2496,8 @@ async function abrir(browser, url, r) {
           noDoMembroNoGrupo: noDaAna.isConnected && noDaAna.matches("li.membro-fora-do-ar")
             && noDaAna.closest("li.roster-grupo")?.dataset.foraDoAr === "sim",
           diz: nomeFora(noDaAna),
+          linhasDaAna: [...document.querySelectorAll("#lista-roster li.pessoa, #lista-roster li.membro-fora-do-ar")]
+            .filter((li) => nomeDaLinha(li) === "Ana").length,
           ordem: textosFora(),
           outrosNos: linhasFora().filter((li) => li !== noDaAna && nosDeOutros[nomeFora(li)] === li).length,
         };
@@ -2494,11 +2525,20 @@ async function abrir(browser, url, r) {
         "caso 15 (c): a Ana conectada não ganhou a linha de pessoa dela, ou a ganhou no nó do membro dela " +
           `(${JSON.stringify(caso15c.janela)}): a chave do membro colide com a da pessoa`,
       );
-      assert.ok(
-        caso15c.janela.noDoMembroNoGrupo && caso15c.janela.diz === "Ana",
-        `caso 15 (c): o nó do membro Ana saiu do FORA DO AR, ou deixou de ser dele (${JSON.stringify(caso15c.janela)})`,
-      );
-      assert.deepEqual(caso15c.janela.ordem, ["Ana", "Bruno", "Carla"], "caso 15 (c): o FORA DO AR da janela não é o velho");
+      if (caso15c.deduplica) {
+        assert.ok(
+          !caso15c.janela.noDoMembroNoGrupo && caso15c.janela.linhasDaAna === 1,
+          `caso 15 (c): a Ana conectada ficou com ${caso15c.janela.linhasDaAna} linhas na lista única, e devia ter uma só, a de pessoa ` +
+            `(${JSON.stringify(caso15c.janela)})`,
+        );
+        assert.deepEqual(caso15c.janela.ordem, ["Bruno", "Carla"], "caso 15 (c): a Ana conectada seguiu em Desconectados na lista única");
+      } else {
+        assert.ok(
+          caso15c.janela.noDoMembroNoGrupo && caso15c.janela.diz === "Ana",
+          `caso 15 (c): o nó do membro Ana saiu do FORA DO AR, ou deixou de ser dele (${JSON.stringify(caso15c.janela)})`,
+        );
+        assert.deepEqual(caso15c.janela.ordem, ["Ana", "Bruno", "Carla"], "caso 15 (c): o FORA DO AR da janela não é o velho");
+      }
       assert.equal(caso15c.janela.outrosNos, 2, "caso 15 (c): o B e o C trocaram de nó com a Ana se conectando");
       assert.deepEqual(caso15c.depois.ordem, ["Bruno", "Carla"], "caso 15 (c): o acessor respondeu e a Ana seguiu no FORA DO AR");
       assert.ok(caso15c.depois.noDoMembroFora, "caso 15 (c): o nó do membro Ana segue no documento");

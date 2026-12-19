@@ -246,7 +246,10 @@ const arredondar = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "num
 
       // O cartão do relato, em números, para o relatório.
       const aberto = await page.evaluate(medir, 11);
-      assert.ok(aberto.nome.width >= aberto.natural - 1,
+      // O nome não encolhe ao abrir a prévia. Com o piso de 200 px da conversa
+      // na janela estreita (2.0.7), o nome inteiro não cabe nem fechado: a
+      // régua é a largura que ele já tinha, ou a natural quando ela cabe.
+      assert.ok(aberto.nome.width >= Math.min(aberto.natural, fechado.nome.width) - 1,
         `${onde}: o nome ficou mais estreito com a prévia aberta (${Math.round(fechado.nome.width)} → ${Math.round(aberto.nome.width)} px)`);
       assert.deepEqual(erros, [], `${onde}: a página lançou: ${erros.join(" | ")}`);
       console.log(`${onde}: cartão de ${Math.round(aberto.cartao.width)} px, nome em ${aberto.linhasDoNome} linha de ${Math.round(aberto.nome.width)} px, «${aberto.textoDoTamanho}» em ${aberto.linhasDoTamanho}, imagem de ${Math.round(aberto.imagem.width)}×${Math.round(aberto.imagem.height)} em cima`);

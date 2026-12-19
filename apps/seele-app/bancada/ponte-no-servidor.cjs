@@ -86,9 +86,13 @@ function ponteDaOpcao() {
     const marcada = () => page.evaluate(() => document.getElementById("porta-ponte-aceitar").checked);
     const abrirAPorta = async () => {
       const antes = (await pedidos("entradas_pela_ponte")).length;
+      // A seção da porta mora na porta do servidor; desde a 2.0.7 a engrenagem
+      // abre a porta pessoal e só a ação de administração abre a do servidor.
+      // A seção à vista antes de abrir, como quem hospeda: o grupo do servidor
+      // some quando a abertura não acha nenhum item à vista nele.
       await page.evaluate(() => {
-        abrirServer("tela-boot");
         $("secao-porta-item").hidden = false;
+        abrirServer("tela-boot", "servidor");
       });
       await page.click("#secao-porta");
       await page.waitForFunction(

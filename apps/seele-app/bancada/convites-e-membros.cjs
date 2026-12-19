@@ -329,7 +329,8 @@ const CEGO = { tem_a_chave: true, epoca: 1, epocas: [1], esperando: false, aviso
       const membros = aba.locator("#ramal-pessoas #lista-roster button[data-ficha-pessoa]");
       confere("cada pessoa tem um único botão de ficha", await membros.count() === 3, await membros.allTextContents());
       confere("a lista reduzida saiu da lateral", await aba.locator(".pessoas-mini").count() === 0);
-      await aba.getByRole("button", { name: /Abrir a ficha de Lia/i }).click();
+      // O avatar das mensagens também abre a ficha (perfis-no-chat); aqui é a linha de Pessoas.
+      await aba.locator("#ramal-pessoas #lista-roster").getByRole("button", { name: /Abrir a ficha de Lia/i }).click();
       await aba.waitForSelector("#ficha-pessoa");
       const ficha = await aba.evaluate(() => ({
         aberta: !document.getElementById("ficha-pessoa")?.hidden,
