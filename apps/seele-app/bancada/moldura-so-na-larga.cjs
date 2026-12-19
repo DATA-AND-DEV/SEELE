@@ -1,0 +1,248 @@
+// **A moldura do Ramal na página larga, e só nela** (2.0.7, visual novo na web).
+//
+// A moldura (`ramal.js` e `ramal.css`) vale no app do computador e, desde a
+// 2.0.7, também na página do navegador num computador (a casca larga). O
+// navegador estreito (a casca do celular) continua com a tela de antes.
+//
+// # O que é simulado, e o que é o produto
+//
+// SIMULADO: a sessão (o `retrato()` de `telas.cjs`, desenhado à mão como em
+// `pos-release-ui.cjs`) e, no caso do app, um `window.__TAURI__` com respostas
+// combinadas. Nenhuma rede, nenhum Rust.
+// REAL: o `index.html`, todo o CSS e todo o JS de `ui/`, com a `ponte-web.js`
+// no lugar do Tauri nos casos da página.
+//
+// # O que ela prova, no Chromium e no WebKit
+//
+// 1. **Página larga** (1440×900, 1280×720, 1024×768, com ponteiro): a casca é
+//    `larga` e a entrada e a sessão têm `data-moldura="ramal"`, com a coluna.
+// 2. **Celular** (390×844 e 360×800, com toque), e a escolha guardada
+//    `seele.casca = "celular"` num computador de 1440: nenhuma marca da
+//    moldura, nenhuma divisória, e a entrada e a sessão desenham **o mesmo
+//    DOM e as mesmas caixas** que a página servida sem `ramal.js` e sem
+//    `ramal.css`. Uma regra da moldura que vazasse para o celular, ou uma
+//    guarda que deixasse a moldura entrar nele, muda essa impressão.
+// 3. **App do computador** (o `__TAURI__` simulado): a moldura como sempre, e
+//    o que só a página troca não vale lá (o «Neste computador» do Início, a
+//    entrada de MODs na coluna e o aviso de tema sem gravação).
+//
+// Rodar:  node apps/seele-app/bancada/moldura-so-na-larga.cjs
+//
+// Sai com 1 no primeiro caso que falhar, dizendo qual.
+
+const assert = require("node:assert/strict");
+const { servir, respostas, retrato, isolarEncontro } = require("./telas.cjs");
+const motores = require("./playwright.cjs");
+
+const LARGAS = [[1440, 900], [1280, 720], [1024, 768]];
+const ESTREITAS = [[390, 844], [360, 800]];
+const RESPOSTAS = () => respostas({ snapshot: null, microfones: [], saidas: [], pacotes_no_cache: [], aceites_de_mods: [] });
+
+/** A página sem a moldura: a referência do que o celular desenha. */
+const SEM_A_MOLDURA = {
+  "index.html": [
+    ['<script src="ramal.js"></script>\n', ""],
+    ['<link rel="stylesheet" href="ramal.css">\n', ""],
+  ],
+};
+
+async function ouvir(servidor) {
+  await new Promise((ok) => servidor.listen(0, "127.0.0.1", ok));
+  return `http://127.0.0.1:${servidor.address().port}`;
+}
+
+/** A tela que a página desenha, elemento por elemento: tag, id, classes, `hidden` e caixa. */
+function impressao() {
+  const linhas = [];
+  for (const no of document.body.querySelectorAll("*")) {
+    if (no.closest("script, template, style")) continue;
+    const caixa = no.getBoundingClientRect();
+    const visto = caixa.width > 0 && caixa.height > 0 && getComputedStyle(no).visibility !== "hidden";
+    linhas.push([
+      no.tagName.toLowerCase(),
+      no.id ? "#" + no.id : "",
+      no.classList.length ? "." + [...no.classList].sort().join(".") : "",
+      no.hidden ? "[hidden]" : "",
+      visto ? ` ${Math.round(caixa.left)},${Math.round(caixa.top)} ${Math.round(caixa.width)}x${Math.round(caixa.height)}` : "",
+    ].join(""));
+  }
+  return linhas;
+}
+
+/** A impressão depois que a tela para de mexer: duas leituras iguais seguidas. */
+async function impressaoParada(pagina) {
+  let anterior = await pagina.evaluate(impressao);
+  for (let i = 0; i < 40; i += 1) {
+    await pagina.waitForTimeout(250);
+    const agora = await pagina.evaluate(impressao);
+    if (agora.join("\n") === anterior.join("\n")) return agora;
+    anterior = agora;
+  }
+  throw new Error("a tela não parou de mexer em 10 s");
+}
+
+/** A página aberta, sem o `__TAURI__` (a ponte no lugar dele), já com a casca escolhida. */
+async function abrirAPagina(navegador, origem, { largura, altura, toque, casca }) {
+  const contexto = await navegador.newContext({
+    viewport: { width: largura, height: altura },
+    hasTouch: toque,
+    isMobile: toque && navegador.browserType().name() === "chromium",
+    deviceScaleFactor: 1,
+    reducedMotion: "reduce",
+  });
+  const erros = [];
+  await isolarEncontro(contexto, origem, erros);
+  const pagina = await contexto.newPage();
+  pagina.on("pageerror", (erro) => erros.push(erro.message));
+  if (casca) await pagina.addInitScript((c) => localStorage.setItem("seele.casca", c), casca);
+  await pagina.goto(origem);
+  await pagina.waitForFunction(() => typeof desenhar === "function" && document.documentElement.dataset.casca);
+  await pagina.evaluate(async (tabela) => {
+    await globalThis.identidadePrometida?.catch(() => null);
+    window.testTable = tabela;
+    window.invoke = async (comando) => testTable[comando] ?? null;
+    // A entrada pode ter se desenhado antes da tabela, com a ponte: de novo,
+    // agora com as respostas combinadas, para as duas páginas partirem do mesmo.
+    await desenharPerfilDaEntrada();
+  }, RESPOSTAS());
+  await pagina.waitForTimeout(400);
+  return { contexto, pagina, erros };
+}
+
+/** A sessão desenhada à mão, como em `pos-release-ui.cjs`. */
+async function abrirASessao(pagina) {
+  await pagina.evaluate((r) => {
+    testTable.snapshot = r;
+    $("tela-boot").hidden = true;
+    $("tela-sessao").hidden = false;
+    desenhar(r);
+  }, retrato());
+  await pagina.waitForTimeout(400);
+}
+
+const marcas = () => ({
+  casca: document.documentElement.dataset.casca ?? null,
+  boot: document.getElementById("tela-boot").dataset.moldura ?? null,
+  sessao: document.getElementById("tela-sessao").dataset.moldura ?? null,
+  coluna: document.querySelectorAll(".ramal-coluna").length,
+  divisorias: document.querySelectorAll(".ramal-divisoria").length,
+});
+
+async function aLarga(navegador, origem, motor) {
+  for (const [largura, altura] of LARGAS) {
+    const caso = `${motor} ${largura}×${altura}`;
+    const { contexto, pagina, erros } = await abrirAPagina(navegador, origem, { largura, altura, toque: false });
+    try {
+      const naEntrada = await pagina.evaluate(marcas);
+      assert.equal(naEntrada.casca, "larga", `${caso}: a casca do computador não é a larga: ${JSON.stringify(naEntrada)}`);
+      assert.equal(naEntrada.boot, "ramal", `${caso}: a entrada da página larga está sem a moldura: ${JSON.stringify(naEntrada)}`);
+      assert.equal(naEntrada.sessao, "ramal", `${caso}: a sessão da página larga está sem a moldura: ${JSON.stringify(naEntrada)}`);
+      assert.equal(naEntrada.coluna, 1, `${caso}: a página larga não montou a coluna do Ramal: ${JSON.stringify(naEntrada)}`);
+      await abrirASessao(pagina);
+      const naSessao = await pagina.evaluate(() => {
+        const coluna = document.querySelector("#tela-sessao .ramal-coluna")?.getBoundingClientRect();
+        return { coluna: coluna ? Math.round(coluna.width) : 0, rolaDeLado: document.documentElement.scrollWidth > innerWidth + 1 };
+      });
+      assert.ok(naSessao.coluna > 0, `${caso}: a coluna do Ramal não aparece na sessão da página: ${JSON.stringify(naSessao)}`);
+      assert.ok(!naSessao.rolaDeLado, `${caso}: a sessão da página larga rola na horizontal`);
+      assert.deepEqual(erros, [], `${caso}: a página estourou: ${erros.join(" | ")}`);
+      console.log(`✓ ${caso}: a página larga tem a moldura na entrada e na sessão`);
+    } finally {
+      await contexto.close();
+    }
+  }
+}
+
+async function oCelular(navegador, origem, referencia, motor) {
+  const casos = [
+    ...ESTREITAS.map(([largura, altura]) => ({ largura, altura, toque: true, nome: `${largura}×${altura} com toque` })),
+    { largura: 1440, altura: 900, toque: false, casca: "celular", nome: "1440×900 com a escolha «celular» guardada" },
+  ];
+  for (const opcoes of casos) {
+    const caso = `${motor} ${opcoes.nome}`;
+    const medir = async (alvo) => {
+      const { contexto, pagina, erros } = await abrirAPagina(navegador, alvo, opcoes);
+      try {
+        const entrada = { tela: await impressaoParada(pagina), marcas: await pagina.evaluate(marcas) };
+        await abrirASessao(pagina);
+        const sessao = { tela: await impressaoParada(pagina), marcas: await pagina.evaluate(marcas) };
+        return { entrada, sessao, erros };
+      } finally {
+        await contexto.close();
+      }
+    };
+    const agora = await medir(origem);
+    const antes = await medir(referencia);
+    for (const tela of ["entrada", "sessao"]) {
+      const m = agora[tela].marcas;
+      assert.equal(m.casca, "celular", `${caso}: a casca não é a do celular: ${JSON.stringify(m)}`);
+      assert.equal(m.boot, null, `${caso}: a ${tela} do celular ganhou a moldura: ${JSON.stringify(m)}`);
+      assert.equal(m.sessao, null, `${caso}: a ${tela} do celular ganhou a moldura: ${JSON.stringify(m)}`);
+      assert.equal(m.coluna + m.divisorias, 0, `${caso}: a ${tela} do celular montou peças do Ramal: ${JSON.stringify(m)}`);
+      const diferentes = agora[tela].tela.flatMap((linha, i) => linha === antes[tela].tela[i] ? [] : [`${linha} ≠ ${antes[tela].tela[i]}`]);
+      assert.equal(agora[tela].tela.length, antes[tela].tela.length,
+        `${caso}: a ${tela} do celular tem ${agora[tela].tela.length} elementos, e sem a moldura são ${antes[tela].tela.length}`);
+      assert.deepEqual(diferentes, [], `${caso}: a ${tela} do celular mudou com a moldura carregada (${diferentes.length} elementos): ${diferentes.slice(0, 6).join(" | ")}`);
+    }
+    assert.deepEqual(agora.erros, [], `${caso}: a página estourou: ${agora.erros.join(" | ")}`);
+    console.log(`✓ ${caso}: sem a moldura, e a mesma tela da página sem ramal.js e ramal.css (${agora.sessao.tela.length} elementos)`);
+  }
+}
+
+async function oApp(navegador, origem, motor) {
+  const caso = `${motor} app 1280×800`;
+  const contexto = await navegador.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+  const erros = [];
+  await isolarEncontro(contexto, origem, erros);
+  const pagina = await contexto.newPage();
+  pagina.on("pageerror", (erro) => erros.push(erro.message));
+  await pagina.addInitScript((tabela) => {
+    window.testTable = tabela;
+    window.__TAURI__ = {
+      core: { invoke: async (comando) => testTable[comando] ?? null },
+      event: { listen: async () => () => {} },
+      window: { getCurrentWindow: () => ({ onCloseRequested() {}, isMaximized: async () => false }) },
+    };
+  }, RESPOSTAS());
+  try {
+    await pagina.goto(origem);
+    await pagina.waitForFunction(() => typeof desenhar === "function");
+    await pagina.waitForTimeout(400);
+    const naEntrada = await pagina.evaluate(marcas);
+    assert.equal(naEntrada.casca, null, `${caso}: o app ganhou uma casca do navegador: ${JSON.stringify(naEntrada)}`);
+    assert.equal(naEntrada.boot, "ramal", `${caso}: a entrada do app perdeu a moldura`);
+    assert.equal(naEntrada.sessao, "ramal", `${caso}: a sessão do app perdeu a moldura`);
+    await abrirASessao(pagina);
+    assert.deepEqual(erros, [], `${caso}: o app estourou: ${erros.join(" | ")}`);
+    console.log(`✓ ${caso}: a moldura de sempre`);
+  } finally {
+    await contexto.close();
+  }
+}
+
+(async () => {
+  const comMoldura = servir();
+  const semMoldura = servir({ trocas: SEM_A_MOLDURA });
+  const origem = await ouvir(comMoldura);
+  const referencia = await ouvir(semMoldura);
+  try {
+    for (const motor of ["chromium", "webkit"]) {
+      const navegador = await motores[motor]().launch({ headless: true });
+      try {
+        await aLarga(navegador, origem, motor);
+        await oCelular(navegador, origem, referencia, motor);
+        await oApp(navegador, origem, motor);
+      } finally {
+        await navegador.close();
+      }
+    }
+    console.log("moldura-so-na-larga: passou");
+  } finally {
+    comMoldura.close();
+    semMoldura.close();
+  }
+})().catch((erro) => {
+  console.error("moldura-so-na-larga: FALHOU");
+  console.error(erro);
+  process.exitCode = 1;
+});

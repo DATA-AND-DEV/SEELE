@@ -18,17 +18,19 @@
 // - O rodapé acompanha
 //   a foto e a capa do perfil, inclusive na troca de servidor.
 //
-// Só no app do computador: quando a ponte do navegador está no lugar do Tauri
-// (a página e o celular), nada muda. Sem a marca `data-moldura` em
-// `#tela-sessao` a tela é a de antes.
+// No app do computador e na página do navegador num computador (a casca
+// larga). No navegador estreito (a casca do celular) nada muda: sem a marca
+// `data-moldura` em `#tela-sessao` a tela é a de antes.
 
 "use strict";
 
 (() => {
   const raiz = document.documentElement;
-  // larga-casca.js monta a entrada da página e a sinaliza também quando
-  // o navegador conta com uma ponte local compatível com a do aplicativo.
-  if (PONTE_NO_LUGAR_DO_TAURI || globalThis.CASCA_LARGA) return;
+  // A página larga: a marca de `larga-casca.js`, que carrega antes. O que só
+  // o app faz continua com a frase da larga.
+  const paginaLarga = globalThis.CASCA_LARGA === true;
+  // Com a ponte no lugar do Tauri e outra casca (a do celular), nada muda.
+  if (PONTE_NO_LUGAR_DO_TAURI && !paginaLarga) return;
   // O app do celular também roda no Tauri: a casca dele (`celular-casca.js`,
   // que carrega antes) publica o `CELULAR`, e lá a moldura é a do celular.
   if (typeof CELULAR === "object" && CELULAR !== null) return;

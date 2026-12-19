@@ -10,8 +10,8 @@ const engines = require('./playwright.cjs');
       const browser = await engines[engine]().launch({headless:true});
       try {
         if(process.env.SEELE_PREVIEW_DIR) fs.mkdirSync(process.env.SEELE_PREVIEW_DIR,{recursive:true});
-        // Conferir também a página larga, que ainda contém o bloco completo
-        // do operador. O aplicativo usa os botões do Ramal em dois lugares.
+        // Conferir também a página larga: desde a 2.0.7 ela também tem a
+        // moldura do Ramal, como o aplicativo (`moldura-so-na-larga.cjs`).
         for (const app of [true, false]) {
           const page = await browser.newPage({viewport:{width:1280,height:800}});
           const errors=[]; page.on('pageerror',e=>errors.push(e.message));
@@ -26,7 +26,7 @@ const engines = require('./playwright.cjs');
             window.testTable = table;
             window.invoke = async cmd => testTable[cmd] ?? null;
           }, respostas({snapshot:null,microfones:[],saidas:[],pacotes_no_cache:[],aceites_de_mods:[]}));
-          assert.equal(await page.locator('#tela-sessao[data-moldura="ramal"]').count(), Number(app));
+          assert.equal(await page.locator('#tela-sessao[data-moldura="ramal"]').count(), 1);
           await page.evaluate(r=>{testTable.snapshot=r;$('tela-boot').hidden=true;$('tela-sessao').hidden=false;desenhar(r);},retrato());
           for(const zoom of [1,1.25,2]) for(const value of ['', 'mensagem', 'linha 1\nlinha 2\nlinha 3']) {
             await page.setViewportSize({width:Math.round(1280/zoom),height:Math.round(800/zoom)});
@@ -63,7 +63,8 @@ const engines = require('./playwright.cjs');
           await page.waitForTimeout(300);
           // A imagem passa sob identidade, estado e controles: nenhuma placa local.
           await page.locator('.operador[data-com-capa]').waitFor({state:'attached'});
-          if (app) {
+          // O app e a página larga: o perfil na coluna do Ramal.
+          {
             const perfil = page.locator('.ramal-coluna .ramal-conta');
             assert.ok(await perfil.isVisible());
             assert.equal(await page.locator('#operador-quem').isVisible(), false);
@@ -79,21 +80,6 @@ const engines = require('./playwright.cjs');
             assert.ok(await perfil.evaluate(e=>document.activeElement===e));
             assert.equal(await perfil.evaluate(e=>getComputedStyle(e).outlineWidth), '3px');
             await page.locator('.ramal-trilha-pessoas').click();
-          } else {
-            const superficies=await page.locator('.operador[data-com-capa]').evaluate(e=>{
-              const seletor='.operador-inicial,.operador-rotulo,.operador-nome,#voz-estado,.operador-glifo,#botao-server-sessao,#operador-sair,#operador-vista';
-              return [...e.querySelectorAll(seletor)].filter(x=>x.dataset.ativo!=='sim').map(x=>({id:x.id||x.className,fundo:getComputedStyle(x).backgroundColor}));
-            });
-            assert.ok(superficies.length>=8);
-            for(const s of superficies) assert.equal(s.fundo,'rgba(0, 0, 0, 0)',JSON.stringify(s));
-            const perfil=page.locator('.operador[data-com-capa] .operador-quem');
-            await perfil.hover();
-            const hover=await perfil.locator('.operador-inicial').evaluate(e=>getComputedStyle(e).borderColor);
-            await page.mouse.move(500,300);
-            await perfil.focus();
-            const foco=await perfil.evaluate(e=>({anel:getComputedStyle(e).outlineWidth,borda:getComputedStyle(e.querySelector('.operador-inicial')).borderColor}));
-            assert.equal(foco.anel,'2px');assert.equal(foco.borda,hover);
-            await perfil.evaluate(e=>e.blur());
           }
           const estados=await page.locator('#botao-mudo').evaluate(e=>{
             const antes=e.getAttribute('data-ativo');e.dataset.ativo='sim';

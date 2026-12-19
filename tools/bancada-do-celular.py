@@ -1857,6 +1857,13 @@ def exigir_toque(pg: Page, seletor: str, falhas: list[str]) -> bool:
     return False
 
 
+def abrir_ajustes_da_larga(pg: Page, falhas: list[str]) -> bool:
+    """Os Ajustes pessoais na página larga, pela coluna do Ramal (2.0.7): na
+    sessão, o atalho da coluna; na entrada, o da coluna do Início."""
+    na_sessao = pg.evaluate("!document.getElementById('tela-sessao').hidden")
+    return exigir_toque(pg, "#trilha-configuracoes" if na_sessao else "#botao-server", falhas)
+
+
 def ir_para_aba(pg: Page, aba: str, falhas: list[str]) -> bool:
     """Vai à aba como uma pessoa iria: com a CHAMADA aberta, as abas estão
     escondidas, e primeiro se recolhe a CHAMADA pelo «Recolher» do alto dela
@@ -4426,11 +4433,11 @@ def casca_larga(pg: Page) -> list[str]:
     if not sessao["pergunta"]:
         falhas.append("com a sessão aberta, sair da página não pergunta antes: recarregar derruba a sessão")
 
-    # A página usa a engrenagem da sessão. Se o duble do Tauri fizer a barra
-    # nativa aparecer, estaremos testando outra entrada e outros controles.
-    if pg.locator('#tela-boot[data-moldura="ramal"], #tela-sessao[data-moldura="ramal"], #trilha-configuracoes').count():
-        falhas.append("a página do navegador recebeu a navegação do aplicativo de computador")
-    exigir_toque(pg, "#botao-server-sessao", falhas)
+    # Desde a 2.0.7 a página larga tem a moldura do Ramal, como o app do
+    # computador (`moldura-so-na-larga.cjs`): os Ajustes abrem pela coluna.
+    if pg.locator('#tela-boot[data-moldura="ramal"]').count() != 1 or pg.locator('#tela-sessao[data-moldura="ramal"]').count() != 1:
+        falhas.append("a página larga do navegador está sem a moldura do Ramal")
+    abrir_ajustes_da_larga(pg, falhas)
     pg.wait_for_timeout(600)
 
     def secao(id_, painel):
@@ -4521,7 +4528,7 @@ def microfone_negado(pg: Page) -> list[str]:
     if marca == "celular":
         ir_para_aba(pg, "ajustes", falhas)
     else:
-        exigir_toque(pg, "#botao-server-sessao", falhas)
+        abrir_ajustes_da_larga(pg, falhas)
     pg.wait_for_timeout(500)
     if not exigir_toque(pg, "#secao-audio", falhas):
         return falhas
@@ -4591,7 +4598,7 @@ def escolha_da_casca(pg: Page) -> list[str]:
     if marca == "celular":
         ir_para_aba(pg, "ajustes", falhas)
     else:
-        exigir_toque(pg, "#botao-server-sessao", falhas)
+        abrir_ajustes_da_larga(pg, falhas)
     pg.wait_for_timeout(500)
     if not exigir_toque(pg, botao, falhas):
         return falhas
