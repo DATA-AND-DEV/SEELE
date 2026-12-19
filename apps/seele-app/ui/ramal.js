@@ -1494,6 +1494,13 @@
   new ResizeObserver(() => {
     if (!chamada.hidden) chamada.parentElement.style.setProperty("--ramal-reserva-voz", (chamada.offsetHeight + 19) + "px");
   }).observe(chamada);
+  // O cartão é fixo na janela. Quando a barra de baixo aparece (os selos de
+  // jogo), o pé dos painéis sobe e o cartão sobe junto, sem cobri-la.
+  new ResizeObserver(() => {
+    if (!paineis.getClientRects().length) return;
+    const pe = Math.max(0, Math.round(innerHeight - paineis.getBoundingClientRect().bottom));
+    paineis.style.setProperty("--ramal-pe-dos-paineis", pe + "px");
+  }).observe(paineis);
   const trocaDeTela = new MutationObserver(seguirAChamada);
   for (const no of [entrada, tela]) trocaDeTela.observe(no, { attributeFilter: ["hidden"] });
   acompanharCameraNaSala();

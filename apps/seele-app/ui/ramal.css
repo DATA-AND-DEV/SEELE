@@ -923,7 +923,9 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   position: fixed;
   z-index: 6;
   left: calc(var(--ramal-coluna-trilha) + 4px);
-  bottom: 12px;
+  /* Acima do pé dos painéis: a barra de baixo, com os selos de jogo, fica
+     livre (`--ramal-pe-dos-paineis`, medido em `ramal.js`). */
+  bottom: calc(12px + var(--ramal-pe-dos-paineis, 0px));
   width: min(168px, calc(var(--ramal-coluna-canais, 176px) - 8px));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1284,7 +1286,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
     --ramal-chat-minimo: 200px;
     overflow-x: auto;
   }
-  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > #painel-chamada#painel-chamada:not([hidden]) { position: absolute; }
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .paineis > #painel-chamada#painel-chamada:not([hidden]) { position: absolute; bottom: 12px; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem { gap: 4px; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem#form-mensagem > .compor-enviar > :is(.ramal-rotulo, .ramal-salvar) {
     position: absolute;
