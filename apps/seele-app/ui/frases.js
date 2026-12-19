@@ -4236,7 +4236,7 @@ const FRASES_DO_CELULAR = Object.freeze({
     modosNota: "Muda na hora. Sensibilidade, microfone e medidor ficam em Ajustes › Áudio.",
     compartilharTela: "Compartilhar tela",
     soAssistir: "Só assistir",
-    compartilharOnde: "Aqui você pode assistir às telas da sala. Para compartilhar a sua, use o SEELE no computador ou o aplicativo para Android.",
+    compartilharOnde: "Aqui você pode assistir às telas da sala. Para compartilhar a sua, use o SEELE no computador, pelo app ou pelo navegador.",
     sairDaSalaCurto: "Sair da sala",
     controlesDaChamada: "Sua chamada",
     // **A chamada aberta do protótipo** (2.0.7, fatia E; `app.js`,
