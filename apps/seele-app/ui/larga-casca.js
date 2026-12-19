@@ -75,6 +75,8 @@
   // O QUE O NAVEGADOR NÃO FAZ, só com o grupo SÓ NO APP DO SEELE: o que o
   // computador faz também no navegador, aqui ele faz. Uma seção de verdade, que
   // o `abrirSecao` do desktop mostra e esconde com as outras.
+  // Ela e «Como esta página abre» moram em ESTE APARELHO (2.0.7): são deste
+  // navegador, e não do app.
   const painel = h("section", { id: "larga-painel-fora", class: "server-painel-secao", hidden: true },
     h("section", { class: "larga-fora-grupo" },
       h("h3", { class: "rotulo", text: PALAVRAS.grupo }),
@@ -91,7 +93,7 @@
     onclick: () => abrirSecao("larga-secao-fora"),
   }, h("span", { class: "server-secao-icone" }, glifo("desligar")),
     h("span", { class: "server-secao-texto" }, h("span", { class: "server-secao-nome", text: PALAVRAS.foraTitulo })));
-  document.getElementById("secao-atualizacao").closest("ul").append(h("li", {}, botao));
+  document.getElementById("secao-audio").closest("ul").append(h("li", {}, botao));
 
   // ---------------------------------------------- como esta página abre
   //
@@ -127,7 +129,7 @@
         PALAVRAS.abrirComoCelular),
       pelaTela,
       estadoDaEscolha));
-  document.getElementById("secao-atualizacao").closest("ul").append(h("li", {}, h("button", {
+  document.getElementById("secao-audio").closest("ul").append(h("li", {}, h("button", {
     id: "larga-secao-casca",
     class: "server-secao",
     type: "button",
