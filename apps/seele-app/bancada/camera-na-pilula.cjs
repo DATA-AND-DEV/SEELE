@@ -182,6 +182,30 @@ const estado = (pagina) => pagina.evaluate(() => {
 /** O cartão de uma pessoa na fila. */
 const pilulaDe = (pagina, nome) => pagina.locator("#chamada-grade > .chamada-cartao").filter({ has: pagina.locator(".chamada-cartao-nome", { hasText: new RegExp(`^${nome}`) }) });
 
+/**
+ * Rola a grade da chamada com a roda, como a pessoa faz, até a pílula ficar
+ * inteira à vista e o ponto do meio dela ser dela mesma (nada por cima). Desde
+ * as divisórias do Ramal (`ae4a42d2`), a faixa da sala tem altura própria:
+ * entrar na voz não desloca o chat (`divisorias-do-ramal.cjs`), e a fila pode
+ * ficar abaixo do palco, na rolagem da grade.
+ */
+async function rolarAte(pagina, cartao, onde) {
+  for (let vez = 0; ; vez += 1) {
+    const aVista = await cartao.evaluate((c) => {
+      const g = $("chamada-grade").getBoundingClientRect();
+      const b = c.getBoundingClientRect();
+      const meio = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+      return b.top >= g.top - 1 && b.bottom <= g.bottom + 1 && c.contains(meio);
+    });
+    if (aVista) return vez;
+    assert.ok(vez < 10, `${onde}: a roda sobre a grade não trouxe a pílula à vista`);
+    const g = await pagina.locator("#chamada-grade").boundingBox();
+    await pagina.mouse.move(g.x + g.width / 2, g.y + g.height - 10);
+    await pagina.mouse.wheel(0, 40);
+    await pagina.waitForTimeout(120);
+  }
+}
+
 async function esperarOAssistir(pagina, tela) {
   await pagina.waitForFunction((tela) => chamadas.some(([cmd, a]) => cmd === "assistir" && a?.tela === tela && a?.quero === true), tela, { timeout: 5000 });
   const pedidos = await pagina.evaluate(() => chamadas.filter(([cmd]) => cmd === "assistir").map(([, a]) => a));
@@ -229,6 +253,7 @@ async function ensaiar(navegador, servidor, motor, variante, largura, altura) {
 
   // 2. O clique no meio da pílula leva a câmera de caio ao palco.
   await pagina.evaluate(() => { chamadas.length = 0; });
+  const rolagens = await rolarAte(pagina, caio, onde);
   const b = await caio.boundingBox();
   await pagina.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
   const pedidos = await esperarOAssistir(pagina, 7);
@@ -287,7 +312,7 @@ async function ensaiar(navegador, servidor, motor, variante, largura, altura) {
 
   assert.deepEqual(erros, [], `${onde}: erros na página`);
   await contexto.close();
-  console.log(`ok ${onde}`);
+  console.log(`ok ${onde} (a pílula de caio à vista após ${rolagens} giro(s) da roda)`);
 }
 
 (async () => {
