@@ -789,6 +789,9 @@ jobs:
       - run: node apps/seele-app/bancada/rolagem-dos-mods.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      - run: node apps/seele-app/bancada/gestao-dos-mods-ramal.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/temas-do-desktop.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
