@@ -1986,6 +1986,351 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   box-shadow: none;
 }
 
+/* ==== 10b. A gestão de MODs, no desenho de 18/12 ====
+   Topo, abas com a busca e rodapé ficam fora da rolagem; só `#painel-mods`
+   rola. Cores só por token do Ramal, nos temas Claro e Escuro. */
+#tela-sessao #ramal-mods.ramal-modal:not([hidden]) { padding: 16px; }
+#tela-sessao #ramal-mods .ramal-modal-caixa {
+  width: min(100%, 856px);
+  height: min(100%, 720px);
+  background: var(--seele-ramal-painel);
+  color: var(--seele-ramal-texto);
+  font-family: var(--ramal-leitura, var(--seele-ui));
+  font-size: 14px;
+  line-height: 1.45;
+}
+#tela-sessao #ramal-mods .ramal-modal-topo {
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 14px 16px 14px 22px;
+}
+#tela-sessao #ramal-mods .ramal-mods-cabeca {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+#tela-sessao #ramal-mods .ramal-mods-cabeca .ramal-modal-titulo {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#tela-sessao #ramal-mods .ramal-mods-sub {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--seele-ramal-secundario);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#tela-sessao #ramal-mods .ramal-mods-marca { display: contents; }
+#tela-sessao #ramal-mods .ramal-mods-icone {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+#tela-sessao #ramal-mods .ramal-mods-icone :is(svg, .mods-icone, .ramal-icone) {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#tela-sessao #ramal-mods .ramal-mods-tom-azul { background: var(--seele-ramal-avatar-fundo); color: var(--seele-ramal-avatar-texto); }
+#tela-sessao #ramal-mods .ramal-mods-tom-roxo { background: var(--seele-ramal-avatar-roxo-fundo); color: var(--seele-ramal-avatar-roxo-texto); }
+#tela-sessao #ramal-mods .ramal-mods-tom-verde { background: var(--seele-ramal-avatar-verde-fundo); color: var(--seele-ramal-avatar-verde-texto); }
+#tela-sessao #ramal-mods .ramal-mods-voltar:not([hidden]) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  padding: 6px 9px 6px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--seele-ramal-texto);
+  font-size: 13px;
+  font-weight: 600;
+}
+#tela-sessao #ramal-mods .ramal-mods-voltar .ramal-icone { width: 18px; height: 18px; }
+#tela-sessao #ramal-mods .ramal-mods-voltar:hover { background: var(--seele-ramal-pressionado); }
+
+/* As abas e a busca. */
+#tela-sessao #ramal-mods .ramal-mods-barra:not([hidden]) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 22px;
+  border-bottom: 1px solid var(--seele-ramal-filete);
+}
+#tela-sessao #ramal-mods .ramal-mods-abas { display: flex; gap: 4px; min-width: 0; }
+#tela-sessao #ramal-mods .ramal-mods-aba {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 8px 13px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: var(--seele-ramal-secundario);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#tela-sessao #ramal-mods .ramal-mods-aba:hover { background: var(--seele-ramal-pressionado); color: var(--seele-ramal-texto); }
+#tela-sessao #ramal-mods .ramal-mods-aba[aria-selected="true"] {
+  background: var(--seele-ramal-selecao);
+  color: var(--seele-ramal-selecao-texto);
+}
+#tela-sessao #ramal-mods .ramal-mods-busca:not([hidden]) {
+  width: 208px;
+  min-width: 0;
+  min-height: 36px;
+  margin-left: auto;
+  padding: 8px 13px;
+  border: 1px solid var(--seele-ramal-forte);
+  border-radius: 8px;
+  background: var(--seele-ramal-fundo);
+  color: var(--seele-ramal-texto);
+  font-size: 13px;
+}
+#tela-sessao #ramal-mods .ramal-mods-busca::placeholder { color: var(--seele-ramal-secundario); opacity: 1; }
+
+/* O miolo: só ele rola. A gestão antiga, em Avançado, mantém o respiro dela. */
+#tela-sessao #ramal-mods #painel-mods:not([hidden]) {
+  /* A lista ocupa a largura toda; a gestão antiga mantém o alinhamento dela. */
+  align-items: stretch;
+  gap: 0;
+  padding: 0 12px 0 22px;
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--seele-ramal-forte) var(--seele-ramal-fundo);
+}
+#tela-sessao #ramal-mods .ramal-mods-avancado:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 16px;
+  padding: 18px 0 24px;
+}
+#tela-sessao #ramal-mods .ramal-mods-lista { margin: 0; padding: 0; list-style: none; }
+#tela-sessao #ramal-mods .ramal-mods-linha {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--seele-ramal-filete);
+}
+#tela-sessao #ramal-mods .ramal-mods-linha:last-child { border-bottom: 0; }
+#tela-sessao #ramal-mods .ramal-mods-texto { flex: 1; min-width: 0; }
+#tela-sessao #ramal-mods .ramal-mods-nome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin: 0;
+}
+#tela-sessao #ramal-mods .ramal-mods-nome strong { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+#tela-sessao #ramal-mods .ramal-mods-versao { color: var(--seele-ramal-secundario); font-size: 12px; }
+#tela-sessao #ramal-mods :is(.ramal-mods-resumo, .ramal-mods-erro) {
+  margin: 4px 0 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#tela-sessao #ramal-mods .ramal-mods-resumo { color: var(--seele-ramal-secundario); }
+#tela-sessao #ramal-mods .ramal-mods-erro { color: var(--seele-ramal-sair); }
+#tela-sessao #ramal-mods .ramal-mods-faixa { margin-top: 16px; }
+#tela-sessao #ramal-mods .ramal-mods-fim {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+#tela-sessao #ramal-mods .ramal-mods-estado {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 100px;
+  color: var(--seele-ramal-secundario);
+  font-size: 13px;
+  white-space: nowrap;
+}
+#tela-sessao #ramal-mods .ramal-mods-estado::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+#tela-sessao #ramal-mods .ramal-mods-estado[data-estado="ativo"] { color: var(--seele-ramal-sucesso); }
+#tela-sessao #ramal-mods .ramal-mods-estado[data-estado="pendente"] { color: var(--seele-ramal-alerta); }
+
+/* A chave: liga no rascunho; o servidor só muda ao salvar. */
+#tela-sessao #ramal-mods .ramal-mods-chave {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-start;
+  width: 40px;
+  height: 24px;
+  min-height: 24px;
+  padding: 3px;
+  border: 0;
+  border-radius: 15px;
+  background: var(--seele-ramal-borda);
+}
+#tela-sessao #ramal-mods .ramal-mods-chave::after {
+  content: "";
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--seele-ramal-texto);
+}
+#tela-sessao #ramal-mods .ramal-mods-chave[aria-checked="true"] {
+  justify-content: flex-end;
+  background: var(--seele-ramal-sucesso);
+}
+#tela-sessao #ramal-mods .ramal-mods-chave[aria-checked="true"]::after { background: var(--seele-ramal-painel); }
+
+/* Os botões: o comum, o primário, o discreto e o azul de «Configurar». */
+#tela-sessao #ramal-mods :is(.ramal-mods-botao, .ramal-configurar) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 8px 13px;
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 8px;
+  background: var(--seele-ramal-campo);
+  color: var(--seele-ramal-texto);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#tela-sessao #ramal-mods :is(.ramal-mods-botao, .ramal-configurar):hover:not(:disabled) { background: var(--seele-ramal-pressionado); }
+#tela-sessao #ramal-mods .ramal-configurar {
+  border-color: var(--seele-ramal-borda);
+  background: var(--seele-ramal-selecao);
+  color: var(--seele-ramal-selecao-texto);
+}
+#tela-sessao #ramal-mods .ramal-mods-primario,
+#tela-sessao #ramal-mods .ramal-mods-primario:hover:not(:disabled) {
+  border-color: var(--seele-ramal-selecao-texto);
+  background: var(--seele-ramal-selecao-texto);
+  color: var(--seele-ramal-painel);
+}
+#tela-sessao #ramal-mods .ramal-mods-discreto { border-color: transparent; background: none; color: var(--seele-ramal-secundario); }
+#tela-sessao #ramal-mods :is(.ramal-mods-botao, .ramal-configurar, .ramal-mods-chave):disabled { opacity: .55; }
+
+/* O rodapé, fixo embaixo. */
+#tela-sessao #ramal-mods .ramal-mods-rodape:not([hidden]) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-height: 66px;
+  padding: 14px 22px;
+  border-top: 1px solid var(--seele-ramal-filete);
+  background: var(--seele-ramal-fundo);
+}
+#tela-sessao #ramal-mods .ramal-mods-situacao {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--seele-ramal-secundario);
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+#tela-sessao #ramal-mods .ramal-mods-acoes { display: flex; flex: none; gap: 12px; }
+
+/* O vazio, a nota e as seções da folha de um MOD. */
+#tela-sessao #ramal-mods .ramal-mods-vazio { margin: 55px auto; text-align: center; }
+#tela-sessao #ramal-mods .ramal-mods-vazio h3 { margin: 0; font-size: 17px; font-weight: 600; }
+#tela-sessao #ramal-mods .ramal-mods-vazio p { margin: 6px 0 0; color: var(--seele-ramal-secundario); font-size: 13px; }
+#tela-sessao #ramal-mods .ramal-mods-vazio .ramal-mods-erro { color: var(--seele-ramal-sair); }
+#tela-sessao #ramal-mods .ramal-mods-vazio .ramal-mods-botao { margin: 16px auto 0; }
+#tela-sessao #ramal-mods .ramal-mods-nota {
+  margin: 16px 0;
+  padding: 14px 16px;
+  border-radius: 9px;
+  background: var(--seele-ramal-selecao);
+  color: var(--seele-ramal-selecao-texto);
+  font-size: 13px;
+}
+#tela-sessao #ramal-mods .ramal-mods-nota strong { display: block; font-size: 14px; font-weight: 600; }
+#tela-sessao #ramal-mods .ramal-mods-nota p { margin: 4px 0 0; color: inherit; }
+#tela-sessao #ramal-mods .ramal-mods-secao h3 { margin: 20px 0 6px; font-size: 17px; font-weight: 600; }
+#tela-sessao #ramal-mods .ramal-mods-secao p,
+#tela-sessao #ramal-mods .ramal-mods-itens { margin: 0; color: var(--seele-ramal-secundario); font-size: 13px; }
+#tela-sessao #ramal-mods .ramal-mods-itens { padding-left: 18px; }
+#tela-sessao #ramal-mods .ramal-mods-itens li { margin: 6px 0; overflow-wrap: anywhere; }
+#tela-sessao #ramal-mods .ramal-mods-secao:last-child { padding-bottom: 20px; }
+
+/* Foco visível em tudo o que a gestão desenha. */
+#tela-sessao #ramal-mods :is(.ramal-mods-voltar, .ramal-mods-aba, .ramal-mods-busca, .ramal-mods-botao,
+  .ramal-configurar, .ramal-mods-chave, .ramal-modal-fechar):focus-visible {
+  outline: 2px solid var(--seele-ramal-foco);
+  outline-offset: 1px;
+}
+#tela-sessao #ramal-mods .ramal-mods-busca:focus { outline: 2px solid var(--seele-ramal-foco); outline-offset: -1px; }
+
+/* Janela baixa (480 px úteis) e estreita (720 px), como no desenho. */
+@media (max-height: 600px) {
+  #tela-sessao #ramal-mods :is(.ramal-modal-topo, .ramal-mods-barra:not([hidden]), .ramal-mods-rodape:not([hidden])) {
+    min-height: 0;
+    padding-block: 7px;
+  }
+  #tela-sessao #ramal-mods .ramal-mods-linha { padding-block: 10px; }
+  #tela-sessao #ramal-mods .ramal-mods-nota { margin: 10px 0; padding: 10px; }
+  #tela-sessao #ramal-mods .ramal-mods-vazio { margin: 20px auto; }
+}
+@media (max-width: 780px) {
+  #tela-sessao #ramal-mods :is(.ramal-modal-topo, .ramal-mods-barra:not([hidden]), .ramal-mods-rodape:not([hidden])) {
+    padding-inline: 14px;
+  }
+  #tela-sessao #ramal-mods #painel-mods:not([hidden]) { padding-left: 14px; }
+  #tela-sessao #ramal-mods .ramal-mods-linha { gap: 9px; }
+  #tela-sessao #ramal-mods .ramal-mods-estado { min-width: 87px; }
+  #tela-sessao #ramal-mods .ramal-mods-busca:not([hidden]) { width: 170px; }
+  #tela-sessao #ramal-mods .ramal-mods-rodape:not([hidden]),
+  #tela-sessao #ramal-mods .ramal-mods-acoes { gap: 6px; }
+}
+
+/* Mais contraste: o texto secundário sobe ao texto, e as bordas ao forte. */
+@media (prefers-contrast: more) {
+  #tela-sessao #ramal-mods :is(.ramal-mods-sub, .ramal-mods-aba, .ramal-mods-versao, .ramal-mods-resumo,
+    .ramal-mods-situacao, .ramal-mods-discreto, .ramal-mods-secao p, .ramal-mods-itens, .ramal-mods-vazio p,
+    .ramal-mods-busca::placeholder) {
+    color: var(--seele-ramal-texto);
+  }
+  #tela-sessao #ramal-mods :is(.ramal-mods-busca, .ramal-mods-botao, .ramal-configurar, .ramal-mods-aba[aria-selected="true"]) {
+    border-color: var(--seele-ramal-forte);
+  }
+  #tela-sessao #ramal-mods :is(.ramal-mods-linha, .ramal-mods-barra, .ramal-mods-rodape, .ramal-modal-topo) {
+    border-color: var(--seele-ramal-forte);
+  }
+  /* Desligada: trilho escuro com contorno forte, e o pino em cor de texto. */
+  #tela-sessao #ramal-mods .ramal-mods-chave {
+    background: var(--seele-ramal-fundo);
+    box-shadow: inset 0 0 0 1px var(--seele-ramal-forte);
+  }
+  #tela-sessao #ramal-mods .ramal-mods-chave[aria-checked="true"] { background: var(--seele-ramal-sucesso); }
+}
+
 /* ==== 12. A vista da chamada ====
    Na janela compacta «Ver sala» usa o espaço da conversa. O painel
    simultâneo fica na seção 21. A capa e a cor ficam na .capa-camada. */

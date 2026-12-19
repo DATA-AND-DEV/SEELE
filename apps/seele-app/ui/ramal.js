@@ -461,22 +461,29 @@
       if ([" ", "PageDown", "PageUp", "Home", "End", "ArrowDown", "ArrowUp"].includes(evento.key)) {
         evento.stopPropagation();
       }
-      // O WebKit pode pular o botão Fechar na navegação reversa.
+      // O WebKit pode pular o controle anterior na navegação reversa: a
+      // busca, ou a aba escolhida quando a busca não está à vista.
       if (evento.target === gestao && evento.key === "Tab" && evento.shiftKey) {
         evento.preventDefault();
-        janela.sair.focus();
+        vistaDosMods.antesDaLista().focus();
       }
     });
+    // As entradas de configuração que os MODs registram. Ficam guardadas aqui
+    // e aparecem como «Configurar» na linha do próprio MOD.
     const atalhos = novo("div", "ramal-configuracoes");
     atalhos.hidden = true;
     gestao.prepend(atalhos);
-    ligarAcoesDeApresentacao(atalhos);
     const conteudo = novo("div", "ramal-configuracao");
     conteudo.hidden = true;
     janela.caixa.append(conteudo);
+    const vistaDosMods = montarGestaoDosMods({
+      janela, gestao, titulo, conteudo,
+      editorAberto: () => configuracao,
+    });
 
     function abrirMods(origem = mods) {
       if (tela.hidden || !janela.camada.hidden) return;
+      vistaDosMods.reiniciar();
       janela.abrir(origem, gestao);
       gestao.scrollTop = 0;
       desenharMods().catch((erro) => console.warn(F.mods, erro));
@@ -495,21 +502,7 @@
       for (const item of inscritas) {
         (edicao(item) ? entradas : navegacao).push(item);
       }
-      const atuais = atalhos.querySelectorAll("button");
-      if (atuais.length === entradas.length && entradas.every((item, i) => {
-        const botao = atuais[i];
-        return botao.dataset.modDaAcao === item.mod && botao.textContent === (item.rotulo || item.mod);
-      })) return navegacao;
-      atalhos.hidden = !entradas.length;
-      const botoes = entradas.map((item) => {
-        const abrir = novo("button", "ramal-configurar", item.rotulo || item.mod);
-        abrir.type = "button";
-        abrir.dataset.modDaAcao = item.mod;
-        abrir.dataset.acaoDeMod = item.acaoPrincipal;
-        abrir.title = item.mod;
-        return abrir;
-      });
-      atalhos.replaceChildren(novo("strong", "", F.configurarMods), ...botoes);
+      vistaDosMods.configuraveis(entradas);
       return navegacao;
     }
 
@@ -519,6 +512,8 @@
       if (editores.get(editor.id)?.tela !== editor.chave || tela.hidden) return null;
       abrirMods();
       configuracao = editor;
+      // Antes de esconder a lista: a posição dela é lida aqui, para a volta.
+      vistaDosMods.aoReceber(editor);
       gestao.hidden = true;
       conteudo.hidden = false;
       editor.raiz.setAttribute("role", "region");
@@ -534,8 +529,7 @@
       conteudo.hidden = true;
       if (janela.camada.hidden) return;
       gestao.hidden = false;
-      const anterior = [...atalhos.querySelectorAll("button")].find((botao) => botao.dataset.modDaAcao === id);
-      (anterior ?? janela.sair).focus();
+      vistaDosMods.aoFecharEditor(id);
     }).observe(conteudo, { childList: true, subtree: true, attributeFilter: ["hidden"] });
 
     return {
@@ -558,6 +552,757 @@
       modsAbertos: () => !janela.camada.hidden,
       separarConfiguracoes,
       receber,
+    };
+  }
+
+  // ---- A gestão de MODs no modal do Ramal (design de 18/12) ----
+  //
+  // Instalados e Disponíveis em abas, a busca e as ações fora da rolagem, e
+  // «Configurar» na linha do próprio MOD. Só o miolo (`#painel-mods`) rola.
+  //
+  // Os dados e os atos são os de `camada-mods.js`: o rascunho e o SALVAR que
+  // o aplica num ato só, o catálogo que só vai à rede quando a pessoa pede, a
+  // instalação pelo catálogo e as fases de cada MOD. A gestão antiga inteira
+  // (catálogo, espaço em disco, permissões, diagnóstico, instalar de uma pasta
+  // e a escolha de quem muda a aparência) continua em «Avançado», com os
+  // mesmos ids e ouvintes. A configuração é a superfície que o MOD já registra
+  // (`receber`); nada aqui inventa API de MOD.
+  function montarGestaoDosMods({ janela, gestao, titulo, conteudo, editorAberto }) {
+    const G = F.gestaoDosMods;
+    const caixa = janela.caixa;
+    const topo = caixa.querySelector(".ramal-modal-topo");
+
+    // O topo: voltar (só fora da lista), a marca, o título e o servidor.
+    const voltar = novo("button", "ramal-mods-voltar");
+    voltar.type = "button";
+    voltar.hidden = true;
+    voltar.dataset.foco = "voltar";
+    voltar.setAttribute("aria-label", F.voltarAosMods);
+    voltar.append(icone("m14 6-6 6 6 6"), novo("span", "", G.voltar));
+    const marca = novo("span", "ramal-mods-marca");
+    marca.setAttribute("aria-hidden", "true");
+    const cabeca = novo("div", "ramal-mods-cabeca");
+    const sub = novo("span", "ramal-mods-sub");
+    titulo.replaceWith(cabeca);
+    cabeca.append(titulo, sub);
+    topo.prepend(voltar, marca);
+
+    // A barra: as abas e a busca, sempre à vista.
+    const barra = novo("div", "ramal-mods-barra");
+    const abas = novo("div", "ramal-mods-abas");
+    abas.setAttribute("role", "tablist");
+    abas.setAttribute("aria-label", G.partes);
+    const busca = document.createElement("input");
+    busca.type = "search";
+    busca.className = "ramal-mods-busca";
+    busca.placeholder = G.buscar;
+    busca.autocomplete = "off";
+    busca.spellcheck = false;
+    busca.setAttribute("aria-label", G.buscar);
+    busca.setAttribute("aria-controls", gestao.id);
+    barra.append(abas, busca);
+    topo.after(barra);
+
+    // O miolo: a lista nova, e a gestão antiga guardada em «Avançado».
+    const vista = novo("div", "ramal-mods-vista");
+    const avancado = novo("div", "ramal-mods-avancado");
+    avancado.hidden = true;
+    avancado.append(...gestao.childNodes);
+    gestao.append(vista, avancado);
+
+    // O rodapé: o que está acontecendo, e as ações que valem agora.
+    const rodape = novo("footer", "ramal-mods-rodape");
+    const situacao = novo("p", "ramal-mods-situacao");
+    situacao.setAttribute("role", "status");
+    const acoes = novo("div", "ramal-mods-acoes");
+    rodape.append(situacao, acoes);
+    caixa.append(rodape);
+
+    // As ações de configuração que os MODs registram vão pelo mesmo caminho
+    // de antes (`ligarAcoesDeApresentacao`), a partir da linha, da aba ou do
+    // rodapé.
+    for (const lugar of [vista, abas, acoes]) ligarAcoesDeApresentacao(lugar);
+
+    const configuraveis = new Map();
+    const estado = {
+      modo: "instalados",
+      busca: "",
+      rolagem: { instalados: 0, disponiveis: 0 },
+      origem: "instalados",
+      mod: null,
+      aba: "permissoes",
+      depois: "lista",
+      buscandoCatalogo: false,
+      erroDoCatalogo: "",
+      instalacoes: new Map(),
+      aviso: "",
+    };
+    let instalados = [];
+    let leitura = 0;
+
+    const lista = () => estado.modo === "instalados" || estado.modo === "disponiveis";
+    const podeMexer = () => gestaoDosMods === "hospedando" || gestaoDosMods === "remoto";
+    const TONS = ["ramal-mods-tom-azul", "ramal-mods-tom-roxo", "ramal-mods-tom-verde"];
+    function tom(id) {
+      let soma = 0;
+      for (const letra of String(id)) soma = (soma * 31 + letra.codePointAt(0)) >>> 0;
+      return TONS[soma % TONS.length];
+    }
+    function ladrilho(mod, classe = tom(mod.id)) {
+      const caixinha = novo("span", "ramal-mods-icone " + classe);
+      caixinha.append(iconeDoMod(mod));
+      return caixinha;
+    }
+    // O nome legível vem do catálogo, quando ele já foi consultado, ou do
+    // rótulo que o MOD registrou. Sem nenhum dos dois, o identificador.
+    function nomes(id) {
+      const doCatalogo = catalogoEmMaos?.mods?.find((m) => m.id === id);
+      return {
+        nome: doCatalogo?.titulo || configuraveis.get(id)?.rotulo || id,
+        resumo: doCatalogo?.resumo || "",
+      };
+    }
+    function botao(texto, classe, foco, aoClicar) {
+      const no = novo("button", classe, texto);
+      no.type = "button";
+      if (foco) no.dataset.foco = foco;
+      if (aoClicar) no.addEventListener("click", aoClicar);
+      return no;
+    }
+    const confere = (...textos) => {
+      const termo = estado.busca.trim().toLocaleLowerCase("pt-BR");
+      return !termo || textos.some((t) => String(t ?? "").toLocaleLowerCase("pt-BR").includes(termo));
+    };
+
+    // ---- os dados ----
+
+    /** Uma revisão por MOD, como `linhasDasRevisoes`: a em uso, ou a mais nova que roda. */
+    function principais() {
+      const apis = Array.isArray(apisDeModAceitas) ? apisDeModAceitas : [];
+      const emUso = (m) => rascunho.has(chaveDoPacote(m)) || m.enabled;
+      const roda = (m) => !m.refused && (apis.length === 0 || apis.includes(m.api));
+      const grupos = new Map();
+      for (const m of instalados) {
+        if (!grupos.has(m.id)) grupos.set(m.id, []);
+        grupos.get(m.id).push(m);
+      }
+      const linhas = [];
+      for (const [id, todas] of grupos) {
+        if (MODS_INCORPORADOS_AO_PRODUTO.has(id) && !todas.some(emUso)) continue;
+        const revisoes = todas.filter((m) => emUso(m) || roda(m));
+        if (revisoes.length === 0) continue;
+        const prioridade = (m) => rascunho.has(chaveDoPacote(m)) ? 2 : m.enabled ? 1 : 0;
+        revisoes.sort((a, b) => prioridade(b) - prioridade(a)
+          || String(b.version).localeCompare(String(a.version), undefined, { numeric: true }));
+        linhas.push({ mod: revisoes[0], outras: revisoes.length - 1 });
+      }
+      return linhas;
+    }
+    /** O que o servidor exige e não está neste computador. */
+    const faltando = () => [...modsExigidos].filter(([id]) => !instalados.some((m) => m.id === id));
+    /** As configurações registradas por MODs que não têm linha entre os instalados. */
+    function soNaSessao() {
+      const comLinha = new Set(principais().map(({ mod }) => mod.id));
+      for (const [id] of faltando()) comLinha.add(id);
+      return [...configuraveis.keys()].filter((id) => !comLinha.has(id));
+    }
+    /** O catálogo em mãos, sem o que já está instalado com o mesmo conteúdo. */
+    function disponiveis() {
+      if (!catalogoEmMaos) return null;
+      return (catalogoEmMaos.mods ?? []).flatMap((mod) => {
+        const ultima = ultimaQueEsteBuildEntende(mod.versoes);
+        if (!ultima) return [];
+        const instalado = instalados.find((i) => i.id === mod.id && i.hash === ultima.hash)
+          ?? instalados.find((i) => i.id === mod.id);
+        return instalado?.hash === ultima.hash ? [] : [{ mod, ultima, instalado }];
+      });
+    }
+    const ativos = () => podeMexer() ? conjuntoNoServidor.size : modsExigidos.size;
+
+    // ---- as linhas ----
+
+    function texto(nome, versao, ...linhas) {
+      const corpo = novo("div", "ramal-mods-texto");
+      const cabecalho = novo("p", "ramal-mods-nome");
+      cabecalho.append(novo("strong", "", nome));
+      if (versao) cabecalho.append(novo("span", "ramal-mods-versao", versao));
+      corpo.append(cabecalho, ...linhas.filter(Boolean));
+      return corpo;
+    }
+    const resumo = (frase, classe = "ramal-mods-resumo") => frase ? novo("p", classe, frase) : null;
+    function fraseDaFase(mod) {
+      const fase = modsExigidos.get(mod.id) === mod.hash ? estadoDosMods.get(mod.id) : null;
+      const frase = fase && FASES_DO_MOD[fase.fase];
+      if (!frase) return null;
+      const tranquilo = ["carregado", "carregando", "so-noutra-plataforma"].includes(fase.fase);
+      return resumo(fase.detalhe ? `${frase} — ${fase.detalhe}` : frase,
+        tranquilo ? "ramal-mods-resumo" : "ramal-mods-erro");
+    }
+
+    function linhaInstalada({ mod, outras }) {
+      const { nome, resumo: sobre } = nomes(mod.id);
+      const chave = chaveDoPacote(mod);
+      const selecionado = rascunho.has(chave);
+      const ativo = conjuntoNoServidor.has(chave);
+      const incorporado = MODS_INCORPORADOS_AO_PRODUTO.has(mod.id) && !selecionado;
+      const linha = novo("li", "ramal-mods-linha");
+      linha.dataset.mod = mod.id;
+      linha.append(ladrilho(mod), texto(
+        nome, mod.version,
+        resumo(sobre || (nome !== mod.id ? mod.id : "")),
+        mod.refused ? resumo(`Não funciona: ${RECUSAS_DE_PACOTE[mod.refused] ?? mod.refused}`, "ramal-mods-erro") : null,
+        fraseDaFase(mod),
+        incorporado ? resumo(FRASES_DOS_PERFIS.incorporado) : null,
+        outras ? resumo(G.outrasVersoes(outras)) : null,
+      ));
+      const fim = novo("div", "ramal-mods-fim");
+      const editor = configuraveis.get(mod.id);
+      if (editor) {
+        const configurar = botao(G.configurar, "ramal-configurar", "configurar:" + mod.id, () => {
+          estado.depois = "lista";
+          estado.origem = estado.modo;
+          estado.rolagem[estado.modo] = gestao.scrollTop;
+        });
+        configurar.dataset.modDaAcao = mod.id;
+        configurar.dataset.acaoDeMod = editor.acao;
+        configurar.setAttribute("aria-label", G.configurarNome(nome));
+        fim.append(configurar);
+      }
+      // Quem entrou não decide sobre o conjunto: no lugar da chave, o fato.
+      const soLeitura = !podeMexer() && modsExigidos.has(mod.id);
+      const situacaoDoMod = novo("span", "ramal-mods-estado", soLeitura ? G.necessario
+        : selecionado && ativo ? G.ativo
+          : selecionado ? G.ativaAoSalvar
+            : ativo ? G.desativaAoSalvar : G.desativado);
+      situacaoDoMod.dataset.estado = soLeitura || (selecionado && ativo) ? "ativo"
+        : selecionado !== ativo ? "pendente" : "desativado";
+      fim.append(situacaoDoMod);
+      if (!soLeitura) {
+        const chaveDoMod = botao("", "ramal-mods-chave", "chave:" + mod.id, () => alternar(mod));
+        chaveDoMod.setAttribute("role", "switch");
+        chaveDoMod.setAttribute("aria-checked", String(selecionado));
+        chaveDoMod.setAttribute("aria-label", G.ativar(nome));
+        chaveDoMod.disabled = !podeMexer() || incorporado || Boolean(mod.refused) || salvando;
+        fim.append(chaveDoMod);
+      }
+      linha.append(fim);
+      return linha;
+    }
+
+    // Um MOD em execução que registrou configuração e não aparece entre os
+    // instalados (veio com o produto, ou só existe nesta sessão) mantém o
+    // seu «Configurar», como no atalho da gestão antiga.
+    function linhaSoConfiguravel(id) {
+      const { nome, resumo: sobre } = nomes(id);
+      const linha = novo("li", "ramal-mods-linha");
+      linha.dataset.mod = id;
+      linha.append(ladrilho({ id }), texto(nome, "", resumo(sobre || (nome !== id ? id : ""))));
+      const fim = novo("div", "ramal-mods-fim");
+      const editor = configuraveis.get(id);
+      const configurar = botao(G.configurar, "ramal-configurar", "configurar:" + id, () => {
+        estado.depois = "lista";
+        estado.origem = estado.modo;
+        estado.rolagem[estado.modo] = gestao.scrollTop;
+      });
+      configurar.dataset.modDaAcao = id;
+      configurar.dataset.acaoDeMod = editor.acao;
+      configurar.setAttribute("aria-label", G.configurarNome(nome));
+      const situacaoDoMod = novo("span", "ramal-mods-estado", G.ativo);
+      situacaoDoMod.dataset.estado = "ativo";
+      fim.append(configurar, situacaoDoMod);
+      linha.append(fim);
+      return linha;
+    }
+
+    function linhaQueFalta([id, hash]) {
+      const { nome, resumo: sobre } = nomes(id);
+      const fase = estadoDosMods.get(id);
+      const frase = FASES_DO_MOD[fase?.fase];
+      const linha = novo("li", "ramal-mods-linha");
+      linha.dataset.mod = id;
+      linha.append(ladrilho({ id }), texto(
+        nome, "",
+        resumo(sobre || (nome !== id ? id : "")),
+        resumo(frase && fase.detalhe ? `${frase} — ${fase.detalhe}`
+          : frase ?? `O servidor pede uma versão específica (código ${String(hash).slice(0, 16)}…)`,
+        fase?.fase === "so-noutra-plataforma" ? "ramal-mods-resumo" : "ramal-mods-erro"),
+      ));
+      const fim = novo("div", "ramal-mods-fim");
+      const situacaoDoMod = novo("span", "ramal-mods-estado", G.falta);
+      situacaoDoMod.dataset.estado = "pendente";
+      fim.append(situacaoDoMod);
+      linha.append(fim);
+      return linha;
+    }
+
+    function linhaDisponivel({ mod, ultima, instalado }) {
+      const nome = mod.titulo || mod.id;
+      const andamento = estado.instalacoes.get(mod.id);
+      const linha = novo("li", "ramal-mods-linha");
+      linha.dataset.mod = mod.id;
+      const erro = andamento?.fase === "erro" ? resumo(andamento.frase, "ramal-mods-erro") : null;
+      if (erro) erro.setAttribute("role", "alert");
+      linha.append(ladrilho({ id: mod.id, reach: ultima.alcanca }), texto(
+        nome, ultima.versao,
+        resumo(mod.resumo || (nome !== mod.id ? mod.id : "")),
+        instalado ? resumo(G.voceTem(instalado.version)) : null,
+        erro,
+      ));
+      const fim = novo("div", "ramal-mods-fim");
+      const rotulo = andamento?.fase === "instalando" ? G.instalando
+        : andamento?.fase === "erro" ? G.tentarDeNovo
+          : !instalado ? G.instalar
+            : instalado.version === ultima.versao ? G.reinstalar : G.instalarVersao(ultima.versao);
+      const instalar = botao(rotulo, "ramal-mods-botao", "instalar:" + mod.id, () => {
+        instalarDoModal(mod, ultima).catch((falha) => console.warn(F.mods, falha));
+      });
+      instalar.disabled = andamento?.fase === "instalando";
+      fim.append(instalar);
+      linha.append(fim);
+      return linha;
+    }
+
+    function vazio(frase, rotulo, aoClicar, nota) {
+      const bloco = novo("div", "ramal-mods-vazio");
+      bloco.append(novo("h3", "", frase));
+      if (nota) bloco.append(novo("p", "", nota));
+      if (rotulo) {
+        const acao = botao(rotulo, "ramal-mods-botao", "vazio", aoClicar);
+        bloco.append(acao);
+      }
+      return bloco;
+    }
+
+    // ---- os atos ----
+
+    function alternar(mod) {
+      const chave = chaveDoPacote(mod);
+      if (rascunho.has(chave)) rascunho.delete(chave);
+      else {
+        // Um pacote por MOD, como na linha da gestão antiga.
+        for (const outra of [...rascunho]) {
+          if (outra.split("\u0000")[0] === mod.id) rascunho.delete(outra);
+        }
+        rascunho.add(chave);
+      }
+      estado.aviso = "";
+      desenharMods().catch((falha) => console.warn(F.mods, falha));
+    }
+
+    async function instalarDoModal(mod, ultima) {
+      const nome = mod.titulo || mod.id;
+      estado.instalacoes.set(mod.id, { fase: "instalando" });
+      estado.aviso = G.instalandoMod(nome);
+      desenhar();
+      let desfecho;
+      try {
+        desfecho = await instalarDoCatalogo(mod.id, ultima.versao);
+      } catch (falha) {
+        desfecho = { ok: false, frase: fraseDeErro(falha) };
+      }
+      if (desfecho?.ok === false) {
+        estado.instalacoes.set(mod.id, { fase: "erro", frase: desfecho.frase });
+        estado.aviso = G.naoInstalou(nome);
+      } else {
+        estado.instalacoes.delete(mod.id);
+        estado.aviso = desfecho?.frase ?? "";
+      }
+      await redesenhar();
+    }
+
+    async function consultarCatalogo() {
+      estado.buscandoCatalogo = true;
+      estado.erroDoCatalogo = "";
+      desenhar();
+      try {
+        await buscarOCatalogo();
+      } catch (falha) {
+        console.warn(F.mods, falha);
+      }
+      estado.buscandoCatalogo = false;
+      estado.erroDoCatalogo = catalogoEmMaos ? "" : porId("catalogo-estado").textContent;
+      await redesenhar();
+    }
+
+    function irPara(modo) {
+      if (lista()) estado.rolagem[estado.modo] = gestao.scrollTop;
+      const trocouDeAba = lista() && modo !== estado.modo;
+      estado.modo = modo;
+      if (trocouDeAba) {
+        estado.busca = "";
+        estado.rolagem[modo] = 0;
+      }
+      desenhar();
+      gestao.scrollTop = lista() ? estado.rolagem[modo] : 0;
+    }
+
+    function voltarALista() {
+      const editor = editorAberto();
+      if (editor) {
+        estado.depois = "lista";
+        editor.pedirFechamento("saida-do-produto");
+        return;
+      }
+      estado.modo = estado.origem;
+      estado.mod = null;
+      desenhar();
+      gestao.scrollTop = estado.rolagem[estado.modo] ?? 0;
+    }
+    voltar.addEventListener("click", voltarALista);
+
+    function escolherAba(chave) {
+      if (chave === "instalados" || chave === "disponiveis") {
+        if (estado.modo !== chave) irPara(chave);
+        return;
+      }
+      if (chave === "permissoes") {
+        const editor = editorAberto();
+        estado.aba = "permissoes";
+        if (editor) {
+          estado.depois = "permissoes";
+          editor.pedirFechamento("saida-do-produto");
+          return;
+        }
+        desenhar();
+      }
+      // «Configuração» manda a ação do MOD pelo `data-acao-de-mod` da aba, e
+      // a superfície dele chega por `receber`.
+    }
+    abas.addEventListener("click", (evento) => {
+      const aba = evento.target.closest("[data-aba]");
+      if (aba) escolherAba(aba.dataset.aba);
+    });
+    abas.addEventListener("keydown", (evento) => {
+      const todas = [...abas.querySelectorAll("[role=tab]")];
+      const atual = todas.indexOf(document.activeElement);
+      if (atual < 0) return;
+      const passo = evento.key === "ArrowRight" ? 1 : evento.key === "ArrowLeft" ? -1
+        : evento.key === "Home" ? -atual : evento.key === "End" ? todas.length - 1 - atual : 0;
+      if (!passo) return;
+      evento.preventDefault();
+      evento.stopPropagation();
+      todas[(atual + passo + todas.length) % todas.length].focus();
+    });
+    busca.addEventListener("input", () => {
+      estado.busca = busca.value;
+      desenhar();
+      gestao.scrollTop = 0;
+    });
+    busca.addEventListener("keydown", (evento) => {
+      // Esc numa busca preenchida limpa a busca. Vazia, fecha o modal.
+      if (evento.key === "Escape" && busca.value) {
+        evento.preventDefault();
+        evento.stopPropagation();
+        busca.value = "";
+        estado.busca = "";
+        desenhar();
+      }
+    });
+
+    // ---- o desenho ----
+
+    function desenharTopo(mod) {
+      if (estado.modo === "detalhe" && mod) {
+        voltar.hidden = false;
+        marca.replaceChildren(ladrilho(mod));
+        titulo.textContent = nomes(mod.id).nome;
+        sub.textContent = mod.version ? G.versaoEApi(mod.version, mod.api) : mod.id;
+        return;
+      }
+      voltar.hidden = estado.modo !== "avancado";
+      const camadas = novo("span", "ramal-mods-icone ramal-mods-tom-roxo");
+      camadas.append(icone("m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"));
+      marca.replaceChildren(camadas);
+      titulo.textContent = F.mods;
+      sub.textContent = estado.modo === "avancado" ? G.avancado
+        : porId("canais-servidor-nome")?.textContent.trim() ?? "";
+    }
+
+    function desenharAbas(partes, atual) {
+      abas.replaceChildren(...partes.map(({ chave, rotulo, contagem, acao }) => {
+        const aba = botao("", "ramal-mods-aba", "aba:" + chave);
+        aba.id = "ramal-mods-aba-" + chave;
+        aba.dataset.aba = chave;
+        aba.setAttribute("role", "tab");
+        aba.setAttribute("aria-selected", String(chave === atual));
+        aba.setAttribute("aria-controls", chave === "configuracao" && editorAberto() ? conteudo.id || gestao.id : gestao.id);
+        aba.tabIndex = chave === atual ? 0 : -1;
+        aba.append(novo("span", "", rotulo));
+        if (contagem !== undefined) aba.append(novo("span", "ramal-mods-contagem", String(contagem)));
+        if (acao) {
+          aba.dataset.modDaAcao = acao.mod;
+          aba.dataset.acaoDeMod = acao.acao;
+        }
+        return aba;
+      }));
+    }
+
+    function desenharLista() {
+      const itens = [];
+      const avisos = [];
+      const erro = porId("mods-gestao-erro");
+      if (erro && !erro.hidden && erro.textContent.trim()) {
+        const copia = novo("p", "ramal-mods-erro ramal-mods-faixa", erro.textContent);
+        copia.setAttribute("role", "alert");
+        avisos.push(copia);
+      }
+      const semPoder = porId("mods-sem-hospedar");
+      if (estado.modo === "instalados" && semPoder && !semPoder.hidden) {
+        avisos.push(novo("p", "ramal-mods-nota ramal-mods-faixa", semPoder.textContent));
+      }
+      if (estado.modo === "instalados") {
+        const linhas = principais();
+        const falta = faltando();
+        for (const par of falta) {
+          if (confere(par[0], nomes(par[0]).nome)) itens.push(linhaQueFalta(par));
+        }
+        for (const linha of linhas) {
+          const { nome, resumo: sobre } = nomes(linha.mod.id);
+          if (confere(linha.mod.id, nome, sobre)) itens.push(linhaInstalada(linha));
+        }
+        const soConfiguraveis = soNaSessao();
+        for (const id of soConfiguraveis) {
+          if (confere(id, nomes(id).nome)) itens.push(linhaSoConfiguravel(id));
+        }
+        if (itens.length === 0) {
+          avisos.push(estado.busca.trim() && (linhas.length || falta.length || soConfiguraveis.length)
+            ? vazio(G.nenhumResultado, G.limparBusca, limparBusca)
+            : vazio(G.nenhumInstalado, G.verDisponiveis, () => irPara("disponiveis")));
+        }
+      } else {
+        const oferta = disponiveis();
+        if (oferta === null) {
+          avisos.push(vazio(G.catalogoFechado, estado.buscandoCatalogo ? G.buscando : G.buscarNoCatalogo,
+            () => consultarCatalogo().catch((falha) => console.warn(F.mods, falha)), G.catalogoNota));
+          const acao = avisos.at(-1).querySelector("button");
+          acao.disabled = estado.buscandoCatalogo;
+          if (estado.erroDoCatalogo) {
+            const falha = novo("p", "ramal-mods-erro", estado.erroDoCatalogo);
+            falha.setAttribute("role", "alert");
+            avisos.at(-1).append(falha);
+          }
+        } else {
+          for (const item of oferta) {
+            if (confere(item.mod.id, item.mod.titulo, item.mod.resumo)) itens.push(linhaDisponivel(item));
+          }
+          if (itens.length === 0) {
+            avisos.push(estado.busca.trim() && oferta.length
+              ? vazio(G.nenhumResultado, G.limparBusca, limparBusca)
+              : vazio(G.nenhumDisponivel, G.verInstalados, () => irPara("instalados")));
+          }
+        }
+      }
+      const ul = novo("ul", "ramal-mods-lista");
+      ul.id = "ramal-mods-lista";
+      ul.append(...itens);
+      vista.replaceChildren(...avisos, ...(itens.length ? [ul] : []));
+    }
+    function limparBusca() {
+      busca.value = "";
+      estado.busca = "";
+      desenhar();
+      busca.focus();
+    }
+
+    function secao(nome, ...corpo) {
+      const bloco = novo("section", "ramal-mods-secao");
+      bloco.append(novo("h3", "", nome), ...corpo);
+      return bloco;
+    }
+    function itens(frases) {
+      const ul = novo("ul", "ramal-mods-itens");
+      ul.append(...frases.map((frase) => novo("li", "", frase)));
+      return ul;
+    }
+    function desenharPermissoes(mod) {
+      const editor = configuraveis.get(mod.id);
+      const nota = novo("div", "ramal-mods-nota");
+      nota.append(novo("strong", "", editor ? G.comAjustes : G.semAjustes), novo("p", "", G.ondeFicamAsPermissoes));
+      const alcances = Array.isArray(mod.reach) ? mod.reach : [];
+      const poderes = Array.isArray(mod.poderes) ? mod.poderes : [];
+      const maquina = [
+        poderes.includes("porta") && G.porta,
+        poderes.includes("programa") && G.programa,
+        mod.maquina && G.rodaNaMaquina,
+        mod.server && G.rodaNoServidor,
+        mod.tema && G.mudaAparencia,
+      ].filter(Boolean);
+      const identificacao = [
+        mod.id,
+        mod.version ? G.versaoEApi(mod.version, mod.api) : "",
+        mod.hash ? G.codigo(`${String(mod.hash).slice(0, 16)}…`) : "",
+        mod.repo ? G.fonte(mod.repo) : "",
+      ].filter(Boolean);
+      vista.replaceChildren(
+        nota,
+        secao(G.declara, alcances.length ? itens(alcances) : novo("p", "", G.nadaDeclarado)),
+        secao(G.maquina, maquina.length ? itens(maquina) : novo("p", "", G.semMaquina)),
+        secao(G.identificacao, itens(identificacao)),
+      );
+    }
+
+    function desenharRodape(mod) {
+      const editor = editorAberto();
+      rodape.hidden = Boolean(editor) && estado.modo === "detalhe";
+      if (rodape.hidden) return;
+      const fechar = () => janela.sair.click();
+      if (estado.modo === "detalhe" && mod) {
+        situacao.textContent = mod.id;
+        const partes = [botao(F.voltarAosMods, "ramal-mods-botao", "rodape:voltar", voltarALista)];
+        const configurar = configuraveis.get(mod.id);
+        if (configurar) {
+          const abrir = botao(G.abrirConfiguracao, "ramal-mods-botao ramal-mods-primario", "rodape:configurar", () => {
+            estado.depois = "lista";
+          });
+          abrir.dataset.modDaAcao = mod.id;
+          abrir.dataset.acaoDeMod = configurar.acao;
+          partes.push(abrir);
+        }
+        acoes.replaceChildren(...partes);
+        return;
+      }
+      if (estado.modo === "avancado") {
+        situacao.textContent = "";
+        acoes.replaceChildren(botao(G.concluir, "ramal-mods-botao", "rodape:concluir", fechar));
+        return;
+      }
+      const { ligar, desligar } = pendencias();
+      const pendentes = ligar.length + desligar.length;
+      if (pendentes && podeMexer()) {
+        situacao.textContent = G.pendentes(pendentes);
+        const descartar = botao(G.descartar, "ramal-mods-botao", "rodape:descartar", () => {
+          estado.aviso = "";
+          descartarORascunho();
+        });
+        const salvar = botao(salvando ? G.salvando : G.salvar, "ramal-mods-botao ramal-mods-primario", "rodape:salvar", () => {
+          salvarAlteracoes().catch((falha) => console.warn(F.mods, falha));
+        });
+        descartar.disabled = salvando;
+        salvar.disabled = salvando;
+        acoes.replaceChildren(descartar, salvar);
+        return;
+      }
+      situacao.textContent = estado.aviso || G.ativos(ativos());
+      acoes.replaceChildren(
+        botao(G.avancado, "ramal-mods-botao ramal-mods-discreto", "rodape:avancado", () => {
+          estado.origem = estado.modo;
+          irPara("avancado");
+        }),
+        botao(G.concluir, "ramal-mods-botao", "rodape:concluir", fechar),
+      );
+    }
+
+    /** Redesenha a partir do que já está lido, devolvendo o foco ao mesmo controle. */
+    function desenhar() {
+      const ativo = document.activeElement;
+      const foco = caixa.contains(ativo) ? ativo?.dataset?.foco : null;
+      const mod = estado.mod ? instalados.find((m) => m.id === estado.mod && (m.enabled || rascunho.has(chaveDoPacote(m))))
+        ?? instalados.find((m) => m.id === estado.mod) ?? { id: estado.mod } : null;
+      const editor = editorAberto();
+      desenharTopo(mod);
+      const naLista = lista();
+      barra.hidden = estado.modo === "avancado";
+      busca.hidden = !naLista;
+      if (naLista) {
+        const oferta = disponiveis();
+        if (busca.value !== estado.busca) busca.value = estado.busca;
+        desenharAbas([
+          { chave: "instalados", rotulo: G.instalados, contagem: principais().length + faltando().length + soNaSessao().length },
+          { chave: "disponiveis", rotulo: G.disponiveis, contagem: oferta ? oferta.length : undefined },
+        ], estado.modo);
+      } else if (estado.modo === "detalhe") {
+        const configurar = configuraveis.get(estado.mod);
+        const partes = [{ chave: "permissoes", rotulo: G.permissoes }];
+        if (configurar) {
+          partes.push({
+            chave: "configuracao", rotulo: G.configuracao,
+            acao: editor ? null : { mod: estado.mod, acao: configurar.acao },
+          });
+        }
+        desenharAbas(partes, editor ? "configuracao" : "permissoes");
+      }
+      vista.hidden = estado.modo === "avancado";
+      avancado.hidden = estado.modo !== "avancado";
+      if (naLista) desenharLista();
+      else if (estado.modo === "detalhe" && mod && !editor) desenharPermissoes(mod);
+      desenharRodape(mod);
+      if (foco) {
+        const alvo = caixa.querySelector(`[data-foco="${CSS.escape(foco)}"]`);
+        if (alvo && focavel(alvo)) alvo.focus({ preventScroll: true });
+        else if (!caixa.contains(document.activeElement)) gestao.focus({ preventScroll: true });
+      }
+    }
+
+    async function redesenhar() {
+      const minha = ++leitura;
+      let lidos = [];
+      try {
+        lidos = await invoke("mods_instalados");
+      } catch {
+        lidos = [];
+      }
+      if (minha !== leitura) return;
+      instalados = Array.isArray(lidos) ? lidos : [];
+      if (!janela.camada.hidden) desenhar();
+    }
+
+    // Todo redesenho da gestão (o rascunho, o SALVAR, a instalação, uma fase
+    // que mudou) redesenha também esta vista, com o modal aberto.
+    const desenharAGestao = desenharMods;
+    desenharMods = async (...argumentos) => {
+      const feito = await desenharAGestao(...argumentos);
+      if (!janela.camada.hidden) await redesenhar();
+      return feito;
+    };
+
+    return {
+      /** O modal abre na lista de instalados, do começo e sem busca. */
+      reiniciar() {
+        Object.assign(estado, {
+          modo: "instalados", busca: "", origem: "instalados", mod: null,
+          aba: "permissoes", depois: "lista", aviso: "", erroDoCatalogo: "",
+        });
+        estado.rolagem = { instalados: 0, disponiveis: 0 };
+        busca.value = "";
+        desenhar();
+      },
+      configuraveis(entradas) {
+        const antes = JSON.stringify([...configuraveis]);
+        configuraveis.clear();
+        for (const item of entradas) {
+          configuraveis.set(item.mod, { rotulo: item.rotulo || item.mod, acao: item.acaoPrincipal });
+        }
+        if (JSON.stringify([...configuraveis]) !== antes && !janela.camada.hidden) desenhar();
+      },
+      aoReceber(editor) {
+        if (lista()) {
+          estado.origem = estado.modo;
+          estado.rolagem[estado.modo] = gestao.scrollTop;
+        }
+        estado.modo = "detalhe";
+        estado.mod = editor.id;
+        estado.aba = "configuracao";
+        desenhar();
+      },
+      aoFecharEditor(id) {
+        if (estado.depois === "permissoes") {
+          estado.depois = "lista";
+          estado.aba = "permissoes";
+          desenhar();
+          caixa.querySelector('[data-foco="aba:permissoes"]')?.focus();
+          return;
+        }
+        estado.modo = estado.origem;
+        estado.mod = null;
+        desenhar();
+        gestao.scrollTop = estado.rolagem[estado.modo] ?? 0;
+        const anterior = caixa.querySelector(`[data-foco="${CSS.escape("configurar:" + id)}"]`);
+        (anterior && focavel(anterior) ? anterior : janela.sair).focus();
+      },
+      antesDaLista() {
+        if (!busca.hidden && !barra.hidden) return busca;
+        return abas.querySelector('[aria-selected="true"]') ?? (voltar.hidden ? janela.sair : voltar);
+      },
     };
   }
 
