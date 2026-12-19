@@ -3930,6 +3930,12 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
   padding: 0;
   gap: 0;
 }
+/* A faixa do toque empurra a Início, e não a cobre (`camada-toque.css`). O
+   `padding: 0` acima vence a regra geral da faixa; sem esta, a 720×480 ela
+   ficava em cima do título, da marca e do começo do texto. */
+:root[data-toque-aceso] #tela-boot#tela-boot[data-moldura="ramal"] {
+  padding-top: calc(var(--toque-ocupa, 0px) - var(--seele-barra-janela) + var(--seele-e1));
+}
 #tela-boot#tela-boot[data-moldura="ramal"] > .ramal-inicio-coluna {
   grid-row: 1 / -1;
   display: flex;
