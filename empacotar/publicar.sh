@@ -1610,6 +1610,7 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/rtc-sinal.cjs target/debug/seele-encontro target/debug/examples/eco target/wasm32-unknown-unknown/release/seele_web.wasm chromium playwright
     uma_bancada node apps/seele-app/bancada/sala-pelo-codigo.cjs target/debug/seele-encontro target/debug/examples/sala_da_bancada target/wasm32-unknown-unknown/release/seele_web.wasm
     uma_bancada node apps/seele-app/bancada/codigo-do-servidor.cjs target/debug/seele-encontro target/debug/examples/guardado_da_bancada target/wasm32-unknown-unknown/release/seele_web.wasm
+    uma_bancada node apps/seele-app/bancada/cartao-da-conta-entra-direto.cjs target/debug/seele-encontro target/debug/examples/guardado_da_bancada target/wasm32-unknown-unknown/release/seele_web.wasm
     uma_bancada python3 tools/bancada-do-celular.py "$TEMPORARIO/bancada-do-celular"
     # A página num servidor cego (ADR 0076), com o pacote do `pacote-web` acima
     # e o `seeled` de verdade.

@@ -1411,6 +1411,9 @@ jobs:
       - run: node apps/seele-app/bancada/codigo-do-servidor.cjs target/debug/seele-encontro target/debug/examples/guardado_da_bancada target/wasm32-unknown-unknown/release/seele_web.wasm
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      - run: node apps/seele-app/bancada/cartao-da-conta-entra-direto.cjs target/debug/seele-encontro target/debug/examples/guardado_da_bancada target/wasm32-unknown-unknown/release/seele_web.wasm
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # A página num servidor cego (ADR 0076): o Chromium de verdade contra um
       # `seeled --cego` de verdade, com o pacote que o `cargo xtask pacote-web`
       # montou acima. É Python, como a do celular: o `setup-python` fica no fim
