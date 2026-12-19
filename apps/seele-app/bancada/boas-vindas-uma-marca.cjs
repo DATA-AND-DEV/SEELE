@@ -12,8 +12,8 @@ const assert = require('node:assert/strict');
 const { servir, respostas } = require('./telas.cjs');
 const pw = require('./playwright.cjs');
 
-async function abrir(browser, porta, apelido) {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+async function abrir(browser, porta, apelido, { largura = 1440, altura = 900 } = {}) {
+  const page = await browser.newPage({ viewport: { width: largura, height: altura } });
   const erros = [];
   page.on('pageerror', (e) => erros.push(e.message));
   await page.addInitScript((tabela) => {
@@ -32,6 +32,28 @@ async function abrir(browser, porta, apelido) {
 }
 
 const visivel = (page, seletor) => page.locator(seletor).first().isVisible();
+
+/** O Início de cima para baixo: nenhuma peça encolhe abaixo do próprio
+ *  conteúdo nem começa antes do fim da anterior, e o campo do convite acaba
+ *  antes do «Entrar» (as mesmas medidas de `moldura-so-na-larga.cjs`). */
+function asPecasDoInicio() {
+  const boot = document.getElementById('tela-boot');
+  const caixa = (no) => no.getBoundingClientRect();
+  const pecas = ['.boas-vindas', '.boot-esq > .boot-painel-cabeca', '#boot-servidores', '.inicio-conectar', '.inicio-hospedar']
+    .map((s) => [s, boot.querySelector(s)])
+    .filter(([, no]) => !!no && !no.closest('[hidden]') && getComputedStyle(no).display !== 'none');
+  const problemas = pecas.filter(([, no]) => no.scrollHeight > no.clientHeight + 1)
+    .map(([s, no]) => `${s} encolheu: ${no.clientHeight} de ${no.scrollHeight} px`);
+  for (let i = 1; i < pecas.length; i += 1) {
+    if (caixa(pecas[i][1]).top < caixa(pecas[i - 1][1]).bottom - 1) problemas.push(`${pecas[i][0]} começa por cima de ${pecas[i - 1][0]}`);
+  }
+  const campo = boot.querySelector('.inicio-conectar .campo input');
+  const entrar = document.getElementById('botao-conectar');
+  if (caixa(campo).right > caixa(entrar).left + 1) {
+    problemas.push(`o campo passa por baixo do Entrar: acaba em ${Math.round(caixa(campo).right)}, o Entrar começa em ${Math.round(caixa(entrar).left)}`);
+  }
+  return problemas;
+}
 
 (async () => {
   const server = servir();
@@ -161,7 +183,23 @@ const visivel = (page, seletor) => page.locator(seletor).first().isVisible();
         assert.equal(await visivel(comNome.page, '#barra-janela .barra-assinatura'), false);
         assert.deepEqual(comNome.erros, []);
         await comNome.page.close();
-        console.log(`${engine}: uma marca no alto da entrada, a da coluna na sessão; ações só sem nome PASS`);
+
+        // A identidade nova numa janela de 1024 px (2.0.7): a 1024 × 768 o
+        // campo do convite parava por baixo do «Entrar»; na altura mínima da
+        // janela do app (480 px, `tauri.conf.json`), com «Pelo terminal»
+        // aberto, a apresentação e as duas ações encolhiam a zero por baixo de
+        // «Meus servidores». A caixa do Início rola; nada se sobrepõe.
+        for (const [largura, altura] of [[1024, 768], [1024, 480]]) {
+          const estreita = await abrir(browser, porta, null, { largura, altura });
+          assert.equal(await visivel(estreita.page, '#boas-vindas-acoes'), true, `${largura}×${altura}: sem nome, as ações sumiram`);
+          assert.deepEqual(await estreita.page.evaluate(asPecasDoInicio), [], `${engine} ${largura}×${altura}: o Início se sobrepõe`);
+          await estreita.page.locator('#tela-boot .ramal-terminal > summary').click();
+          assert.equal(await estreita.page.locator('#tela-boot .ramal-terminal').evaluate((no) => no.open), true);
+          assert.deepEqual(await estreita.page.evaluate(asPecasDoInicio), [], `${engine} ${largura}×${altura}, com «Pelo terminal» aberto: o Início se sobrepõe`);
+          assert.deepEqual(estreita.erros, []);
+          await estreita.page.close();
+        }
+        console.log(`${engine}: uma marca no alto da entrada, a da coluna na sessão; ações só sem nome; o Início inteiro a 1024 PASS`);
       } finally {
         await browser.close();
       }

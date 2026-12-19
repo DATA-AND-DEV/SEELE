@@ -44,7 +44,7 @@ const engines = require('./playwright.cjs');
      const voz=await inspect('.ramal-voz');
      assert.equal(await page.locator('.sessao-navegacao, .linha-canais, .ramal-trilha-conversa').count(),0,onde);
      assert.ok(nav.visible&&nav.left===0&&nav.top<=voz.top&&nav.bottom===main.bottom,onde+': coluna '+JSON.stringify(nav));
-     assert.ok(canais.visible&&canais.left===nav.right&&canais.right===main.left&&canais.width===176,onde+': canais '+JSON.stringify(canais));
+     assert.ok(canais.visible&&canais.left===nav.right&&canais.right===main.left&&canais.width===(width<600?176:216),onde+': canais '+JSON.stringify(canais));
      assert.ok(voz.visible&&voz.left===nav.right&&voz.bottom<=canais.top,onde+': voz '+JSON.stringify(voz));
      assert.ok(await page.locator('.ramal-servidores').isVisible(),onde+': troca de servidor');
      const botoes=await page.locator('.ramal-inicio, .ramal-coluna #trilha-adicionar, .ramal-trilha-pe > button:visible').evaluateAll(ns=>ns.map(b=>{

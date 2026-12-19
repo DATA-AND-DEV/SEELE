@@ -45,13 +45,15 @@ const {servir,respostas,retrato}=require('./telas.cjs');
   // aqui, com o nome dela: em 390px a gaveta saía 14px da janela e a falha vinha
   // lá embaixo como «MOD causou overflow», acusando o MOD de um transbordo que
   // acontece sem MOD nenhum.
-  // A largura é a da divisória «canais» do Ramal: 176px por padrão (o `--index`
-  // do protótipo Ramal v5, `--ramal-coluna-canais` em ramal.css) e nunca menos
-  // de 160px (`medir("canais", 176, 160, …)` em ramal.js, desde ae4a42d2). Os
+  // A largura é a da divisória «canais» do Ramal: 216px por padrão
+  // (`--ramal-coluna-canais` em ramal.css, a largura dos cinco controles de
+  // 40px do cartão da chamada, 2.0.7; antes, 176px do protótipo Ramal v5) e
+  // nunca menos de 216px (`medir("canais", canais, canais, …)` em ramal.js);
+  // abaixo de 600px de janela (390 e 320 aqui), 176px. Os
   // 180px antigos eram a gaveta da casca anterior, que o Ramal tirou. A coluna
   // tem de ter a largura que a divisória anuncia (aria-valuenow): se o CSS a
   // espremer abaixo disso, ou abaixo do mínimo, a bancada reprova.
-  const MINIMO_DOS_CANAIS=160;
+  const MINIMO_DOS_CANAIS=width<600?176:216;
   const coluna=await page.locator('#painel-canais').evaluate(el=>{const r=el.getBoundingClientRect(),d=document.querySelector('[data-divisoria="canais"]');return {left:Math.round(r.left),right:Math.round(r.right),width:Math.round(r.width),janela:innerWidth,divisoria:d&&{min:Number(d.getAttribute('aria-valuemin')),valor:Number(d.getAttribute('aria-valuenow'))}}});
   assert.equal(coluna.divisoria?.min,MINIMO_DOS_CANAIS,`${width}: a divisória dos canais sumiu ou mudou o mínimo; atualize a bancada junto: ${JSON.stringify(coluna)}`);
   assert.ok(coluna.left>=0&&coluna.right<=coluna.janela&&coluna.width>=MINIMO_DOS_CANAIS&&coluna.width===coluna.divisoria.valor,`${width}: a coluna de canais sai da janela ou encolheu demais: ${JSON.stringify(coluna)}`);

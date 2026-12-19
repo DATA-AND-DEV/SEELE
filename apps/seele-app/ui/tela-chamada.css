@@ -1450,6 +1450,11 @@ body[data-vendo-tela="sim"] .varredura {
   background: linear-gradient(to top, color-mix(in srgb, var(--seele-negro-absoluto) 85%, transparent), transparent);
 }
 :root:not([data-casca="celular"]) #palco-quadro .chamada-palco-controles[hidden] { display: none; }
+/* O degradê é só fundo: o ponteiro passa por ele até o que está por baixo
+   (a imagem, ou o «Tela cheia» quando o quadro é baixo, como na janela de
+   720 × 480), e só os controles respondem. */
+:root:not([data-casca="celular"]) #palco-quadro .chamada-palco-controles { pointer-events: none; }
+:root:not([data-casca="celular"]) #palco-quadro .chamada-palco-controles > * { pointer-events: auto; }
 :root:not([data-casca="celular"]) #palco-quadro .chamada-palco-volume { gap: 8px; }
 :root:not([data-casca="celular"]) #palco-quadro .chamada-palco-volume .rotulo { font: inherit; color: inherit; letter-spacing: 0; text-transform: none; }
 :root:not([data-casca="celular"]) #palco-quadro .chamada-palco-volume input[type="range"] { width: 90px; min-height: 0; accent-color: var(--nucleo-acento); }
