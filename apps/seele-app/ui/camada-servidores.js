@@ -399,13 +399,31 @@ const PEDIDOS_DE_IMAGEM_DO_CONHECIDO = Object.freeze({
  */
 const VERSAO_DAS_IMAGENS = new Map();
 
+/**
+ * **Na página, a imagem de um servidor da VPS vem da conta** (relato do dono
+ * de 19/12: «os cards dos servidores não mostram as imagens e o banner na
+ * tela inicial»). A página não guarda imagens de servidores, e o banner e o
+ * ícone animado dos comandos do app são recusados aqui; mas a conta titular
+ * tem a aparência real de cada servidor dela na VPS (a mesma do painel), e a
+ * baixa pelo hash. O ícone sem animação vai pelo mesmo caminho.
+ */
+function imagemDaVpsNaPagina(comando, conhecido) {
+  const aparencia = conhecido.aparenciaDaVps;
+  const imagem = comando === "banner_do_conhecido" ? aparencia?.banner : (aparencia?.icone_animado ?? aparencia?.icone);
+  if (!imagem || typeof contaDaPagina !== "function") return Promise.resolve(null);
+  return contaDaPagina().imagemDaVps(conhecido.vpsId, imagem.sha256);
+}
+
 function imagemDoConhecido(comando, conhecido) {
+  const daVpsNaPagina = PONTE_NO_LUGAR_DO_TAURI && conhecido.aparenciaDaVps;
   const versao = VERSAO_DAS_IMAGENS.get(conhecido.alvo) ?? 0;
-  const chave = `${comando}|${conhecido.alvo}|${conhecido.visto_em ?? 0}|${versao}`;
+  const chave = daVpsNaPagina
+    ? `${comando}|vps|${conhecido.vpsId}|${JSON.stringify(conhecido.aparenciaDaVps)}`
+    : `${comando}|${conhecido.alvo}|${conhecido.visto_em ?? 0}|${versao}`;
   let pedido = IMAGENS_DOS_CONHECIDOS.get(chave);
   if (!pedido) {
     pedido = Promise.resolve()
-      .then(() => PEDIDOS_DE_IMAGEM_DO_CONHECIDO[comando](conhecido.alvo))
+      .then(() => (daVpsNaPagina ? imagemDaVpsNaPagina(comando, conhecido) : PEDIDOS_DE_IMAGEM_DO_CONHECIDO[comando](conhecido.alvo)))
       .catch(() => null)
       .then((uri) => (typeof uri === "string" && uri.startsWith("data:image/") ? uri : null));
     IMAGENS_DOS_CONHECIDOS.set(chave, pedido);
@@ -505,18 +523,45 @@ function codigoComparavel(codigo) {
  * repete.
  */
 function juntarOsDaVps(conhecidos, daVps) {
-  const lista = Array.isArray(conhecidos) ? conhecidos : [];
+  const vps = Array.isArray(daVps) ? daVps : [];
+  // **Na página, a aparência real vai junto** (`imagemDaVpsNaPagina`): no
+  // cartão do servidor da VPS e no do conhecido com o mesmo código, que a
+  // página não guarda com banner. No app, a lista já traz as imagens
+  // (`trazer_aparencias_da_vps`), e nada muda.
+  const aparenciaPorCodigo = new Map();
+  if (PONTE_NO_LUGAR_DO_TAURI) {
+    for (const s of vps) {
+      const codigo = codigoComparavel(s?.codigo);
+      if (codigo && s.id && s.aparencia) aparenciaPorCodigo.set(codigo, s);
+    }
+  }
+  const comAAparencia = (cartao, codigo) => {
+    const s = aparenciaPorCodigo.get(codigo);
+    if (!s) return cartao;
+    const { banner, icone, icone_animado: animado } = s.aparencia;
+    return {
+      ...cartao,
+      vpsId: s.id,
+      aparenciaDaVps: s.aparencia,
+      tem_banner: Boolean(cartao.tem_banner || banner),
+      tem_icone_animado: Boolean(cartao.tem_icone_animado || animado || (icone && !cartao.icone)),
+    };
+  };
+  const lista = (Array.isArray(conhecidos) ? conhecidos : []).map((c) => {
+    const codigo = codigoComparavel(c.codigo || (typeof c.alvo === "string" && c.alvo.startsWith("#") ? c.alvo.slice(1) : ""));
+    return codigo ? comAAparencia(c, codigo) : c;
+  });
   const vistos = new Set();
   for (const c of lista) {
     if (c.codigo) vistos.add(codigoComparavel(c.codigo));
     if (typeof c.alvo === "string" && c.alvo.startsWith("#")) vistos.add(codigoComparavel(c.alvo.slice(1)));
   }
   const novos = [];
-  for (const s of Array.isArray(daVps) ? daVps : []) {
+  for (const s of vps) {
     const codigo = codigoComparavel(s?.codigo);
     if (!codigo || vistos.has(codigo)) continue;
     vistos.add(codigo);
-    novos.push({
+    novos.push(comAAparencia({
       alvo: `#${s.codigo.trim()}`,
       apelido: "",
       voice_room: null,
@@ -525,7 +570,7 @@ function juntarOsDaVps(conhecidos, daVps) {
       visto_em: null,
       caminhos: [],
       daVps: true,
-    });
+    }, codigo));
   }
   return [...lista, ...novos];
 }

@@ -25,6 +25,10 @@
 //    miolo e a capa no contorno; o perfil padrão desta origem tem os textos, a
 //    cor, o efeito e as duas imagens com os bytes do GIF;
 // 2. a lista de servidores tem os dois salvos e o da VPS (o hospedado não);
+//    e, no PC, o cartão do da VPS desenha a imagem e o banner da aparência
+//    real que a conta guarda, antes de a página entrar nele (relato do dono
+//    de 19/12: «os cards dos servidores não mostram as imagens e o banner na
+//    tela inicial»);
 // 3. os amigos têm o da conta.
 //
 // Preferências: a conta não leva nenhuma nesta entrega (`seele_conta::listas`
@@ -255,12 +259,20 @@ async function criarAConta(servico) {
 
   // O servidor da VPS, como a frota o deixa (e em que este aparelho nunca entrou).
   const agora = Math.floor(Date.now() / 1000);
-  const aparencia = JSON.stringify({ nome: "Saguadins" }).replace(/'/g, "''");
+  // A aparência real, como a frota a deixa: o ícone e o banner guardados pelo
+  // hash, e citados pela aparência do servidor.
+  const icone = gifAnimado(64, 64, 1);
+  const banner = gifAnimado(300, 100, 1);
+  const citada = (bytes) => ({ sha256: sha(bytes), tipo: "image/gif", bytes: bytes.length });
+  for (const bytes of [icone, banner]) {
+    execFileSync("sqlite3", [servico.banco, `INSERT INTO imagens_de_servidor (sha256, tipo, bytes, criado_em) VALUES ('${sha(bytes)}', 'image/gif', X'${Buffer.from(bytes).toString("hex")}', ${agora})`]);
+  }
+  const aparencia = JSON.stringify({ nome: "Saguadins", icone: citada(icone), icone_animado: null, banner: citada(banner) }).replace(/'/g, "''");
   execFileSync("sqlite3", [servico.banco, `INSERT INTO servidores_na_vps (id, conta_titular, codigo_do_servidor, host_da_frota, estado, bancado_por, aparencia_pendente, criado_em, atualizado_em, aparencia_atual) VALUES ('vps-1', '${criada.pedido.chave_publica}', '${CODIGO_DA_VPS}', 'frota-1', 'no_ar', 'teste', NULL, ${agora}, ${agora}, '${aparencia}')`]);
   const naVps = await api(servico, "GET", "/v1/servidores-na-vps", { sessao });
   assert.equal(naVps.corpo?.servidores?.length, 1, `a VPS da conta: ${JSON.stringify(naVps.corpo)}`);
   await api(servico, "POST", "/v1/sair", { corpo: {}, sessao });
-  return { perfil, foto, capa };
+  return { perfil, foto, capa, daVps: { icone: sha(icone), banner: sha(banner) } };
 }
 
 // ------------------------------------------------- a volta, no navegador
@@ -364,6 +376,25 @@ async function rodar(motor, tipo, pagina0, servico, conta, { celular = false, po
     for (const nome of ["Eszuiz0boys", "Teste", "Saguadins"]) assert.ok(servidores.includes(nome), `${motor}: falta o ${nome} na tela inicial: ${servidores}`);
     assert.ok(!servidores.includes("Mesa do Mac"), `${motor}: o hospedado no Mac entrou na tela inicial`);
     console.log(`conta-traz-tudo: ${nome}: 2. os servidores salvos e o da VPS na tela inicial`);
+    if (!celular) {
+      // O cartão do da VPS, com a imagem e o banner da conta (os bytes que a
+      // conta guarda, pelo hash), sem a página ter entrado nele.
+      const cartao = await pagina.waitForFunction(() => {
+        const botao = [...document.querySelectorAll("#boot-servidores-lista .servidor-linha")].find((b) => b.textContent.includes("Saguadins"));
+        const banner = botao?.querySelector(".servidor-banner[data-carregado] img")?.getAttribute("src") ?? null;
+        const ladrilho = botao?.querySelector(".servidor-sigla");
+        const fundo = ladrilho?.dataset.comImagem === "sim" ? (getComputedStyle(ladrilho).backgroundImage.match(/url\("?(data:[^")]+)"?\)/)?.[1] ?? null) : null;
+        return banner && fundo ? { banner, fundo } : null;
+      }, null, { timeout: PRAZO_MS }).then((h) => h.jsonValue())
+        .catch(async () => {
+          const visto = await pagina.evaluate(() => [...document.querySelectorAll("#boot-servidores-lista .servidor-linha")].map((b) => b.outerHTML.slice(0, 400)));
+          throw new Error(`${motor}: o cartão do servidor da VPS não desenhou a imagem e o banner da conta: ${JSON.stringify(visto)}\navisos: ${avisos.join("\n")}`);
+        });
+      const dosBytes = (uri) => sha(Buffer.from(uri.slice(uri.indexOf(",") + 1), "base64"));
+      assert.equal(dosBytes(cartao.banner), conta.daVps.banner, `${motor}: o banner do cartão não é o da conta`);
+      assert.equal(dosBytes(cartao.fundo), conta.daVps.icone, `${motor}: a imagem do cartão não é a da conta`);
+      console.log(`conta-traz-tudo: ${nome}: 2. o cartão do da VPS desenha a imagem e o banner da conta`);
+    }
 
     // 3. Os amigos.
     // O nome do amigo é o `value` do campo de renomear (`linhaDoAmigo`).
