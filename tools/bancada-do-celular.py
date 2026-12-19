@@ -4584,8 +4584,11 @@ def sala_pessoal(pg: Page) -> list[str]:
     # `flex: 1 1 140px`, virava altura ali: 140 px por campo.
     campos = pg.evaluate("""() => ['boot-amigo-codigo', 'boot-amigo-nome'].map((id) =>
         Math.round(document.getElementById(id)?.getBoundingClientRect().height ?? 0))""")
-    if any(not 44 <= alto <= 64 for alto in campos):
-        falhas.append(f"os campos da agenda não têm a altura de um campo (44 a 64): {campos}")
+    # No celular, a altura de um campo de toque. Na larga, desde a 2.0.7, a do
+    # campo da moldura do Ramal, a mesma do app do computador (36).
+    menor = 44 if marca == "celular" else 36
+    if any(not menor <= alto <= 64 for alto in campos):
+        falhas.append(f"os campos da agenda não têm a altura de um campo ({menor} a 64): {campos}")
     return falhas
 
 

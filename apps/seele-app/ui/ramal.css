@@ -4945,3 +4945,27 @@ body:has(#tela-sessao[data-moldura="ramal"]) #moderar :is(#moderar-banir, #moder
   body:has(#tela-sessao[data-moldura="ramal"]) #moderar .moderar-cabeca { padding: 10px 16px; }
   body:has(#tela-sessao[data-moldura="ramal"]) #moderar .moderar-fechar { margin: 8px 16px; }
 }
+
+/* ---- A moldura na página larga (2.0.7) ----
+   Só com a casca larga (`html[data-casca="larga"]`): o app não tem casca, e o
+   celular não tem moldura (`moldura-so-na-larga.cjs` confere os dois). */
+/* O rótulo da larga («O link que alguém te mandou») fica numa linha. */
+:root[data-casca="larga"] #tela-boot#tela-boot[data-moldura="ramal"] .inicio-conectar .ramal-entrada-nome { white-space: nowrap; }
+/* A conversa por link vem logo abaixo do campo, à esquerda. */
+:root[data-casca="larga"] #tela-boot#tela-boot[data-moldura="ramal"] .inicio-conectar #boot-conversa-pessoal {
+  order: 0;
+  align-self: flex-start;
+  margin-top: 12px;
+}
+/* Sem «Neste computador», a frase do app e o link ficam à esquerda. */
+:root[data-casca="larga"] #tela-boot#tela-boot[data-moldura="ramal"] .inicio-hospedar > .boot-saidas:has(#botao-hospedar) {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  justify-self: start;
+}
+/* O campo divide a linha com o rótulo mais longo da larga, sem passar por
+   baixo do «Entrar». */
+:root[data-casca="larga"] #tela-boot#tela-boot[data-moldura="ramal"] .inicio-conectar .campo input { flex: 1 1 auto; width: auto; }
+/* Numa janela baixa (1024×768) a apresentação não encolhe por baixo de
+   «Meus servidores»: a caixa do Início rola. */
+:root[data-casca="larga"] #tela-boot#tela-boot[data-moldura="ramal"] .boas-vindas { flex-shrink: 0; }

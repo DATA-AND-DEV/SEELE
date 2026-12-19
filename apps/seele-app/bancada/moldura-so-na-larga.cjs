@@ -16,6 +16,12 @@
 //
 // 1. **Página larga** (1440×900, 1280×720, 1024×768, com ponteiro): a casca é
 //    `larga` e a entrada e a sessão têm `data-moldura="ramal"`, com a coluna.
+//    O Início é o da página: sem «Neste computador» e sem o terminal, com a
+//    frase do app e o link para baixar, o rótulo da larga no campo («O link
+//    que alguém te mandou»), a conversa por link no Início (e não na janela
+//    Amigos), nada encavalado e nada passando da janela. Os ajustes que só
+//    a página tem («Como esta página abre», «Disponível só no app») ficam em
+//    Ajustes › Este aparelho.
 // 2. **Celular** (390×844 e 360×800, com toque), e a escolha guardada
 //    `seele.casca = "celular"` num computador de 1440: nenhuma marca da
 //    moldura, nenhuma divisória, e a entrada e a sessão desenham **o mesmo
@@ -125,6 +131,39 @@ async function abrirASessao(pagina) {
   await pagina.waitForTimeout(400);
 }
 
+/** O Início da moldura: o que ele oferece e se as peças cabem. */
+function oInicio() {
+  const boot = document.getElementById("tela-boot");
+  const visto = (no) => !!no && !no.closest("[hidden]") && getComputedStyle(no).display !== "none" && no.getBoundingClientRect().height > 0;
+  const caixa = (no) => no.getBoundingClientRect();
+  // As peças de cima para baixo: cada uma começa depois do fim da anterior,
+  // e nenhuma encolhe abaixo do próprio conteúdo (o texto vazaria por cima
+  // da seguinte).
+  const pecas = [".boas-vindas", ".boot-esq > .boot-painel-cabeca", "#boot-servidores", ".inicio-conectar", ".inicio-hospedar"]
+    .map((s) => boot.querySelector(s)).filter((no) => !!no && !no.closest("[hidden]") && getComputedStyle(no).display !== "none");
+  const encavalados = pecas.filter((no) => no.scrollHeight > no.clientHeight + 1).map((no) => `${no.className} encolheu`);
+  for (let i = 1; i < pecas.length; i += 1) {
+    if (caixa(pecas[i]).top < caixa(pecas[i - 1]).bottom - 1) encavalados.push([pecas[i - 1].className, pecas[i].className]);
+  }
+  const passam = [...boot.querySelectorAll(".inicio-conectar *, .inicio-hospedar *")].filter(visto)
+    .filter((no) => caixa(no).right > innerWidth + 1).map((no) => no.id || no.className || no.tagName);
+  const entrar = document.getElementById("botao-conectar");
+  const campo = boot.querySelector(".inicio-conectar .campo input");
+  if (visto(entrar) && visto(campo) && caixa(campo).right > caixa(entrar).left + 1) passam.push("o campo passa por baixo do Entrar");
+  const link = boot.querySelector(".larga-hospedar a");
+  return {
+    texto: boot.innerText,
+    nesteComputador: FRASES_DO_RAMAL.entrada.nesteComputador,
+    terminal: visto(boot.querySelector(".boot-terminal")) || visto(boot.querySelector(".ramal-terminal")),
+    apoio: visto(boot.querySelector(".boot-hospedar-frase")),
+    frase: visto(boot.querySelector(".larga-hospedar")),
+    link: visto(link) ? link.getAttribute("href") : null,
+    rotulo: boot.querySelector(".inicio-conectar .ramal-entrada-nome")?.textContent ?? "",
+    conversaNoInicio: !!document.querySelector("#tela-boot .inicio-conectar #boot-conversa-pessoal"),
+    encavalados, passam,
+  };
+}
+
 const marcas = () => ({
   casca: document.documentElement.dataset.casca ?? null,
   boot: document.getElementById("tela-boot").dataset.moldura ?? null,
@@ -143,6 +182,18 @@ async function aLarga(navegador, origem, motor) {
       assert.equal(naEntrada.boot, "ramal", `${caso}: a entrada da página larga está sem a moldura: ${JSON.stringify(naEntrada)}`);
       assert.equal(naEntrada.sessao, "ramal", `${caso}: a sessão da página larga está sem a moldura: ${JSON.stringify(naEntrada)}`);
       assert.equal(naEntrada.coluna, 1, `${caso}: a página larga não montou a coluna do Ramal: ${JSON.stringify(naEntrada)}`);
+      const inicio = await pagina.evaluate(oInicio);
+      assert.ok(!inicio.texto.includes(inicio.nesteComputador), `${caso}: o Início da página oferece «${inicio.nesteComputador}»`);
+      assert.deepEqual([inicio.terminal, inicio.apoio], [false, false], `${caso}: o Início da página mostra o terminal ou a frase de hospedar aqui: ${JSON.stringify(inicio)}`);
+      assert.ok(inicio.frase && inicio.link === "https://get.seele.sh/#baixar", `${caso}: o Início da página não tem a frase do app com o link: ${JSON.stringify(inicio)}`);
+      assert.ok(inicio.rotulo.includes("link"), `${caso}: o campo do Início não diz que se entra pelo link: «${inicio.rotulo}»`);
+      assert.equal(inicio.conversaNoInicio, true, `${caso}: a conversa por link não está no Início da página`);
+      assert.deepEqual(inicio.encavalados, [], `${caso}: peças do Início encavaladas: ${JSON.stringify(inicio.encavalados)}`);
+      assert.deepEqual(inicio.passam, [], `${caso}: peças do Início passam da janela: ${JSON.stringify(inicio.passam)}`);
+      // Os ajustes que só a página tem moram em Ajustes › Este aparelho.
+      const ajustes = await pagina.evaluate(() => ["larga-secao-casca", "larga-secao-fora"].map((id) =>
+        document.getElementById(id)?.closest("ul") === document.getElementById("secao-audio").closest("ul")));
+      assert.deepEqual(ajustes, [true, true], `${caso}: «Como esta página abre» e «Disponível só no app» não estão em Este aparelho`);
       await abrirASessao(pagina);
       const naSessao = await pagina.evaluate(() => {
         const coluna = document.querySelector("#tela-sessao .ramal-coluna")?.getBoundingClientRect();
@@ -260,6 +311,15 @@ async function oApp(navegador, origem, motor) {
     assert.equal(naEntrada.casca, null, `${caso}: o app ganhou uma casca do navegador: ${JSON.stringify(naEntrada)}`);
     assert.equal(naEntrada.boot, "ramal", `${caso}: a entrada do app perdeu a moldura`);
     assert.equal(naEntrada.sessao, "ramal", `${caso}: a sessão do app perdeu a moldura`);
+    // O Início do app é o de antes: hospedar neste computador, o terminal, o
+    // convite no campo e a conversa por link (que no app fica escondida) na
+    // janela Amigos.
+    const inicio = await pagina.evaluate(oInicio);
+    assert.ok(inicio.texto.includes(inicio.nesteComputador), `${caso}: o Início do app perdeu «${inicio.nesteComputador}»`);
+    assert.equal(inicio.terminal, true, `${caso}: o Início do app perdeu o terminal`);
+    assert.equal(inicio.rotulo, await pagina.evaluate(() => FRASES_DO_RAMAL.entrada.porConvite), `${caso}: o campo do Início do app mudou de rótulo`);
+    assert.equal(await pagina.evaluate(() => !!document.querySelector("#ramal-agenda #boot-conversa-pessoal")), true,
+      `${caso}: a conversa por link saiu da janela Amigos do app`);
     // No app o tema vai ao Tauri (a barra de título e um arquivo), e não à origem.
     const tema = await escolherOTema(pagina, "claro");
     assert.equal(tema.guardado, null, `${caso}: o app guardou o tema na origem, como a página: ${JSON.stringify(tema)}`);

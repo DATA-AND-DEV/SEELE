@@ -335,8 +335,11 @@
     conectar.prepend(novo("h2", "boot-painel-titulo", F.novoServidor));
     const rotuloDoCampo = conectar.querySelector(".campo");
     const campo = rotuloDoCampo.querySelector("input");
-    campo.placeholder = texto.endereco;
-    rotuloDoCampo.replaceChildren(novo("span", "ramal-entrada-nome", texto.porConvite), campo);
+    // Na página o campo conserva o rótulo e o exemplo da larga: lá se entra
+    // pelo link que alguém mandou, e não por um endereço desta rede.
+    const nomeDoCampo = paginaLarga ? rotuloDoCampo.firstChild.textContent.trim() : texto.porConvite;
+    if (!paginaLarga) campo.placeholder = texto.endereco;
+    rotuloDoCampo.replaceChildren(novo("span", "ramal-entrada-nome", nomeDoCampo), campo);
     porId("botao-conectar").textContent = F.entrar;
     // A tentativa pode vir de Amigos ou de um cartão longe do campo de
     // convite. Cancelar e a senha não podem sumir com a rolagem da grade.
@@ -354,8 +357,18 @@
     const painel = hospedar.querySelector(".boot-painel-titulo");
     painel.textContent = hospedar.querySelector(".boot-hospedar-titulo").textContent;
     const apoio = hospedar.querySelector(".boot-hospedar-frase");
-    apoio.replaceChildren(novo("b", "ramal-entrada-nome", texto.nesteComputador), novo("span", "", texto.preparar));
     const terminal = hospedar.querySelector(".boot-terminal");
+    if (paginaLarga) {
+      // Na página, hospedar é pelo app: ficam a frase da larga, o link para
+      // baixar e «O que o navegador não faz», sem «Neste computador» nem o
+      // terminal. A conversa por link, que só a página tem, fica à vista no
+      // Início, junto de «Novo servidor», como na entrada de antes.
+      apoio.hidden = true;
+      terminal.hidden = true;
+      conectar.append(porId("boot-conversa-pessoal"));
+      return atalhoAmigos;
+    }
+    apoio.replaceChildren(novo("b", "ramal-entrada-nome", texto.nesteComputador), novo("span", "", texto.preparar));
     const detalhes = novo("details", "ramal-terminal");
     terminal.replaceWith(detalhes);
     detalhes.append(novo("summary", "", texto.terminal), terminal);
