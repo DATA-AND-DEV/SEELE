@@ -586,6 +586,26 @@ function criarContaDaPagina({
   }
 
   /**
+   * A chave de envelope da conta aberta (ADR 0076; `envelopeDaSementeWeb`),
+   * derivada uma vez por abertura e guardada só na memória, cifrada pelo
+   * WebCrypto como a de cada servidor; `null` fora da conta ou se não nasceu.
+   */
+  function envelopeAberto() {
+    if (!aberta || typeof envelopeDaSementeWeb !== "function") return Promise.resolve(null);
+    const desta = aberta;
+    if (!desta.envelope) {
+      const semente = deBase64url(desta.identidade);
+      desta.envelope = envelopeDaSementeWeb(semente)
+        .catch((falha) => {
+          console.warn("conta: a chave de envelope da conta não nasceu:", falha);
+          return null;
+        })
+        .finally(() => semente.fill(0));
+    }
+    return desta.envelope;
+  }
+
+  /**
    * **A espera longa da conta** (`GET /v1/eventos`, o contrato do tempo-real,
    * `seele-contas/src/eventos.rs`): com `marcas` `null`, as marcas de agora,
    * na hora; com as marcas da última vez, a resposta vem quando uma delas anda
@@ -625,7 +645,7 @@ function criarContaDaPagina({
     return resposta.json();
   }
 
-  return { entrar, retomar, sair, sincronizar, esperar, ler, chaveAberta, servidoresNaVps, arquivo: () => noBancoDaContaWeb("arquivo", "readonly", (loja) => loja.getAll()) };
+  return { entrar, retomar, sair, sincronizar, esperar, ler, chaveAberta, envelopeAberto, servidoresNaVps, arquivo: () => noBancoDaContaWeb("arquivo", "readonly", (loja) => loja.getAll()) };
 }
 
 // ------------------------------------------------- a conta desta página
@@ -650,7 +670,11 @@ async function chaveDaContaNaPagina() {
   if (!PONTE_NO_LUGAR_DO_TAURI) return null;
   const conta = contaDaPagina();
   await contaRetomada;
-  return conta.chaveAberta();
+  const aberta = conta.chaveAberta();
+  // A chave de envelope vai junto da chave da conta: entrar com uma e
+  // publicar a outra da página é o que deixava a página sem a chave do grupo
+  // num servidor cego em que o app da mesma conta já entrou.
+  return aberta ? { ...aberta, envelope: await conta.envelopeAberto() } : null;
 }
 
 /** Os amigos da conta aberta, na forma dos contatos da página; `[]` sem conta. */

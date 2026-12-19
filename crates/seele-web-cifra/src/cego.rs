@@ -251,6 +251,18 @@ pub enum Pedido {
     /// Uma chave de envelope nova para um servidor: devolve os 32 bytes (a
     /// página os guarda cifrados), a pública e o que a identidade assina.
     ChaveNova,
+    /// **A chave de envelope da conta**: derivada da semente Ed25519 da
+    /// identidade, como o app nativo a deriva (`ChaveDeEnvelope::da_semente`,
+    /// o `seele_core::cego::chave_de_envelope`). Com a conta aberta, a página
+    /// tem os 32 bytes da identidade (o cofre que a conta abriu) e entra com
+    /// a chave da conta: publicar esta, e não uma sorteada, é publicar o mesmo
+    /// material do app da mesma pessoa, e os envelopes da chave do grupo que o
+    /// servidor guarda para ela abrem aqui também. Devolve o mesmo que o
+    /// [`Pedido::ChaveNova`].
+    ChaveDaSemente {
+        /// A semente da identidade da conta, em hex.
+        semente: String,
+    },
     /// O que assinar para uma chave guardada (a pública e a mensagem).
     Preparar {
         /// A chave guardada, em hex.
@@ -465,6 +477,18 @@ impl CegoDaPagina {
                 let mut bytes = [0_u8; 32];
                 self.acaso.encher(&mut bytes);
                 let chave = ChaveDeEnvelope::de_bytes(bytes);
+                let publica = chave.publica();
+                json!({
+                    "chave": hex(&chave.bytes()),
+                    "publica": hex(&publica),
+                    "assinar": hex(&cego::o_que_se_assina(&publica)),
+                })
+            }
+            Pedido::ChaveDaSemente { semente } => {
+                let Some(semente) = de_hex::<32>(&semente) else {
+                    return erro("semente");
+                };
+                let chave = ChaveDeEnvelope::da_semente(&semente);
                 let publica = chave.publica();
                 json!({
                     "chave": hex(&chave.bytes()),
@@ -1067,6 +1091,34 @@ mod testes {
             resumo: vec![8; 32],
             assinatura: vec![9; 64],
         }
+    }
+
+    /// A chave de envelope da conta, na página, é a do app nativo da mesma
+    /// pessoa: a mesma pública (a `to_montgomery` da Ed25519) e o mesmo
+    /// escalar, sem acaso nenhum.
+    #[test]
+    fn a_chave_da_semente_e_a_do_app_nativo() {
+        let semente = [7_u8; 32];
+        let mut cego = CegoDaPagina::nova();
+        let derivada = op(&mut cego, json!({ "ChaveDaSemente": { "semente": hex(&semente) } }));
+        let nativa = ChaveDeEnvelope::da_semente(&semente);
+        let montgomery = ed25519_dalek::SigningKey::from_bytes(&semente)
+            .verifying_key()
+            .to_montgomery()
+            .to_bytes();
+        assert_eq!(derivada["publica"], json!(hex(&montgomery)));
+        assert_eq!(derivada["publica"], json!(hex(&nativa.publica())));
+        assert_eq!(derivada["chave"], json!(hex(&nativa.bytes())));
+        assert_eq!(derivada["assinar"], json!(hex(&cego::o_que_se_assina(&montgomery))));
+        // A mesma semente, a mesma chave; outra semente, outra.
+        let de_novo = op(&mut cego, json!({ "ChaveDaSemente": { "semente": hex(&semente) } }));
+        assert_eq!(de_novo, derivada);
+        let outra = op(&mut cego, json!({ "ChaveDaSemente": { "semente": hex(&[8_u8; 32]) } }));
+        assert_ne!(outra["publica"], derivada["publica"]);
+        // Uma semente torta é recusada, sem chave.
+        let torta = op(&mut cego, json!({ "ChaveDaSemente": { "semente": "abc" } }));
+        assert!(torta.get("chave").is_none(), "{torta}");
+        assert!(torta.get("erro").is_some(), "{torta}");
     }
 
     #[test]

@@ -776,7 +776,10 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
         bilhete,
         chave: daConta?.chave ?? esta.chave,
         conhecido: Boolean(esta.conhecido),
-        envelope: esta.envelope ?? null,
+        // Com a chave da conta, a chave de envelope da conta (a do app da
+        // mesma pessoa, `envelopeDaSementeWeb`). O registro guardado segue com
+        // a desta página, que volta a valer ao sair da conta.
+        envelope: daConta?.envelope ?? esta.envelope ?? null,
         // O servidor já se disse cego, ou o link traz a chave: o claro não sai
         // nem antes do `CegoEstado`.
         cego: Boolean(esta.conhecido?.cego || segredos.segredoCego),
