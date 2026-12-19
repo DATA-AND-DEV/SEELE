@@ -30,8 +30,10 @@ const {servir,respostas,retrato}=require('./telas.cjs');
    redesenharAsEntradasDeMod();
   },retrato());
   // 0.19: sem barra superior. As entradas moram na coluna de canais, sob «DOS
-  // MODS»; a volta à conversa é escolher um canal. Em janela estreita a coluna
-  // é a gaveta, e a porta dela (`.linha-canais`) a abre.
+  // MODS»; a volta à conversa é escolher um canal. Na casca antiga, em janela
+  // estreita, a coluna era a gaveta e a porta dela (`.linha-canais`) a abria.
+  // No Ramal (0d4d8d79) não há porta: a coluna fica sempre na grade, e
+  // `abrirAColuna` só age se a porta existir.
   assert.equal(await page.locator('.abas-superiores').count(),0,'a barra superior voltou no desktop');
   const nav=page.locator('.painel-canais #lista-mods-navegacao');
   const abrirAColuna=async()=>{const porta=page.locator('.linha-canais');if(await porta.isVisible().catch(()=>false)&&await porta.getAttribute('aria-expanded')!=='true')await porta.click();};
@@ -39,12 +41,20 @@ const {servir,respostas,retrato}=require('./telas.cjs');
   const mesa=nav.getByRole('button',{name:'Mesa · do mod bancada/mesa'}),perfis=nav.getByRole('button',{name:'Perfis · do mod bancada/perfis'});
   assert.equal(await nav.locator('.entrada-de-mod').count(),3);
   await abrirAColuna();assert.equal(await page.locator('#cabeca-mods-navegacao').isHidden(),false,'o rótulo DOS MODS não aparece');
-  // A coluna aberta cabe na janela e continua larga para ler um canal (os 180px
-  // da `desktop-estreito.cjs`). Medida aqui, com o nome dela: em 390px a gaveta
-  // saía 14px da janela e a falha vinha lá embaixo como «MOD causou overflow»,
-  // acusando o MOD de um transbordo que acontece sem MOD nenhum.
-  const coluna=await page.locator('#painel-canais').evaluate(el=>{const r=el.getBoundingClientRect();return {left:Math.round(r.left),right:Math.round(r.right),width:Math.round(r.width),janela:innerWidth}});
-  assert.ok(coluna.left>=0&&coluna.right<=coluna.janela&&coluna.width>=180,`${width}: a coluna de canais sai da janela ou encolheu demais: ${JSON.stringify(coluna)}`);
+  // A coluna aberta cabe na janela e continua larga para ler um canal. Medida
+  // aqui, com o nome dela: em 390px a gaveta saía 14px da janela e a falha vinha
+  // lá embaixo como «MOD causou overflow», acusando o MOD de um transbordo que
+  // acontece sem MOD nenhum.
+  // A largura é a da divisória «canais» do Ramal: 176px por padrão (o `--index`
+  // do protótipo Ramal v5, `--ramal-coluna-canais` em ramal.css) e nunca menos
+  // de 160px (`medir("canais", 176, 160, …)` em ramal.js, desde ae4a42d2). Os
+  // 180px antigos eram a gaveta da casca anterior, que o Ramal tirou. A coluna
+  // tem de ter a largura que a divisória anuncia (aria-valuenow): se o CSS a
+  // espremer abaixo disso, ou abaixo do mínimo, a bancada reprova.
+  const MINIMO_DOS_CANAIS=160;
+  const coluna=await page.locator('#painel-canais').evaluate(el=>{const r=el.getBoundingClientRect(),d=document.querySelector('[data-divisoria="canais"]');return {left:Math.round(r.left),right:Math.round(r.right),width:Math.round(r.width),janela:innerWidth,divisoria:d&&{min:Number(d.getAttribute('aria-valuemin')),valor:Number(d.getAttribute('aria-valuenow'))}}});
+  assert.equal(coluna.divisoria?.min,MINIMO_DOS_CANAIS,`${width}: a divisória dos canais sumiu ou mudou o mínimo; atualize a bancada junto: ${JSON.stringify(coluna)}`);
+  assert.ok(coluna.left>=0&&coluna.right<=coluna.janela&&coluna.width>=MINIMO_DOS_CANAIS&&coluna.width===coluna.divisoria.valor,`${width}: a coluna de canais sai da janela ou encolheu demais: ${JSON.stringify(coluna)}`);
   await mesa.click();await page.getByRole('heading',{name:'Mesa de demonstração'}).waitFor({state:'visible'});
   assert.equal(await marca('bancada/mesa'),'page','a entrada da página aberta não está marcada');
   await abrirAColuna();await page.locator('#lista-linhas button[data-linha]').first().click();
