@@ -2195,9 +2195,14 @@
       // O painel opcional ocupa a própria coluna só acima de 900 px.
       const extra = largura > 900 && painelExtra && !painelExtra.hidden ? painelExtra.offsetWidth : 0;
       const leitura = Math.min(396, Math.max(270, largura - extra - 284));
+      // Os canais têm 216 px: o cartão da chamada, embaixo deles, leva os cinco
+      // controles de 40 px numa fileira. Abaixo de 600 px (só com zoom; a
+      // janela tem 720 no mínimo) a coluna volta a 176, para a conversa manter
+      // os 200 px dela, e os controles do cartão passam a duas fileiras.
+      const canais = largura < 600 ? 176 : 216;
       const lateral = medir("lateral", largura <= 900 ? 94 : 108, 94,
-        Math.min(216, largura - (dupla ? 860 : 560), largura - extra - leitura - 176));
-      medir("canais", 176, 160, Math.max(176, Math.min(460, largura - extra - lateral - leitura)));
+        Math.min(216, largura - (dupla ? 860 : 560), largura - extra - leitura - canais));
+      medir("canais", canais, canais, Math.max(canais, Math.min(460, largura - extra - lateral - leitura)));
       // A faixa da janela já está descontada em paineis.clientHeight.
       // O cabeçalho compacto do CSS usa a altura da janela inteira.
       const compacta = window.innerHeight <= 680;

@@ -283,7 +283,7 @@
   position: relative;
   overflow: clip;
   display: grid !important;
-  grid-template-columns: var(--ramal-coluna-trilha) var(--ramal-coluna-canais, 176px) minmax(var(--ramal-chat-minimo, 0px), 1fr) var(--ramal-coluna-mod, 0px) !important;
+  grid-template-columns: var(--ramal-coluna-trilha) var(--ramal-coluna-canais, 216px) minmax(var(--ramal-chat-minimo, 0px), 1fr) var(--ramal-coluna-mod, 0px) !important;
   grid-template-rows: var(--ramal-altura-voz, auto) minmax(0, 1fr) !important;
   grid-template-areas:
     "trilha voz voz voz"
@@ -926,7 +926,9 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   /* Acima do pé dos painéis: a barra de baixo, com os selos de jogo, fica
      livre (`--ramal-pe-dos-paineis`, medido em `ramal.js`). */
   bottom: calc(12px + var(--ramal-pe-dos-paineis, 0px));
-  width: min(168px, calc(var(--ramal-coluna-canais, 176px) - 8px));
+  /* Cinco controles de 40 px numa fileira (microfone, som, câmera, tela e
+     SAIR): 200 px úteis, mais a borda e o respiro. Daí a coluna de 216 px. */
+  width: min(208px, calc(var(--ramal-coluna-canais, 216px) - 8px));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 5px;
@@ -989,11 +991,13 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   flex-wrap: wrap;
   gap: 0;
 }
+/* Cada controle tem pelo menos 40 px: com o cartão mais estreito que 208 px
+   (a coluna de 176 px abaixo de 600 px de janela), eles passam a duas fileiras. */
 :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada #painel-chamada-controles > button:not([hidden]) {
   flex: 1 1 0;
   display: grid;
   place-items: center;
-  min-width: 0;
+  min-width: 40px;
   min-height: 40px;
   height: 40px;
   width: auto;
@@ -1116,7 +1120,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   box-sizing: border-box;
   height: 42px;
   margin: 0 -13px 10px -18px;
-  padding: 22px 1px 0 clamp(6px, calc(var(--ramal-coluna-canais, 176px) - 152px), 24px);
+  padding: 22px 1px 0 clamp(6px, calc(var(--ramal-coluna-canais, 216px) - 152px), 24px);
   gap: 0;
   background: var(--seele-ramal-canal-fundo);
   border: none;
@@ -1261,7 +1265,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   justify-self: stretch;
   width: auto;
 }
-/* Na coluna de 176 px, o estado («Microfone desligado») encolhe com reticências
+/* Na coluna de 216 px, o estado («Microfone desligado») encolhe com reticências
    em vez de passar por baixo da engrenagem. */
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .operador-quem-texto { overflow: hidden; }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .painel-canais .operador-estado {
@@ -1279,9 +1283,13 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   background: var(--seele-ramal-fundo);
 }
 /* Com zoom a área em CSS pode ser menor que os 720 px da janela.
-   A grade compacta já empilha o conteúdo. A 480 px sobram 210 px
-   para a conversa depois das colunas de 94 e 176 px. */
+   A grade compacta já empilha o conteúdo. Abaixo de 600 px os canais
+   voltam a 176 px (`ramal.js`): a 480 px sobram 210 px para a conversa
+   depois das colunas de 94 e 176 px. */
 @media (max-width: 599px) {
+  /* Os 176 px já no primeiro quadro da janela estreita, antes de `ramal.js`
+     medir de novo (a mesma regra dele: abaixo de 600 px, 176). */
+  #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] { --ramal-coluna-canais: 176px !important; }
   #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) .paineis {
     --ramal-chat-minimo: 200px;
     overflow-x: auto;
