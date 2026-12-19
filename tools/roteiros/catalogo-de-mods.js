@@ -58,17 +58,22 @@ SEELE_RESPOSTAS.catalogo_de_mods = CATALOGO;
 SEELE_RESPOSTAS.mods_instalados = [];
 SEELE_RESPOSTAS.estou_hospedando = false;
 
-// Abrir CONFIGURAÇÕES e a seção MODS. **De dentro de uma sessão**: sem ela a
-// seção nem aparece (`atualizarServer` a esconde), e abrir pela entrada fazia
-// o clique cair numa seção escondida e o roteiro estourar três passos adiante.
+// Abrir os MODs. **De dentro de uma sessão**: o atalho mora na trilha do
+// servidor, e sem sessão ele não existe. Desde ea23f3ce o Ramal não tem mais a
+// seção MODS nas CONFIGURAÇÕES: ele a tira dali e abre o mesmo `#painel-mods`
+// num modal pelo atalho «MODs» da trilha (`montarModaisDoServidor`, `ramal.js`),
+// que é o caminho de quem usa.
 await entrarNaSessao();
-document.getElementById("botao-server-sessao").click();
-await espera(150);
-document.getElementById("secao-mods").click();
+const atalhoDosMods = document.querySelector("#tela-sessao .ramal-trilha-mods");
+exigir(atalhoDosMods !== null, "a sessão não tem o atalho «MODs» na trilha do servidor");
+atalhoDosMods.click();
 await espera(200);
 
-relatar(`painel MODS: ${visivel("painel-mods")}`);
-exigir(visivel("painel-mods") === "VISIVEL", "a seção MODS não abriu");
+const painelDosMods = document.getElementById("painel-mods");
+const modalDosMods = painelDosMods.closest("dialog, [role='dialog']");
+relatar(`painel MODS: ${visivel("painel-mods")}, num modal aberto: ${Boolean(modalDosMods?.open ?? (modalDosMods && !modalDosMods.hidden))}`);
+exigir(visivel("painel-mods") === "VISIVEL" && painelDosMods.getClientRects().length > 0,
+  "o atalho «MODs» não abriu o painel dos MODs");
 // Nada foi buscado ao abrir — ADR 0026.
 const buscouAoAbrir = window.__SEELE_CHAMADAS.includes("catalogo_de_mods");
 relatar(`buscou ao abrir: ${buscouAoAbrir}`);
