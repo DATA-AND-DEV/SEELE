@@ -180,7 +180,8 @@ async function conferir(pagina, url) {
   assert.equal(await pagina.locator('[role="dialog"]:visible').count(), 1);
   assert.equal(await pagina.isVisible("#tela-server"), false);
   await pagina.evaluate(() => window.editarPartida());
-  const voltar = editor.getByRole("button", { name: "Voltar aos mods" });
+  // Dentro da moldura, a volta é o «‹ MODs» do topo; o cabeçalho do editor não se repete.
+  const voltar = pagina.locator("#ramal-mods").getByRole("button", { name: "Voltar aos mods" });
   await voltar.click();
   await pagina.click("#moderar-cancelar");
   assert.ok(await editor.isVisible());

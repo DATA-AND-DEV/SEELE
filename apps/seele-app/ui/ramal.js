@@ -1006,7 +1006,9 @@
         voltar.hidden = false;
         marca.replaceChildren(ladrilho(mod));
         titulo.textContent = nomes(mod.id).nome;
-        sub.textContent = mod.version ? G.versaoEApi(mod.version, mod.api) : mod.id;
+        // O identificador é do produto: o nome pode vir do rótulo que o próprio
+        // MOD registrou, e a tela dele, aqui dentro, não tem mais cabeçalho.
+        sub.textContent = G.deQuem(mod.id, mod.version, mod.api);
         return;
       }
       voltar.hidden = estado.modo !== "avancado";

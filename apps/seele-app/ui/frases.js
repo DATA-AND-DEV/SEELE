@@ -6592,6 +6592,7 @@ const FRASES_DO_RAMAL = Object.freeze({
     configuracao: "Configuração",
     abrirConfiguracao: "Abrir configuração",
     versaoEApi: (versao, api) => `${versao} · API ${api}`,
+    deQuem: (id, versao, api) => versao ? `${id} · ${versao} · API ${api}` : id,
     semAjustes: "Este MOD não oferece ajustes por aqui.",
     comAjustes: "A configuração deste MOD abre na aba Configuração.",
     ondeFicamAsPermissoes: "Quem pode usar cada ação deste MOD se define em Cargos, nos ajustes do servidor.",

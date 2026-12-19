@@ -253,6 +253,9 @@ async function conferir(navegador, servidor, motor, largura, altura) {
     const pedidos = () => pagina.evaluate(() => mesa.pedidos);
     assert.ok(!(await pedidos()).includes("catalogo_de_mods"), "abrir o modal foi à rede buscar o catálogo");
     assert.equal(await pagina.locator("#ramal-mods .ramal-mods-sub").textContent(), "Oficina Aurora");
+    // O modal fica no meio da janela, como no desenho, e não da área de conteúdo.
+    const centro = await pagina.locator("#ramal-mods .ramal-modal-caixa").boundingBox();
+    assert.ok(Math.abs(centro.x + centro.width / 2 - largura / 2) <= 1, `modal fora do centro: ${JSON.stringify(centro)}`);
     const abaInstalados = modal.getByRole("tab", { name: /Instalados/ });
     const abaDisponiveis = modal.getByRole("tab", { name: /Disponíveis/ });
     assert.equal(await abaInstalados.getAttribute("aria-selected"), "true");
@@ -356,13 +359,33 @@ async function conferir(navegador, servidor, motor, largura, altura) {
     assert.equal(await pagina.locator('[role="dialog"]:visible').count(), 1);
     assert.equal(await pagina.textContent("#ramal-mods .ramal-modal-titulo"), "Multiplayer");
     assert.ok(await pagina.getByRole("dialog", { name: "Multiplayer", exact: true }).isVisible());
-    assert.equal(await pagina.textContent("#ramal-mods .ramal-mods-sub"), "1.1.0 · API 8");
+    // O identificador é do produto, no topo da moldura.
+    assert.equal(await pagina.textContent("#ramal-mods .ramal-mods-sub"), "seele/multiplayer · 1.1.0 · API 8");
     assert.equal(await modal.getByRole("tab", { name: "Configuração" }).getAttribute("aria-selected"), "true");
     assert.ok(await editor.getByRole("spinbutton", { name: "Máx. jogadores" }).isVisible());
-    assert.ok(await modal.getByRole("button", { name: "Voltar aos mods" }).first().isVisible());
+    // Um título e um caminho de volta: o cabeçalho do editor não se repete na moldura.
+    assert.equal(await modal.getByRole("heading", { name: "Multiplayer", exact: true }).count(), 1, "título repetido");
+    assert.equal(await modal.getByRole("button", { name: "Voltar aos mods" }).count(), 1, "mais de um caminho de volta");
+    assert.equal(await editor.locator(".superficie-de-mod-titulo:visible, .superficie-de-mod-origem:visible, .superficie-de-mod-sair:visible").count(), 0, "o cabeçalho do editor apareceu");
     assert.deepEqual(await tudoAoAlcance(pagina), []);
     await pagina.evaluate(() => document.activeElement.blur());
     await capturar(pagina, motor, largura, "jogo");
+    // E pelo teclado: a volta aparece uma vez só na volta inteira do Tab.
+    const paradas = [];
+    await editor.getByRole("spinbutton", { name: "Máx. jogadores" }).focus();
+    const inicio = await pagina.evaluate(() => { window.inicioDoTab = document.activeElement; return true; });
+    for (let i = 0; i < 40 && inicio; i += 1) {
+      await pagina.keyboard.press("Tab");
+      const parada = await pagina.evaluate(() => ({
+        volta: document.activeElement === window.inicioDoTab,
+        nome: document.activeElement.getAttribute("aria-label") || document.activeElement.textContent.trim().slice(0, 40),
+        dentro: Boolean(document.activeElement.closest("#ramal-mods")),
+      }));
+      assert.ok(parada.dentro, "o Tab saiu do modal");
+      if (parada.volta) break;
+      paradas.push(parada.nome);
+    }
+    assert.equal(paradas.filter((nome) => nome === "Voltar aos mods").length, 1, "paradas do Tab: " + paradas.join(" | "));
 
     // ---- Permissões: o que o MOD declara, sem inventar o que ele não diz.
     await modal.getByRole("tab", { name: "Permissões e acesso" }).click();
@@ -377,8 +400,9 @@ async function conferir(navegador, servidor, motor, largura, altura) {
     await modal.getByRole("tab", { name: "Configuração" }).click();
     await editor.getByRole("heading", { name: "Servidor de jogo" }).waitFor();
 
-    // ---- voltar: a lista na mesma posição, e o foco no «Configurar».
-    await editor.getByRole("button", { name: "Voltar aos mods" }).click();
+    // ---- voltar pelo «‹ MODs», no teclado: a lista na mesma posição, e o foco no «Configurar».
+    await modal.getByRole("button", { name: "Voltar aos mods" }).focus();
+    await pagina.keyboard.press("Enter");
     await configurar.waitFor();
     assert.ok(await configurar.evaluate((no) => no === document.activeElement), "o foco não voltou ao Configurar");
     const volta = await pagina.evaluate(() => $("painel-mods").scrollTop);
