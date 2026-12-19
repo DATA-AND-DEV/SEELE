@@ -159,6 +159,29 @@ async function nascerOEnvelopeWeb() {
   return { aes, iv, cifrado, publica: nova.publica, assinar: nova.assinar };
 }
 
+/**
+ * **A chave de envelope da conta** (ADR 0076): derivada da semente da
+ * identidade da conta, como o app nativo deriva a dele
+ * (`seele_core::cego::chave_de_envelope`). Com a conta aberta a página entra
+ * com a chave da conta, e o servidor a vê como a MESMA pessoa do app: o
+ * material do `Hello` tem de ser o mesmo, senão o servidor troca o material
+ * dela pelo desta página e continua entregando os envelopes da chave do grupo
+ * selados para a do app, que aqui não abrem (a página fica sem a chave: as
+ * mensagens trancadas, a voz, a tela e a câmera sem cifra). Mesma forma do
+ * [`nascerOEnvelopeWeb`]; os bytes da semente não ficam aqui.
+ */
+async function envelopeDaSementeWeb(semente) {
+  const cego = await cegoNovoDaPagina();
+  const derivada = cego.operar({ ChaveDaSemente: { semente: hexDoCego(semente) } });
+  if (!derivada || derivada.erro) throw new Error(`a chave de envelope da conta não nasceu: ${derivada?.erro}`);
+  const aes = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const claro = bytesDoHexDoCego(derivada.chave);
+  const cifrado = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aes, claro));
+  claro.fill(0);
+  return { aes, iv, cifrado, publica: derivada.publica, assinar: derivada.assinar };
+}
+
 /** Se o envelope guardado tem a forma que esta página escreve. */
 function envelopeValeWeb(envelope) {
   return Boolean(envelope && envelope.aes && envelope.iv && envelope.cifrado

@@ -555,6 +555,12 @@ function criarContaDaPagina({
     }
     if (!aberta || aberta.sessao !== sessao) return [];
     const nome = (aparencia) => (typeof aparencia?.nome === "string" ? aparencia.nome.trim() : "") || null;
+    // Cada imagem da aparência real: o hash e o tipo, para o `imagemDaVps`
+    // baixar; a que passou do teto foi guardada sem bytes, e fica de fora.
+    const imagem = (dado) => {
+      const sha256 = typeof dado?.sha256 === "string" ? dado.sha256.toLowerCase() : "";
+      return /^[0-9a-f]{64}$/.test(sha256) && dado.grande_demais !== true ? { sha256, tipo: String(dado.tipo ?? "") } : null;
+    };
     return (Array.isArray(veio?.servidores) ? veio.servidores : []).flatMap((servidor) => {
       const codigo = typeof servidor?.codigo_do_servidor === "string" ? servidor.codigo_do_servidor.trim().toUpperCase() : "";
       if (!CODIGO_DE_SERVIDOR_DA_VPS.test(codigo) || servidor.estado === "apagado") return [];
@@ -563,8 +569,57 @@ function criarContaDaPagina({
         codigo,
         nome: nome(servidor.aparencia_atual) ?? nome(servidor.aparencia_pendente),
         estado: String(servidor.estado ?? ""),
+        // A aparência real (a do painel): o cartão da tela inicial a desenha
+        // antes da primeira entrada (`imagemDaVps`).
+        aparencia: {
+          icone: imagem(servidor.aparencia_atual?.icone),
+          icone_animado: imagem(servidor.aparencia_atual?.icone_animado),
+          banner: imagem(servidor.aparencia_atual?.banner),
+        },
       }];
     });
+  }
+
+  /**
+   * **Uma imagem da aparência real de um servidor da VPS desta conta**
+   * (`GET /v1/servidores-na-vps/{id}/imagem/{sha256}`, só para o titular), em
+   * `data:` (a CSP da página só desenha `data:`), ou `null`. Os bytes têm de
+   * ser do tipo de imagem e ter o hash pedido. Uma vez por hash nesta carga.
+   */
+  const imagensDaVps = new Map();
+  function imagemDaVps(id, sha256) {
+    if (!aberta || !id || !/^[0-9a-f]{64}$/.test(String(sha256 ?? ""))) return Promise.resolve(null);
+    const sessao = aberta.sessao;
+    let pedido = imagensDaVps.get(sha256);
+    if (!pedido) {
+      pedido = (async () => {
+        const controle = new AbortController();
+        const relogio = setTimeout(() => controle.abort(), PRAZO_DO_PEDIDO_DA_CONTA_MS);
+        try {
+          const resposta = await buscar(`${servico}/v1/servidores-na-vps/${encodeURIComponent(id)}/imagem/${sha256}`, {
+            method: "GET",
+            headers: { authorization: `Bearer ${sessao}` },
+            credentials: "omit",
+            signal: controle.signal,
+          });
+          if (!resposta.ok) throw { status: resposta.status };
+          const tipo = (resposta.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+          if (!/^image\/(png|jpeg|gif|webp)$/.test(tipo)) return null;
+          const bytes = new Uint8Array(await resposta.arrayBuffer());
+          const digerido = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+          if ([...digerido].map((b) => b.toString(16).padStart(2, "0")).join("") !== sha256) return null;
+          let binario = "";
+          for (let i = 0; i < bytes.length; i += PEDACO_DO_BASE64) binario += String.fromCharCode(...bytes.subarray(i, i + PEDACO_DO_BASE64));
+          return `data:${tipo};base64,${btoa(binario)}`;
+        } finally {
+          clearTimeout(relogio);
+        }
+      })();
+      // A falha (sem rede, sessão vencida) não fica guardada: a próxima tenta de novo.
+      pedido.catch(() => imagensDaVps.delete(sha256));
+      imagensDaVps.set(sha256, pedido);
+    }
+    return pedido.catch(() => null);
   }
 
   /** O que a tela lê. Nunca a chave nem a sessão. */
@@ -583,6 +638,26 @@ function criarContaDaPagina({
   /** A chave da conta aberta, como a `identidade-web.js` usa a dela; `null` fora. */
   function chaveAberta() {
     return aberta ? { id: "conta", chave: aberta.chave, publica: aberta.publica } : null;
+  }
+
+  /**
+   * A chave de envelope da conta aberta (ADR 0076; `envelopeDaSementeWeb`),
+   * derivada uma vez por abertura e guardada só na memória, cifrada pelo
+   * WebCrypto como a de cada servidor; `null` fora da conta ou se não nasceu.
+   */
+  function envelopeAberto() {
+    if (!aberta || typeof envelopeDaSementeWeb !== "function") return Promise.resolve(null);
+    const desta = aberta;
+    if (!desta.envelope) {
+      const semente = deBase64url(desta.identidade);
+      desta.envelope = envelopeDaSementeWeb(semente)
+        .catch((falha) => {
+          console.warn("conta: a chave de envelope da conta não nasceu:", falha);
+          return null;
+        })
+        .finally(() => semente.fill(0));
+    }
+    return desta.envelope;
   }
 
   /**
@@ -625,7 +700,7 @@ function criarContaDaPagina({
     return resposta.json();
   }
 
-  return { entrar, retomar, sair, sincronizar, esperar, ler, chaveAberta, servidoresNaVps, arquivo: () => noBancoDaContaWeb("arquivo", "readonly", (loja) => loja.getAll()) };
+  return { entrar, retomar, sair, sincronizar, esperar, ler, chaveAberta, envelopeAberto, servidoresNaVps, imagemDaVps, arquivo: () => noBancoDaContaWeb("arquivo", "readonly", (loja) => loja.getAll()) };
 }
 
 // ------------------------------------------------- a conta desta página
@@ -650,7 +725,11 @@ async function chaveDaContaNaPagina() {
   if (!PONTE_NO_LUGAR_DO_TAURI) return null;
   const conta = contaDaPagina();
   await contaRetomada;
-  return conta.chaveAberta();
+  const aberta = conta.chaveAberta();
+  // A chave de envelope vai junto da chave da conta: entrar com uma e
+  // publicar a outra da página é o que deixava a página sem a chave do grupo
+  // num servidor cego em que o app da mesma conta já entrou.
+  return aberta ? { ...aberta, envelope: await conta.envelopeAberto() } : null;
 }
 
 /** Os amigos da conta aberta, na forma dos contatos da página; `[]` sem conta. */

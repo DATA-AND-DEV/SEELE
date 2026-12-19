@@ -1625,6 +1625,9 @@ todas_as_bancadas_de_navegador() {
     cargo build --quiet --package seele-conformance --example dono_cego_da_bancada ||
         BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS dono_cego_da_bancada"
     uma_bancada python3 tools/bancada-convite-cego-da-vps.py --navegador ambos
+    # A página com a conta do dono num servidor cego da VPS (19/12): a mesma
+    # chave de envelope do app, e a chave do grupo chega à página.
+    uma_bancada node apps/seele-app/bancada/cego-pela-conta.cjs target/debug/seeled target/debug/seele-contas target/debug/seele-encontro target/debug/examples/dono_cego_da_bancada target/pacote-web
     if [ -n "$BANCADAS_VERMELHAS" ]; then
         printf 'bancadas que reprovaram:%s\n' "$BANCADAS_VERMELHAS"
         return 1
