@@ -304,7 +304,11 @@ async function video(p) {
   assert.match(await compartilhar.innerText(), /Só assistir/);
   await compartilhar.click();
   const folha = p.locator("#cel-lugar-folha");
-  assert.match(await folha.innerText(), /assistir.*computador.*Android/);
+  // A frase de `FRASES_DO_CELULAR` diz onde compartilhar, sem prometer um
+  // aplicativo para Android que não existe (6bf47e21).
+  const onde = await folha.innerText();
+  assert.ok(onde.includes(await p.evaluate(() => FRASES_DO_CELULAR.voz.compartilharOnde)), `a folha não diz onde compartilhar: ${onde}`);
+  assert.doesNotMatch(onde, /Android/, "a folha promete um aplicativo para Android");
   await folha.locator(".cel-lugar-fechar").click();
   const cheia = p.locator("#cel-chamada-cheia");
   const girar = p.locator(".cel-cinema-girar");
