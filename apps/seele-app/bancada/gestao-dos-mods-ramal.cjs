@@ -298,7 +298,24 @@ async function conferir(navegador, servidor, motor, largura, altura) {
     assert.ok(await ondas.getByRole("button", { name: "Instalando…" }).isDisabled());
     assert.equal(await pagina.textContent("#ramal-mods .ramal-mods-situacao"), "Instalando Ondas…");
     await capturar(pagina, motor, largura, "instalando");
-    await pagina.evaluate(() => mesa.instalacao.falhar());
+    // Fechar no meio não perde a instalação: ao reabrir, ela continua à vista,
+    // e o desfecho aparece quando chega.
+    const situacao = () => pagina.textContent("#ramal-mods .ramal-mods-situacao");
+    const fecharEReabrir = async (noMeio = async () => {}) => {
+      await pagina.keyboard.press("Escape");
+      await modal.waitFor({ state: "hidden" });
+      await noMeio();
+      await trilha.focus();
+      await pagina.keyboard.press("Enter");
+      await pagina.getByRole("dialog", { name: "MODs", exact: true }).waitFor();
+    };
+    await fecharEReabrir();
+    await ondas.getByRole("button", { name: "Instalando…" }).waitFor();
+    assert.equal(await abaDisponiveis.getAttribute("aria-selected"), "true", "reabriu longe da instalação em curso");
+    assert.equal(await situacao(), "Instalando Ondas…", "ao reabrir, o rodapé perdeu a instalação em curso");
+    // A falha chega com o modal fechado: a reabertura a mostra na linha e no rodapé.
+    await fecharEReabrir(() => pagina.evaluate(() => mesa.instalacao.falhar()));
+    assert.equal(await abaDisponiveis.getAttribute("aria-selected"), "true", "reabriu longe da falha");
     await ondas.getByRole("button", { name: "Tentar novamente" }).waitFor();
     assert.ok(await ondas.getByRole("alert").isVisible(), "a falha não está na linha do MOD");
     assert.equal(await pagina.textContent("#ramal-mods .ramal-mods-situacao"), "Não foi possível instalar Ondas.");
@@ -306,7 +323,11 @@ async function conferir(navegador, servidor, motor, largura, altura) {
     await capturar(pagina, motor, largura, "erro");
     await ondas.getByRole("button", { name: "Tentar novamente" }).click();
     await pagina.waitForFunction(() => mesa.instalacao?.id === "oficina/ondas");
-    await pagina.evaluate(() => mesa.instalacao.concluir());
+    // O desfecho que chega com o modal fechado é dito na reabertura.
+    await fecharEReabrir(() => pagina.evaluate(() => mesa.instalacao.concluir()));
+    assert.equal(await situacao(), await pagina.evaluate(() => FRASES_DO_CATALOGO.naoLigadoAqui("oficina/ondas", "1.4.0")),
+      "o fim da instalação, chegado com o modal fechado, não apareceu ao reabrir");
+    await abaDisponiveis.click();
     await ondas.waitFor({ state: "detached" });
     assert.match(await abaDisponiveis.textContent(), /15/);
     assert.match(await abaInstalados.textContent(), /15/);

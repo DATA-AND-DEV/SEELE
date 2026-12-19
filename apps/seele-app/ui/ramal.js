@@ -889,9 +889,12 @@
       desenharMods().catch((falha) => console.warn(F.mods, falha));
     }
 
+    // A instalação segue com o modal fechado. O desfecho que chega assim fica
+    // guardado até a reabertura, que o diz no rodapé.
+    let desfechoNaoVisto = null;
     async function instalarDoModal(mod, ultima) {
       const nome = mod.titulo || mod.id;
-      estado.instalacoes.set(mod.id, { fase: "instalando" });
+      estado.instalacoes.set(mod.id, { fase: "instalando", nome });
       estado.aviso = G.instalandoMod(nome);
       desenhar();
       let desfecho;
@@ -901,13 +904,21 @@
         desfecho = { ok: false, frase: fraseDeErro(falha) };
       }
       if (desfecho?.ok === false) {
-        estado.instalacoes.set(mod.id, { fase: "erro", frase: desfecho.frase });
+        estado.instalacoes.set(mod.id, { fase: "erro", frase: desfecho.frase, nome });
         estado.aviso = G.naoInstalou(nome);
       } else {
         estado.instalacoes.delete(mod.id);
         estado.aviso = desfecho?.frase ?? "";
       }
+      if (janela.camada.hidden) desfechoNaoVisto = { frase: estado.aviso, erro: desfecho?.ok === false };
       await redesenhar();
+    }
+    /** O que o rodapé diz ao reabrir: o desfecho que chegou fechado, ou a instalação em curso. */
+    function avisoDaReabertura() {
+      const emCurso = [...estado.instalacoes.values()].filter((i) => i.fase === "instalando");
+      const aviso = desfechoNaoVisto?.frase || (emCurso.length ? G.instalandoMod(emCurso.at(-1).nome) : "");
+      desfechoNaoVisto = null;
+      return aviso;
     }
 
     async function consultarCatalogo() {
@@ -1260,9 +1271,14 @@
     return {
       /** O modal abre na lista de instalados, do começo e sem busca. */
       reiniciar() {
+        // Com uma instalação em curso, ou uma falha que chegou com o modal
+        // fechado, ele reabre em Disponíveis, onde está a linha dela.
+        const naLinha = Boolean(desfechoNaoVisto?.erro)
+          || [...estado.instalacoes.values()].some((i) => i.fase === "instalando");
+        const modo = naLinha && catalogoEmMaos ? "disponiveis" : "instalados";
         Object.assign(estado, {
-          modo: "instalados", busca: "", origem: "instalados", mod: null,
-          aba: "permissoes", depois: "lista", aviso: "", erroDoCatalogo: "",
+          modo, busca: "", origem: modo, mod: null,
+          aba: "permissoes", depois: "lista", aviso: avisoDaReabertura(), erroDoCatalogo: "",
         });
         estado.rolagem = { instalados: 0, disponiveis: 0 };
         busca.value = "";
