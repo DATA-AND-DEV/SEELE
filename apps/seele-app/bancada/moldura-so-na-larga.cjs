@@ -116,9 +116,14 @@ async function abrirAPagina(navegador, origem, { largura, altura, toque, casca, 
     await globalThis.identidadePrometida?.catch(() => null);
     window.testTable = tabela;
     window.invoke = async (comando) => testTable[comando] ?? null;
-    // A entrada pode ter se desenhado antes da tabela, com a ponte: de novo,
-    // agora com as respostas combinadas, para as duas páginas partirem do mesmo.
+    // A entrada e a trilha das sessões podem ter se desenhado antes da tabela,
+    // com a ponte: de novo, agora com as respostas combinadas, para as duas
+    // páginas partirem do mesmo. A tabela não entra antes da carga porque o
+    // `invoke` é uma função global de `base.js`, que a carga redeclara. A
+    // releitura das sessões é a mais nova, e a trilha descarta uma resposta
+    // da ponte que chegue depois dela (`leiturasDasSessoes`).
     await desenharPerfilDaEntrada();
+    await recarregarSessoes();
   }, RESPOSTAS());
   await pagina.waitForTimeout(400);
   return { contexto, pagina, erros };
