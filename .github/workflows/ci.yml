@@ -1452,6 +1452,9 @@ jobs:
       - run: node apps/seele-app/bancada/cego-pela-conta.cjs target/debug/seeled target/debug/seele-contas target/debug/seele-encontro target/debug/examples/dono_cego_da_bancada target/pacote-web
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      - run: node apps/seele-app/bancada/cego-pela-conta.cjs target/debug/seeled target/debug/seele-contas target/debug/seele-encontro target/debug/examples/dono_cego_da_bancada target/pacote-web --endereco
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
 
   # O `cargo deny` sobre o `deny.toml`, que nenhum job daqui rodava.
   #
