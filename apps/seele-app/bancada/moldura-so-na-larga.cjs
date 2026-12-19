@@ -14,7 +14,7 @@
 //
 // # O que ela prova, no Chromium e no WebKit
 //
-// 1. **Página larga** (1440×900, 1280×720, 1024×768, com ponteiro): a casca é
+// 1. **Página larga** (1440×900, 1280×720, 1024×768, 900×700, com ponteiro): a casca é
 //    `larga` e a entrada e a sessão têm `data-moldura="ramal"`, com a coluna.
 //    O Início é o da página: sem «Neste computador» e sem o terminal, com a
 //    frase do app e o link para baixar, o rótulo da larga no campo («O link
@@ -48,7 +48,8 @@ const assert = require("node:assert/strict");
 const { servir, respostas, retrato, isolarEncontro } = require("./telas.cjs");
 const motores = require("./playwright.cjs");
 
-const LARGAS = [[1440, 900], [1280, 720], [1024, 768]];
+// 900 é a menor largura que ainda abre a casca larga (`cascaDaCarga`).
+const LARGAS = [[1440, 900], [1280, 720], [1024, 768], [900, 700]];
 const ESTREITAS = [[390, 844], [360, 800]];
 const RESPOSTAS = () => respostas({ snapshot: null, microfones: [], saidas: [], pacotes_no_cache: [], aceites_de_mods: [] });
 
