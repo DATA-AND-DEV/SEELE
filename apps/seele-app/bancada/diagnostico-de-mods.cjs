@@ -91,11 +91,14 @@ async function abrirASessao(navegador, servidor) {
   return { pagina, erros, recusasDaCsp };
 }
 
-// Use a mesma porta de Mods que aparece na lateral do servidor.
+// Use a mesma porta de Mods que aparece na lateral do servidor. O diagnóstico
+// e as outras ferramentas da gestão antiga ficam em «Avançado», no rodapé.
 async function abrirOsModsDaConfiguracao(pagina) {
   if (await pagina.isVisible("#ramal-pessoas")) await pagina.keyboard.press("Escape");
   await pagina.click(".ramal-trilha-mods");
   await pagina.waitForSelector("#ramal-mods #painel-mods");
+  await pagina.getByRole("button", { name: "Avançado", exact: true }).click();
+  await pagina.waitForSelector("#ramal-mods .ramal-mods-avancado:not([hidden])");
   assert.equal(await pagina.isVisible("#tela-server"), false);
   assert.equal(await pagina.locator("#tela-server #secao-mods").count(), 0);
 }

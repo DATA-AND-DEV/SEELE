@@ -43,7 +43,7 @@ async function conferir(navegador, servidor, largura, altura) {
     }), "a conversa precisa poder rolar nas duas direções");
 
     await pagina.click(".ramal-trilha-mods");
-    await pagina.waitForSelector("#lista-mods > li:nth-child(24)", { state: "attached" });
+    await pagina.waitForSelector("#ramal-mods-lista > li:nth-child(24)", { state: "attached" });
     assert.ok(await pagina.isHidden("#mods-gestao-erro"));
     const topo = pagina.locator("#ramal-mods .ramal-modal-topo");
     const cabecalho = await topo.boundingBox();
@@ -65,13 +65,23 @@ async function conferir(navegador, servidor, largura, altura) {
       }, destino);
     };
     const noFim = async () => {
-      const ultimo = pagina.locator("#lista-mods > li").last();
+      const ultimo = pagina.locator("#ramal-mods-lista > li").last();
       assert.ok(await ultimo.evaluate(no => {
         const caixa = no.getBoundingClientRect();
         const area = $("painel-mods").getBoundingClientRect();
         return caixa.top >= area.top && caixa.bottom <= area.bottom
           && no.contains(document.elementFromPoint(caixa.x + caixa.width / 2, caixa.y + caixa.height / 2));
       }), "o último mod ficou cortado");
+      // A chave do último MOD e as ações do rodapé continuam ao alcance do clique.
+      assert.ok(await pagina.evaluate(() => {
+        const alvos = [document.querySelector("#ramal-mods-lista > li:last-child .ramal-mods-chave"),
+          ...document.querySelectorAll("#ramal-mods .ramal-mods-acoes button")];
+        return alvos.length > 1 && alvos.every(no => {
+          const caixa = no.getBoundingClientRect();
+          return caixa.width > 0 && caixa.bottom <= innerHeight && caixa.right <= innerWidth
+            && no.contains(document.elementFromPoint(caixa.x + caixa.width / 2, caixa.y + caixa.height / 2));
+        });
+      }), "uma chave ou uma ação do rodapé ficou fora de alcance");
       assert.deepEqual(await topo.boundingBox(), cabecalho);
       assert.deepEqual(await fundo(), antes);
       return posicao();
@@ -98,13 +108,13 @@ async function conferir(navegador, servidor, largura, altura) {
     assert.ok(await pagina.evaluate(() => !mesa.chamadas.some(c => c.cmd === "set_talking")),
       "Espaço no painel de mods acionou o microfone");
     await pagina.keyboard.press("Shift+Tab");
-    await pagina.waitForSelector("#ramal-mods .ramal-modal-fechar:focus");
+    await pagina.waitForSelector("#ramal-mods .ramal-mods-busca:focus");
     await pagina.keyboard.press("Escape");
     await pagina.waitForSelector(".ramal-trilha-mods:focus");
     assert.deepEqual(await fundo(), antes);
     assert.deepEqual(erros, []);
     console.log(largura + "×" + altura, "24 mods, roda", roda, "teclado", teclado,
-      "chat", antes[0], "página", antes[1], "Espaço, Shift+Tab e Esc OK");
+      "chat", antes[0], "página", antes[1], "Espaço, Shift+Tab até a busca, alcance e Esc OK");
   } finally { await contexto.close(); }
 }
 
