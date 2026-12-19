@@ -465,11 +465,11 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   cursor: pointer;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-coluna .ramal-icone { width: 15px; height: 15px; stroke-width: 1.65; }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-coluna button:enabled:is(:hover, :active) { background: var(--seele-ramal-trilho-hover); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-coluna button:enabled:where(:hover, :active):where(:not(.trilha-atual, .ramal-trilha-pessoas[aria-expanded="true"])) { background: var(--seele-ramal-trilho-hover); }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-coluna button:is(.trilha-atual, .ramal-trilha-pessoas[aria-expanded="true"]) {
-  color: var(--seele-ramal-placa-texto);
-  background: var(--seele-ramal-selecao);
-  box-shadow: inset 3px 0 var(--seele-ramal-acao);
+  color: var(--seele-ramal-acao-texto);
+  background: var(--seele-ramal-acao);
+  box-shadow: inset 3px 0 var(--seele-ramal-acao-texto);
   opacity: 1;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-coluna button:disabled { cursor: default; }
@@ -478,7 +478,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   outline-offset: -3px;
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-coluna button:is(.trilha-atual, [aria-expanded="true"]):focus-visible {
-  outline-color: var(--seele-ramal-foco);
+  outline-color: var(--seele-ramal-acao-texto);
 }
 
 /* Uma única rolagem, só para as placas. Início, atalhos e conta não
@@ -2239,8 +2239,8 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao #ramal-mods .ramal-mods-primario,
 #tela-sessao #ramal-mods .ramal-mods-primario:hover:not(:disabled) {
   border-color: var(--seele-ramal-selecao-texto);
-  background: var(--seele-ramal-selecao-texto);
-  color: var(--seele-ramal-painel);
+  background: var(--seele-ramal-acao);
+  color: var(--seele-ramal-acao-texto);
 }
 #tela-sessao #ramal-mods .ramal-mods-discreto { border-color: transparent; background: none; color: var(--seele-ramal-secundario); }
 #tela-sessao #ramal-mods :is(.ramal-mods-botao, .ramal-configurar, .ramal-mods-chave):disabled { opacity: .55; }
@@ -3989,9 +3989,9 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
 }
 #tela-boot#tela-boot[data-moldura="ramal"] .ramal-inicio-coluna > button:hover { background: var(--seele-ramal-trilho-hover); }
 #tela-boot#tela-boot[data-moldura="ramal"] .ramal-inicio-coluna > button[aria-current="page"] {
-  background: var(--seele-ramal-selecao);
-  color: var(--seele-ramal-placa-texto);
-  box-shadow: inset 3px 0 var(--seele-ramal-acao);
+  background: var(--seele-ramal-acao);
+  color: var(--seele-ramal-acao-texto);
+  box-shadow: inset 3px 0 var(--seele-ramal-acao-texto);
 }
 #tela-boot#tela-boot[data-moldura="ramal"] .ramal-inicio-coluna > .ramal-inicio-casa { margin-bottom: 5px; }
 #tela-boot#tela-boot[data-moldura="ramal"] .ramal-inicio-coluna .ramal-icone { width: 15px; height: 15px; stroke-linejoin: round; }
@@ -4982,4 +4982,14 @@ body:has(#tela-sessao[data-moldura="ramal"]) #moderar :is(#moderar-banir, #moder
 @media (max-height: 600px) {
   body:has(#tela-sessao[data-moldura="ramal"]) #moderar .moderar-cabeca { padding: 10px 16px; }
   body:has(#tela-sessao[data-moldura="ramal"]) #moderar .moderar-fechar { margin: 8px 16px; }
+}
+
+/* O convite tem uma ação principal. O contorno separa o papel do fundo claro. */
+#tela-boot#tela-boot[data-moldura="ramal"] .boot-colunas .boot-saidas #botao-conectar {
+  background: var(--seele-ramal-acao);
+  color: var(--seele-ramal-acao-texto);
+  border-color: var(--seele-ramal-forte);
+}
+#tela-boot#tela-boot[data-moldura="ramal"] .ramal-inicio-coluna > button:focus-visible {
+  outline-color: var(--seele-ramal-trilho-texto);
 }
