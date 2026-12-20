@@ -240,3 +240,48 @@ varredura.
 
 A mesma de sempre, e ela foi seguida: `design/seele-tokens.css` primeiro, este
 ADR em seguida, e só então a cópia byte a byte para `apps/seele-app/ui/`.
+
+
+## Adendo — 2026-12-20 · a paleta do convite no Ramal
+
+Os valores de `--seele-ramal-claro-*` e `--seele-ramal-escuro-*` passam a
+seguir a paleta da página de convite no aplicativo e na web. Escuro continua
+sendo o padrão. A escolha de aparência de cada pessoa permanece como estava.
+
+### Por que
+
+Em 19/12, Alexandre pediu que quem vem do site reconheça o mesmo produto ao
+abrir o aplicativo. Em 20/12, aprovou a direção visual com atenção especial ao
+contraste entre texto e fundo.
+
+### O que mudou
+
+No Claro, a tinta `#23203D` escreve sobre o creme `#FFF9E9` e o azul
+`#293DA1` identifica a navegação. No Escuro, a tinta vira painel, o creme
+vira texto e o fundo é `#18162B`. Nos dois temas, o amarelo do papel
+(`#F5D473`) destaca a ação principal e indica onde a pessoa está na navegação.
+
+O aviso deixa de compartilhar o amarelo do convite. Uma pendência usa
+terracota no Claro (`#83371E`) e pêssego no Escuro (`#FFC0A8`), junto do
+rótulo que explica o estado. A conexão e a fala continuam verdes.
+
+### O contraste medido
+
+A medição da proposta cobriu 54 pares de cores sólidas por tema. O menor
+contraste de texto foi 6,07:1. A verificação independente de qualidade mediu
+também os pixels das telas a 1440 e 390 px. Encontrou 4,84:1 no texto de
+«Enviar» com o campo vazio, no Claro a 1440 px.
+
+O token de texto inativo passou de `#5A5362` para `#514859`. O fundo lavanda
+`#E9E8F1` continuou distinguindo o botão do campo creme. Depois do ajuste,
+a nova medição no Chromium encontrou **5,65:1** em «Enviar» (texto
+`#605768` sobre `#E9E8F1`), o menor valor entre os textos reavaliados.
+O anel de foco de «Enviar» mediu 8,78:1 no Claro e 9,08:1
+no Escuro. Os resultados valem para os pares examinados nos temas do produto.
+
+### A ordem
+
+A integração já trazia a cópia da interface. Este adendo regulariza o
+congelamento em `design/seele-tokens.css` e mantém a cópia em
+`apps/seele-app/ui/tokens.css` idêntica byte a byte. Para as próximas mudanças,
+a ordem continua sendo design, adendo e cópia para a interface.
