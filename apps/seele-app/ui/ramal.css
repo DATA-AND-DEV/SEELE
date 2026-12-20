@@ -2118,6 +2118,14 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   font-size: 13px;
 }
 #tela-sessao #ramal-mods .ramal-mods-busca::placeholder { color: var(--seele-ramal-secundario); opacity: 1; }
+/* Numa janela estreita (a casca larga a 390), as abas não cabem ao lado da
+   busca, e ela cobria «Disponíveis»: a busca desce para a linha de baixo,
+   na largura toda. */
+@media (max-width: 520px) {
+  #tela-sessao #ramal-mods .ramal-mods-barra:not([hidden]) { flex-wrap: wrap; row-gap: 8px; }
+  #tela-sessao #ramal-mods .ramal-mods-abas { flex: none; }
+  #tela-sessao #ramal-mods .ramal-mods-busca:not([hidden]) { flex: 1 1 100%; width: auto; margin-left: 0; }
+}
 
 /* O miolo: só ele rola. A gestão antiga, em Avançado, mantém o respiro dela. */
 #tela-sessao #ramal-mods #painel-mods:not([hidden]) {
@@ -2269,12 +2277,29 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 }
 #tela-sessao #ramal-mods .ramal-mods-acoes { display: flex; flex: none; gap: 12px; }
 
-/* O vazio, a nota e as seções da folha de um MOD. */
-#tela-sessao #ramal-mods .ramal-mods-vazio { margin: 55px auto; text-align: center; }
-#tela-sessao #ramal-mods .ramal-mods-vazio h3 { margin: 0; font-size: 17px; font-weight: 600; }
-#tela-sessao #ramal-mods .ramal-mods-vazio p { margin: 6px 0 0; color: var(--seele-ramal-secundario); font-size: 13px; }
+/* O vazio, a nota e as seções da folha de um MOD.
+   **Título, texto e botão no mesmo eixo** (2.1.0; «modal bugado», 20/12): o
+   texto de apoio herda a medida de leitura de `.server-painel-secao p`
+   (`tela-server.css`), e com a margem zerada ele encostava à esquerda,
+   fora do eixo do título. A coluna centra cada peça, e o texto tem medida
+   própria. O bloco fica no terço de cima da área, como o recado do canal
+   vazio, e não colado no topo. */
+#tela-sessao #ramal-mods .ramal-mods-vazio {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: clamp(40px, 13vh, 120px) auto 40px;
+  text-align: center;
+}
+#tela-sessao #ramal-mods .ramal-mods-vazio h3 { max-width: 100%; margin: 0; font-size: 17px; font-weight: 600; }
+#tela-sessao #ramal-mods .ramal-mods-vazio p {
+  max-width: min(100%, 46ch);
+  margin: 6px 0 0;
+  color: var(--seele-ramal-secundario);
+  font-size: 13px;
+}
 #tela-sessao #ramal-mods .ramal-mods-vazio .ramal-mods-erro { color: var(--seele-ramal-sair); }
-#tela-sessao #ramal-mods .ramal-mods-vazio .ramal-mods-botao { margin: 16px auto 0; }
+#tela-sessao #ramal-mods .ramal-mods-vazio .ramal-mods-botao { margin: 16px 0 0; }
 #tela-sessao #ramal-mods .ramal-mods-nota {
   margin: 16px 0;
   padding: 14px 16px;

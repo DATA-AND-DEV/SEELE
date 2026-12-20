@@ -21,6 +21,12 @@
 //     visível, Esc limpa a busca e depois fecha, e o foco volta a quem abriu.
 //  6. Claro, Escuro e «Mais contraste»: o texto e as ações têm contraste com a
 //     caixa em cada um, e nenhuma ação fica fora de alcance em 720×480.
+//  7. **Os vazios no mesmo eixo** (2.1.0; «modal bugado», 20/12): em
+//     «Instalados» vazio, na busca sem resultado e no catálogo não
+//     consultado, buscando e com erro, o título, cada linha de texto e o botão
+//     têm o mesmo centro horizontal (1 px), o texto cabe na área, o bloco
+//     não fica colado no topo, e a busca não cobre as abas; nos temas Claro e
+//     Escuro, a 1440×900 e a 390×844.
 //
 //   PLAYWRIGHT=<playwright-core> node apps/seele-app/bancada/gestao-dos-mods-ramal.cjs
 //
@@ -505,6 +511,117 @@ async function conferirVazio(navegador, servidor, motor, largura, altura) {
   } finally { await contexto.close(); }
 }
 
+/**
+ * O bloco vazio à vista: o centro de cada peça (título, textos, botão), as
+ * bordas do texto mais largo contra as da área, e a distância do topo.
+ */
+function medirOVazio() {
+  const bloco = document.querySelector("#ramal-mods .ramal-mods-vazio");
+  if (!bloco) return null;
+  const centro = (no) => {
+    const r = no.getBoundingClientRect();
+    return Math.round((r.left + r.width / 2) * 10) / 10;
+  };
+  // A área do conteúdo (a vista dentro da rolagem), e não a rolagem com o
+  // respiro desigual dela e o vão da barra.
+  const area = bloco.parentElement.getBoundingClientRect();
+  const rolagem = bloco.closest("#painel-mods").getBoundingClientRect();
+  const textos = [...bloco.querySelectorAll("p")];
+  const caixas = textos.map((p) => p.getBoundingClientRect());
+  return {
+    titulo: bloco.querySelector("h3")?.textContent ?? null,
+    centros: [bloco.querySelector("h3"), ...textos, bloco.querySelector("button")].filter(Boolean).map(centro),
+    eixoDaArea: Math.round((area.left + area.width / 2) * 10) / 10,
+    textoCabe: caixas.every((c) => c.left >= area.left - 0.5 && c.right <= area.right + 0.5),
+    pecas: { textos: textos.length, botao: Boolean(bloco.querySelector("button")) },
+    doTopo: Math.round(bloco.getBoundingClientRect().top - rolagem.top),
+    // As abas e a busca, lado a lado ou uma embaixo da outra, sem se cobrir.
+    abasCobertas: (() => {
+      const busca = document.querySelector("#ramal-mods .ramal-mods-busca").getBoundingClientRect();
+      return [...document.querySelectorAll("#ramal-mods .ramal-mods-aba")].filter((aba) => {
+        const r = aba.getBoundingClientRect();
+        return r.right > busca.left + 0.5 && r.left < busca.right - 0.5 && r.bottom > busca.top + 0.5 && r.top < busca.bottom - 0.5;
+      }).map((aba) => aba.textContent.trim());
+    })(),
+  };
+}
+
+/** Um estado vazio, nos temas Escuro e Claro: o mesmo eixo, dentro da área, fora do topo. */
+async function conferirOVazio(pagina, motor, largura, altura, nome, pecas) {
+  for (const tema of ["escuro", "claro"]) {
+    await pagina.evaluate((t) => { document.documentElement.dataset.tema = t; document.activeElement?.blur(); }, tema);
+    await pagina.waitForTimeout(60);
+    const m = await pagina.evaluate(medirOVazio);
+    const onde = `${motor} ${largura}×${altura} ${tema}, ${nome}`;
+    assert.ok(m, `${onde}: o vazio não está à vista`);
+    assert.deepEqual(m.pecas, pecas, `${onde}: as peças do vazio`);
+    const [primeiro, ...outros] = m.centros;
+    assert.ok(outros.every((c) => Math.abs(c - primeiro) <= 1), `${onde}: título, texto e botão fora do mesmo eixo: ${JSON.stringify(m)}`);
+    assert.ok(Math.abs(primeiro - m.eixoDaArea) <= 1, `${onde}: o vazio fora do centro da área: ${JSON.stringify(m)}`);
+    assert.ok(m.textoCabe, `${onde}: o texto passa da área: ${JSON.stringify(m)}`);
+    assert.ok(m.doTopo >= 20, `${onde}: o vazio colado no topo: ${JSON.stringify(m)}`);
+    assert.deepEqual(m.abasCobertas, [], `${onde}: a busca cobre as abas`);
+    await capturar(pagina, motor, largura, `vazio-${nome}-${tema}`);
+  }
+  await pagina.evaluate(() => { document.documentElement.dataset.tema = "escuro"; });
+}
+
+/** Os vazios do modal no mesmo eixo, nos dois temas. */
+async function conferirOEixoDosVazios(navegador, servidor, motor, largura, altura) {
+  const { pagina, contexto, erros } = await abrir(navegador, servidor, { largura, altura });
+  try {
+    await pagina.evaluate(nomearOServidor);
+    await pagina.evaluate(preparar, { semNada: true });
+    // A resposta do catálogo, presa ou recusada quando o caso pede.
+    await pagina.evaluate(() => {
+      const antes = invoke;
+      window.catalogoDaBancada = null;
+      invoke = async (cmd, args) => (cmd === "catalogo_de_mods" && window.catalogoDaBancada ? window.catalogoDaBancada() : antes(cmd, args));
+    });
+    await pagina.click(".ramal-trilha-mods");
+    const modal = pagina.getByRole("dialog", { name: "MODs", exact: true });
+    const conferirOEstado = (nome, pecas) => conferirOVazio(pagina, motor, largura, altura, nome, pecas);
+    await modal.getByRole("heading", { name: "Nenhum MOD instalado" }).waitFor();
+    await conferirOEstado("instalados", { textos: 0, botao: true });
+    await modal.getByRole("tab", { name: /Disponíveis/ }).click();
+    await modal.getByRole("heading", { name: "O catálogo ainda não foi consultado" }).waitFor();
+    await conferirOEstado("catalogo-fechado", { textos: 1, botao: true });
+    // Buscando: a resposta não chega.
+    await pagina.evaluate(() => { window.catalogoDaBancada = () => new Promise(() => {}); });
+    await modal.getByRole("button", { name: "Buscar no catálogo" }).click();
+    await modal.getByRole("button", { name: "Buscando…" }).waitFor();
+    await conferirOEstado("catalogo-buscando", { textos: 1, botao: true });
+    await contexto.close();
+  } catch (falha) {
+    await contexto.close();
+    throw falha;
+  }
+  // O erro e a busca sem resultado, numa página nova (a busca presa não volta).
+  const outra = await abrir(navegador, servidor, { largura, altura });
+  try {
+    const { pagina } = outra;
+    await pagina.evaluate(nomearOServidor);
+    await pagina.evaluate(preparar, { semNada: false });
+    await pagina.evaluate(() => {
+      const antes = invoke;
+      invoke = async (cmd, args) => (cmd === "catalogo_de_mods" ? Promise.reject({ NaoRespondeu: "o catálogo não respondeu" }) : antes(cmd, args));
+    });
+    await pagina.click(".ramal-trilha-mods");
+    const modal = pagina.getByRole("dialog", { name: "MODs", exact: true });
+    await modal.waitFor();
+    const conferir = (nome, pecas) => conferirOVazio(pagina, motor, largura, altura, nome, pecas);
+    await pagina.fill("#ramal-mods .ramal-mods-busca", "nada-com-este-nome");
+    await modal.getByRole("heading", { name: "Nenhum resultado" }).waitFor();
+    await conferir("busca-sem-resultado", { textos: 0, botao: true });
+    await modal.getByRole("button", { name: "Limpar busca" }).click();
+    await modal.getByRole("tab", { name: /Disponíveis/ }).click();
+    await modal.getByRole("button", { name: "Buscar no catálogo" }).click();
+    await modal.locator(".ramal-mods-vazio .ramal-mods-erro").waitFor();
+    await conferir("catalogo-erro", { textos: 2, botao: true });
+    assert.deepEqual(outra.erros, []);
+  } finally { await outra.contexto.close(); }
+}
+
 module.exports = { preparar, nomearOServidor, instalarEditor };
 
 if (require.main === module) (async () => {
@@ -520,6 +637,10 @@ if (require.main === module) (async () => {
           await conferirVazio(navegador, servidor, motor, largura, altura);
           console.log(motor, `${largura}×${altura}`,
             "lista, fim, jogo, permissões, instalando, erro, vazio, rascunho, temas, contraste, teclado e Esc OK");
+        }
+        for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+          await conferirOEixoDosVazios(navegador, servidor, motor, largura, altura);
+          console.log(motor, `${largura}×${altura}`, "os vazios no mesmo eixo, Claro e Escuro, OK");
         }
       } finally { await navegador.close(); }
     }
