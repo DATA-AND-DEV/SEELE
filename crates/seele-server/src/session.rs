@@ -463,6 +463,11 @@ pub async fn serve(
     let chave_provada: Option<crate::campainha::Chave> =
         provado.public_key.as_slice().try_into().ok();
 
+    // A ligação em que quem chega entrou, conferida de novo depois de a sessão
+    // assinar o barramento ([`assinar_o_barramento`]). `None` fora da sala e
+    // para quem recebe.
+    let mut ligacao: Option<(crate::campainha::Chave, u64)> = None;
+
     // Fase 2, só na sala pessoal: o toque.
     if let Some(recepcao) = &server.recepcao {
         match tocar(&connection, &mut send, recepcao, &provado).await {
@@ -472,20 +477,38 @@ pub async fn serve(
             // que garante que nenhum caminho (histórico, edição, resposta) dá a
             // quem chega o que se disse numa ligação de que ele não fez parte.
             // Quem recebe não espera: o texto é dele.
-            Toque::Segue if chave_provada != Some(recepcao.sala().dono) => {
-                if !server.garantir_a_ligacao(recepcao.geracao()).await {
-                    sair_da_sala(&server, chave_provada);
-                    return recusar_o_aperto(
-                        &connection,
-                        &mut send,
-                        carimbo,
-                        DisconnectReason::ChamadaEncerrada,
-                        "o texto da ligação anterior não saiu do banco".into(),
-                    )
-                    .await;
+            Toque::Segue { geracao } => match chave_provada {
+                Some(chave) if chave != recepcao.sala().dono => {
+                    match conferir_a_ligacao(&server, recepcao, chave, geracao).await {
+                        Ingresso::Segue => ligacao = Some((chave, geracao)),
+                        Ingresso::TextoFicou => {
+                            sair_da_sala(&server, chave_provada);
+                            return recusar_o_aperto(
+                                &connection,
+                                &mut send,
+                                carimbo,
+                                DisconnectReason::ChamadaEncerrada,
+                                "o texto da ligação anterior não saiu do banco".into(),
+                            )
+                            .await;
+                        }
+                        // Sem `sair_da_sala`: a ligação de quem chega já
+                        // acabou, e um lugar que essa pessoa tenha na
+                        // seguinte, por outra conexão, não é desta.
+                        Ingresso::OutraLigacao => {
+                            return recusar_o_aperto(
+                                &connection,
+                                &mut send,
+                                carimbo,
+                                DisconnectReason::ChamadaEncerrada,
+                                "a ligação acabou enquanto esta pessoa entrava".into(),
+                            )
+                            .await;
+                        }
+                    }
                 }
-            }
-            Toque::Segue => {}
+                _ => {}
+            },
             Toque::Recusa(reason) => {
                 return recusar_o_aperto(
                     &connection,
@@ -556,6 +579,7 @@ pub async fn serve(
         &server,
         &voice_rooms,
         &registry,
+        ligacao,
     )
     .await;
 
@@ -655,8 +679,9 @@ async fn recusar_o_aperto(
 
 /// O que a fase do toque decidiu.
 enum Toque {
-    /// Segue para a conta e a sessão.
-    Segue,
+    /// Segue para a conta e a sessão, na ligação `geracao`: a que já estava
+    /// em curso, para quem entrou sem tocar, ou a do atender.
+    Segue { geracao: u64 },
     /// Manda esta razão e fecha.
     Recusa(DisconnectReason),
     /// Fecha sem mandar nada: quem ligava desistiu, ou outra conexão da mesma
@@ -683,9 +708,21 @@ async fn tocar(
         return Toque::Recusa(DisconnectReason::CredentialRejected);
     };
     match recepcao.chegou(chave, &provado.nickname) {
-        Entrada::Entra => Toque::Segue,
+        Entrada::Entra { geracao } => Toque::Segue { geracao },
         Entrada::Recusada(reason) => Toque::Recusa(reason),
-        Entrada::Toca { toque, mut decisao } => {
+        Entrada::Toca {
+            toque,
+            mut decisao,
+            atendida_na,
+        } => {
+            // A recepção grava a geração antes de mandar `Atendida`; sem ela,
+            // a sessão não sabe em que ligação entra, e não entra.
+            let atendida = || {
+                atendida_na.ler().map_or(
+                    Toque::Recusa(DisconnectReason::ChamadaEncerrada),
+                    |geracao| Toque::Segue { geracao },
+                )
+            };
             let prazo = recepcao.sala().prazo_do_toque;
             let prazo_s = u16::try_from(prazo.as_secs()).unwrap_or(u16::MAX);
             if frame::write_em(send, provado.version, &ServerMessage::Tocando { prazo_s })
@@ -700,7 +737,7 @@ async fn tocar(
             tokio::select! {
                 biased;
                 desfecho = &mut decisao => match desfecho {
-                    Ok(Desfecho::Atendida) => Toque::Segue,
+                    Ok(Desfecho::Atendida) => atendida(),
                     Ok(outro) => outro.razao().map_or(Toque::Fechou, Toque::Recusa),
                     // O canal fechou sem decisão: outra conexão da mesma pessoa
                     // tomou o lugar desta, e a mesma pessoa continua tocando.
@@ -709,7 +746,7 @@ async fn tocar(
                 () = tokio::time::sleep(prazo) => {
                     recepcao.vencer();
                     match decisao.try_recv() {
-                        Ok(Desfecho::Atendida) => Toque::Segue,
+                        Ok(Desfecho::Atendida) => atendida(),
                         Ok(outro) => outro.razao().map_or(Toque::Fechou, Toque::Recusa),
                         Err(_) => Toque::Recusa(DisconnectReason::NinguemAtendeu),
                     }
@@ -721,6 +758,61 @@ async fn tocar(
             }
         }
     }
+}
+
+/// Como acabou a entrada de quem passou do toque.
+#[derive(Debug, PartialEq, Eq)]
+enum Ingresso {
+    /// O texto de antes saiu, e a ligação ainda é a mesma: segue.
+    Segue,
+    /// Quem grava não confirmou que o texto de antes saiu.
+    TextoFicou,
+    /// A ligação em que esta pessoa entrou acabou enquanto o texto saía.
+    OutraLigacao,
+}
+
+/// Espera o texto de antes da ligação `geracao` sair do banco e confere,
+/// **depois**, que `chave` continua nela.
+///
+/// A ordem é o ponto. A espera cede a vez: enquanto ela corre, quem recebe pode
+/// desligar e atender outra pessoa, e conferir antes de esperar deixaria quem
+/// foi atendido na ligação anterior entrar na seguinte sem tocar, fora do teto,
+/// e ler o que se diz nela. Esperar pela geração da sala nessa hora, e não pela
+/// de quem chega, tinha o mesmo efeito.
+async fn conferir_a_ligacao(
+    server: &Server,
+    recepcao: &crate::recepcao::Recepcao,
+    chave: crate::campainha::Chave,
+    geracao: u64,
+) -> Ingresso {
+    if !server.garantir_a_ligacao(geracao).await {
+        return Ingresso::TextoFicou;
+    }
+    if !recepcao.continua_na_ligacao(chave, geracao) {
+        return Ingresso::OutraLigacao;
+    }
+    Ingresso::Segue
+}
+
+/// Assina o barramento e, na sala, confere de novo que quem chega continua na
+/// ligação em que entrou. `false`: não continua, e a sessão acaba aqui.
+///
+/// Entre [`conferir_a_ligacao`] e esta assinatura há a admissão inteira, e um
+/// desligar nesse meio manda o fim da ligação (`ServidorEncerrando`) a quem
+/// está assinado, não a quem ainda vai assinar. Assinar primeiro e conferir
+/// depois fecha as duas ordens: um desligar antes da assinatura apaga a
+/// aprovação e muda a geração, e esta conferência vê; um desligar depois chega
+/// pelo barramento, como a todos os outros.
+fn assinar_o_barramento(
+    server: &Server,
+    ligacao: Option<(crate::campainha::Chave, u64)>,
+) -> (tokio::sync::broadcast::Receiver<Event>, bool) {
+    let events = server.events.subscribe();
+    let na_ligacao = match (&server.recepcao, ligacao) {
+        (Some(recepcao), Some((chave, geracao))) => recepcao.continua_na_ligacao(chave, geracao),
+        _ => true,
+    };
+    (events, na_ligacao)
 }
 
 /// Diz à recepção da sala que `chave` saiu: quem recebe saindo desliga a
@@ -2479,6 +2571,10 @@ fn read_server(
 
 /// The session loop.
 #[allow(clippy::too_many_lines, reason = "one select over every event source")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a ligação da sala é o oitavo: conferida de novo quando a sessão assina o barramento"
+)]
 async fn run_session(
     connection: crate::transporte::Conexao,
     mut send: crate::transporte::Envio,
@@ -2487,6 +2583,7 @@ async fn run_session(
     server: &Arc<Server>,
     voice_rooms: &Arc<crate::voice_room::VoiceRooms>,
     registry: &Registry,
+    ligacao: Option<(crate::campainha::Chave, u64)>,
 ) -> Result<()> {
     // Uma tarefa é dona do fluxo de leitura e entrega quadros inteiros por um
     // canal.
@@ -2889,7 +2986,24 @@ async fn run_session(
     };
 
     let (outbound_tx, mut outbound_rx) = mpsc::channel::<Vec<u8>>(OUTBOUND_DEPTH);
-    let mut events = server.events.subscribe();
+    let (mut events, na_ligacao) = assinar_o_barramento(server, ligacao);
+    if !na_ligacao {
+        tracing::info!(
+            person = %session.person,
+            "sala: a ligação acabou durante a admissão; a sessão não entra na seguinte"
+        );
+        let _ = frame::write_em(
+            &mut send,
+            session.protocol_version,
+            &ServerMessage::Disconnecting {
+                reason: DisconnectReason::ChamadaEncerrada,
+            },
+        )
+        .await;
+        let _ = send.finish();
+        despedir(&connection, &mut send, b"shutting down").await;
+        return Ok(());
+    }
     // Quem negociou o 12 pode ser chamado a rodar uma máquina: o livro sabe a
     // quem um `PedidoDeMaquina` chega, e a metade de servidor que pede a quem
     // não está aqui ouve `nao-esta-aqui` em vez de esperar. **Depois** do
@@ -10100,5 +10214,218 @@ mod o_banimento_na_entrada {
         let recusa = conferir_o_banimento(&Permissions::new(&banco), PersonId(7))
             .expect_err("um erro de banco deixou entrar quem pode estar banido");
         assert_eq!(recusa.reason, DisconnectReason::CredentialRejected);
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "num teste, o pânico é o relatório"
+)]
+mod a_ligacao_que_acaba_enquanto_alguem_entra {
+    //! **A corrida do `garantir`** (sala pessoal): quem passou do toque espera
+    //! o texto de antes sair do banco, e nessa espera quem recebe desliga e
+    //! atende outra pessoa. Quem esperava não pode entrar na ligação seguinte.
+    //!
+    //! O ponto de pausa é a trava do banco, segura pela prova: quem grava fica
+    //! parado no começo da ligação, e o pedido de quem chega fica na fila atrás
+    //! dele. A ordem é a da prova, não a do relógio.
+    use std::net::SocketAddr;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use super::{assinar_o_barramento, conferir_a_ligacao, Ingresso};
+    use crate::campainha::Chave;
+    use crate::persistence::Location;
+    use crate::recepcao::{Entrada, GeracaoDoAtendimento, Recepcao, Sala};
+    use crate::server::Event;
+    use seele_proto::control::DisconnectReason;
+
+    const DONO: Chave = [1; 32];
+    const BIA: Chave = [2; 32];
+    const CAIO: Chave = [3; 32];
+
+    async fn sala() -> (
+        Arc<crate::Daemon>,
+        Arc<crate::server::Server>,
+        Arc<Recepcao>,
+    ) {
+        let config = crate::ServerConfig {
+            name: "Sala".into(),
+            listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+            database: Location::Memory,
+            sala: Some(Sala::de(DONO)),
+            ..crate::ServerConfig::default()
+        };
+        let daemon = Arc::new(crate::Daemon::bind(config).await.expect("a sala subiu"));
+        let server = Arc::clone(daemon.server());
+        let recepcao = server.recepcao.clone().expect("a sala tem campainha");
+        (daemon, server, recepcao)
+    }
+
+    fn toca(entrada: Entrada) -> (crate::campainha::IdDoToque, GeracaoDoAtendimento) {
+        match entrada {
+            Entrada::Toca {
+                toque, atendida_na, ..
+            } => (toque, atendida_na),
+            outra => panic!("devia tocar, e veio {outra:?}"),
+        }
+    }
+
+    /// Quem chega, parado no `garantir` com a ligação `geracao`, e a prova de
+    /// que está parado.
+    async fn parado_no_garantir(
+        server: &Arc<crate::server::Server>,
+        recepcao: &Arc<Recepcao>,
+        chave: Chave,
+        geracao: u64,
+    ) -> tokio::task::JoinHandle<Ingresso> {
+        let (server, recepcao) = (Arc::clone(server), Arc::clone(recepcao));
+        let entrando =
+            tokio::spawn(
+                async move { conferir_a_ligacao(&server, &recepcao, chave, geracao).await },
+            );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(
+            !entrando.is_finished(),
+            "quem chega não esperou quem grava: a pausa não pegou"
+        );
+        entrando
+    }
+
+    /// Quem recebe desliga e atende o Caio, com quem chega ainda parado.
+    /// Devolve a ligação do Caio.
+    fn desligar_e_atender_o_caio(recepcao: &Recepcao) -> u64 {
+        recepcao.desligar();
+        let (toque, caio) = toca(recepcao.chegou(CAIO, "caio"));
+        assert!(recepcao.atender(toque));
+        caio.ler().expect("o Caio foi atendido")
+    }
+
+    #[tokio::test]
+    async fn quem_foi_atendido_na_ligacao_que_acabou_nao_entra_na_seguinte() {
+        let (_daemon, server, recepcao) = sala().await;
+        let (toque, bia) = toca(recepcao.chegou(BIA, "bia"));
+
+        let trava = server.persistence.lock().await;
+        assert!(recepcao.atender(toque));
+        let ligacao_da_bia = bia.ler().expect("a Bia foi atendida");
+        let entrando = parado_no_garantir(&server, &recepcao, BIA, ligacao_da_bia).await;
+        let ligacao_do_caio = desligar_e_atender_o_caio(&recepcao);
+        drop(trava);
+
+        assert_ne!(ligacao_do_caio, ligacao_da_bia);
+        assert_eq!(
+            entrando.await.unwrap(),
+            Ingresso::OutraLigacao,
+            "a Bia, atendida numa ligação que acabou, entrou na do Caio sem tocar"
+        );
+        assert_eq!(
+            conferir_a_ligacao(&server, &recepcao, CAIO, ligacao_do_caio).await,
+            Ingresso::Segue,
+            "o Caio, atendido na ligação em curso, não entrou"
+        );
+    }
+
+    #[tokio::test]
+    async fn quem_entrou_sem_tocar_na_ligacao_que_acabou_nao_entra_na_seguinte() {
+        let (_daemon, server, recepcao) = sala().await;
+        let (toque, _) = toca(recepcao.chegou(BIA, "bia"));
+
+        let trava = server.persistence.lock().await;
+        assert!(recepcao.atender(toque));
+        // A segunda conexão da Bia, já aprovada: entra sem tocar.
+        let Entrada::Entra {
+            geracao: ligacao_da_bia,
+        } = recepcao.chegou(BIA, "bia")
+        else {
+            panic!("a Bia, aprovada, tocou de novo");
+        };
+        let entrando = parado_no_garantir(&server, &recepcao, BIA, ligacao_da_bia).await;
+        let ligacao_do_caio = desligar_e_atender_o_caio(&recepcao);
+        drop(trava);
+
+        assert_eq!(
+            entrando.await.unwrap(),
+            Ingresso::OutraLigacao,
+            "a segunda conexão da Bia entrou na ligação do Caio sem tocar"
+        );
+        assert_eq!(
+            conferir_a_ligacao(&server, &recepcao, CAIO, ligacao_do_caio).await,
+            Ingresso::Segue
+        );
+    }
+
+    #[tokio::test]
+    async fn sem_ninguem_desligar_quem_espera_entra_na_propria_ligacao() {
+        let (_daemon, server, recepcao) = sala().await;
+        let (toque, bia) = toca(recepcao.chegou(BIA, "bia"));
+
+        let trava = server.persistence.lock().await;
+        assert!(recepcao.atender(toque));
+        let ligacao_da_bia = bia.ler().expect("a Bia foi atendida");
+        let entrando = parado_no_garantir(&server, &recepcao, BIA, ligacao_da_bia).await;
+        drop(trava);
+
+        assert_eq!(entrando.await.unwrap(), Ingresso::Segue);
+    }
+
+    /// A segunda janela: quem passou da conferência e ainda está na admissão,
+    /// sem o barramento. Quem recebe desliga e atende o Caio antes de a sessão
+    /// da Bia assinar: a assinatura confere de novo e recusa.
+    #[tokio::test]
+    async fn quem_ainda_nao_assinou_o_barramento_quando_a_ligacao_acaba_nao_entra() {
+        let (_daemon, server, recepcao) = sala().await;
+        let (toque, bia) = toca(recepcao.chegou(BIA, "bia"));
+        assert!(recepcao.atender(toque));
+        let ligacao_da_bia = bia.ler().expect("a Bia foi atendida");
+        assert_eq!(
+            conferir_a_ligacao(&server, &recepcao, BIA, ligacao_da_bia).await,
+            Ingresso::Segue
+        );
+
+        let ligacao_do_caio = desligar_e_atender_o_caio(&recepcao);
+
+        let (_, na_ligacao) = assinar_o_barramento(&server, Some((BIA, ligacao_da_bia)));
+        assert!(
+            !na_ligacao,
+            "a Bia, admitida numa ligação que acabou, entrou na do Caio sem tocar"
+        );
+        let (_, caio) = assinar_o_barramento(&server, Some((CAIO, ligacao_do_caio)));
+        assert!(caio, "o Caio, na ligação em curso, não entrou");
+        let (_, dona) = assinar_o_barramento(&server, None);
+        assert!(dona, "quem recebe, que atravessa as ligações, não entrou");
+    }
+
+    /// A outra ordem: a sessão assinou, e só então quem recebe desliga. O fim
+    /// chega pelo barramento, como a quem já estava dentro.
+    #[tokio::test]
+    async fn quem_ja_assinou_o_barramento_recebe_o_fim_da_ligacao_por_ele() {
+        let (_daemon, server, recepcao) = sala().await;
+        let (toque, bia) = toca(recepcao.chegou(BIA, "bia"));
+        assert!(recepcao.atender(toque));
+        let ligacao_da_bia = bia.ler().expect("a Bia foi atendida");
+        assert_eq!(
+            conferir_a_ligacao(&server, &recepcao, BIA, ligacao_da_bia).await,
+            Ingresso::Segue
+        );
+        let (mut barramento, na_ligacao) =
+            assinar_o_barramento(&server, Some((BIA, ligacao_da_bia)));
+        assert!(na_ligacao);
+
+        recepcao.desligar();
+
+        let fim = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Event::ServidorEncerrando { reason } = barramento.recv().await.unwrap() {
+                    return reason;
+                }
+            }
+        })
+        .await
+        .expect("o fim da ligação não chegou pelo barramento");
+        assert_eq!(fim, DisconnectReason::ChamadaEncerrada);
     }
 }

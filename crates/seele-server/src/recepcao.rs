@@ -28,7 +28,7 @@
 //! existir, lê os mesmos números.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 use seele_proto::codigo::Codigo;
@@ -95,7 +95,12 @@ pub enum Aviso {
 #[derive(Debug)]
 pub enum Entrada {
     /// Segue para a conta e a sessão, sem tocar.
-    Entra,
+    Entra {
+        /// A ligação em que esta pessoa já estava aprovada: a sessão confere,
+        /// depois de esperar o texto de antes sair, que ela ainda é a mesma
+        /// ([`Recepcao::continua_na_ligacao`]).
+        geracao: u64,
+    },
     /// Manda esta razão e fecha, sem tocar.
     Recusada(DisconnectReason),
     /// Manda `Tocando` e espera a decisão. Se o canal fechar sem decisão, outra
@@ -105,13 +110,45 @@ pub enum Entrada {
         toque: IdDoToque,
         /// Por onde a decisão chega.
         decisao: oneshot::Receiver<Desfecho>,
+        /// A ligação em que o toque foi atendido, escrita antes de a decisão
+        /// chegar.
+        atendida_na: GeracaoDoAtendimento,
     },
+}
+
+/// A geração da ligação em que um toque foi atendido.
+///
+/// A recepção a escreve na mesma trava em que a campainha atende, antes de
+/// mandar o desfecho; quem lê o desfecho `Atendida` lê a geração depois. Ler a
+/// geração da sala nessa hora não serviria: entre o atender e a sessão
+/// acordar, quem recebe pode desligar e atender outra pessoa, e quem foi
+/// atendido na ligação anterior entraria na seguinte sem tocar.
+#[derive(Debug, Clone, Default)]
+pub struct GeracaoDoAtendimento(Arc<OnceLock<u64>>);
+
+impl GeracaoDoAtendimento {
+    /// A geração, se o toque foi atendido.
+    #[must_use]
+    pub fn ler(&self) -> Option<u64> {
+        self.0.get().copied()
+    }
+
+    fn gravar(&self, geracao: u64) {
+        let _ = self.0.set(geracao);
+    }
+}
+
+/// Quem espera a decisão de um toque.
+#[derive(Debug)]
+struct Espera {
+    envia: oneshot::Sender<Desfecho>,
+    atendida_na: GeracaoDoAtendimento,
 }
 
 #[derive(Debug)]
 struct Estado {
     campainha: Campainha,
-    esperando: HashMap<IdDoToque, oneshot::Sender<Desfecho>>,
+    esperando: HashMap<IdDoToque, Espera>,
     contagem: Contagem,
 }
 
@@ -240,6 +277,20 @@ impl Recepcao {
         self.estado().campainha.geracao()
     }
 
+    /// Se `chave`, que entrou ou foi atendida na ligação `geracao`, ainda está
+    /// nela.
+    ///
+    /// A sessão pergunta isto **depois** de esperar o texto de antes sair do
+    /// banco ([`crate::server::Server::garantir_a_ligacao`]): nessa espera,
+    /// quem recebe pode ter desligado e atendido outra pessoa. A geração
+    /// diferente diz que a ligação de quem chega acabou; a aprovação apagada
+    /// diz o mesmo por outro caminho.
+    #[must_use]
+    pub fn continua_na_ligacao(&self, chave: Chave, geracao: u64) -> bool {
+        let estado = self.estado();
+        estado.campainha.geracao() == geracao && estado.campainha.aprovada(chave)
+    }
+
     /// A sala desta recepção.
     #[must_use]
     pub fn sala(&self) -> Sala {
@@ -262,7 +313,9 @@ impl Recepcao {
         let mut estado = self.estado();
         let codigo = Codigo::da_chave(&chave);
         match estado.campainha.chegou(chave, apelido, agora) {
-            Chegada::Entra => Entrada::Entra,
+            Chegada::Entra => Entrada::Entra {
+                geracao: estado.campainha.geracao(),
+            },
             Chegada::Recusada(recusa) => {
                 estado.contagem.recusou_sem_tocar(recusa);
                 tracing::info!(
@@ -281,7 +334,14 @@ impl Recepcao {
                     estado.contagem.tocaram = estado.contagem.tocaram.saturating_add(1);
                 }
                 let (envia, decisao) = oneshot::channel();
-                estado.esperando.insert(toque, envia);
+                let atendida_na = GeracaoDoAtendimento::default();
+                estado.esperando.insert(
+                    toque,
+                    Espera {
+                        envia,
+                        atendida_na: atendida_na.clone(),
+                    },
+                );
                 drop(estado);
                 tracing::info!(
                     codigo = %prefixo(&codigo),
@@ -295,7 +355,11 @@ impl Recepcao {
                     codigo,
                     apelido: apelido.to_owned(),
                 });
-                Entrada::Toca { toque, decisao }
+                Entrada::Toca {
+                    toque,
+                    decisao,
+                    atendida_na,
+                }
             }
         }
     }
@@ -305,6 +369,12 @@ impl Recepcao {
         let (parou, viradas) = {
             let mut estado = self.estado();
             let parou = estado.campainha.atender(toque);
+            if parou.is_some_and(|parou| parou.desfecho == Desfecho::Atendida) {
+                let geracao = estado.campainha.geracao();
+                if let Some(espera) = estado.esperando.get(&toque) {
+                    espera.atendida_na.gravar(geracao);
+                }
+            }
             (parou, estado.campainha.tirar_viradas())
         };
         // **A virada antes do desfecho.** Quem foi atendido só segue depois de
@@ -468,8 +538,8 @@ impl Recepcao {
             {
                 let mut estado = self.estado();
                 estado.contagem.parou(parou.desfecho);
-                if let Some(envia) = estado.esperando.remove(&parou.toque) {
-                    let _ = envia.send(parou.desfecho);
+                if let Some(espera) = estado.esperando.remove(&parou.toque) {
+                    let _ = espera.envia.send(parou.desfecho);
                 }
             }
             tracing::info!(
@@ -506,7 +576,7 @@ mod tests {
 
     fn toca(entrada: Entrada) -> (IdDoToque, oneshot::Receiver<Desfecho>) {
         match entrada {
-            Entrada::Toca { toque, decisao } => (toque, decisao),
+            Entrada::Toca { toque, decisao, .. } => (toque, decisao),
             outra => panic!("devia tocar, e veio {outra:?}"),
         }
     }
@@ -830,5 +900,64 @@ mod tests {
                 "o resumo diz quem tocou, e ele é da sala: {resumo}"
             );
         }
+    }
+
+    fn atendida_na(entrada: Entrada) -> (IdDoToque, GeracaoDoAtendimento) {
+        match entrada {
+            Entrada::Toca {
+                toque, atendida_na, ..
+            } => (toque, atendida_na),
+            outra => panic!("devia tocar, e veio {outra:?}"),
+        }
+    }
+
+    #[test]
+    fn atender_grava_a_ligacao_antes_do_desfecho_e_recusar_nao_grava() {
+        let (recepcao, _) = recepcao();
+        let (toque, bia) = atendida_na(recepcao.chegou(chave(2), "bia"));
+        assert_eq!(bia.ler(), None, "a geração existia antes do atender");
+        assert!(recepcao.atender(toque));
+        assert_eq!(bia.ler(), Some(1));
+
+        let (toque, caio) = atendida_na(recepcao.chegou(chave(3), "caio"));
+        assert!(recepcao.recusar(toque));
+        assert_eq!(caio.ler(), None, "um toque recusado ganhou ligação");
+    }
+
+    #[test]
+    fn entrar_sem_tocar_leva_a_ligacao_em_curso() {
+        let (recepcao, _) = recepcao();
+        let (toque, _) = atendida_na(recepcao.chegou(chave(2), "bia"));
+        recepcao.atender(toque);
+        assert!(matches!(
+            recepcao.chegou(chave(2), "bia"),
+            Entrada::Entra { geracao: 1 }
+        ));
+    }
+
+    #[test]
+    fn so_continua_na_ligacao_quem_ainda_tem_lugar_nela() {
+        let (recepcao, _) = recepcao();
+        let (toque, bia) = atendida_na(recepcao.chegou(chave(2), "bia"));
+        recepcao.atender(toque);
+        let ligacao = bia.ler().unwrap();
+        assert!(recepcao.continua_na_ligacao(chave(2), ligacao));
+        assert!(
+            !recepcao.continua_na_ligacao(chave(3), ligacao),
+            "quem não foi atendido continuou"
+        );
+
+        recepcao.desligar();
+        let (toque, caio) = atendida_na(recepcao.chegou(chave(3), "caio"));
+        recepcao.atender(toque);
+        assert!(
+            !recepcao.continua_na_ligacao(chave(2), ligacao),
+            "a ligação acabou e quem estava nela continuou"
+        );
+        assert!(recepcao.continua_na_ligacao(chave(3), caio.ler().unwrap()));
+        assert!(
+            !recepcao.continua_na_ligacao(chave(3), ligacao),
+            "uma geração velha valeu para a ligação nova"
+        );
     }
 }

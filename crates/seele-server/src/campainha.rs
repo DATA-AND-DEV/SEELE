@@ -489,6 +489,13 @@ impl Campainha {
     }
 
     /// Alguém de fora está dentro, ou entrando.
+    /// Se `chave` tem lugar nesta ligação: dentro, entrando, ou na
+    /// tolerância depois de sair.
+    #[must_use]
+    pub fn aprovada(&self, chave: Chave) -> bool {
+        self.aprovadas.contains_key(&chave)
+    }
+
     fn alguem_dentro(&self) -> bool {
         self.aprovadas.values().any(Option::is_none)
     }
