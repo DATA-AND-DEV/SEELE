@@ -940,7 +940,13 @@ function pedirASenhaNaEntrada(tentativa, comSegredo) {
     $("entrada-senha-titulo").textContent = comeco.titulo;
     $("entrada-senha-texto").textContent = comeco.texto;
   }
-  const aviso = $("entrada-senha-erro");
+  // **Cada recusa é anunciada de novo**: a segunda senha errada traria o mesmo
+  // texto ao mesmo `role="alert"`, e o leitor de tela pode calar. Um nó novo
+  // no lugar do antigo é anunciado sempre (o da folha do celular já nasce de
+  // novo a cada desenho).
+  const antigo = $("entrada-senha-erro");
+  const aviso = antigo.cloneNode(false);
+  antigo.replaceWith(aviso);
   aviso.hidden = !deNovo;
   aviso.textContent = deNovo ? f.naoAceita : "";
   recusaPelaSenha = { alvo: tentativa.alvo, apelido: tentativa.apelido, enviada: false };

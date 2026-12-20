@@ -360,6 +360,7 @@
     const apelidoDaEspera = desfecho?.apelido ?? apelidoDoAparelho();
 
     const acoes = [];
+    let botaoEntrar = null;
     if (naPortaria && podeEntrar) {
       // As ações da espera são da folha; atrás dela, o cartão não tem botões.
     } else if (estado === "armazenamento-indisponivel") {
@@ -371,10 +372,10 @@
       });
       acoes.push(repetir, botao(f.agoraNao, agoraNao, "botao-fantasma"));
     } else if (estado === "numa-aba" && !encerrou) {
-      acoes.push(botao(f.entrar, iniciar));
+      acoes.push(botaoEntrar = botao(f.entrar, iniciar));
       acoes.push(botao(f.agoraNao, sair, "botao-fantasma"));
     } else if (podeEntrar) {
-      acoes.push(botao(f.entrar, iniciar));
+      acoes.push(botaoEntrar = botao(f.entrar, iniciar));
       acoes.push(botao(f.agoraNao, sair, "botao-fantasma"));
     } else {
       acoes.push(botao(f.servidores, sair, "botao-fantasma"));
@@ -421,8 +422,10 @@
     if (desfecho?.erro === "apelido-tomado") campo?.focus();
     // **A folha segue o desfecho** (2.0.7): a senha pedida, a espera, a recusa
     // que chega com a espera aberta, ou nada, e ela fecha.
-    if (pedeASenha) pedirASenhaNaFolha(lido, campo.value.trim(), desfecho);
-    else if (naPortaria && podeEntrar) esperarNaFolha(lido, apelidoDaEspera, sair);
+    if (pedeASenha) {
+      pedirASenhaNaFolha(lido, campo.value.trim(), desfecho);
+      abridorDaFolha = botaoEntrar;
+    } else if (naPortaria && podeEntrar) esperarNaFolha(lido, apelidoDaEspera, sair);
     else if (porta?.modo === "espera" && desfecho?.erro === "admissao-recusada") recusarNaFolha();
     else if (porta?.modo === "espera" && desfecho?.erro === "sem-rede") esperarNaFolha(lido, porta.apelido, porta.sair, desfecho);
     else fecharAFolha();
@@ -490,6 +493,12 @@
   let faltamNaFolha = 0;
   /** Os controles da folha, na ordem do Tab, para o foco não sair dela. */
   let focaveisDaFolha = [];
+  /**
+   * O controle do cartão que abriu a folha (o ENTRAR, redesenhado com o
+   * desfecho): o foco volta a ele quando a folha fecha. Sem ele (a espera, que
+   * tira os botões do cartão), volta ao título do cartão.
+   */
+  let abridorDaFolha = null;
 
   function pararDeBaterNaFolha() {
     if (contagemDaFolha !== null) clearInterval(contagemDaFolha);
@@ -500,10 +509,13 @@
     pararDeBaterNaFolha();
     porta = null;
     focaveisDaFolha = [];
+    const abridor = abridorDaFolha;
+    abridorDaFolha = null;
     if (folha.hidden) return;
     folha.hidden = true;
     folha.replaceChildren();
-    corpo.querySelector("#cel-entrada-titulo")?.focus({ preventScroll: true });
+    if (abridor?.isConnected && !abridor.disabled) abridor.focus({ preventScroll: true });
+    else corpo.querySelector("#cel-entrada-titulo")?.focus({ preventScroll: true });
   }
 
   /** Desenha a caixa da folha: o título, o que vai no corpo e as ações. */
@@ -527,7 +539,8 @@
    */
   function pedirASenhaNaFolha(lido, apelido, desfecho) {
     const f = FRASES_DA_SENHA_NA_ENTRADA;
-    const deNovo = porta?.modo === "senha" && porta.enviada === true && !folha.hidden;
+    // De novo só no mesmo servidor, como o `deNovo` do desktop confere o alvo.
+    const deNovo = porta?.modo === "senha" && porta.enviada === true && !folha.hidden && mesmoServidor(porta.lido, lido);
     const comeco = desfecho?.levouSegredo === false ? f.semSegredo : f.comSegredo;
     const titulo = deNovo ? porta.titulo : comeco.titulo;
     const texto = deNovo ? porta.texto : comeco.texto;
@@ -568,6 +581,13 @@
     folha.setAttribute("aria-describedby", "cel-entrada-folha-texto");
     focaveisDaFolha = [campo, cancelar, entrarComEla];
     campo.focus();
+  }
+
+  /** Se duas leituras de link são do mesmo servidor: a impressão, ou o endereço. */
+  function mesmoServidor(um, outro) {
+    if (um === outro) return true;
+    const chave = (l) => l?.impressao ?? l?.endereco ?? null;
+    return chave(um) !== null && chave(um) === chave(outro);
   }
 
   /** CANCELAR da senha, e o Escape: não enquanto a senha está indo. */
@@ -667,6 +687,17 @@
     folha.setAttribute("aria-busy", "false");
     fechar.focus();
   }
+
+  // **O Tab de fora volta à folha** (como o diálogo do desktop, em
+  // `tela-boot.js`): se o foco saiu dela por outro caminho, o próximo Tab o
+  // traz de volta, ao primeiro controle, ou ao último com Shift.
+  document.addEventListener("keydown", (evento) => {
+    if (evento.key !== "Tab" || folha.hidden || folha.contains(document.activeElement)) return;
+    const lista = focaveisDaFolha.filter((no) => no.isConnected && !no.disabled);
+    if (lista.length === 0) return;
+    evento.preventDefault();
+    (evento.shiftKey ? lista[lista.length - 1] : lista[0]).focus();
+  });
 
   // Escape e Tab da folha: a saída de cada modo, e o foco preso nela.
   folha.addEventListener("keydown", (evento) => {

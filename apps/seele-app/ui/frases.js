@@ -2406,8 +2406,9 @@ const FRASES_DA_ESPERA = Object.freeze({
   rotulo: "Sala de espera",
   titulo: "Esperando a aprovação do dono do servidor",
   naoEErro: "Não é carregamento nem erro: o seu pedido chegou ao servidor, e só falta o dono do servidor aprovar.",
-  // A «ENTRAR EM» do celular não confere sozinha.
-  // O que fazer quando o dono aprovar fica na linha embaixo (`FRASES_DO_CELULAR.entrada.entrarEm.aoAprovar`).
+  // A frase curta da folha do celular, que também confere sozinha
+  // (`confereSozinho`, abaixo). O que fazer quando o dono aprovar fica na linha
+  // embaixo (`FRASES_DO_CELULAR.entrada.entrarEm.aoAprovar`).
   naoEErroCelular: "Não é erro: o pedido chegou ao servidor, e o convite não foi gasto.",
   // O diálogo da espera (2.0.7): a mesma caixa diz a recusa, quando ela chega
   // enquanto se espera, e a saída muda de nome junto.

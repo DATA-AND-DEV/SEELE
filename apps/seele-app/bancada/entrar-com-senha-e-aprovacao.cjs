@@ -44,6 +44,17 @@
 // Em cada estado, os dois temas (Claro e Escuro, pela preferência do sistema)
 // e, a 390, a caixa inteira dentro da janela, sem rolagem de lado.
 //
+// **O texto aprovado fica preso aqui, letra por letra** (`APROVADO`): a tela é
+// comparada com a tabela de frases da página, e a tabela com o texto desta
+// bancada. Trocar a frase em `frases.js` reprova. E também: o Tab que sai da
+// caixa volta a ela (app e folha do celular); o clique fora fecha a senha e
+// pergunta antes de sair da espera; duas senhas erradas seguidas, com o aviso
+// num nó novo a cada vez (o leitor de tela anuncia de novo); trocar de
+// servidor com o diálogo aberto; o foco de volta ao ENTRAR quando a folha
+// fecha; voltar depois de sair da espera, já aprovado, e entrar sem pedido
+// novo; e a senha, certa ou errada, em lugar nenhum do console nem do que a
+// página guarda (armazenamento, IndexedDB, endereço e campos).
+//
 // **Não prova** o app de verdade (o Rust do `connect` é simulado na metade do
 // app), nem a conta de verdade: o cartão da conta da página passa pelo mesmo
 // `irParaOServidor` do cartão conhecido, e é o conhecido que esta bancada clica.
@@ -70,6 +81,89 @@ if (capturas) fs.mkdirSync(capturas, { recursive: true });
 const raiz = path.resolve(__dirname, "..");
 const { cabecalhosDaOrigem } = require("./cabecalhos-da-origem.cjs");
 const { servir: servirOApp, respostas } = require("./telas.cjs");
+
+/**
+ * **O texto aprovado**, como o dono o leu (2.0.7 e 2.1.0). Não vem de
+ * `frases.js`: é a conferência dele.
+ */
+const APROVADO = Object.freeze({
+  semSegredo: { titulo: "Este servidor é fechado", texto: "Ele só deixa entrar com a senha ou com um convite. Se você tem a senha, digite aqui. Se não tem, peça ao dono do servidor um link de convite." },
+  comSegredo: { titulo: "Este servidor pode pedir uma senha", texto: "O servidor não aceitou a entrada com este link. Ou ele pede senha, ou o link já foi usado ou venceu. Se você tem a senha, digite aqui. Se não tem, peça ao dono do servidor um link novo." },
+  naoAceita: "A senha não foi aceita. Confira e tente de novo. Se o servidor não tem senha, peça ao dono um link de convite.",
+  esperaTitulo: "Esperando a aprovação do dono do servidor",
+  sairDaEspera: "Sair da espera",
+  tituloRecusada: "Sua entrada foi recusada",
+  fecharRecusada: "Fechar",
+  recusa: "O dono do servidor recusou a sua entrada.\nNão foi a senha nem o convite: fale com ele por outro canal.",
+});
+
+/** As frases da página contra o texto aprovado, campo por campo. */
+async function confereOTextoAprovado(aba, onde) {
+  const lido = await aba.evaluate(() => ({
+    semSegredo: { ...FRASES_DA_SENHA_NA_ENTRADA.semSegredo },
+    comSegredo: { ...FRASES_DA_SENHA_NA_ENTRADA.comSegredo },
+    naoAceita: FRASES_DA_SENHA_NA_ENTRADA.naoAceita,
+    esperaTitulo: FRASES_DA_ESPERA.titulo,
+    sairDaEspera: FRASES_DA_ESPERA.sairDaEspera,
+    tituloRecusada: FRASES_DA_ESPERA.tituloRecusada,
+    fecharRecusada: FRASES_DA_ESPERA.fecharRecusada,
+    recusa: MOTIVOS.AdmissionDenied,
+  }));
+  for (const chave of Object.keys(APROVADO)) {
+    confere(`${onde}: o texto de «${chave}» é o aprovado`, JSON.stringify(lido[chave]) === JSON.stringify(APROVADO[chave]), { lido: lido[chave], aprovado: APROVADO[chave] });
+  }
+}
+
+/**
+ * Tudo o que a página guarda e mostra: o endereço, o armazenamento, o
+ * IndexedDB e os campos. A senha não pode estar em nenhum.
+ */
+const oQueAPaginaGuarda = (aba) => aba.evaluate(async () => {
+  const partes = [location.href, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })];
+  for (const { name } of (await indexedDB.databases?.()) ?? []) {
+    const banco = await new Promise((ok, falha) => {
+      const pedido = indexedDB.open(name);
+      pedido.onsuccess = () => ok(pedido.result);
+      pedido.onerror = () => falha(pedido.error);
+    });
+    for (const loja of banco.objectStoreNames) {
+      const tudo = await new Promise((ok) => {
+        const pedido = banco.transaction(loja, "readonly").objectStore(loja).getAll();
+        pedido.onsuccess = () => ok(pedido.result);
+        pedido.onerror = () => ok([]);
+      });
+      partes.push(JSON.stringify(tudo));
+    }
+    banco.close();
+  }
+  for (const campo of document.querySelectorAll("input")) partes.push(campo.value);
+  return partes.join("\n");
+});
+
+/** A senha certa e a errada fora do console e do que a página guarda. */
+async function confereQueASenhaNaoFica(aba, onde) {
+  const guardado = await oQueAPaginaGuarda(aba);
+  const achados = [SENHA, ERRADA].filter((s) => guardado.includes(s) || aba.console_.some((l) => l.includes(s)));
+  confere(`${onde}: nem a senha certa nem a errada ficam no console ou no que a página guarda`, achados.length === 0, { achados, linhasDoConsole: aba.console_.length });
+}
+
+/**
+ * Um controle fora da caixa, com o foco nele, e um Tab: o foco tem de voltar
+ * para dentro de `seletor`. O controle sai depois.
+ */
+async function tabDeForaVolta(aba, seletor) {
+  await aba.evaluate(() => {
+    const fora = document.createElement("button");
+    fora.id = "bancada-fora-da-caixa";
+    fora.textContent = "fora";
+    document.body.prepend(fora);
+    fora.focus();
+  });
+  await aba.keyboard.press("Tab");
+  const dentro = await aba.evaluate((s) => document.querySelector(s)?.contains(document.activeElement) ?? false, seletor);
+  await aba.evaluate(() => document.getElementById("bancada-fora-da-caixa")?.remove());
+  return dentro;
+}
 
 /** A senha da bancada, e uma errada. Textos que não aparecem em frase nenhuma. */
 const SENHA = "zeruel-quatorze";
@@ -230,6 +324,9 @@ async function nosDoisTemas(aba, nome, seletorDaCaixa) {
 async function vigiar(aba) {
   aba.erros = [];
   aba.cortados = [];
+  // Todo o console, para a senha não aparecer nele.
+  aba.console_ = [];
+  aba.on("console", (m) => aba.console_.push(m.text()));
   // Só nomes da internet: os servidores da bancada são endereços IP desta
   // máquina e da rede local, e a página é `localhost`.
   const daInternet = (url) => /[a-z]/i.test(url.hostname) && url.hostname !== "localhost" && !url.hostname.includes(":");
@@ -317,7 +414,7 @@ async function metadeDoApp(navegador, pw) {
     // ---- 1 e 3: o endereço sem segredo, a errada, a certa
     {
       const aba = await abaNova(largura, altura);
-      await colarNoDialogo(aba, "casa.exemplo.br:8383", ["CredentialRejected", "CredentialRejected", "entra"]);
+      await colarNoDialogo(aba, "casa.exemplo.br:8383", ["CredentialRejected", "CredentialRejected", "CredentialRejected", "entra"]);
       let lido = await esperarAte(aba, (l) => l.senha);
       const f = await aba.evaluate(() => FRASES_DA_SENHA_NA_ENTRADA);
       confere(`${onde}: sem segredo, a recusa abre o diálogo da senha`, lido.senha, lido);
@@ -327,6 +424,8 @@ async function metadeDoApp(navegador, pw) {
       if (largura === 390) confere(`${onde}: a caixa da senha cabe na janela`, cabe(lido.senhaCaixa, lido), lido);
       const temas = await nosDoisTemas(aba, `app-${largura}-senha-fechado`, "#entrada-senha .nomear-caixa");
       confere(`${onde}: o diálogo da senha segue o tema`, temas.mudou, temas.lidos);
+      confere(`${onde}: o Tab de um controle fora da caixa volta ao diálogo da senha`, await tabDeForaVolta(aba, "#entrada-senha"), null);
+      await aba.focus("#entrada-senha-valor");
       await aba.fill("#entrada-senha-valor", ERRADA);
       await aba.press("#entrada-senha-valor", "Enter");
       lido = await esperarAte(aba, (l) => l.senhaAviso !== null);
@@ -334,12 +433,21 @@ async function metadeDoApp(navegador, pw) {
       confere(`${onde}: depois da errada, o campo volta vazio e com o foco`, lido.senhaCampo === "" && lido.foco === "entrada-senha-valor", lido);
       confere(`${onde}: depois da errada, nada de linha vermelha`, lido.linhaVermelha === null, lido);
       await nosDoisTemas(aba, `app-${largura}-senha-errada`, "#entrada-senha .nomear-caixa");
+      // A segunda errada seguida: o mesmo texto, num nó de aviso novo, que o
+      // leitor de tela anuncia de novo.
+      await aba.evaluate(() => { window.__avisoAntigo = document.getElementById("entrada-senha-erro"); });
+      await aba.fill("#entrada-senha-valor", ERRADA);
+      await aba.press("#entrada-senha-valor", "Enter");
+      await aba.waitForFunction(() => window.__connects.length === 3 && document.getElementById("entrada-senha-erro") !== window.__avisoAntigo && !document.getElementById("entrada-senha-entrar").disabled, null, { timeout: 15_000 });
+      lido = await aba.evaluate(lerOsDialogos);
+      const alerta = await aba.evaluate(() => document.getElementById("entrada-senha-erro").getAttribute("role"));
+      confere(`${onde}: a segunda errada seguida é dita de novo, num aviso novo com role="alert"`, lido.senha && lido.senhaAviso === APROVADO.naoAceita && alerta === "alert" && lido.senhaCampo === "" && lido.foco === "entrada-senha-valor", { lido, alerta });
       await aba.fill("#entrada-senha-valor", SENHA);
       await aba.press("#entrada-senha-valor", "Enter");
       lido = await esperarAte(aba, (l) => l.sessao);
       confere(`${onde}: a certa entra, e o diálogo fecha`, lido.sessao && !lido.senha, lido);
       const connects = await aba.evaluate(() => window.__connects);
-      confere(`${onde}: o connect levou nada, a errada e a certa, nessa ordem`, JSON.stringify(connects.map((c) => c.segredo)) === JSON.stringify([null, ERRADA, SENHA]), connects);
+      confere(`${onde}: o connect levou nada, a errada, a errada e a certa, nessa ordem`, JSON.stringify(connects.map((c) => c.segredo)) === JSON.stringify([null, ERRADA, ERRADA, SENHA]), connects);
       // ---- 6: o modal do `+`, de dentro da sessão: a senha, e depois a espera
       if (largura === 1440) {
         await aba.evaluate(() => { window.__respostas.push("CredentialRejected"); });
@@ -372,6 +480,27 @@ async function metadeDoApp(navegador, pw) {
         if (capturas) await aba.screenshot({ path: path.join(capturas, `app-1440-modal-do-mais-espera-escuro-${motor}.png`) });
       }
       confere(`${onde}: nada estoura no console (senha)`, aba.erros.length === 0, aba.erros);
+      await confereQueASenhaNaoFica(aba, `${onde} (senha)`);
+      await aba.context().close();
+    }
+    // ---- trocar de servidor com o diálogo aberto: o diálogo passa a ser do
+    // outro, com o começo dele e sem o aviso, e a senha vai para o outro.
+    {
+      const aba = await abaNova(largura, altura);
+      await colarNoDialogo(aba, "um.exemplo.br:8383", ["CredentialRejected"]);
+      let lido = await esperarAte(aba, (l) => l.senha);
+      confere(`${onde}: o diálogo abre para o primeiro servidor («fechado»)`, lido.senhaTitulo === APROVADO.semSegredo.titulo, lido);
+      // Um segundo link chega com o diálogo aberto (o `seele://` que o sistema
+      // entrega à janela vai ao mesmo `conectar`).
+      await aba.evaluate(() => { window.__respostas.push("CredentialRejected", "entra"); conectar("seele://outro.exemplo.br:8383?convite=AAAA", "Alex").catch(() => {}); });
+      lido = await esperarAte(aba, (l) => l.senha && l.senhaTitulo === APROVADO.comSegredo.titulo);
+      confere(`${onde}: com o diálogo aberto, o outro servidor troca o começo e não traz aviso`, lido.senha && lido.senhaTitulo === APROVADO.comSegredo.titulo && lido.senhaAviso === null && lido.linhaVermelha === null, lido);
+      await aba.fill("#entrada-senha-valor", SENHA);
+      await aba.press("#entrada-senha-valor", "Enter");
+      lido = await esperarAte(aba, (l) => l.sessao);
+      const connects = await aba.evaluate(() => window.__connects);
+      confere(`${onde}: a senha digitada depois da troca vai para o outro servidor`, lido.sessao && connects.length === 3 && String(connects[2].server).includes("outro.exemplo.br:8383") && connects[2].segredo === SENHA, connects);
+      await confereQueASenhaNaoFica(aba, `${onde} (troca)`);
       await aba.context().close();
     }
     // ---- 2 e 4: o `seele://` com convite, o CANCELAR e o Escape
@@ -396,6 +525,13 @@ async function metadeDoApp(navegador, pw) {
       await aba.keyboard.press("Escape");
       lido = await aba.evaluate(lerOsDialogos);
       confere(`${onde}: Escape fecha, sem linha vermelha`, !lido.senha && lido.linhaVermelha === null, lido);
+      // O clique fora da caixa, no véu, fecha também.
+      await aba.evaluate(() => { window.__respostas.push("CredentialRejected"); });
+      await aba.locator("#boot-servidores-lista button[data-alvo]", { hasText: "Casa do Cartão" }).first().click();
+      await esperarAte(aba, (l) => l.senha);
+      await aba.mouse.click(4, 4);
+      lido = await aba.evaluate(lerOsDialogos);
+      confere(`${onde}: o clique fora da caixa fecha, sem linha vermelha`, !lido.senha && lido.linhaVermelha === null && lido.entrada, lido);
       confere(`${onde}: nada estoura no console (convite)`, aba.erros.length === 0, aba.erros);
       await aba.context().close();
     }
@@ -445,6 +581,15 @@ async function metadeDoApp(navegador, pw) {
       await aba.click("#sair-da-espera-sair");
       lido = await aba.evaluate(lerOsDialogos);
       confere(`${onde}: sair mesmo fecha a espera e volta à entrada`, !lido.espera && lido.entrada, lido);
+      // O clique fora da caixa da espera também pergunta antes; FICAR mantém.
+      await colarNoDialogo(aba, "porta.exemplo.br:8383", ["AdmissionPending"]);
+      await esperarAte(aba, (l) => l.espera && l.esperaEstado === "pendente");
+      await aba.mouse.click(4, 4);
+      lido = await esperarAte(aba, (l) => l.perguntaDeSair, { tempo: 5_000 });
+      confere(`${onde}: o clique fora da espera pergunta antes de sair`, lido.perguntaDeSair && lido.espera, lido);
+      await aba.click("#sair-da-espera-ficar");
+      lido = await aba.evaluate(lerOsDialogos);
+      confere(`${onde}: FICAR mantém a espera aberta`, lido.espera && !lido.perguntaDeSair, lido);
       confere(`${onde}: nada estoura no console (recusa)`, aba.erros.length === 0, aba.erros);
       await aba.context().close();
     }
@@ -511,6 +656,7 @@ async function metadeDaPagina(navegador) {
         const aba = await abrir(contexto);
         f.senha = await aba.evaluate(() => FRASES_DA_SENHA_NA_ENTRADA);
         f.espera = await aba.evaluate(() => FRASES_DA_ESPERA);
+        await confereOTextoAprovado(aba, onde);
         await colar(aba, semConvite(comSenha.link));
         let lido = await esperarAte(aba, (l) => l.senha);
         confere(`${onde}: sem convite, a recusa abre o diálogo «fechado»`, lido.senha && lido.senhaTitulo === f.senha.semSegredo.titulo && lido.linhaVermelha === null, lido);
@@ -527,6 +673,7 @@ async function metadeDaPagina(navegador) {
         lido = await esperarAte(aba, (l) => l.sessao);
         confere(`${onde}: a certa entra`, lido.sessao && !lido.senha, lido);
         confere(`${onde}: nada estoura no console (senha)`, aba.erros.length === 0, aba.erros);
+        await confereQueASenhaNaoFica(aba, `${onde} (senha)`);
         await aba.close();
         // O cartão: a mesma identidade, uma aba nova, e o servidor na lista desta página.
         const outra = await abrir(contexto);
@@ -588,8 +735,14 @@ async function metadeDaPagina(navegador) {
         const lido = await aba.evaluate(lerOsDialogos);
         const depois = pedidos().filter((p) => !p.decidido).length;
         confere(`${onde}: sair da espera fecha o diálogo, e o pedido continua guardado no servidor`, !lido.espera && lido.entrada && antes >= 1 && depois === antes, { antes, depois, lido });
-        // Fica decidido, para a próxima rodada contar só a sua.
-        decidirOPendente(false);
+        // O dono aprova com a página fora da espera; a volta pelo mesmo link
+        // entra sem pedido novo e sem passar pela espera.
+        const totalAntes = pedidos().length;
+        decidirOPendente(true);
+        await colar(aba, semConvite(comPortaria.link));
+        const volta = await esperarAte(aba, (l) => l.sessao || l.espera, { tempo: 30_000 });
+        const totalDepois = pedidos().length;
+        confere(`${onde}: aprovado depois de sair da espera, a volta pelo mesmo link entra sem pedido novo`, volta.sessao && !volta.espera && totalDepois === totalAntes && pedidos().every((p) => p.decidido), { volta, totalAntes, totalDepois });
         await contexto.close();
       }
     }
@@ -621,12 +774,15 @@ async function metadeDaPagina(navegador) {
         await entrarPeloLink(aba, semConvite(comSenha.link));
         let lido = await esperarAte(aba, (l) => l.folha && l.folhaModo === "senha");
         f = await aba.evaluate(() => ({ senha: FRASES_DA_SENHA_NA_ENTRADA, espera: FRASES_DA_ESPERA }));
+        await confereOTextoAprovado(aba, onde);
         confere(`${onde}: sem convite, a folha da senha diz «fechado»`, lido.folha && lido.folhaTexto.startsWith(f.senha.semSegredo.titulo) && lido.folhaTexto.includes(f.senha.semSegredo.texto), lido);
         confere(`${onde}: sem a caixa vermelha`, lido.caixaVermelhaDoCelular === null, lido);
         confere(`${onde}: o foco nasce no campo da senha`, lido.foco === "cel-entrada-senha", lido);
         confere(`${onde}: a folha da senha cabe na janela`, cabe(lido.folhaCaixa, lido), lido);
         const temas = await nosDoisTemas(aba, "pagina-celular-390-senha-fechado", "#cel-entrada-folha .nomear-caixa");
         confere(`${onde}: a folha da senha segue o tema`, temas.mudou, temas.lidos);
+        confere(`${onde}: o Tab de um controle fora da folha volta à folha`, await tabDeForaVolta(aba, "#cel-entrada-folha"), null);
+        await aba.focus("#cel-entrada-senha");
         await aba.fill("#cel-entrada-senha", ERRADA);
         await aba.press("#cel-entrada-senha", "Enter");
         lido = await esperarAte(aba, (l) => l.folha && (l.folhaTexto ?? "").includes(f.senha.naoAceita));
@@ -637,6 +793,7 @@ async function metadeDaPagina(navegador) {
         lido = await esperarAte(aba, (l) => l.sessao);
         confere(`${onde}: a certa entra, e a folha fecha`, lido.sessao && !lido.folha, lido);
         confere(`${onde}: nada estoura no console (senha)`, aba.erros.length === 0, aba.erros);
+        await confereQueASenhaNaoFica(aba, `${onde} (senha)`);
         await contexto.close();
       }
       // ---- 8: com um convite que o servidor não conhece
@@ -650,6 +807,8 @@ async function metadeDaPagina(navegador) {
         await aba.click("#cel-entrada-folha .botao-fantasma");
         const depois = await aba.evaluate(lerOsDialogos);
         confere(`${onde}: CANCELAR fecha a folha, sem caixa vermelha`, !depois.folha && depois.caixaVermelhaDoCelular === null, depois);
+        const focado = await aba.evaluate(() => ({ texto: document.activeElement?.textContent?.trim() ?? null, entrar: FRASES_DO_CELULAR.entrada.entrarEm.entrar, noCartao: Boolean(document.activeElement?.closest(".cel-entrada")) }));
+        confere(`${onde}: ao fechar, o foco volta ao ENTRAR que abriu a folha`, focado.texto === focado.entrar && focado.noCartao, focado);
         await contexto.close();
       }
       // ---- 10: a portaria: aprovada entra sozinha
