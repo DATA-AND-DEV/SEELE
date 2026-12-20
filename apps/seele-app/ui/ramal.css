@@ -1844,7 +1844,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] #form-mensagem button:focus-visible {
   outline: 3px solid var(--seele-ramal-foco);
-  outline-offset: 2px;
+  outline-offset: 1px;
 }
 
 /* ==== 10. Pessoas e Mods, sobre a sessão, sem deslocar a conversa ==== */
