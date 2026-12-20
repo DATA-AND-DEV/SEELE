@@ -4062,7 +4062,7 @@ body:has(#tela-boot#tela-boot[data-moldura="ramal"]:not([hidden])) #barra-janela
   padding: 12px clamp(14px, 2vw, 28px);
   border-top: 1px solid var(--seele-ramal-borda);
 }
-#tela-boot#tela-boot[data-moldura="ramal"] .ramal-inicio-andamento :is(#boot-senha, #boot-teste-de-conexao) { width: 100%; }
+#tela-boot#tela-boot[data-moldura="ramal"] .ramal-inicio-andamento #boot-teste-de-conexao { width: 100%; }
 #tela-boot#tela-boot[data-moldura="ramal"] .boot-topo .boas-vindas-titulo {
   margin: 0;
   color: var(--seele-ramal-texto);
