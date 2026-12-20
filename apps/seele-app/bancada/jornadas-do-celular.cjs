@@ -405,9 +405,9 @@ const CENAS = [
 // Cada um desfaz um conserto, na resposta servida; a bancada tem de reprovar.
 const MUTANTES = {
   // 2.0.7: a senha saiu do cartão para a folha, e o ENTRAR do cartão é um só.
-  "convite-dois-botoes": { arquivo: "celular-entrada.js", de: `      acoes.push(botao(f.entrar, iniciar));
+  "convite-dois-botoes": { arquivo: "celular-entrada.js", de: `      acoes.push(botaoEntrar = botao(f.entrar, iniciar));
       acoes.push(botao(f.agoraNao, sair, "botao-fantasma"));
-    } else if (podeEntrar) {`, para: `      acoes.push(botao(f.entrar, iniciar));
+    } else if (podeEntrar) {`, para: `      acoes.push(botaoEntrar = botao(f.entrar, iniciar));
       acoes.push(botao(f.agoraNao, sair, "botao"));
     } else if (podeEntrar) {`, so: "j1-convite" },
   "espera-com-formulario": { arquivo: "celular-entrada.js", de: "campo && !naPortaria && [", para: "campo && [", so: "j1-espera" },
