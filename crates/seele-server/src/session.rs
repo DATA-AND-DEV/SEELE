@@ -1328,6 +1328,61 @@ fn chave_banida(persistence: &crate::persistence::Persistence, chave: &[u8]) -> 
     }
 }
 
+/// Recusa quem está banido, e **falha fechada**: um banco que não responde à
+/// pergunta recusa a entrada.
+///
+/// Era `is_banned(..).unwrap_or(false)`, e um erro de banco deixava o banido
+/// entrar. Quem foi posto para fora não volta porque o banco falhou. A recusa por erro
+/// sai como `CredentialRejected`, a mesma de quando a conta não pôde ser
+/// estabelecida logo acima, e não como `Banned`: o banco não disse que a
+/// pessoa está banida, e quem chega não deve ler isso de um erro.
+fn conferir_o_banimento(permissions: &Permissions<'_>, person: PersonId) -> Result<(), Refusal> {
+    match permissions.is_banned(person) {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(Refusal {
+            reason: DisconnectReason::Banned,
+            detail: format!("person {person} is banned"),
+        }),
+        Err(error) => {
+            tracing::error!(%error, "não consegui ver se a conta está banida; recusando a entrada");
+            Err(Refusal {
+                reason: DisconnectReason::CredentialRejected,
+                detail: format!("could not check the ban: {error}"),
+            })
+        }
+    }
+}
+
+/// O motivo de um banimento que este servidor guarda e devolve: nenhum num
+/// servidor cego.
+///
+/// O motivo é texto livre de quem modera, escrito sobre uma pessoa, e num
+/// servidor cego ele ficava em claro na máquina cujo modelo promete não ler
+/// texto (ADR 0076). Lá, o motivo não é gravado, e um
+/// motivo gravado antes desta versão não é devolvido: os já gravados ficam
+/// onde estão até o dono decidir, porque apagá-los é mexer em dado de quem
+/// hospeda.
+fn motivo_guardado<'a>(server: &Server, reason: Option<&'a str>) -> Option<&'a str> {
+    if server.cego.is_some() {
+        None
+    } else {
+        reason
+    }
+}
+
+/// [`motivo_guardado`] na lista de banidos que sai a quem pode banir.
+fn banidos_sem_motivo_no_cego(
+    server: &Server,
+    mut banidos: Vec<seele_proto::control::Banido>,
+) -> Vec<seele_proto::control::Banido> {
+    if server.cego.is_some() {
+        for banido in &mut banidos {
+            banido.reason = None;
+        }
+    }
+    banidos
+}
+
 /// A batida pode esperar o disco (SQLite/FULL e disputa com outra conexão).
 /// O mutex é adquirido sem bloquear o executor, antes de despachar a escrita:
 /// só uma tarefa de banco ocupa o pool, e a voz continua durante essa espera.
@@ -1644,12 +1699,7 @@ async fn admitir(
                 }
             })?;
 
-        if permissions.is_banned(person.id).unwrap_or(false) {
-            return Err(Refusal {
-                reason: DisconnectReason::Banned,
-                detail: format!("person {} is banned", person.id),
-            });
-        }
+        conferir_o_banimento(&permissions, person.id)?;
 
         // **Uma conta nova é um membro novo** para quem já está (o FORA DO AR,
         // D-fio-4). Só na criação: quem volta já era membro. Aqui, e não no
@@ -4564,7 +4614,7 @@ async fn run_session(
                             Permissions::new(&guard).ban(
                                 alvo,
                                 session.person,
-                                reason.as_deref(),
+                                motivo_guardado(server, reason.as_deref()),
                                 expires_at,
                             )
                         };
@@ -4793,6 +4843,7 @@ async fn run_session(
                                 // E quem pediu recebe a lista como ficou.
                                 match banidos {
                                     Ok(banidos) => {
+                                        let banidos = banidos_sem_motivo_no_cego(server, banidos);
                                         for parte in partes_dos_banidos(banidos) {
                                             if entende_a_mensagem(&parte, session.protocol_version) {
                                                 escrever!(&parte).await?;
@@ -4830,6 +4881,7 @@ async fn run_session(
                         };
                         match banidos {
                             Ok(banidos) => {
+                                let banidos = banidos_sem_motivo_no_cego(server, banidos);
                                 for parte in partes_dos_banidos(banidos) {
                                     // Um par que negociou menos que o 13 não
                                     // conhece a variante, e não a recebe.
@@ -9991,5 +10043,43 @@ mod o_aviso_do_enlace {
         ] {
             assert!(o_enlace_recusou_algo(&c), "{c:?} não acendeu o aviso");
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "num teste, o pânico é o relatório"
+)]
+mod o_banimento_na_entrada {
+    //! **O banimento falha fechado**: a conferência da
+    //! entrada com o banco que não responde recusa, sem dizer que é
+    //! banimento.
+    use seele_proto::control::DisconnectReason;
+    use seele_proto::ids::PersonId;
+
+    use super::conferir_o_banimento;
+    use crate::permissions::Permissions;
+    use crate::persistence::{Location, Persistence};
+
+    #[test]
+    fn sem_banimento_entra() {
+        let banco = Persistence::open(&Location::Memory).expect("banco em memória");
+        assert!(conferir_o_banimento(&Permissions::new(&banco), PersonId(7)).is_ok());
+    }
+
+    #[test]
+    fn com_o_banco_sem_responder_a_entrada_e_recusada_sem_dizer_banimento() {
+        let banco = Persistence::open(&Location::Memory).expect("banco em memória");
+        // A falha injetada: a pergunta do banimento não acha a tabela.
+        banco
+            .connection()
+            .execute_batch("ALTER TABLE bans RENAME TO bans_fora_do_ar")
+            .expect("tirar a tabela do caminho");
+
+        let recusa = conferir_o_banimento(&Permissions::new(&banco), PersonId(7))
+            .expect_err("um erro de banco deixou entrar quem pode estar banido");
+        assert_eq!(recusa.reason, DisconnectReason::CredentialRejected);
     }
 }
