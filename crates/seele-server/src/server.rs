@@ -1927,10 +1927,23 @@ impl Desassentamentos {
     }
 }
 
-/// One message on its way to the batch, with somewhere to report the outcome.
-pub struct WriteRequest {
-    /// What to write.
-    pub message: PendingMessage,
+/// What goes to the writer, in the order it has to happen.
+pub enum WriteRequest {
+    /// One message on its way to the batch.
+    Mensagem(PendingMessage),
+    /// Uma ligação da sala pessoal começou ou acabou: o texto sai. Ver
+    /// [`virar_a_ligacao`].
+    Ligacao(PedidoDaLigacao),
+}
+
+/// Uma virada de ligação a cumprir, e a quem avisar quando estiver cumprida.
+#[derive(Debug)]
+pub struct PedidoDaLigacao {
+    /// Qual virada.
+    pub virada: crate::campainha::Virada,
+    /// `Some` quando alguém espera para seguir: recebe `true` com o texto de
+    /// antes já fora do banco, e `false` se apagar falhou.
+    pub feito: Option<tokio::sync::oneshot::Sender<bool>>,
 }
 
 /// Everything a connection needs from the server.
@@ -2167,6 +2180,7 @@ pub fn spawn_writer(
 
     tokio::spawn(async move {
         let mut pending: Vec<PendingMessage> = Vec::new();
+        let mut ligacoes = Ligacoes::default();
         let mut ticker = tokio::time::interval(FLUSH_INTERVAL);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
@@ -2178,11 +2192,18 @@ pub fn spawn_writer(
                         // sem esperar o relógio. Sem isto um lote anunciava
                         // mais do que o anel guarda, e o barramento passava à
                         // frente de todo mundo de uma vez.
-                        Some(request) => {
-                            pending.push(request.message);
+                        Some(WriteRequest::Mensagem(message)) => {
+                            pending.push(message);
                             if pending.len() >= TETO_DO_LOTE {
                                 flush(&persistence, &events, &mut pending).await;
                             }
+                        }
+                        // **O que estava na fila primeiro**: uma mensagem dita
+                        // antes da virada é da ligação que acabou, e sai com
+                        // ela.
+                        Some(WriteRequest::Ligacao(pedido)) => {
+                            flush(&persistence, &events, &mut pending).await;
+                            virar_a_ligacao(&persistence, &events, &mut ligacoes, pedido).await;
                         }
                         // The server is shutting down. Flush what is left rather
                         // than dropping messages the clients believe are queued.
@@ -2200,6 +2221,96 @@ pub fn spawn_writer(
     });
 
     tx
+}
+
+/// O que quem grava lembra das ligações da sala pessoal entre uma virada e
+/// outra. **Números, e nada mais**: nem texto, nem autor, nem hora.
+#[derive(Debug, Default)]
+struct Ligacoes {
+    /// A última geração cumprida.
+    cumprida: u64,
+    /// As mensagens apagadas no fim de uma ligação, que a tela de quem hospeda
+    /// ainda mostra. Saem dela no começo da próxima.
+    apagadas: Vec<(ChannelId, MessageId)>,
+}
+
+/// **O texto de uma ligação não passa para a seguinte.**
+///
+/// - **No fim**, o texto sai do banco na hora. Fica uma linha só, apagada e sem
+///   texto, no número da última mensagem (ver
+///   [`Messages::esquecer_a_ligacao`]), e os números do que saiu ficam aqui.
+///   A tela de quem hospeda continua mostrando a conversa: quem hospeda já tem
+///   aquele texto, e pode querer lê-lo ou copiá-lo depois de desligar.
+/// - **No começo** da seguinte, sai tudo, inclusive a marca e o que quem
+///   hospeda escreveu sozinho entre as duas, e os números recomeçam em 1: a
+///   primeira mensagem de quem chega não conta quantas houve antes. Antes de
+///   alguém entrar, a sessão de quem hospeda recebe um `MessageRemoved` de
+///   cada mensagem que saiu, para a tela dela não juntar as duas conversas: o
+///   cliente descarta uma mensagem de número que já conhece.
+///
+/// Uma virada de geração já cumprida não faz nada. Um começo que chega sem o
+/// fim antes (a fila estava cheia) apaga tudo do mesmo jeito.
+async fn virar_a_ligacao(
+    persistence: &Arc<Mutex<Persistence>>,
+    events: &broadcast::Sender<Event>,
+    ligacoes: &mut Ligacoes,
+    pedido: PedidoDaLigacao,
+) {
+    let PedidoDaLigacao { virada, feito } = pedido;
+    let mut cumprida = true;
+    if virada.geracao > ligacoes.cumprida {
+        let comeco = virada.tipo == crate::campainha::TipoDeVirada::Comeco;
+        let tiradas = {
+            let mut guard = persistence.lock().await;
+            Messages::new(&mut guard).esquecer_a_ligacao(!comeco)
+        };
+        match tiradas {
+            Ok(tiradas) => {
+                ligacoes.cumprida = virada.geracao;
+                ligacoes.apagadas.extend(tiradas);
+                if comeco {
+                    let mut remover = std::mem::take(&mut ligacoes.apagadas);
+                    remover.sort_unstable_by_key(|(canal, id)| (canal.get(), id.get()));
+                    remover.dedup();
+                    tracing::info!(
+                        geracao = virada.geracao,
+                        removidas = remover.len(),
+                        "sala: a ligação começou sem o texto de antes"
+                    );
+                    avisar_as_remocoes(events, &remover).await;
+                } else {
+                    tracing::info!(
+                        geracao = virada.geracao,
+                        apagadas = ligacoes.apagadas.len(),
+                        "sala: a ligação acabou e o texto dela saiu"
+                    );
+                }
+            }
+            Err(error) => {
+                cumprida = false;
+                tracing::error!(%error, geracao = virada.geracao, "sala: o texto da ligação não saiu");
+            }
+        }
+    }
+    if let Some(feito) = feito {
+        let _ = feito.send(cumprida);
+    }
+}
+
+/// Um `MessageRemoved` por mensagem que saiu, **em lotes do tamanho que o anel
+/// aguenta**, com o intervalo de gravação entre eles: o barramento guarda
+/// [`ANEL_DO_BARRAMENTO`] eventos, e uma sessão que fica para trás dele é
+/// derrubada. É o mesmo teto de [`TETO_DO_LOTE`] que a gravação respeita.
+async fn avisar_as_remocoes(events: &broadcast::Sender<Event>, remover: &[(ChannelId, MessageId)]) {
+    let mut lotes = remover.chunks(TETO_DO_LOTE).peekable();
+    while let Some(lote) = lotes.next() {
+        for &(channel, id) in lote {
+            let _ = events.send(Event::MessageRemoved { channel, id });
+        }
+        if lotes.peek().is_some() {
+            tokio::time::sleep(FLUSH_INTERVAL).await;
+        }
+    }
 }
 
 async fn flush(
@@ -2294,8 +2405,36 @@ impl Server {
     ///
     /// Fails if the writer task has stopped.
     pub async fn post(&self, message: PendingMessage) -> Result<()> {
-        self.writes.send(WriteRequest { message }).await?;
+        self.writes.send(WriteRequest::Mensagem(message)).await?;
         Ok(())
+    }
+
+    /// Espera quem grava cumprir as viradas de ligação até `geracao`.
+    ///
+    /// É o que a sessão de quem foi atendido na sala pessoal faz antes de
+    /// seguir: com a resposta `true`, o texto de uma ligação anterior já saiu
+    /// do banco, e nenhum caminho o devolve a quem chega — nem a um cliente
+    /// antigo, nem a um modificado. Se a virada não tinha entrado na fila, esta
+    /// a cumpre como um começo. `false`: apagar falhou, ou quem grava parou, e
+    /// a sessão não deve seguir.
+    pub async fn garantir_a_ligacao(&self, geracao: u64) -> bool {
+        let (feito, resposta) = tokio::sync::oneshot::channel();
+        let pedido = PedidoDaLigacao {
+            virada: crate::campainha::Virada {
+                geracao,
+                tipo: crate::campainha::TipoDeVirada::Comeco,
+            },
+            feito: Some(feito),
+        };
+        if self
+            .writes
+            .send(WriteRequest::Ligacao(pedido))
+            .await
+            .is_err()
+        {
+            return false;
+        }
+        resposta.await.unwrap_or(false)
     }
 }
 
@@ -2326,7 +2465,7 @@ mod tests {
                 client_message_id: Some(seele_proto::ids::ClientMessageId(numero as u64 + 1)),
             };
             writes
-                .send(WriteRequest { message })
+                .send(WriteRequest::Mensagem(message))
                 .await
                 .expect("o escritor está de pé");
         }

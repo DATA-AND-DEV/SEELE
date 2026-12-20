@@ -623,6 +623,61 @@ impl<'a> Messages<'a> {
         Ok(found)
     }
 
+    /// **Tira todo o texto** — o fim ou o começo de uma ligação da sala
+    /// pessoal (ver `server::virar_a_ligacao`). Devolve o canal e o número de
+    /// cada mensagem que saiu, para a tela de quem hospeda poder tirá-las
+    /// também.
+    ///
+    /// Um apagamento de verdade, e não o de [`Self::remove`]: o corpo, o
+    /// autor, a hora, a resposta, a chave de idempotência e o anexo saem do
+    /// banco. O do anexo é a linha: a sala não tem pasta de anexos, e não há
+    /// bytes em disco.
+    ///
+    /// `guardar_o_numero`, no fim de uma ligação: fica **uma** linha no número
+    /// da última mensagem, já apagada (`deleted_at`), sem texto, com hora zero
+    /// e com o autor trocado pela primeira pessoa do banco, que na sala é quem
+    /// hospeda (é a primeira conta criada, antes de aceitar alguém). Nenhuma
+    /// leitura devolve uma linha apagada. Ela existe só para o número da
+    /// próxima mensagem continuar subindo até o começo da ligação seguinte: o
+    /// SQLite dá a uma linha sem id o maior que existe mais um, e sem ela
+    /// quem hospeda, escrevendo sozinho, ganharia o número 1, que a tela dele
+    /// ainda mostra com outra mensagem e descartaria. No começo, sem ela, os
+    /// números recomeçam em 1.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the transaction cannot commit; nothing is removed then.
+    pub fn esquecer_a_ligacao(
+        &mut self,
+        guardar_o_numero: bool,
+    ) -> Result<Vec<(ChannelId, MessageId)>> {
+        let transaction = self.persistence.connection_mut().transaction()?;
+        let tiradas: Vec<(ChannelId, MessageId)> = {
+            let mut consulta =
+                transaction.prepare("SELECT channel_id, id FROM messages ORDER BY id")?;
+            let linhas = consulta.query_map([], |row| {
+                Ok((
+                    ChannelId(row.get::<_, i64>(0)? as u32),
+                    MessageId(row.get::<_, i64>(1)? as u64),
+                ))
+            })?;
+            linhas.collect::<rusqlite::Result<_>>()?
+        };
+        transaction.execute("DELETE FROM attachments", [])?;
+        transaction.execute("DELETE FROM messages", [])?;
+        if guardar_o_numero {
+            if let Some(&(canal, ultima)) = tiradas.last() {
+                transaction.execute(
+                    "INSERT INTO messages (id, channel_id, author_id, body, created_at, deleted_at)
+                     VALUES (?1, ?2, (SELECT MIN(id) FROM people), '', 0, 0)",
+                    params![ultima.get() as i64, i64::from(canal.get())],
+                )?;
+            }
+        }
+        transaction.commit()?;
+        Ok(tiradas)
+    }
+
     /// Deletes messages older than the retention window.
     ///
     /// `specs/04-servidor-seele.md` defaults retention to unlimited, so a
@@ -678,6 +733,89 @@ mod tests {
             replies_to: None,
             client_message_id: None,
         }
+    }
+
+    /// **O fim de uma ligação**: o texto sai, nenhuma leitura devolve nada, a
+    /// marca segura o número, e a chave de idempotência de quem falou fica
+    /// livre. **O começo da seguinte**: sai até a marca, e o número recomeça.
+    #[test]
+    fn esquecer_a_ligacao_tira_o_texto_e_so_o_comeco_devolve_o_numero_1() {
+        let mut store = store();
+        let mut com_chave = pending("MARCADOR");
+        com_chave.client_message_id = Some(ClientMessageId(1));
+        com_chave.author = PersonId(2);
+        let lote = gravadas(
+            Messages::new(&mut store)
+                .append_batch(&[com_chave.clone(), pending("dois"), pending("tres")])
+                .unwrap(),
+        );
+        assert_eq!(lote.len(), 3);
+
+        let tiradas = Messages::new(&mut store).esquecer_a_ligacao(true).unwrap();
+        assert_eq!(
+            tiradas,
+            [
+                (ChannelId(1), MessageId(1)),
+                (ChannelId(1), MessageId(2)),
+                (ChannelId(1), MessageId(3))
+            ]
+        );
+        let messages = Messages::new(&mut store);
+        assert!(messages
+            .history(ChannelId(1), None, 100)
+            .unwrap()
+            .is_empty());
+        assert_eq!(messages.count(ChannelId(1)).unwrap(), 0);
+        for id in 1..=3 {
+            assert!(messages.one(MessageId(id)).unwrap().is_none());
+        }
+        let sobrou: (i64, String, i64, i64, Option<i64>) = store
+            .connection()
+            .query_row(
+                "SELECT COUNT(*), MAX(body), MAX(created_at), MAX(author_id), MAX(client_message_id)
+                 FROM messages",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            sobrou,
+            (1, String::new(), 0, 1, None),
+            "a marca guardou mais do que o número"
+        );
+
+        // Quem hospeda, sozinho: o número continua subindo.
+        let sozinho = gravadas(
+            Messages::new(&mut store)
+                .append_batch(&[pending("sozinho")])
+                .unwrap(),
+        );
+        assert_eq!(sozinho[0].id, MessageId(4));
+
+        // A mesma chave de quem falou é uma mensagem nova, e não a antiga.
+        let de_novo = Messages::new(&mut store)
+            .append_batch(&[com_chave])
+            .unwrap();
+        assert!(
+            matches!(&de_novo[0], Gravacao::Feita(m) if m.body == "MARCADOR" && m.id == MessageId(5)),
+            "a chave de idempotência apontou para a ligação anterior: {de_novo:?}"
+        );
+
+        let no_comeco = Messages::new(&mut store).esquecer_a_ligacao(false).unwrap();
+        assert_eq!(
+            no_comeco.iter().map(|(_, id)| id.get()).collect::<Vec<_>>(),
+            [3, 4, 5]
+        );
+        let primeira = gravadas(
+            Messages::new(&mut store)
+                .append_batch(&[pending("primeira da seguinte")])
+                .unwrap(),
+        );
+        assert_eq!(
+            primeira[0].id,
+            MessageId(1),
+            "o número contou a ligação anterior"
+        );
     }
 
     #[test]

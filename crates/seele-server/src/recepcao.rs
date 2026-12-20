@@ -28,15 +28,15 @@
 //! existir, lê os mesmos números.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use seele_proto::codigo::Codigo;
 use seele_proto::control::DisconnectReason;
-use tokio::sync::{broadcast, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot};
 
-use crate::campainha::{Campainha, Chave, Chegada, Desfecho, IdDoToque, ParouDeTocar};
-use crate::server::Event;
+use crate::campainha::{Campainha, Chave, Chegada, Desfecho, IdDoToque, ParouDeTocar, Virada};
+use crate::server::{Event, PedidoDaLigacao, WriteRequest};
 
 /// Quantos avisos o canal do app segura antes de o assinante mais lento perder
 /// o mais velho. Um toque são dois avisos; sessenta e quatro é folga de sobra
@@ -180,6 +180,10 @@ pub struct Recepcao {
     avisos: broadcast::Sender<Aviso>,
     eventos: broadcast::Sender<Event>,
     sala: Sala,
+    /// Quem grava as mensagens: é a ele que vão as viradas de ligação, para o
+    /// texto de uma não passar para a outra. `None` só nas provas da recepção
+    /// sozinha, que não têm banco.
+    escrita: Option<mpsc::Sender<WriteRequest>>,
 }
 
 /// Os 4 primeiros símbolos do código, para o log.
@@ -207,7 +211,33 @@ impl Recepcao {
             avisos,
             eventos,
             sala,
+            escrita: None,
         }
+    }
+
+    /// A mesma recepção, entregando as viradas de ligação a quem grava as
+    /// mensagens deste servidor.
+    #[must_use]
+    pub fn com_escrita(self, escrita: mpsc::Sender<WriteRequest>) -> Self {
+        Self {
+            escrita: Some(escrita),
+            ..self
+        }
+    }
+
+    /// Troca a tolerância de reconexão.
+    ///
+    /// O padrão é [`crate::campainha::TOLERANCIA_DE_RECONEXAO`]; uma tolerância
+    /// curta é para as provas do fim da ligação.
+    pub fn definir_tolerancia(&self, tolerancia: std::time::Duration) {
+        self.estado().campainha.definir_tolerancia(tolerancia);
+    }
+
+    /// A geração atual das ligações desta sala. Ver
+    /// [`crate::campainha::Campainha::geracao`].
+    #[must_use]
+    pub fn geracao(&self) -> u64 {
+        self.estado().campainha.geracao()
     }
 
     /// A sala desta recepção.
@@ -272,7 +302,15 @@ impl Recepcao {
 
     /// Quem recebe atendeu. `false` se o toque já tinha acabado.
     pub fn atender(&self, toque: IdDoToque) -> bool {
-        let parou = self.estado().campainha.atender(toque);
+        let (parou, viradas) = {
+            let mut estado = self.estado();
+            let parou = estado.campainha.atender(toque);
+            (parou, estado.campainha.tirar_viradas())
+        };
+        // **A virada antes do desfecho.** Quem foi atendido só segue depois de
+        // ler o desfecho, e quem grava apaga na ordem em que recebe: o começo
+        // da ligação fica na fila antes de qualquer coisa que se diga nela.
+        self.virar(viradas);
         self.anunciar(parou.into_iter().collect())
     }
 
@@ -300,12 +338,44 @@ impl Recepcao {
     }
 
     /// Alguém que estava na ligação saiu.
-    pub fn saiu(&self, chave: Chave) {
-        self.estado().campainha.saiu(chave, Instant::now());
+    ///
+    /// Se era a última pessoa de fora, a ligação acaba quando a tolerância
+    /// vencer sem ninguém voltar: uma tarefa confere nessa hora.
+    pub fn saiu(self: &Arc<Self>, chave: Chave) {
+        let (vigiar, tolerancia) = {
+            let mut estado = self.estado();
+            estado.campainha.saiu(chave, Instant::now());
+            (
+                estado.campainha.so_tolerancias(),
+                estado.campainha.tolerancia(),
+            )
+        };
         tracing::info!(
             codigo = %prefixo(&Codigo::da_chave(&chave)),
             "campainha: saiu da ligação"
         );
+        if vigiar {
+            if let Ok(executor) = tokio::runtime::Handle::try_current() {
+                let recepcao = Arc::clone(self);
+                executor.spawn(async move {
+                    tokio::time::sleep(tolerancia).await;
+                    recepcao.vencer_a_ligacao();
+                });
+            }
+        }
+    }
+
+    /// Acaba a ligação se a tolerância de todo mundo que saiu já venceu.
+    pub fn vencer_a_ligacao(&self) {
+        let viradas = {
+            let mut estado = self.estado();
+            if !estado.campainha.vencer_a_ligacao(Instant::now()) {
+                return;
+            }
+            estado.campainha.tirar_viradas()
+        };
+        tracing::info!("campainha: a ligação acabou, a tolerância venceu");
+        self.virar(viradas);
     }
 
     /// Troca a lista de bloqueados, ao vivo. Quem estava tocando e passou a
@@ -318,7 +388,12 @@ impl Recepcao {
     /// Quem recebe desligou: quem estava dentro recebe `ChamadaEncerrada` pelo
     /// barramento, e as aprovações se apagam. Devolve quem estava dentro.
     pub fn desligar(&self) -> Vec<Chave> {
-        let dentro = self.estado().campainha.desligar();
+        let (dentro, viradas) = {
+            let mut estado = self.estado();
+            let dentro = estado.campainha.desligar();
+            (dentro, estado.campainha.tirar_viradas())
+        };
+        self.virar(viradas);
         tracing::info!(convidados = dentro.len(), "campainha: quem recebe desligou");
         // Sem ninguém dentro, não há a quem avisar, e um fim mandado a ninguém
         // seria uma linha a mais no log de cada sessão que não é da ligação.
@@ -351,6 +426,32 @@ impl Recepcao {
             cheia_sem_tocar = contagem.cheia_sem_tocar,
             "campainha: a sala fechou"
         );
+    }
+
+    /// Entrega as viradas a quem grava, na ordem.
+    ///
+    /// Sem esperar: quem chama pode estar fora de uma tarefa (o app, ao
+    /// atender). Se a fila estiver cheia, a virada se perde aqui, e quem é
+    /// atendido em seguida pede a dele de novo, esperando a resposta
+    /// ([`crate::server::Server::garantir_a_ligacao`]): é esse pedido que
+    /// garante que ninguém entra antes de o texto anterior sair.
+    fn virar(&self, viradas: Vec<Virada>) {
+        let Some(escrita) = &self.escrita else {
+            return;
+        };
+        for virada in viradas {
+            if let Err(erro) = escrita.try_send(WriteRequest::Ligacao(PedidoDaLigacao {
+                virada,
+                feito: None,
+            })) {
+                tracing::warn!(
+                    geracao = virada.geracao,
+                    tipo = ?virada.tipo,
+                    %erro,
+                    "campainha: a virada da ligação não entrou na fila de quem grava"
+                );
+            }
+        }
     }
 
     fn estado(&self) -> std::sync::MutexGuard<'_, Estado> {

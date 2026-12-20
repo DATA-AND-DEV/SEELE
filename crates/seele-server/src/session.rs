@@ -466,6 +466,25 @@ pub async fn serve(
     // Fase 2, só na sala pessoal: o toque.
     if let Some(recepcao) = &server.recepcao {
         match tocar(&connection, &mut send, recepcao, &provado).await {
+            // **Quem chega só segue com o texto de antes já fora do banco.**
+            // Atender alguém sem ninguém de fora dentro começa outra ligação,
+            // e quem grava apaga na ordem da fila; esperar a geração daqui é o
+            // que garante que nenhum caminho (histórico, edição, resposta) dá a
+            // quem chega o que se disse numa ligação de que ele não fez parte.
+            // Quem recebe não espera: o texto é dele.
+            Toque::Segue if chave_provada != Some(recepcao.sala().dono) => {
+                if !server.garantir_a_ligacao(recepcao.geracao()).await {
+                    sair_da_sala(&server, chave_provada);
+                    return recusar_o_aperto(
+                        &connection,
+                        &mut send,
+                        carimbo,
+                        DisconnectReason::ChamadaEncerrada,
+                        "o texto da ligação anterior não saiu do banco".into(),
+                    )
+                    .await;
+                }
+            }
             Toque::Segue => {}
             Toque::Recusa(reason) => {
                 return recusar_o_aperto(

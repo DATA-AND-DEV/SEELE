@@ -24,6 +24,22 @@
 //! Uma aprovação vale para esta ligação. [`Campainha::desligar`] apaga todas,
 //! e quem estava dentro recebe `ChamadaEncerrada`. Quem cai e volta em até
 //! [`TOLERANCIA_DE_RECONEXAO`] entra sem tocar de novo.
+//!
+//! # O começo e o fim de cada ligação
+//!
+//! A sala fica no ar entre uma ligação e outra, e o banco dela também. Por
+//! isso a campainha diz quando uma ligação começa e quando acaba
+//! ([`Virada`]), e quem grava as mensagens apaga o texto nessas duas horas:
+//! ninguém que entra depois lê o que se disse antes.
+//!
+//! - **Começa** quando quem recebe atende alguém sem ninguém de fora dentro,
+//!   mesmo com a tolerância de quem saiu ainda correndo. A tolerância dessa
+//!   pessoa termina ali: se ela voltar, toca de novo.
+//! - **Acaba** quando quem recebe desliga, ou quando a última pessoa de fora
+//!   saiu e a tolerância dela venceu ([`Campainha::vencer_a_ligacao`]).
+//!
+//! Cada virada sobe a [`Campainha::geracao`]. É por ela que quem grava sabe se
+//! um pedido é novo ou já foi cumprido.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -51,6 +67,26 @@ pub const ESPERA_DEPOIS_DE_RECUSA: Duration = Duration::from_secs(60);
 
 /// Quanto tempo quem já foi atendido pode cair e voltar sem tocar de novo.
 pub const TOLERANCIA_DE_RECONEXAO: Duration = Duration::from_secs(60);
+
+/// Uma ligação começou ou acabou. Ver «O começo e o fim de cada ligação».
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Virada {
+    /// A geração depois desta virada. Sobe de um em um, a cada virada.
+    pub geracao: u64,
+    /// Começo ou fim.
+    pub tipo: TipoDeVirada,
+}
+
+/// Se a ligação começou ou acabou.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TipoDeVirada {
+    /// Alguém foi atendido sem ninguém de fora dentro: tudo o que havia antes
+    /// sai, e a tela de quem hospeda fica sabendo.
+    Comeco,
+    /// A ligação acabou: o texto dela sai na hora, e a tela de quem hospeda só
+    /// fica sabendo no próximo começo.
+    Fim,
+}
 
 /// A chave pública Ed25519 de quem liga, crua.
 pub type Chave = [u8; 32];
@@ -173,6 +209,12 @@ pub struct Campainha {
     /// `Some(quando)`: saiu nesse instante, e ainda pode voltar sem tocar.
     aprovadas: HashMap<Chave, Option<Instant>>,
     recusas: HashMap<Chave, Instant>,
+    tolerancia: Duration,
+    /// Se há uma ligação: do primeiro atendido até o fim dela.
+    em_ligacao: bool,
+    geracao: u64,
+    /// As viradas que ainda não foram entregues a quem grava.
+    viradas: Vec<Virada>,
 }
 
 impl Campainha {
@@ -187,7 +229,61 @@ impl Campainha {
             proximo: 0,
             aprovadas: HashMap::new(),
             recusas: HashMap::new(),
+            tolerancia: TOLERANCIA_DE_RECONEXAO,
+            em_ligacao: false,
+            geracao: 0,
+            viradas: Vec::new(),
         }
+    }
+
+    /// Troca a tolerância de reconexão.
+    ///
+    /// O padrão é [`TOLERANCIA_DE_RECONEXAO`]. Uma tolerância curta existe para
+    /// as provas do fim da ligação não esperarem um minuto de verdade.
+    pub fn definir_tolerancia(&mut self, tolerancia: Duration) {
+        self.tolerancia = tolerancia;
+    }
+
+    /// A tolerância de reconexão desta campainha.
+    #[must_use]
+    pub fn tolerancia(&self) -> Duration {
+        self.tolerancia
+    }
+
+    /// A geração atual: quantas viradas de ligação houve desde que a sala
+    /// subiu.
+    #[must_use]
+    pub fn geracao(&self) -> u64 {
+        self.geracao
+    }
+
+    /// As viradas desde a última vez que alguém as tirou, da mais velha à mais
+    /// nova.
+    pub fn tirar_viradas(&mut self) -> Vec<Virada> {
+        std::mem::take(&mut self.viradas)
+    }
+
+    /// Há ligação, mas ninguém de fora dentro: só tolerâncias correndo.
+    #[must_use]
+    pub fn so_tolerancias(&self) -> bool {
+        self.em_ligacao && !self.alguem_dentro()
+    }
+
+    /// Acaba a ligação se a última pessoa de fora saiu e a tolerância de todas
+    /// já venceu em `agora`. Devolve se acabou.
+    pub fn vencer_a_ligacao(&mut self, agora: Instant) -> bool {
+        if !self.so_tolerancias() {
+            return false;
+        }
+        let todas_vencidas = self.aprovadas.values().all(|estado| {
+            estado.is_some_and(|saiu| agora.saturating_duration_since(saiu) >= self.tolerancia)
+        });
+        if !todas_vencidas {
+            return false;
+        }
+        self.aprovadas.clear();
+        self.terminar();
+        true
     }
 
     /// A mesma campainha, com outro prazo de toque.
@@ -248,7 +344,7 @@ impl Campainha {
             // Dentro, ou entrando: uma segunda conexão da mesma pessoa ocupa o
             // lugar que já era dela.
             Some(None) => return Chegada::Entra,
-            Some(Some(saiu)) if agora.saturating_duration_since(saiu) < TOLERANCIA_DE_RECONEXAO => {
+            Some(Some(saiu)) if agora.saturating_duration_since(saiu) < self.tolerancia => {
                 if self.cheia() {
                     return Chegada::Recusada(Recusa::Cheia);
                 }
@@ -296,6 +392,12 @@ impl Campainha {
         let desfecho = if self.cheia() {
             Desfecho::Cheia
         } else {
+            // Ninguém de fora dentro: é outra ligação, mesmo que a tolerância
+            // de alguém ainda esteja correndo. Quem saiu não volta a ela sem
+            // tocar, e o texto de antes não passa para quem chega.
+            if !self.alguem_dentro() {
+                self.comecar();
+            }
             self.aprovadas.insert(atendido.chave, None);
             Desfecho::Atendida
         };
@@ -364,6 +466,9 @@ impl Campainha {
             .filter_map(|(chave, estado)| estado.is_none().then_some(chave))
             .collect();
         dentro.sort_unstable();
+        if self.em_ligacao {
+            self.terminar();
+        }
         dentro
     }
 
@@ -381,6 +486,31 @@ impl Campainha {
             .filter(|estado| estado.is_none())
             .count()
             >= TETO_DA_LIGACAO
+    }
+
+    /// Alguém de fora está dentro, ou entrando.
+    fn alguem_dentro(&self) -> bool {
+        self.aprovadas.values().any(Option::is_none)
+    }
+
+    /// Começa uma ligação: as tolerâncias da anterior acabam.
+    fn comecar(&mut self) {
+        self.aprovadas.clear();
+        self.em_ligacao = true;
+        self.virar(TipoDeVirada::Comeco);
+    }
+
+    fn terminar(&mut self) {
+        self.em_ligacao = false;
+        self.virar(TipoDeVirada::Fim);
+    }
+
+    fn virar(&mut self, tipo: TipoDeVirada) {
+        self.geracao = self.geracao.wrapping_add(1);
+        self.viradas.push(Virada {
+            geracao: self.geracao,
+            tipo,
+        });
     }
 
     fn novo_id(&mut self) -> IdDoToque {
@@ -727,5 +857,129 @@ mod tests {
             Some(DisconnectReason::NinguemAtendeu)
         );
         assert_eq!(Desfecho::Cheia.razao(), Some(DisconnectReason::ServerFull));
+    }
+
+    // -----------------------------------------------------------------------
+    // O começo e o fim de cada ligação
+    // -----------------------------------------------------------------------
+
+    fn tipos(campainha: &mut Campainha) -> Vec<TipoDeVirada> {
+        campainha
+            .tirar_viradas()
+            .into_iter()
+            .map(|v| v.tipo)
+            .collect()
+    }
+
+    #[test]
+    fn o_primeiro_atendido_comeca_a_ligacao_e_o_segundo_entra_nela() {
+        let mut campainha = Campainha::nova(DONO);
+        let agora = Instant::now();
+        atendida(&mut campainha, chave(2), agora);
+        assert_eq!(tipos(&mut campainha), [TipoDeVirada::Comeco]);
+        assert_eq!(campainha.geracao(), 1);
+
+        atendida(&mut campainha, chave(3), agora);
+        assert!(
+            tipos(&mut campainha).is_empty(),
+            "quem entrou com a ligação em curso começou outra"
+        );
+        assert_eq!(campainha.geracao(), 1);
+    }
+
+    #[test]
+    fn desligar_acaba_a_ligacao_e_desligar_sem_ligacao_nao_vira_nada() {
+        let mut campainha = Campainha::nova(DONO);
+        campainha.desligar();
+        assert!(
+            tipos(&mut campainha).is_empty(),
+            "sem ligação, desligar virou"
+        );
+
+        atendida(&mut campainha, chave(2), Instant::now());
+        campainha.desligar();
+        assert_eq!(
+            tipos(&mut campainha),
+            [TipoDeVirada::Comeco, TipoDeVirada::Fim]
+        );
+        assert_eq!(campainha.geracao(), 2);
+    }
+
+    #[test]
+    fn a_ligacao_acaba_quando_a_tolerancia_da_ultima_pessoa_vence() {
+        let mut campainha = Campainha::nova(DONO);
+        let agora = Instant::now();
+        atendida(&mut campainha, chave(2), agora);
+        campainha.tirar_viradas();
+        campainha.saiu(chave(2), agora);
+        assert!(campainha.so_tolerancias());
+
+        assert!(
+            !campainha.vencer_a_ligacao(agora + TOLERANCIA_DE_RECONEXAO - Duration::from_millis(1)),
+            "a ligação acabou antes da tolerância vencer"
+        );
+        assert!(campainha.vencer_a_ligacao(agora + TOLERANCIA_DE_RECONEXAO));
+        assert_eq!(tipos(&mut campainha), [TipoDeVirada::Fim]);
+        assert!(
+            !campainha.vencer_a_ligacao(agora + TOLERANCIA_DE_RECONEXAO * 2),
+            "a mesma ligação acabou duas vezes"
+        );
+        // Quem saiu já não volta sem tocar: a ligação dele acabou.
+        tocou(campainha.chegou(chave(2), "rafa", agora + TOLERANCIA_DE_RECONEXAO));
+    }
+
+    #[test]
+    fn com_alguem_dentro_a_ligacao_nao_vence() {
+        let mut campainha = Campainha::nova(DONO);
+        let agora = Instant::now();
+        atendida(&mut campainha, chave(2), agora);
+        atendida(&mut campainha, chave(3), agora);
+        campainha.tirar_viradas();
+        campainha.saiu(chave(2), agora);
+        assert!(!campainha.so_tolerancias());
+        assert!(!campainha.vencer_a_ligacao(agora + TOLERANCIA_DE_RECONEXAO * 2));
+        assert!(tipos(&mut campainha).is_empty());
+    }
+
+    #[test]
+    fn quem_volta_dentro_da_tolerancia_continua_na_mesma_ligacao() {
+        let mut campainha = Campainha::nova(DONO);
+        let agora = Instant::now();
+        atendida(&mut campainha, chave(2), agora);
+        campainha.tirar_viradas();
+        campainha.saiu(chave(2), agora);
+        assert_eq!(
+            campainha.chegou(chave(2), "rafa", agora + Duration::from_secs(30)),
+            Chegada::Entra
+        );
+        assert!(tipos(&mut campainha).is_empty(), "a volta virou a ligação");
+        assert_eq!(campainha.geracao(), 1);
+    }
+
+    /// A decisão de 20/12: atender alguém sem ninguém de fora dentro
+    /// começa outra ligação, mesmo com a tolerância de quem saiu correndo; e
+    /// quem saiu, se voltar, toca de novo.
+    #[test]
+    fn atender_alguem_novo_durante_a_tolerancia_comeca_outra_ligacao() {
+        let mut campainha = Campainha::nova(DONO);
+        let agora = Instant::now();
+        atendida(&mut campainha, chave(2), agora);
+        campainha.tirar_viradas();
+        campainha.saiu(chave(2), agora);
+
+        atendida(&mut campainha, chave(3), agora + Duration::from_secs(5));
+        assert_eq!(tipos(&mut campainha), [TipoDeVirada::Comeco]);
+        assert_eq!(campainha.geracao(), 2);
+        tocou(campainha.chegou(chave(2), "rafa", agora + Duration::from_secs(10)));
+    }
+
+    #[test]
+    fn uma_tolerancia_curta_vale_para_a_volta_e_para_o_fim() {
+        let mut campainha = Campainha::nova(DONO);
+        campainha.definir_tolerancia(Duration::from_millis(100));
+        let agora = Instant::now();
+        atendida(&mut campainha, chave(2), agora);
+        campainha.saiu(chave(2), agora);
+        assert!(campainha.vencer_a_ligacao(agora + Duration::from_millis(100)));
     }
 }

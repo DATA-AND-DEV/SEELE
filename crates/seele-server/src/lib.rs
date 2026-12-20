@@ -934,10 +934,11 @@ impl Daemon {
         }
         // A recepção da sala pessoal, quando este servidor é uma, ligada ao
         // mesmo barramento das sessões: é por ele que o desligar chega a quem
-        // está dentro.
-        let recepcao = config
-            .sala
-            .map(|sala| Arc::new(recepcao::Recepcao::da_sala(sala, events.clone())));
+        // está dentro. E ligada a quem grava, que apaga o texto quando uma
+        // ligação começa e quando ela acaba.
+        let recepcao = config.sala.map(|sala| {
+            Arc::new(recepcao::Recepcao::da_sala(sala, events.clone()).com_escrita(writes.clone()))
+        });
         // O ator da nuvem, ligado ao barramento antes de a primeira conexão
         // poder começar uma tela.
         let nuvem = config
