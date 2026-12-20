@@ -583,12 +583,14 @@ function credencialDoApelido(page) {
 /**
  * Uma tentativa pelo campo do diálogo de servidores — o link colado ou o
  * endereço digitado —, esperando a resposta dela: a linha vermelha da entrada,
- * a `#tela-auth` ou a pergunta dos MODs.
+ * a `#tela-auth`, a pergunta dos MODs ou, desde a 2.0.7, o diálogo da senha
+ * (`#entrada-senha`), que é a resposta à credencial recusada.
  */
 async function tentarPeloCampo(page, escrito) {
   const antes = await page.evaluate(() => testCalls.filter(c => c.cmd === 'connect').length);
   await page.evaluate(() => {
     for (const secao of document.querySelectorAll('section.tela')) secao.hidden = true;
+    $('entrada-senha').hidden = true;
     $('tela-boot').hidden = false;
     return abrirServidores();
   });
@@ -597,7 +599,8 @@ async function tentarPeloCampo(page, escrito) {
   await page.waitForFunction(
     (n) => testCalls.filter(c => c.cmd === 'connect').length > n
       && (!document.getElementById('boot-erro').hidden || !document.getElementById('tela-auth').hidden
-        || !document.getElementById('tela-sessao').hidden || !document.getElementById('mods-aceite').hidden),
+        || !document.getElementById('tela-sessao').hidden || !document.getElementById('mods-aceite').hidden
+        || !document.getElementById('entrada-senha').hidden),
     antes, { timeout: 3000 },
   ).catch(() => assert.fail(`a tentativa por «${escrito}» não chegou a uma resposta`));
   return page.evaluate(() => testCalls.filter(c => c.cmd === 'connect').at(-1).args);
@@ -1005,14 +1008,19 @@ async function aTentativaSubstituidaNaoFala(browser, porta) {
   await page.waitForFunction((alvo) => testCalls.slice(testCorrida.antes).some(c => c.cmd === 'connect' && c.args.server === alvo && c.respondida),
     OUTRO_ALVO_W, { timeout: 3000 })
     .catch(() => assert.fail(`a tentativa a ${OUTRO_ALVO_W} não voltou, e esta cena não mede quem fala`));
-  await page.waitForFunction(() => !document.getElementById('boot-erro').hidden, null, { timeout: 3000 })
-    .catch(() => assert.fail(`a tentativa a ${OUTRO_ALVO_W} foi recusada e a linha vermelha não disse nada`));
-  const daNova = await page.evaluate(([recusa]) => ({
-    escrita: $('boot-erro').textContent,
-    titulo: fraseDeErro(recusa).split('\n')[0],
-  }), [SEM_CREDENCIAL]);
-  assert.ok(daNova.escrita.startsWith(daNova.titulo),
-    `a linha vermelha não diz a recusa da tentativa mais nova («${daNova.titulo}»), e sim «${daNova.escrita}»`);
+  // Desde a 2.0.7 a credencial recusada não é mais a linha vermelha: é o
+  // diálogo da senha, e quem o abre é a tentativa mais nova, que foi sem
+  // segredo («Este servidor é fechado»), e não a velha, que levava o convite.
+  await page.waitForFunction(() => !document.getElementById('entrada-senha').hidden, null, { timeout: 3000 })
+    .catch(() => assert.fail(`a tentativa a ${OUTRO_ALVO_W} teve a credencial recusada e o diálogo da senha não abriu`));
+  const daNova = await page.evaluate(() => ({
+    titulo: $('entrada-senha-titulo').textContent,
+    esperado: FRASES_DA_SENHA_NA_ENTRADA.semSegredo.titulo,
+    linha: $('boot-erro').hidden ? null : $('boot-erro').textContent,
+  }));
+  assert.ok(daNova.titulo === daNova.esperado && !daNova.linha,
+    `o diálogo da senha não é o da tentativa mais nova («${daNova.esperado}», sem linha vermelha): ${JSON.stringify(daNova)}`);
+  await page.evaluate(() => { $('entrada-senha').hidden = true; });
   assert.equal(await page.evaluate(() => $('botao-conectar').disabled), false,
     'a tentativa mais nova terminou e o CONECTAR ficou apagado: quem devolve o botão é ela');
 

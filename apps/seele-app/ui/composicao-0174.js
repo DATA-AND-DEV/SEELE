@@ -75,17 +75,17 @@
     esquerda.prepend(conectar);
     // **O desfecho mora perto de onde se tentou entrar** (sessao-android, 3).
     // No celular a linha vermelha da entrada (`#boot-erro`) e o que ela
-    // oferece (o TESTAR A CONEXÃO, a senha do servidor) ficavam no pé da tela
+    // oferece (o TESTAR A CONEXÃO; a senha do servidor é diálogo desde a 2.0.7) ficavam no pé da tela
     // inicial, depois do código e dos amigos: quem colou o convite no alto não
     // via por que não entrou. Agora ficam logo abaixo do campo; e, se a
     // tentativa foi por uma linha da lista de servidores, logo abaixo da lista.
     // Os mesmos nós (ids, ouvintes e estado), só em outro lugar.
     // Na página larga, o código e os amigos também podiam empurrar o
-    // diagnóstico e a senha para fora da janela.
+    // diagnóstico para fora da janela.
     if (celular || larga) {
       const desfecho = document.createElement("div");
       desfecho.className = "inicio-desfecho";
-      for (const id of ["boot-erro", "boot-teste-de-conexao", "boot-senha"]) {
+      for (const id of ["boot-erro", "boot-teste-de-conexao"]) {
         const no = document.getElementById(id);
         if (no) desfecho.append(no);
       }

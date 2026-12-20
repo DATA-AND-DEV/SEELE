@@ -161,8 +161,11 @@ const CENAS = [
     confere: `
       exige(vis($(".cel-entrada-espera")), "a espera da aprovação não aparece");
       exige(!vis($("#cel-entrada-apelido")) && !vis($(".cel-entrada-pergunta")), "na espera, o formulário do nome continua à vista embaixo do cartão");
-      const botoes = [...document.querySelectorAll(".cel-entrada-pe button")].filter(vis).map(texto);
-      exige(JSON.stringify(botoes) === '["Entrar agora","Sair da espera"]', "a espera não oferece só «Entrar agora» e «Sair da espera»: " + JSON.stringify(botoes));
+      // 2.0.7: a espera é a folha por cima do cartão; ela bate de novo sozinha,
+      // e a única saída é SAIR DA ESPERA. Atrás dela, o cartão não tem botões.
+      const botoes = [...document.querySelectorAll("#cel-entrada-folha button")].filter(vis).map(texto);
+      exige(JSON.stringify(botoes) === '["Sair da espera"]', "a folha da espera não oferece só «Sair da espera»: " + JSON.stringify(botoes));
+      exige(![...document.querySelectorAll(".cel-entrada-pe button")].some(vis), "atrás da folha da espera, o cartão ainda oferece botões");
       exige(/Quando o dono aprovar.*como Alex/.test(texto($(".cel-entrada-ao-aprovar"))), "a espera não diz o que acontece quando o dono aprovar");` },
   { nome: "j1-recusado", jornada: 1, web: true, espera: 1500, passos: identidadeStub("async () => { throw { SemCaminho: true }; }") + entrarComoAlex,
     confere: `
@@ -401,9 +404,10 @@ const CENAS = [
 //
 // Cada um desfaz um conserto, na resposta servida; a bancada tem de reprovar.
 const MUTANTES = {
-  "convite-dois-botoes": { arquivo: "celular-entrada.js", de: `      acoes.push(campoDaSenha ? botao(f.entrarComASenha, iniciarComASenha) : botao(f.entrar, iniciar));
+  // 2.0.7: a senha saiu do cartão para a folha, e o ENTRAR do cartão é um só.
+  "convite-dois-botoes": { arquivo: "celular-entrada.js", de: `      acoes.push(botao(f.entrar, iniciar));
       acoes.push(botao(f.agoraNao, sair, "botao-fantasma"));
-    } else if (podeEntrar) {`, para: `      acoes.push(campoDaSenha ? botao(f.entrarComASenha, iniciarComASenha) : botao(f.entrar, iniciar));
+    } else if (podeEntrar) {`, para: `      acoes.push(botao(f.entrar, iniciar));
       acoes.push(botao(f.agoraNao, sair, "botao"));
     } else if (podeEntrar) {`, so: "j1-convite" },
   "espera-com-formulario": { arquivo: "celular-entrada.js", de: "campo && !naPortaria && [", para: "campo && [", so: "j1-espera" },

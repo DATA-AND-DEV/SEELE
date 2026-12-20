@@ -614,6 +614,7 @@
 :where(:root[data-casca="celular"]) #perfil .perfil-sala-eyebrow { font-size: max(12px, calc(10px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #perfil .perfil-cartao-codigo > .rotulo { font-size: max(12px, calc(11px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) #perfil #perfil-codigo { font-size: max(12px, calc(15px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) .entrada-senha-texto { font-size: max(12px, calc(14px * var(--cel-escala))); }
 
 /* camada-recorte.css */
 :where(:root[data-casca="celular"]) .recorte-titulo { font-size: max(12px, calc(26px * var(--cel-escala))); }
@@ -1031,6 +1032,14 @@
 :where(:root[data-casca="celular"]) .registro-linha .registro-hora { font-size: max(12px, calc(11px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) .auth-pares { font-size: max(12px, calc(14px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) .auth-par dt { font-size: max(12px, calc(14px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-auth .auth-espera-titulo { font-size: max(12px, calc(26px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-auth .auth-espera-nao-e-erro { font-size: max(12px, calc(14px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-auth .auth-espera-frase { font-size: max(12px, calc(14px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-auth .auth-espera-fatos { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-auth .auth-aperto .auth-valor { font-size: max(12px, calc(14px * var(--cel-escala))); }
+@media (max-width: 520px) {
+  :where(:root[data-casca="celular"]) #tela-auth .auth-espera-titulo { font-size: max(12px, calc(20px * var(--cel-escala))); }
+}
 
 /* visual-0174.css */
 :where(:root[data-casca="celular"]) .inicio-conectar h2 { font-size: max(12px, calc(24px * var(--cel-escala))); }
@@ -1350,5 +1359,5 @@
 @media (max-width: 900px), (max-height: 600px) {
   :where(:root[data-casca="celular"]) #tela-server .cargos-aba { font-size: max(12px, calc(13px * var(--cel-escala))); }
 }
-:where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) :is( #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite ) h2 { font-size: max(12px, calc(24px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) :is( #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite, #entrada-senha, #tela-auth ) h2 { font-size: max(12px, calc(24px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #moderar .moderar-titulo { font-size: max(12px, calc(24px * var(--cel-escala))); }

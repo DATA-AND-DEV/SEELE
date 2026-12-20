@@ -384,6 +384,12 @@
   background: var(--seele-negro-absoluto);
 }
 
+/* Desde a 2.0.7 a `#tela-auth` é o diálogo da espera (`tela-auth.css`): a pele
+   lisa da `celular-ramal.css` e a regra de cima pintam a seção inteira, o que
+   era certo para uma tela e tamparia o véu de um diálogo. A caixa continua com
+   a cor da caixa dos outros diálogos. */
+:root[data-casca="celular"] #tela-auth#tela-auth#tela-auth { background: none; }
+
 :root[data-casca="celular"] #tela-auth .auth-grade {
   flex: 0 0 auto;
   grid-template-columns: minmax(0, 1fr);

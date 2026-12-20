@@ -1241,6 +1241,14 @@ jobs:
       - run: node apps/seele-app/bancada/senha-pelo-link-do-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/wasm32-wasip1/release/seele_motor_web.wasm chromium playwright
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # Entrar com senha e com aprovação (2.0.7): o diálogo da senha, com a
+      # frase de quem mandou segredo e de quem não mandou, e o diálogo da
+      # espera, que entra sozinho, diz a recusa e sai sem cancelar o pedido.
+      # O app (ponte simulada) e a página (servidores de verdade, com senha e
+      # com a portaria), em 1440 e 390, nos temas Claro e Escuro.
+      - run: node apps/seele-app/bancada/entrar-com-senha-e-aprovacao.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/wasm32-wasip1/release/seele_motor_web.wasm target/debug/portaria-da-bancada chromium playwright
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
       # O enlace WebRTC da página (`ui/rtc-web.js`) contra o enlace de produto
       # (`crates/seele-enlace/examples/eco.rs`) e contra o `seele-encontro`, no
       # Chromium. O eco e o ponto de encontro são compilados aqui mesmo.

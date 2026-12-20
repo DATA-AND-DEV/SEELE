@@ -860,6 +860,10 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
           // A senha que não abriu não é levada de novo; a tela pede outra.
           segredos.senha = null;
           tentativa.credencialRecusada = true;
+          // **Se esta entrada levou segredo** (2.0.7): sem nenhum, só um
+          // servidor fechado recusa assim, e o diálogo da senha pode dizer
+          // isso. Só o sim ou o não sai daqui, nunca o segredo.
+          return { ...resultado, motivo: erro, levouSegredo: credencial != null };
         }
         return { ...resultado, motivo: erro };
       }

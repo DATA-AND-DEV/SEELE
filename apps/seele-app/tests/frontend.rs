@@ -12757,6 +12757,12 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
             "entrarPelaRecusa(motivo, linkColado).catch((f) => console.warn(\"entrar pela recusa:\", f));",
         ),
         ("tela-boot.js", "joinSecret: credencial ?? null,"),
+        // O diálogo da senha (2.0.7): da credencial só sai o sim ou o não de
+        // ela ter ido ao `connect` (`levouSegredo`), que escolhe a frase.
+        (
+            "tela-boot.js",
+            "pedirASenhaNaEntrada({ alvo, apelido }, levouSegredo(falha, credencial));",
+        ),
         // «Na VPS do SEELE» (desenho de 03/12/2026, pedaço F): o convite de
         // dono que a frota devolve é lido como um link colado, e o token vai
         // ao `irParaOServidor`, que o leva ao `connect`, e a nenhum outro
@@ -12892,6 +12898,12 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         (
             "identidade-web.js",
             "const ligando = Promise.resolve(conectar(alvo, apelido, credencial, { ...preparo, segredoCego: segredos.segredoCego })).then((entrada) => {",
+        ),
+        // A recusa da credencial (2.0.7): da credencial sai só o sim ou o não
+        // de ela ter ido ao `connect`, para o diálogo da senha escolher a frase.
+        (
+            "identidade-web.js",
+            "return { ...resultado, motivo: erro, levouSegredo: credencial != null };",
         ),
         // O `conectar` da identidade da página: o `connect` da ponte, que na
         // 2.6 é a sessão pelo navegador. A credencial vai ao `connect`, e a
@@ -27218,11 +27230,16 @@ const SERVIDOR = { impressao: IMPRESSAO, endereco: "192.0.2.10:8383", alternativ
 /// **A frase da portaria no celular.** A identidade devolve
 /// `espera-de-admissao` (com a entrada ainda aberta: o convite não foi gasto) e
 /// `admissao-recusada` (que encerra), e `PALAVRAS.desfechos` não tinha as duas
-/// chaves: a tela caía em «O SERVIDOR RECUSOU A ENTRADA», com o motivo vazio. A
-/// espera diz que quem hospeda ainda não decidiu e que tocar ENTRAR de novo
-/// depois de admitido entra, e o ENTRAR continua lá.
+/// chaves: a tela caía em «O SERVIDOR RECUSOU A ENTRADA», com o motivo vazio.
+///
+/// **Desde a 2.0.7 a espera é uma folha por cima da entrada** (decisão do PO,
+/// 19/12/2026): ela diz que o pedido chegou e que só falta a aprovação, que a
+/// tela confere sozinha e entra quando liberarem, e que o pedido fica guardado,
+/// e o único botão é SAIR DA ESPERA. O ENTRAR AGORA saiu: quem bate de novo é a
+/// folha, a cada `SEGUNDOS_ENTRE_BATIDAS`. A recusa que chega na batida aparece
+/// na mesma folha, com FECHAR, e o cartão atrás diz a frase da portaria.
 #[test]
-fn a_portaria_tem_frase_no_celular_e_a_espera_mantem_o_entrar() {
+fn a_portaria_tem_frase_no_celular_e_a_espera_bate_sozinha() {
     rodar_node(
         "a frase da portaria",
         &format!(
@@ -27232,29 +27249,43 @@ const entrada = registrados.get("entrada");
 soltos["boot-perfil-nome"] = Object.assign(new No("span"), { id: "boot-perfil-nome", textContent: "—" });
 const lido = { estado: "pronto", endereco: "192.0.2.10:8383", impressao: "ab".repeat(32), versaoDoServidor: "2.0.0" };
 let desfecho = { erro: "espera-de-admissao", motivo: { Refused: { reason: "AdmissionPending" } } };
-const identidadeFalsa = { ler: () => lido, abrir: async () => lido, entrar: async () => desfecho, agoraNao() {}, conhecidos: async () => [] };
+let batidas = 0;
+const identidadeFalsa = { ler: () => lido, abrir: async () => lido, entrar: async () => { batidas += 1; return desfecho; }, agoraNao() {}, conhecidos: async () => [] };
+// A página à vista, e a batida a cada segundo: a folha bate de novo sozinha.
+ctx.document.visibilityState = "visible";
+ctx.SEGUNDOS_ENTRE_BATIDAS = 1;
 await entrada.usar(identidadeFalsa, { conhecidos: async () => [], entrarNoConhecido: null });
 await tick();
 const tela = boot.children[0], corpo = tela.children[1], pe = tela.children[2];
-// Na espera, o ENTRAR vira ENTRAR AGORA (design-celular, t6f: o formulário sai e o botão bate de novo com o mesmo nome).
-const entrar = () => pe.children.find((b) => b && b.onclick && (b.texto() === "Entrar" || b.texto() === "Entrar agora"));
+const folha = () => tela.procurar((n) => n.id === "cel-entrada-folha");
+const botoes = (no) => no.todos().filter((b) => b.tag === "button" && b.onclick);
+const entrar = () => pe.children.find((b) => b && b.onclick && b.texto() === "Entrar");
 confere("a entrada não mostra o ENTRAR antes de tocar", Boolean(entrar()));
 
 await entrar().onclick({});
 await tick(); await tick();
 confere("a espera da portaria caiu em «RECUSOU A ENTRADA»: " + corpo.texto().slice(0, 120), !/recusou a entrada/.test(corpo.texto()));
+confere("a espera não abriu a folha", Boolean(folha()) && !folha().hidden && folha().dataset.modo === "espera");
+const naFolha = folha() ? folha().texto() : "";
 // Desde 31/10 (decisão do dono), o título da espera diz que só falta a aprovação.
-confere("a espera não diz que só espera a aprovação do dono do servidor: " + corpo.texto().slice(0, 160), /Esperando a aprovação do dono do servidor/.test(corpo.texto()));
-confere("a espera não diz que ENTRAR de novo entra: " + corpo.texto().slice(0, 240), /«Entrar agora»: você entra sem pedir de novo/.test(corpo.texto()) && /convite não foi gasto/.test(corpo.texto()));
-confere("a espera tirou o ENTRAR", Boolean(entrar()));
+confere("a folha não diz que só espera a aprovação do dono do servidor: " + naFolha.slice(0, 160), /Esperando a aprovação do dono do servidor/.test(naFolha));
+confere("a folha não diz que entra sem pedir de novo, nem que o convite não foi gasto: " + naFolha.slice(0, 240), /entra.*sem pedir de novo/.test(naFolha) && /convite não foi gasto/.test(naFolha));
+confere("a folha não diz que confere sozinha e que o pedido fica guardado: " + naFolha.slice(0, 400), /confere a aprovação automaticamente/.test(naFolha) && /pedido fica guardado no servidor/.test(naFolha));
+confere("a folha não oferece só SAIR DA ESPERA: " + JSON.stringify(botoes(folha()).map((b) => b.texto())), JSON.stringify(botoes(folha()).map((b) => b.texto())) === JSON.stringify(["Sair da espera"]));
+confere("a espera manteve um ENTRAR na entrada (quem bate de novo é a folha)", !entrar());
 
+// A batida seguinte, sozinha, traz a recusa.
 desfecho = { erro: "admissao-recusada" };
-// Se a espera tirou o ENTRAR (o defeito), a tela volta ao ponto de partida para a segunda medida.
-if (!entrar()) { await entrada.usar(identidadeFalsa, { conhecidos: async () => [], entrarNoConhecido: null }); await tick(); }
-await entrar().onclick({});
+const antes = batidas;
+for (let i = 0; i < 100 && batidas === antes; i += 1) await tick();
 await tick(); await tick();
+confere("a folha não bateu de novo sozinha", batidas === antes + 1);
+const recusada = folha() ? folha().texto() : "";
+confere("a recusa não ficou na mesma folha: " + recusada.slice(0, 200), folha() && !folha().hidden && folha().dataset.modo === "recusada" && /Sua entrada foi recusada/.test(recusada));
+confere("a recusa da folha não diz que não foi a senha nem o convite: " + recusada.slice(0, 240), /Não foi a senha nem o convite/.test(recusada));
+confere("a recusa da folha não sai por FECHAR: " + JSON.stringify(botoes(folha()).map((b) => b.texto())), JSON.stringify(botoes(folha()).map((b) => b.texto())) === JSON.stringify(["Fechar"]));
 confere("a recusa da portaria caiu em «O SERVIDOR RECUSOU A ENTRADA»: " + corpo.texto().slice(0, 120), !/O servidor recusou a entrada/.test(corpo.texto()));
-confere("a recusa da portaria não tem frase dela: " + corpo.texto().slice(0, 160), /recusou esta entrada/.test(corpo.texto()));
+confere("a recusa da portaria não tem frase dela no cartão: " + corpo.texto().slice(0, 160), /recusou esta entrada/.test(corpo.texto()));
 confere("a recusa da portaria não encerrou (o ENTRAR continua)", !entrar());
 "##
         ),
@@ -27441,8 +27472,11 @@ for (const falha of [
   const p = pagina([{ falha: { Refused: { reason: "CredentialRejected" } } }, {}]);
   await p.id.abrir("o link do dono");
   const recusada = await p.connect({ server: ENDERECO });
+  // Desde a 2.0.7 a recusa da credencial vem como a do desktop, com o erro em
+  // `error` e o sim ou não de a entrada ter levado segredo (aqui, o convite do link).
   confere("a senha que faltou não chegou como a recusa da credencial: " + JSON.stringify(recusada),
-    recusada.erro && recusada.erro.Refused && recusada.erro.Refused.reason === "CredentialRejected");
+    recusada.erro && recusada.erro.error && recusada.erro.error.Refused && recusada.erro.error.Refused.reason === "CredentialRejected"
+      && recusada.erro.levou_segredo === true);
   confere("a recusa da credencial não pede a senha", p.id.ler() && p.id.ler().credencialRecusada === true);
   const comASenha = await p.connect({ server: ENDERECO, joinSecret: "a senha do dono" });
   confere("a senha não entrou: " + JSON.stringify(comASenha), Boolean(comASenha.ok) && p.conexoes.length === 2);
@@ -32760,16 +32794,24 @@ fn sair_de_uma_espera_pendente_pergunta_antes_e_diz_que_nada_deu_errado() {
             && css.contains("#tela-auth[data-modo=\"espera\"][data-espera=\"pendente\"] .auth-cabeca { display: none; }"),
         "a cabeça da espera não aparece na espera pendente, ou o «Entrar no servidor» continua por cima dela"
     );
-    let cabeca_cel = entrar_em
-        .find("cabecaDaEspera,")
-        .expect("a «ENTRAR EM» não mostra a cabeça da espera");
+    // Desde a 2.0.7 (decisão do PO, 19/12/2026) a espera do celular é uma
+    // folha por cima da «ENTRAR EM» (`esperarNaFolha`), e a cabeça da espera é
+    // a cabeça da folha: o rótulo e o título dela vêm antes de tudo.
     assert!(
-        cabeca_cel
-            < entrar_em
-                .find("titulo(f.titulo")
-                .expect("o título da «ENTRAR EM»")
-            && entrar_em.contains("text: FRASES_DA_ESPERA.titulo"),
-        "no celular, a cabeça da espera não vem acima do título"
+        entrar_em.contains("esperarNaFolha(lido, apelidoDaEspera, sair)"),
+        "a «ENTRAR EM» não abre a folha da espera"
+    );
+    let folha = js_function(&celular, "function esperarNaFolha(");
+    let rotulo_cel = folha
+        .find("text: FRASES_DA_ESPERA.rotulo")
+        .expect("a folha da espera perdeu o rótulo da cabeça");
+    assert!(
+        rotulo_cel
+            < folha
+                .find("text: FRASES_DA_ESPERA.titulo")
+                .expect("a folha da espera perdeu o título")
+            && folha.find("text: FRASES_DA_ESPERA.titulo") < folha.find("FRASES_DA_ESPERA.confereSozinho"),
+        "no celular, a cabeça da espera não vem acima do resto da folha"
     );
 
     // **E fechar a janela com o pedido pendente pergunta** (decisão do dono,

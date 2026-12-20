@@ -40,6 +40,22 @@
   boot.append(tela);
 
   /**
+   * **A folha da porta** (2.0.7; pedido do dono: «quando ele pede senha, ele
+   * mostra como um erro … mesma coisa quando é por permissão»). A senha do
+   * servidor e a espera da aprovação eram a caixa vermelha e a tela inteira da
+   * «ENTRAR EM»; agora são um diálogo por cima dela, com as palavras do diálogo
+   * do desktop (`#entrada-senha` e `#tela-auth`). Mora fora do `corpo`, que a
+   * batida da espera troca pelo «Conectando…»: assim ela não pisca a cada
+   * batida, nem perde o foco. Ver `pedirASenhaNaFolha` e `esperarNaFolha`.
+   */
+  const folha = h("div", {
+    id: "cel-entrada-folha", class: "camada-nomear cel-entrada-folha", role: "dialog",
+    "aria-modal": "true", "aria-labelledby": "cel-entrada-folha-titulo", tabindex: "-1",
+  });
+  folha.hidden = true;
+  tela.append(folha);
+
+  /**
    * A identidade da página (F4), e de onde vêm os servidores deste aparelho: o
    * `conhecidos()` e o `entrarNoConhecido(impressao, apelido)` dela, ordenados
    * pelo `visto`, cada um com o `podeEntrar` (os hashes guardados vencem).
@@ -61,7 +77,9 @@
     pe.hidden = acoes.filter(Boolean).length === 0;
     corpo.scrollTop = 0;
     const titulo = corpo.querySelector("#cel-entrada-titulo");
-    if (titulo && boot.contains(document.activeElement)) titulo.focus({ preventScroll: true });
+    // Com a folha aberta, o foco é dela: o que muda atrás (o «Conectando…» de
+    // uma batida da espera) não o leva para baixo do véu.
+    if (titulo && boot.contains(document.activeElement) && folha.hidden) titulo.focus({ preventScroll: true });
   }
 
   const titulo = (...filhos) => h("h1", { id: "cel-entrada-titulo", class: "cel-entrada-titulo", tabindex: "-1" }, ...filhos);
@@ -307,30 +325,15 @@
       entradaIniciada = true;
       entrar(lido, campo.value.trim());
     };
-    // **A senha do servidor, depois de uma credencial recusada** (1.1.1). O
-    // servidor recusa igual o convite que não vale e a senha errada, e o link
-    // não leva senha: o campo aparece junto do aviso, e ENTRAR COM A SENHA a
-    // entrega à identidade, no lugar do convite. Lida, ela sai do campo.
-    const campoDaSenha = podeEntrar && desfecho?.erro === "segredo-recusado" && h("input", {
-      type: "password", id: "cel-entrada-senha", class: "cel-entrada-campo-texto",
-      autocomplete: "off", autocapitalize: "none", spellcheck: "false", enterkeyhint: "go",
-      "aria-describedby": "cel-entrada-senha-nota",
+    // **A senha do servidor, depois de uma credencial recusada** (1.1.1; na
+    // folha desde a 2.0.7). O cartão fica o de sempre, sem a caixa vermelha, e
+    // a folha pede a senha por cima dele (`pedirASenhaNaFolha`).
+    const pedeASenha = podeEntrar && desfecho?.erro === "segredo-recusado";
+    if (campo) campo.addEventListener("keydown", (evento) => {
+      if (evento.key !== "Enter" || evento.isComposing || evento.repeat) return;
+      evento.preventDefault();
+      iniciar();
     });
-    const iniciarComASenha = () => {
-      if (entradaIniciada || !campoDaSenha?.isConnected) return;
-      const senha = campoDaSenha.value;
-      if (senha.trim() === "") return campoDaSenha.focus();
-      entradaIniciada = true;
-      campoDaSenha.value = "";
-      entrar(lido, campo.value.trim(), senha);
-    };
-    for (const [onde, seguir] of [[campo, () => (campoDaSenha ? iniciarComASenha() : iniciar())], [campoDaSenha, iniciarComASenha]]) {
-      if (onde) onde.addEventListener("keydown", (evento) => {
-        if (evento.key !== "Enter" || evento.isComposing || evento.repeat) return;
-        evento.preventDefault();
-        seguir();
-      });
-    }
 
     // **Uma batida na portaria não é erro** (0.19): o pedido está na porta do
     // servidor, e esperar é o caminho de toda pessoa nova. O aviso é o laranja
@@ -338,14 +341,9 @@
     // dizendo que o pedido continua (`camada-sair-da-espera.js`).
     const naPortaria = desfecho?.erro === "espera-de-admissao";
     const sair = naPortaria ? () => perguntarAntesDeSairDaEspera("aparelho", agoraNao) : agoraNao;
-    // E acima de tudo, no tamanho do título (decisão do dono, 31/10): só falta
-    // a aprovação de quem hospeda. O aviso pequeno sai: a cabeça diz o mesmo.
-    const cabecaDaEspera = naPortaria && h("div", { class: "cel-entrada-espera", role: "status" },
-      h("img", { class: "cel-entrada-simbolo", src: "marca-simbolo.svg", alt: "" }),
-      h("span", { class: "cel-entrada-espera-rotulo", text: FRASES_DA_ESPERA.rotulo }),
-      h("p", { class: "cel-entrada-espera-titulo", text: FRASES_DA_ESPERA.titulo }),
-      h("p", { class: "cel-entrada-espera-nota", text: FRASES_DA_ESPERA.naoEErroCelular }));
-    const avisoDoDesfecho = !naPortaria && desfecho && desfecho.erro && aviso(fraseDoDesfecho(desfecho), {
+    // A cabeça da espera (decisão do dono, 31/10) mora na folha desde a 2.0.7
+    // (`esperarNaFolha`); o cartão atrás dela só diz aonde se está entrando.
+    const avisoDoDesfecho = !naPortaria && !pedeASenha && desfecho && desfecho.erro && aviso(fraseDoDesfecho(desfecho), {
       erro: !naPortaria,
       // O motivo do servidor, quando ele tem frase; o que não tem não vai cru
       // para o corpo (design-celular, D5: aparecia `{"SemCaminho":true}`), e
@@ -358,19 +356,12 @@
         || testeDeConexaoPara(desfecho),
     });
 
-    // Na espera, ENTRAR AGORA bate de novo com o mesmo nome: o campo saiu.
+    // Na espera, a folha bate de novo sozinha, com o mesmo nome: o campo saiu.
     const apelidoDaEspera = desfecho?.apelido ?? apelidoDoAparelho();
-    let esperaBateu = false;
-    const entrarDeNovo = () => {
-      if (esperaBateu) return;
-      esperaBateu = true;
-      entrar(lido, apelidoDaEspera);
-    };
 
     const acoes = [];
     if (naPortaria && podeEntrar) {
-      acoes.push(botao(f.entrarAgora, entrarDeNovo));
-      acoes.push(botao(f.sairDaEspera, sair, "botao-fantasma"));
+      // As ações da espera são da folha; atrás dela, o cartão não tem botões.
     } else if (estado === "armazenamento-indisponivel") {
       const repetir = botao(doEstado.tentar, async () => {
         repetir.disabled = true;
@@ -380,10 +371,10 @@
       });
       acoes.push(repetir, botao(f.agoraNao, agoraNao, "botao-fantasma"));
     } else if (estado === "numa-aba" && !encerrou) {
-      acoes.push(campoDaSenha ? botao(f.entrarComASenha, iniciarComASenha) : botao(f.entrar, iniciar));
+      acoes.push(botao(f.entrar, iniciar));
       acoes.push(botao(f.agoraNao, sair, "botao-fantasma"));
     } else if (podeEntrar) {
-      acoes.push(campoDaSenha ? botao(f.entrarComASenha, iniciarComASenha) : botao(f.entrar, iniciar));
+      acoes.push(botao(f.entrar, iniciar));
       acoes.push(botao(f.agoraNao, sair, "botao-fantasma"));
     } else {
       acoes.push(botao(f.servidores, sair, "botao-fantasma"));
@@ -399,15 +390,13 @@
     if (ajudaDoApelido) campo.setAttribute("aria-describedby", "cel-entrada-apelido-ajuda");
     mostrar([
       h("div", { class: "cel-entrada-cartao" },
-        cabecaDaEspera,
         !naPortaria && h("p", { class: "cel-entrada-sobre", text: f.sobre }),
         // O nome do servidor quando o link o traz (um servidor já visto); sem
         // ele, «Entrar no servidor»: o endereço é detalhe técnico (D-titulo).
         encerrou ? titulo(f.naoEntrou) : titulo(f.tituloDe(lido.nome)),
-        // **Na espera, o formulário sai** (t6f): o nome já foi, e o que resta é
-        // o que acontece quando o dono aprovar.
-        naPortaria ? h("p", { class: "cel-entrada-nota cel-entrada-ao-aprovar", text: f.aoAprovar(apelidoDaEspera) })
-          : !encerrou && h("p", { class: "cel-entrada-onde", text: f.ondeMora }),
+        // **Na espera, o formulário sai** (t6f): o nome já foi, e o que acontece
+        // quando o dono aprovar é dito na folha.
+        !encerrou && h("p", { class: "cel-entrada-onde", text: f.ondeMora }),
         avisoDoDesfecho,
         !naAba && avisoDoEstado,
         campo && !naPortaria && [
@@ -416,8 +405,6 @@
           ajudaDoApelido,
           campo,
         ],
-        campoDaSenha && [h("label", { class: "cel-entrada-campo", for: "cel-entrada-senha" }, rotulo(f.senha)), campoDaSenha,
-          h("p", { class: "cel-entrada-nota", id: "cel-entrada-senha-nota", text: f.senhaNota })],
         podeEntrar && !naPortaria && (estado === "pronto" || estado === "numa-aba") && h("p", { class: "cel-entrada-nota", text: f.primeiraEntrada }),
         // Quem tem conta entra nela daqui, e a conta traz o resto (D1). Só
         // para quem está fora dela: com a conta aberta, ou ainda sendo lida,
@@ -432,7 +419,13 @@
     tela.dataset.tipo = "entrar-em";
     if (naPortaria || encerrou) tela.dataset.desfecho = naPortaria ? "espera" : "recusa";
     if (desfecho?.erro === "apelido-tomado") campo?.focus();
-    if (campoDaSenha) campoDaSenha.focus();
+    // **A folha segue o desfecho** (2.0.7): a senha pedida, a espera, a recusa
+    // que chega com a espera aberta, ou nada, e ela fecha.
+    if (pedeASenha) pedirASenhaNaFolha(lido, campo.value.trim(), desfecho);
+    else if (naPortaria && podeEntrar) esperarNaFolha(lido, apelidoDaEspera, sair);
+    else if (porta?.modo === "espera" && desfecho?.erro === "admissao-recusada") recusarNaFolha();
+    else if (porta?.modo === "espera" && desfecho?.erro === "sem-rede") esperarNaFolha(lido, porta.apelido, porta.sair, desfecho);
+    else fecharAFolha();
   }
 
   /**
@@ -474,6 +467,7 @@
   }
 
   function agoraNao() {
+    fecharAFolha();
     identidade?.agoraNao();
     inicio();
     if (telasAntesDoLink) {
@@ -482,6 +476,220 @@
       telasAntesDoLink = null;
     }
   }
+
+  // ------------------------------------------------------- a folha da porta
+
+  /**
+   * O que a folha mostra: `{ modo: "senha" | "espera" | "recusada", lido,
+   * apelido, enviada, sair, titulo, texto }`, ou `null` com ela fechada. Nada
+   * aqui guarda a senha: ela é lida do campo no envio e sai dele.
+   */
+  let porta = null;
+  /** O tique de um segundo da espera na folha, e quantos segundos faltam. */
+  let contagemDaFolha = null;
+  let faltamNaFolha = 0;
+  /** Os controles da folha, na ordem do Tab, para o foco não sair dela. */
+  let focaveisDaFolha = [];
+
+  function pararDeBaterNaFolha() {
+    if (contagemDaFolha !== null) clearInterval(contagemDaFolha);
+    contagemDaFolha = null;
+  }
+
+  function fecharAFolha() {
+    pararDeBaterNaFolha();
+    porta = null;
+    focaveisDaFolha = [];
+    if (folha.hidden) return;
+    folha.hidden = true;
+    folha.replaceChildren();
+    corpo.querySelector("#cel-entrada-titulo")?.focus({ preventScroll: true });
+  }
+
+  /** Desenha a caixa da folha: o título, o que vai no corpo e as ações. */
+  function desenharAFolha(modo, cabeca, conteudo, acoes) {
+    folha.dataset.modo = modo;
+    folha.replaceChildren(h("div", { class: "nomear-caixa cel-entrada-folha-caixa" },
+      h("div", { class: "nomear-cabeca" }, cabeca),
+      h("div", { class: "nomear-corpo" }, conteudo, h("div", { class: "nomear-acoes" }, acoes))));
+    focaveisDaFolha = acoes.filter(Boolean);
+    folha.hidden = false;
+  }
+
+  const tituloDaFolha = (texto) => h("h2", { id: "cel-entrada-folha-titulo", class: "nomear-titulo", tabindex: "-1", text: texto });
+
+  /**
+   * **A senha do servidor na folha** (1.1.1; folha desde a 2.0.7). Sem tom de
+   * erro na primeira vez, e o começo pelo que a entrada levou: sem segredo
+   * (`levouSegredo === false`), o servidor é fechado; com um convite, ou sem
+   * saber, as duas causas. A senha recusada de novo é dita aqui dentro, sem
+   * fechar, e o campo volta vazio.
+   */
+  function pedirASenhaNaFolha(lido, apelido, desfecho) {
+    const f = FRASES_DA_SENHA_NA_ENTRADA;
+    const deNovo = porta?.modo === "senha" && porta.enviada === true && !folha.hidden;
+    const comeco = desfecho?.levouSegredo === false ? f.semSegredo : f.comSegredo;
+    const titulo = deNovo ? porta.titulo : comeco.titulo;
+    const texto = deNovo ? porta.texto : comeco.texto;
+    pararDeBaterNaFolha();
+    porta = { modo: "senha", lido, apelido, enviada: false, titulo, texto };
+    const campo = h("input", {
+      type: "password", id: "cel-entrada-senha", class: "cel-entrada-campo-texto",
+      autocomplete: "off", autocapitalize: "none", spellcheck: "false", enterkeyhint: "go",
+      "aria-describedby": "cel-entrada-senha-erro cel-entrada-senha-nota",
+      "aria-invalid": deNovo ? "true" : null,
+    });
+    const cancelar = h("button", { class: "botao-fantasma", type: "button", onclick: () => cancelarNaFolha() }, f.cancelar);
+    const entrarComEla = h("button", { class: "nomear-confirmar", type: "button", onclick: () => enviar() }, f.entrar);
+    const enviar = () => {
+      if (porta?.modo !== "senha" || porta.enviada) return;
+      const digitada = campo.value;
+      if (digitada.trim() === "") return campo.focus();
+      campo.value = "";
+      porta.enviada = true;
+      for (const no of [campo, cancelar, entrarComEla]) no.disabled = true;
+      entrarComEla.textContent = f.entrando;
+      folha.setAttribute("aria-busy", "true");
+      entrar(lido, apelido, digitada);
+    };
+    campo.addEventListener("keydown", (evento) => {
+      if (evento.key !== "Enter" || evento.isComposing || evento.repeat) return;
+      evento.preventDefault();
+      enviar();
+    });
+    folha.setAttribute("aria-busy", "false");
+    desenharAFolha("senha", tituloDaFolha(titulo), [
+      h("p", { class: "entrada-senha-texto", id: "cel-entrada-folha-texto", text: texto }),
+      h("label", { class: "nomear-campo", for: "cel-entrada-senha" }, rotulo(f.rotulo)),
+      campo,
+      deNovo && h("p", { class: "nomear-erro", id: "cel-entrada-senha-erro", role: "alert", text: f.naoAceita }),
+      h("p", { class: "nota", id: "cel-entrada-senha-nota", text: f.nota }),
+    ], [cancelar, entrarComEla]);
+    folha.setAttribute("aria-describedby", "cel-entrada-folha-texto");
+    focaveisDaFolha = [campo, cancelar, entrarComEla];
+    campo.focus();
+  }
+
+  /** CANCELAR da senha, e o Escape: não enquanto a senha está indo. */
+  function cancelarNaFolha() {
+    if (porta?.modo === "senha" && porta.enviada) return;
+    fecharAFolha();
+  }
+
+  /**
+   * **A espera da aprovação na folha** (ADR 0030; folha desde a 2.0.7). O
+   * pedido foi enviado, falta quem cuida do servidor liberar, e a folha bate de
+   * novo sozinha a cada `SEGUNDOS_ENTRE_BATIDAS` (de `tela-auth.js`, o mesmo
+   * ritmo do desktop) enquanto a página está à vista, e entra quando liberarem.
+   * SAIR DA ESPERA pergunta antes e diz que o pedido continua guardado
+   * (`camada-sair-da-espera.js`): não há como cancelar o pedido.
+   *
+   * `falha` é a batida que não alcançou o servidor: a folha continua
+   * esperando, e diz isso, como o «tentando de novo» do desktop.
+   */
+  function esperarNaFolha(lido, apelido, sair, falha = null) {
+    const f = PALAVRAS.entrarEm;
+    const jaAberta = porta?.modo === "espera" && !folha.hidden;
+    porta = { modo: "espera", lido, apelido, sair, enviada: false };
+    const repique = h("p", { class: "auth-repique cel-entrada-folha-repique", "aria-hidden": "true" });
+    const sairDaEspera = h("button", { class: "botao-fantasma", type: "button", onclick: () => porta?.sair?.() }, FRASES_DA_ESPERA.sairDaEspera);
+    const doFracasso = falha && fraseDoDesfecho(falha);
+    desenharAFolha("espera",
+      h("div", { class: "cel-entrada-espera", role: "status" },
+        h("img", { class: "cel-entrada-simbolo", src: "marca-simbolo.svg", alt: "" }),
+        h("span", { class: "cel-entrada-espera-rotulo", text: FRASES_DA_ESPERA.rotulo }),
+        h("h2", { id: "cel-entrada-folha-titulo", class: "cel-entrada-espera-titulo", tabindex: "-1", text: FRASES_DA_ESPERA.titulo }),
+        h("p", { class: "cel-entrada-espera-nota", text: FRASES_DA_ESPERA.naoEErroCelular })),
+      [
+        doFracasso && h("p", { class: "cel-entrada-nota cel-entrada-folha-falha", text: `${doFracasso[0]}. ${doFracasso[1]}` }),
+        h("p", { class: "cel-entrada-nota cel-entrada-ao-aprovar", text: f.aoAprovar(apelido) }),
+        h("ul", { class: "auth-espera-fatos" },
+          h("li", { text: FRASES_DA_ESPERA.confereSozinho }),
+          h("li", { text: FRASES_DA_ESPERA.guardado })),
+        repique,
+      ],
+      [sairDaEspera]);
+    folha.setAttribute("aria-busy", "false");
+    folha.removeAttribute("aria-describedby");
+    if (!jaAberta) sairDaEspera.focus();
+    contarNaFolha(repique);
+  }
+
+  /** A contagem da folha: só com a página à vista, como a do desktop. */
+  function contarNaFolha(repique) {
+    pararDeBaterNaFolha();
+    if (document.visibilityState !== "visible") {
+      repique.textContent = PALAVRAS.esperaPausa;
+      return;
+    }
+    faltamNaFolha = typeof SEGUNDOS_ENTRE_BATIDAS === "number" ? SEGUNDOS_ENTRE_BATIDAS : 15;
+    repique.textContent = FRASES_DA_ESPERA.repique(faltamNaFolha);
+    contagemDaFolha = setInterval(() => {
+      faltamNaFolha -= 1;
+      if (faltamNaFolha > 0) {
+        repique.textContent = FRASES_DA_ESPERA.repique(faltamNaFolha);
+        return;
+      }
+      pararDeBaterNaFolha();
+      repique.textContent = FRASES_DA_SENHA_NA_ENTRADA.entrando;
+      if (porta?.modo === "espera" && !porta.enviada) {
+        porta.enviada = true;
+        entrar(porta.lido, porta.apelido);
+      }
+    }, 1000);
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (porta?.modo !== "espera" || porta.enviada || folha.hidden) return;
+    const repique = folha.querySelector(".cel-entrada-folha-repique");
+    if (!repique) return;
+    if (document.visibilityState === "visible") contarNaFolha(repique);
+    else {
+      pararDeBaterNaFolha();
+      repique.textContent = PALAVRAS.esperaPausa;
+    }
+  });
+
+  /**
+   * **A recusa chega com a espera aberta**: a mesma folha diz que a entrada foi
+   * recusada, e que não foi a senha nem o convite (`MOTIVOS.AdmissionDenied`),
+   * com FECHAR. Atrás, o cartão já diz que não deu para entrar.
+   */
+  function recusarNaFolha() {
+    pararDeBaterNaFolha();
+    porta = { modo: "recusada" };
+    const fechar = h("button", { class: "botao-fantasma", type: "button", onclick: () => fecharAFolha() }, FRASES_DA_ESPERA.fecharRecusada);
+    const [houve, fazer] = String(MOTIVOS.AdmissionDenied).split("\n");
+    desenharAFolha("recusada", tituloDaFolha(FRASES_DA_ESPERA.tituloRecusada), [
+      h("p", { class: "entrada-senha-texto", role: "alert", text: houve }),
+      fazer && h("p", { class: "nota", text: fazer }),
+    ], [fechar]);
+    folha.setAttribute("aria-busy", "false");
+    fechar.focus();
+  }
+
+  // Escape e Tab da folha: a saída de cada modo, e o foco preso nela.
+  folha.addEventListener("keydown", (evento) => {
+    if (evento.key === "Escape") {
+      evento.preventDefault();
+      if (porta?.modo === "senha") cancelarNaFolha();
+      else if (porta?.modo === "espera") porta.sair?.();
+      else fecharAFolha();
+      return;
+    }
+    if (evento.key !== "Tab") return;
+    const lista = focaveisDaFolha.filter((no) => no.isConnected && !no.disabled);
+    if (lista.length === 0) return;
+    const primeiro = lista[0];
+    const ultimo = lista[lista.length - 1];
+    if (evento.shiftKey && document.activeElement === primeiro) {
+      evento.preventDefault();
+      ultimo.focus();
+    } else if (!evento.shiftKey && document.activeElement === ultimo) {
+      evento.preventDefault();
+      primeiro.focus();
+    }
+  });
 
   // --------------------------------------------------------- conectando
 
@@ -525,6 +733,7 @@
       // do `connect` que a identidade devolveu. Sem resposta, o contrato da
       // identidade quebrou, e a tela diz isso em vez de ficar conectando.
       if (desfecho.resposta) {
+        fecharAFolha();
         telasAntesDoLink = null;
         dizerAPersistencia(desfecho.persistencia);
         return depoisDeConectar(desfecho.resposta, endereco);
@@ -539,6 +748,10 @@
     // O servidor da lista recusou a credencial: ele pode ter senha, e quem volta
     // por aqui não trouxe nenhuma. A tentativa segue aberta, e a «ENTRAR EM» a pede.
     if (desfecho?.erro === "segredo-recusado" && identidade.ler()) return entrarEm(identidade.ler(), desfecho);
+    // A portaria de um servidor da lista (2.0.7): a mesma folha da espera, e
+    // não a linha vermelha do início. A tentativa segue aberta na identidade.
+    if (desfecho?.erro === "espera-de-admissao" && identidade.ler()) return entrarEm(identidade.ler(), desfecho);
+    fecharAFolha();
     return inicio(conhecido && desfecho);
   }
 
@@ -641,6 +854,7 @@
   let soltarOAceite = null;
 
   function aceite(endereco, { mods, conjunto }, lido) {
+    fecharAFolha();
     soltarOAceite?.();
     const camada = document.getElementById("mods-aceite");
     const aceitar = document.getElementById("mods-aceitar");

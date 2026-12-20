@@ -455,6 +455,8 @@ async function conectar(alvo, apelido, credencial, linkColado = null, ligacao = 
       return;
     }
     pelaJanela?.entrou();
+    // Entrou: o diálogo da senha, se esta entrada saiu dele, terminou.
+    fecharAPortaDaSenha();
     depoisDeConectar(resposta, alvo, nossoServidor);
   } catch (falha) {
     // `connect` responde por `FalhaDaEntrada` (em `main.rs`): o erro de sempre
@@ -552,8 +554,14 @@ async function conectar(alvo, apelido, credencial, linkColado = null, ligacao = 
       // frente. Quando o modal responde `false`, ele já levou à entrada (sem
       // sair de sessão nenhuma), e a recusa segue pelos ramos de baixo.
     } else if (levarParaOAceiteDeMods(motivo, alvo, credencial ?? null)) {
-      // Nada de linha vermelha: quem manda agora é o diálogo.
-    } else if (!levarParaAEspera(motivo, ultimoAlvo ?? "", esta)) {
+      // Nada de linha vermelha: quem manda agora é o diálogo. A senha passou,
+      // e o diálogo dela, se estava aberto, deu a vez.
+      fecharAPortaDaSenha();
+    } else if (levarParaAEspera(motivo, ultimoAlvo ?? "", esta)) {
+      // A espera tem diálogo próprio; a senha, se foi ela que levou até lá,
+      // passou.
+      fecharAPortaDaSenha();
+    } else {
       const dizerAFalha = () => {
         erro.hidden = false;
         // O apelido que esta tentativa mandou, para a recusa por nome tomado
@@ -574,7 +582,16 @@ async function conectar(alvo, apelido, credencial, linkColado = null, ligacao = 
       const recuou = recuarParaAConversaDireta(alvo, apelido, motivo, () => {
         if (esta === tentativas) dizerAFalha();
       });
-      if (!recuou) {
+      if (!recuou && !ligacao && motivo?.Refused?.reason === "CredentialRejected") {
+        // **A credencial recusada abre o diálogo da senha** (1.1.1; diálogo
+        // desde a 2.0.7), e não a linha vermelha: pedir senha não é erro de
+        // quem entrou. Numa ligação pelo código não: a sala pessoal não tem
+        // senha. O começo do diálogo depende do que esta entrada levou.
+        pedirASenhaNaEntrada({ alvo, apelido }, levouSegredo(falha, credencial));
+      } else if (!recuou) {
+        // A recusa é outra: o diálogo da senha, se estava aberto, sai, e a
+        // frase dela fala na entrada.
+        fecharAPortaDaSenha();
         dizerAFalha();
         // **O caminho de quem não conectou por causa de rede** (lacuna 8 da
         // análise para a 1.0): debaixo da frase, o TESTAR A CONEXÃO. Depois de a
@@ -582,12 +599,6 @@ async function conectar(alvo, apelido, credencial, linkColado = null, ligacao = 
         // Numa ligação pelo código não há oferta: o teste mede pelo convite de
         // um servidor, e quem liga por código não tem um para colar lá.
         oferecerOTesteNaEntrada(ligacao ? null : motivo);
-        // **A credencial recusada oferece o campo da senha do servidor**
-        // (1.1.1), depois da frase, como a oferta de cima. Numa ligação pelo
-        // código não: a sala pessoal não tem senha.
-        oferecerASenhaNaEntrada(
-          !ligacao && motivo?.Refused?.reason === "CredentialRejected" ? { alvo, apelido } : null,
-        );
         // **O servidor fala outra versão, e o launcher a abre** (tarefa 13 da
         // F6, passo 5). A frase fica, porque diz o que houve; a pergunta vem
         // junto, porque diz o que dá para fazer. Sem esperar: a pergunta é da
@@ -866,44 +877,149 @@ function oferecerOTesteNaEntrada(erro) {
 }
 
 /**
- * A tentativa recusada a que a senha digitada volta, `{ alvo, apelido }`, e a
- * frase de `#boot-erro` com que a oferta nasceu; `null` sem oferta na tela.
- * **Não guarda segredo nenhum**: a senha é lida do campo no envio.
+ * A tentativa recusada a que a senha digitada volta, `{ alvo, apelido,
+ * enviada }`, com o diálogo `#entrada-senha` aberto; `null` com ele fechado.
+ * `enviada` diz que a tentativa em curso saiu deste diálogo: a recusa dela é a
+ * da senha digitada, e é dita dentro dele. **Não guarda segredo nenhum**: a
+ * senha é lida do campo no envio.
  */
 let recusaPelaSenha = null;
 
+/** Quem tinha o foco antes de o diálogo da senha abrir, para o CANCELAR devolver. */
+let focoAntesDaSenha = null;
+
 /**
- * **O campo da senha do servidor debaixo de CREDENCIAL RECUSADA** (1.1.1), para
- * a tentativa `{ alvo, apelido }` que o servidor acabou de recusar; com `null`,
- * a oferta sai, e o que estava digitado sai com ela.
- *
- * O link não leva a senha (ADR 0006), e este app não tinha onde digitá-la: num
- * servidor com senha, quem colava o link parava na frase vermelha.
+ * **Se esta tentativa levou algum segredo ao servidor** (2.0.7; a observação do
+ * back-end sobre a recusa uniforme da `specs/08`). O servidor responde
+ * CREDENCIAL RECUSADA igual para tudo, mas quem bateu sabe o que mandou: sem
+ * segredo nenhum, só um servidor fechado recusa assim, e o diálogo pode dizer
+ * isso. Na página, quem decide o segredo é a identidade (`identidade-web.js`),
+ * e a ponte o diz ao lado do erro (`levou_segredo`); no app, é o que esta
+ * janela passou ao `connect`, que o manda como veio (vazio não vai).
  */
-function oferecerASenhaNaEntrada(tentativa) {
-  $("boot-senha-valor").value = "";
-  $("boot-senha").hidden = tentativa === null;
-  if (tentativa === null) {
-    recusaPelaSenha = null;
-    return;
-  }
-  $("boot-senha-nota").textContent = FRASES_DA_SENHA_NA_ENTRADA.nota;
-  recusaPelaSenha = { ...tentativa, frase: $("boot-erro").textContent };
+function levouSegredo(falha, enviado) {
+  if (typeof falha?.levou_segredo === "boolean") return falha.levou_segredo;
+  return typeof enviado === "string" && enviado.trim() !== "";
 }
 
-$("boot-senha").addEventListener("submit", (evento) => {
+/** O ENTRAR do diálogo enquanto a senha digitada está indo, e de volta. */
+function mostrarQueASenhaVai(indo) {
+  const f = FRASES_DA_SENHA_NA_ENTRADA;
+  const entrar = $("entrada-senha-entrar");
+  entrar.disabled = indo;
+  entrar.textContent = indo ? f.entrando : f.entrar;
+  $("entrada-senha-cancelar").disabled = indo;
+  $("entrada-senha-valor").disabled = indo;
+  $("entrada-senha").setAttribute("aria-busy", indo ? "true" : "false");
+}
+
+/**
+ * **O diálogo da senha do servidor** (1.1.1; diálogo desde a 2.0.7), para a
+ * tentativa `{ alvo, apelido }` que o servidor acabou de recusar com CREDENCIAL
+ * RECUSADA.
+ *
+ * Era a linha vermelha da entrada com o campo embaixo, e o dono a leu como
+ * erro: quem cola o link de um servidor com senha não errou nada. Agora abre
+ * este diálogo, por cima de onde a pessoa estiver, sem tom de erro na primeira
+ * vez. O começo depende do que a entrada levou (`levouSegredo`):
+ *
+ * - **sem segredo** (o `#CÓDIGO`, o endereço, o cartão da conta): o servidor é
+ *   fechado, e a frase afirma;
+ * - **com segredo** (o convite do link): não dá para saber se faltou a senha
+ *   ou se o link já foi usado, e a frase diz as duas coisas.
+ *
+ * A recusa da senha digitada aqui (`enviada`) não fecha nada: o aviso aparece
+ * dentro, em `#entrada-senha-erro`, o campo volta vazio e o foco volta a ele.
+ */
+function pedirASenhaNaEntrada(tentativa, comSegredo) {
+  const f = FRASES_DA_SENHA_NA_ENTRADA;
+  const camada = $("entrada-senha");
+  const deNovo = !camada.hidden && recusaPelaSenha?.enviada === true && recusaPelaSenha.alvo === tentativa.alvo;
+  if (!deNovo) {
+    const comeco = comSegredo ? f.comSegredo : f.semSegredo;
+    $("entrada-senha-titulo").textContent = comeco.titulo;
+    $("entrada-senha-texto").textContent = comeco.texto;
+  }
+  const aviso = $("entrada-senha-erro");
+  aviso.hidden = !deNovo;
+  aviso.textContent = deNovo ? f.naoAceita : "";
+  recusaPelaSenha = { alvo: tentativa.alvo, apelido: tentativa.apelido, enviada: false };
+  mostrarQueASenhaVai(false);
+  const campo = $("entrada-senha-valor");
+  campo.value = "";
+  campo.setAttribute("aria-invalid", deNovo ? "true" : "false");
+  if (camada.hidden) {
+    focoAntesDaSenha = document.activeElement;
+    camada.hidden = false;
+  }
+  campo.focus();
+}
+
+/**
+ * Fecha o diálogo da senha e esquece a tentativa. `devolverFoco` só no
+ * CANCELAR: quando a sessão abre, ou outra tela fala, o foco é dela.
+ */
+function fecharAPortaDaSenha(devolverFoco = false) {
+  recusaPelaSenha = null;
+  $("entrada-senha-valor").value = "";
+  const camada = $("entrada-senha");
+  if (camada.hidden) return;
+  camada.hidden = true;
+  mostrarQueASenhaVai(false);
+  const antes = focoAntesDaSenha;
+  focoAntesDaSenha = null;
+  if (devolverFoco && antes && document.contains(antes) && focavel(antes)) antes.focus();
+}
+
+/** CANCELAR, Escape e o clique no véu; não enquanto a senha digitada está indo. */
+function cancelarASenha() {
+  if ($("entrada-senha-entrar").disabled) return;
+  fecharAPortaDaSenha(true);
+}
+
+$("entrada-senha-rotulo").textContent = FRASES_DA_SENHA_NA_ENTRADA.rotulo;
+$("entrada-senha-nota").textContent = FRASES_DA_SENHA_NA_ENTRADA.nota;
+$("entrada-senha-cancelar").textContent = FRASES_DA_SENHA_NA_ENTRADA.cancelar;
+$("entrada-senha-entrar").textContent = FRASES_DA_SENHA_NA_ENTRADA.entrar;
+$("entrada-senha-cancelar").addEventListener("click", cancelarASenha);
+fecharAoClicarFora("entrada-senha", cancelarASenha);
+
+$("entrada-senha-forma").addEventListener("submit", (evento) => {
   evento.preventDefault();
-  const campo = $("boot-senha-valor");
+  const campo = $("entrada-senha-valor");
   const senha = campo.value;
   if (!recusaPelaSenha || senha.trim() === "") {
     campo.focus();
     return;
   }
   const { alvo, apelido } = recusaPelaSenha;
-  // Lida, a senha sai do campo e a oferta sai da tela: a tentativa que começa
-  // agora tem a frase dela, e uma recusa nova traz um campo vazio.
-  oferecerASenhaNaEntrada(null);
+  // Lida, a senha sai do campo, e o diálogo fica aberto dizendo que está
+  // entrando: a resposta desta tentativa o fecha, ou volta a ele.
+  campo.value = "";
+  recusaPelaSenha.enviada = true;
+  mostrarQueASenhaVai(true);
   conectar(alvo, apelido, senha).catch((falha) => console.warn("conectar:", falha));
+});
+
+document.addEventListener("keydown", (evento) => {
+  const camada = $("entrada-senha");
+  if (camada.hidden) return;
+  if (evento.key === "Escape" && !evento.defaultPrevented) {
+    evento.preventDefault();
+    cancelarASenha();
+    return;
+  }
+  if (evento.key !== "Tab") return;
+  // O foco não sai da caixa enquanto ela está aberta (`aria-modal`).
+  const lista = [...camada.querySelectorAll("input, button")].filter((no) => focavel(no));
+  if (lista.length === 0) return;
+  const primeiro = lista[0];
+  const ultimo = lista[lista.length - 1];
+  const ativo = document.activeElement;
+  if (!camada.contains(ativo) || (evento.shiftKey && ativo === primeiro) || (!evento.shiftKey && ativo === ultimo)) {
+    evento.preventDefault();
+    (evento.shiftKey ? ultimo : primeiro).focus();
+  }
 });
 
 // **A oferta some quando a frase dela some.** `#boot-erro` tem meia dúzia de
@@ -914,10 +1030,6 @@ $("boot-senha").addEventListener("submit", (evento) => {
 // chamada em cada escritor, que o próximo a escrever na linha esqueceria.
 new MutationObserver(() => {
   const linha = $("boot-erro");
-  // A mesma regra para o campo da senha: ele é da frase com que nasceu.
-  if (recusaPelaSenha !== null && (linha.hidden || linha.textContent !== recusaPelaSenha.frase)) {
-    oferecerASenhaNaEntrada(null);
-  }
   if (fraseDaOfertaNaEntrada === null) return;
   if (linha.hidden || linha.textContent !== fraseDaOfertaNaEntrada) oferecerOTesteNaEntrada(null);
 }).observe($("boot-erro"), {

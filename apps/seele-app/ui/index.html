@@ -596,33 +596,6 @@
     -->
     <div id="boot-teste-de-conexao" hidden></div>
     <!--
-      **A senha do servidor, de quem foi recusado na porta** (1.1.1).
-
-      O servidor aceita uma senha desde o ADR 0021, e o link não a leva, de
-      propósito (ADR 0006: «quem usa senha digita a senha»). Só que este app
-      nunca teve onde digitá-la: quem colava o link de um servidor com senha lia
-      CREDENCIAL RECUSADA e não tinha o que fazer. Com HOSPEDAR oferecendo COM
-      SENHA logo de cara, esse beco passou a ser o caminho principal.
-
-      Escondida até a frase de cima ser a de uma credencial recusada, e some
-      quando a frase muda (`oferecerASenhaNaEntrada`, em `tela-boot.js`). A
-      recusa do servidor é a mesma para senha errada, convite gasto e convite
-      vencido (`specs/08`), e por isso a nota diz «se este servidor tem senha»:
-      o app não sabe se tem.
-
-      Um formulário, para o Enter do campo ser o ENTRAR. A senha sai do campo
-      ao ser enviada, vai ao `connect` e a nenhum outro lugar.
-    -->
-    <form id="boot-senha" class="boot-senha" hidden>
-      <label class="boot-senha-campo">
-        <span class="rotulo">Senha do servidor</span>
-        <input id="boot-senha-valor" type="password" autocomplete="off" spellcheck="false"
-               autocapitalize="none" aria-describedby="boot-senha-nota">
-      </label>
-      <button id="boot-senha-entrar" type="submit" class="botao-fantasma">Entrar com a senha</button>
-      <p id="boot-senha-nota" class="nota"></p>
-    </form>
-    <!--
       As saídas de quem hospeda com um MOD de API antiga moravam aqui, debaixo
       da frase vermelha. Foram para a tela ANTES DE HOSPEDAR (E2 da 0.17), no
       bloco dos MODs: a entrada não é lugar de decidir MOD de servidor.
@@ -3030,7 +3003,9 @@
   é o que aconteceu, o que fazer, e o que não adianta fazer. O foco vai à saída
   (`auth-voltar`), que é o único controle vivo ali.
 -->
-<section id="tela-auth" class="tela" tabindex="-1" hidden
+<section id="tela-auth" class="tela camada-espera" tabindex="-1" hidden
+         role="dialog" aria-modal="true"
+         aria-labelledby="auth-espera-titulo" aria-describedby="auth-espera-nao-e-erro"
          data-modo="espera"
          data-foco="auth-voltar"
          data-anuncio="Esperando para entrar no servidor.">
@@ -3040,14 +3015,19 @@
     <div class="auth-entrada">
       <!--
         **A cabeça da sala de espera** (0.19; decisão do dono em 31/10: «muita
-        gente confunde a espera com não ter dado certo»). Só em espera pendente
-        (`data-espera="pendente"`), e acima de tudo, no tamanho do título: só
+        gente confunde a espera com não ter dado certo»). Acima de tudo: só
         falta a aprovação de quem hospeda, e não é carregamento nem erro. O
         `role="status"` anuncia a chegada a ela; o texto vem de `frases.js`.
+
+        **Desde a 2.0.7 a espera é um diálogo** (pedido do dono: «deveria
+        aparecer um modal explicando que está aguardando liberação»), por cima
+        da entrada, e não mais uma tela inteira. O título é o nome do diálogo e
+        muda com a recusa (`levarParaAEspera`): a mesma caixa diz «recusada», e
+        a saída vira FECHAR.
       -->
       <div id="auth-espera-cabeca" class="auth-espera-cabeca" role="status">
         <span id="auth-espera-rotulo" class="auth-espera-rotulo"></span>
-        <p id="auth-espera-titulo" class="auth-espera-titulo"></p>
+        <h2 id="auth-espera-titulo" class="auth-espera-titulo"></h2>
         <p id="auth-espera-nao-e-erro" class="auth-espera-nao-e-erro"></p>
       </div>
       <div class="auth-cabeca">
@@ -3061,17 +3041,6 @@
           `Snapshot.link_state`, que já é exatamente `Offline` / `Orange` / `Blue`.
         -->
 
-        <div class="campo campo-auth">
-          <span class="rotulo">Endereço do servidor</span>
-          <!--
-            Marcado à esquerda em laranja, como no comp: dos dois campos, só
-            este tem a marca. Lá é um `input`; aqui é leitura, porque o endereço
-            já foi digitado no boot e o aperto de mão já chegou a ele. Um campo
-            editável aqui ofereceria trocar de Server sem desfazer a conexão
-            que está aberta.
-          -->
-          <output id="auth-endereco" class="auth-valor auth-valor-marcado">——</output>
-        </div>
 
 
         <!--
@@ -3111,7 +3080,7 @@
         <div id="auth-espera" class="auth-espera">
           <p id="auth-espera-frase" class="auth-espera-frase"></p>
           <ul class="auth-espera-fatos">
-            <li>Esta tela verifica a aprovação automaticamente enquanto estiver aberta.</li>
+            <li>Esta janela confere a aprovação automaticamente enquanto estiver aberta, e entra sozinha quando liberarem.</li>
             <li>Seu pedido fica guardado. Você pode voltar mais tarde ou avisar o dono do servidor por outro canal.</li>
           </ul>
 
@@ -3156,6 +3125,15 @@
         relógio local no instante da observação — estado da casca, que o
         inventário classifica como **L**, e não um tempo que veio do servidor.
       -->
+      <!--
+        O endereço mora aqui desde a 2.0.7: no diálogo da espera ele é detalhe,
+        e não a primeira coisa. É leitura, porque o endereço já foi digitado na
+        entrada.
+      -->
+      <div class="campo campo-auth">
+        <span class="rotulo">Endereço do servidor</span>
+        <output id="auth-endereco" class="auth-valor auth-valor-marcado">——</output>
+      </div>
       <ol id="auth-registro" class="registro-linhas"></ol>
     </details>
     </div>
@@ -6003,6 +5981,48 @@
         </div>
       </div>
     </div>
+  </div>
+</div>
+
+<!--
+  **A senha do servidor, de quem foi recusado na porta** (1.1.1; diálogo desde
+  a 2.0.7, pedido do dono: «quando ele pede senha, ele mostra como um erro»).
+
+  O servidor aceita uma senha desde o ADR 0021, e o link não a leva, de
+  propósito (ADR 0006: «quem usa senha digita a senha»). Até a 2.0.7 o campo
+  morava debaixo da frase vermelha da entrada; agora a recusa abre este
+  diálogo, por cima de onde a pessoa estiver, e ele só fecha ao entrar, ao
+  cancelar ou quando a recusa é outra.
+
+  O título e o texto dependem do que a entrada levou (`pedirASenhaNaEntrada`,
+  em `tela-boot.js`; `FRASES_DA_SENHA_NA_ENTRADA`): sem segredo, o servidor é
+  fechado, com certeza; com um convite, não dá para saber se faltou a senha ou
+  se o link já foi usado (`specs/08`). A senha recusada de novo é dita aqui
+  dentro, em `#entrada-senha-erro`, sem fechar.
+
+  Um formulário, para o Enter do campo ser o ENTRAR. A senha sai do campo ao ser
+  enviada, vai ao `connect` e a nenhum outro lugar.
+-->
+<div id="entrada-senha" class="camada-nomear camada-entrada-senha" role="dialog" aria-modal="true"
+     aria-labelledby="entrada-senha-titulo" aria-describedby="entrada-senha-texto" tabindex="-1" hidden>
+  <div class="nomear-caixa entrada-senha-caixa">
+    <div class="nomear-cabeca">
+      <h2 id="entrada-senha-titulo" class="nomear-titulo"></h2>
+    </div>
+    <form id="entrada-senha-forma" class="nomear-corpo" autocomplete="off">
+      <p id="entrada-senha-texto" class="entrada-senha-texto"></p>
+      <label class="nomear-campo">
+        <span id="entrada-senha-rotulo" class="rotulo"></span>
+        <input id="entrada-senha-valor" type="password" autocomplete="off" spellcheck="false"
+               autocapitalize="none" aria-describedby="entrada-senha-erro entrada-senha-nota">
+      </label>
+      <p id="entrada-senha-erro" class="nomear-erro" role="alert" hidden></p>
+      <p id="entrada-senha-nota" class="nota"></p>
+      <div class="nomear-acoes">
+        <button type="button" id="entrada-senha-cancelar" class="botao-fantasma"></button>
+        <button type="submit" id="entrada-senha-entrar" class="nomear-confirmar"></button>
+      </div>
+    </form>
   </div>
 </div>
 

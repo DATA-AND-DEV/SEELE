@@ -325,6 +325,16 @@ async function noApp(navegador, url) {
     ENLACE_FALHOU("SemCaminho"),
   ]) {
     await tentar({ error: falha, trail: [] });
+    if (falha?.Refused?.reason === "CredentialRejected") {
+      // 2.0.7: a credencial recusada abre o diálogo da senha, e não escreve a
+      // linha vermelha; nem ele nem a entrada oferecem o teste.
+      assert.equal(await pagina.evaluate(() => !$("entrada-senha").hidden && ($("boot-erro").hidden || $("boot-erro").textContent === "")), true,
+        `A4: ${JSON.stringify(falha)} não abriu o diálogo da senha, ou escreveu a linha vermelha`);
+      assert.equal(await desenhado(pagina, botao), false, `A4: ${JSON.stringify(falha)} não é de rede, e a entrada oferece o teste`);
+      assert.equal(await pagina.evaluate(() => $("boot-teste-de-conexao").hidden), true);
+      await pagina.click("#entrada-senha-cancelar");
+      continue;
+    }
     assert.equal(await pagina.evaluate(() => $("boot-erro").hidden), false, `A4: ${JSON.stringify(falha)} não chegou à linha da entrada`);
     assert.equal(await desenhado(pagina, botao), false, `A4: ${JSON.stringify(falha)} não é de rede, e a entrada oferece o teste`);
     assert.equal(await pagina.evaluate(() => $("boot-teste-de-conexao").hidden), true);
@@ -454,7 +464,9 @@ async function noCelular(navegador, url) {
     })()`);
     await pagina.locator("#cel-entrada-apelido").fill("ana");
     await pagina.locator(".cel-entrada-pe button").filter({ hasText: /^Entrar$/ }).click();
-    await pagina.locator('.cel-entrada-aviso[data-tipo="erro"]').waitFor();
+    // Desde a 2.0.7 a credencial recusada abre a folha da senha, e não a
+    // caixa vermelha: uma das duas é a resposta.
+    await pagina.locator('.cel-entrada-aviso[data-tipo="erro"], #cel-entrada-folha:not([hidden])').first().waitFor();
     return pagina;
   }
   const botao = ".cel-entrada-aviso .teste-de-conexao-abrir";
@@ -501,6 +513,7 @@ async function noCelular(navegador, url) {
   for (const falha of [{ Refused: { reason: "AdmissionDenied" } }, { Refused: { reason: "CredentialRejected" } }, ENLACE_FALHOU("VerificacaoDaConexaoSegura"), "HandshakeTimeout"]) {
     const outra = await entrarEFalhar(falha);
     assert.equal(await desenhado(outra, botao), false, `C: ${JSON.stringify(falha)} não é falta de rede que o teste meça, e o celular o oferece`);
+    assert.equal(await desenhado(outra, "#cel-entrada-folha .teste-de-conexao-abrir"), false, `C: ${JSON.stringify(falha)} não é falta de rede, e a folha oferece o teste`);
     await outra.close();
   }
 

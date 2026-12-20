@@ -26,7 +26,9 @@
 //    (decisão do dono, 31/10), e sem pedido fecha direto.
 // 7. **A espera no celular** («ENTRAR EM»): o aviso é o laranja do que se lê, e
 //    não o vermelho do erro, e a cabeça da espera vem acima do título; o AGORA
-//    NÃO e o ‹ VOLTAR perguntam antes.
+//    NÃO e o ‹ VOLTAR perguntam antes. Desde a 2.0.7 a espera é uma folha por
+//    cima da «ENTRAR EM»: a cabeça vem acima de tudo na folha, e as saídas são
+//    o SAIR DA ESPERA e o Esc dela.
 //
 // Rodar:  node apps/seele-app/bancada/espera-e-carregando.cjs [--fotos <pasta>]
 //         [--reverter=carregando|um-por-vez|falha|sair|fechar|cabeca|celular]
@@ -53,7 +55,9 @@ const REVERSOES = {
   falha: ["tela-boot.js", 'hospedagemFalhou(subiu ? "entrar" : "subir", erro.textContent, noAr ? f.ficouNoAr : f.nadaNoAr);', "fecharHospedando();"],
   sair: ["tela-auth.js", '$("auth-voltar").addEventListener("click", sairDaEspera);', '$("auth-voltar").addEventListener("click", voltarParaAEntrada);'],
   fechar: ["camada-hospedagem.js", "      if (!esperaPendenteNaTela()) return;\n      pedido.preventDefault();", "      return;\n      pedido.preventDefault();"],
-  cabeca: ["tela-auth.js", "$(\"auth-espera-titulo\").textContent = FRASES_DA_ESPERA.titulo;", ""],
+  // Desde a 2.0.7 quem escreve o título é a espera, ao abrir (ele muda na
+  // recusa); desfeito, a espera abre sem título.
+  cabeca: ["tela-auth.js", "$(\"auth-espera-titulo\").textContent = recusado ? FRASES_DA_ESPERA.tituloRecusada : FRASES_DA_ESPERA.titulo;", "$(\"auth-espera-titulo\").textContent = \"\";"],
   celular: ["celular-entrada.js", 'const sair = naPortaria ? () => perguntarAntesDeSairDaEspera("aparelho", agoraNao) : agoraNao;', "const sair = agoraNao;"],
 };
 if (reverter && !REVERSOES[reverter]) {
@@ -253,12 +257,18 @@ const ANFITRIAO = {
         acima: resto.every((e) => e.getBoundingClientRect().top >= caixa.bottom - 1),
         entrarNoServidor: document.querySelector("#tela-auth .auth-cabeca").getClientRects().length > 0,
         nota: $("auth-espera-nao-e-erro").textContent,
+        maiorDoResto: Math.max(...[...document.querySelectorAll("#tela-auth .auth-entrada *")]
+          .filter((e) => e !== t && !t.contains(e) && e.getClientRects().length > 0 && e.childNodes.length > 0
+            && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim() !== ""))
+          .map((e) => parseFloat(getComputedStyle(e).fontSize))),
       };
     });
     assert.equal(cab.visivel, true, "a espera pendente não mostra a cabeça");
     assert.equal(cab.texto, F.e.titulo);
     assert.equal(cab.nota, F.e.naoEErro);
-    assert.ok(cab.tamanho >= 40, `a cabeça da espera não está em letra grande: ${cab.tamanho}px`);
+    // 2.0.7: a espera é um diálogo, e o título dele é o dos diálogos (24 px),
+    // e não mais o de uma tela inteira (40 px). Continua a maior letra da caixa.
+    assert.ok(cab.tamanho >= 22 && cab.tamanho > cab.maiorDoResto, `a cabeça da espera não está em letra grande: ${cab.tamanho}px (o resto vai a ${cab.maiorDoResto}px)`);
     assert.ok(cab.acima, "há coisa acima da cabeça da espera");
     assert.equal(cab.entrarNoServidor, false, "o «Entrar no servidor» continua por cima da espera");
     await foto(page, "espera-explicita-desktop.png");
@@ -340,25 +350,34 @@ const ANFITRIAO = {
     await page.locator(".cel-entrada-pe button").filter({ hasText: /^Entrar$/ }).click();
     const cabeca = page.locator(".cel-entrada-espera");
     await cabeca.waitFor();
+    // 2.0.7: a espera é a folha por cima da «Entrar em», e a cabeça é a da
+    // folha: acima de tudo o que está nela.
     const cel = await page.evaluate(() => {
       const c = document.querySelector(".cel-entrada-espera");
-      const titulo = document.querySelector("#cel-entrada-titulo");
+      const folha = document.getElementById("cel-entrada-folha");
+      const resto = [...folha.querySelectorAll(".nomear-corpo > *, .nomear-acoes > *")].filter((e) => e.getClientRects().length > 0);
       return {
         texto: c.querySelector(".cel-entrada-espera-titulo").textContent,
         tamanho: parseFloat(getComputedStyle(c.querySelector(".cel-entrada-espera-titulo")).fontSize),
-        acima: c.getBoundingClientRect().bottom <= titulo.getBoundingClientRect().top,
+        acima: !folha.hidden && folha.contains(c) && resto.length > 0
+          && resto.every((e) => e.getBoundingClientRect().top >= c.getBoundingClientRect().bottom - 1),
         vermelho: document.querySelectorAll('.cel-entrada-aviso[data-tipo="erro"]').length,
       };
     });
     assert.equal(cel.texto, F.e.titulo, "a espera do celular não diz que só espera a aprovação");
-    assert.ok(cel.acima, "a cabeça da espera não está acima do «Entrar em»");
+    assert.ok(cel.acima, "a cabeça da espera não está acima de tudo na folha da espera");
     assert.ok(cel.tamanho >= 28, `a cabeça da espera não está em letra grande: ${cel.tamanho}px`);
     assert.equal(cel.vermelho, 0, "a espera do celular veste o vermelho do erro");
     assert.equal(await cabeca.getAttribute("role"), "status");
     await foto(page, "espera-explicita-celular.png");
+    // 2.0.7: com a folha na frente, as saídas são o SAIR DA ESPERA dela e o Esc
+    // (o ‹ VOLTAR da «Entrar em» fica atrás do véu, como tudo o que está atrás).
     for (const qual of ["agora-nao", "voltar"]) {
-      const saida = qual === "agora-nao" ? page.getByRole("button", { name: "Sair da espera", exact: true }) : page.locator(".cel-entrada-voltar");
-      await saida.click();
+      if (qual === "agora-nao") await page.getByRole("button", { name: "Sair da espera", exact: true }).click();
+      else {
+        await page.focus("#cel-entrada-folha button");
+        await page.keyboard.press("Escape");
+      }
       const q = await page.evaluate(() => ({
         aberta: !$("sair-da-espera").hidden,
         foco: document.activeElement?.id ?? null,

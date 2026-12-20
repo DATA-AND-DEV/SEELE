@@ -1496,8 +1496,9 @@ function recusarNoModal(frase, motivo = null) {
 /**
  * **A recusa que tem tela própria**, e por isso não cabe no modal: a espera da
  * portaria (`levarParaAEspera`), a pergunta dos MODs (`levarParaOAceiteDeMods`),
- * o campo da senha debaixo de CREDENCIAL RECUSADA (`oferecerASenhaNaEntrada`) e
- * a outra versão (`entrarPelaRecusa`) moram na entrada.
+ * o diálogo da senha de CREDENCIAL RECUSADA (`pedirASenhaNaEntrada`) e a outra
+ * versão (`entrarPelaRecusa`). O modal fecha e leva à entrada, sem sair de
+ * sessão nenhuma, e o diálogo da espera ou da senha abre por cima dela.
  */
 function recusaTemTelaPropria(motivo) {
   const razao = motivo?.Refused?.reason;

@@ -530,3 +530,22 @@
   #perfil .area-cartao.perfil-cartao-codigo { grid-template-columns: minmax(0, 1fr); }
   #perfil .perfil-sala-codigo, #perfil .perfil-sala-receber, #perfil #perfil-sala-estado { grid-column: 1; justify-self: start; text-align: left; }
 }
+
+/* ---- a senha do servidor, de quem entra (`#entrada-senha`, 2.0.7) ----
+   A caixa pequena de todo diálogo desta folha. O texto de cima é a explicação,
+   e não erro: na cor do texto, sem o vermelho que `.nomear-erro` guarda para a
+   segunda recusa. Os botões ficam numa linha só enquanto cabem. */
+.entrada-senha-caixa { max-width: 440px; }
+.entrada-senha-texto {
+  margin: 0;
+  font-family: var(--seele-ui);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--seele-osso);
+}
+#entrada-senha .nota { margin: 0; }
+#entrada-senha .nomear-acoes { flex-wrap: wrap; }
+#entrada-senha .nomear-confirmar:disabled { opacity: .6; cursor: progress; }
+@media (max-width: 520px) {
+  #entrada-senha .nomear-acoes > button { flex: 1 1 140px; }
+}

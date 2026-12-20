@@ -40,7 +40,8 @@
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"],
 :root:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server,
 :root:has(#tela-sessao[data-moldura="ramal"]) :is(#moderar, #portaria, #porta, #banner, #cargos, #recorte, #compartilhar, #nomear, #ajuda,
-  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite),
+  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite,
+  #entrada-senha, #tela-auth),
 #ramal-agenda,
 #tela-boot[data-moldura="ramal"] > :is(.boot-caixa, #painel-chamada),
 :root:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar, #entrar-mais, #servidores),
@@ -127,7 +128,8 @@
 :root[data-tema="claro"] #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"],
 :root[data-tema="claro"]:has(#tela-sessao[data-moldura="ramal"]) #tela-server#tela-server,
 :root[data-tema="claro"]:has(#tela-sessao[data-moldura="ramal"]) :is(#moderar, #portaria, #porta, #banner, #cargos, #recorte, #compartilhar, #nomear, #ajuda,
-  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite),
+  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite,
+  #entrada-senha, #tela-auth),
 :root[data-tema="claro"]:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-preparar, #entrar-mais, #servidores),
 :root[data-tema="claro"] #ramal-agenda,
 :root[data-tema="claro"] #tela-boot[data-moldura="ramal"] > :is(.boot-caixa, #painel-chamada),
@@ -4854,26 +4856,29 @@ body:has(#tela-sessao[data-moldura="ramal"]) :is(#tela-servidores, #tela-prepara
 }
 
 :root:has(#tela-sessao[data-moldura="ramal"]) :is(#entrar-mais, #servidores, #moderar, #portaria, #porta, #banner, #cargos, #recorte, #compartilhar, #nomear, #ajuda,
-  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite) {
+  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite,
+  #entrada-senha, #tela-auth) {
   background: transparent;
 }
 :root:has(#tela-sessao[data-moldura="ramal"]) :is(#entrar-mais, #servidores, #moderar, #portaria, #porta, #banner, #recorte, #compartilhar, #nomear, #ajuda,
-  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite)::before {
+  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite,
+  #entrada-senha, #tela-auth)::before {
   background: var(--seele-ramal-veu);
   opacity: 1;
 }
 /* A confirmação continua sobre o conteúdo de origem. Avisos e consequências
    mantêm seu próprio destaque mesmo quando o aplicativo segue o tema claro. */
 body:has(#tela-sessao[data-moldura="ramal"]) :is(
-  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite
-) > :first-child {
+  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite, #entrada-senha
+) > :first-child,
+body:has(#tela-sessao[data-moldura="ramal"]) #tela-auth .auth-grade {
   border: 1px solid var(--seele-ramal-borda);
   border-radius: 8px;
   box-shadow: 0 12px 32px var(--seele-ramal-sombra);
   color: var(--seele-ramal-texto);
 }
 body:has(#tela-sessao[data-moldura="ramal"]) :is(
-  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite
+  #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite, #entrada-senha, #tela-auth
 ) h2 {
   font-size: 24px;
   line-height: 1.18;

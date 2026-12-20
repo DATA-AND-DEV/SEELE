@@ -1082,6 +1082,13 @@ async function entrarPeloEndereco({ server, nickname, joinSecret } = {}) {
     }
   }
   if (resultado.ok) return resultado.resposta;
+  // **A recusa da credencial diz se a entrada levou segredo** (2.0.7), ao lado
+  // do erro, como a `FalhaDaEntrada` do desktop leva a trilha: quem decide o
+  // segredo na página é a identidade, e não o `joinSecret` que a casca larga
+  // passou. O `conectar` lê o erro em `error` e o sim ou não em `levou_segredo`.
+  if (resultado.motivo !== undefined && typeof resultado.levouSegredo === "boolean") {
+    return Promise.reject({ error: resultado.motivo, levou_segredo: resultado.levouSegredo });
+  }
   if (resultado.motivo !== undefined) return Promise.reject(resultado.motivo);
   // A recusa do servidor com nome conhecido (`Banned`, `ServerFull`…) sai como
   // a do desktop, e `fraseDeErro` escreve a frase de `MOTIVOS` para ela.

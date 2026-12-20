@@ -585,10 +585,17 @@ function levarParaAEspera(falha, endereco, tentativa) {
   $("auth-parede").textContent = recusado
     ? "Só o dono do servidor pode mudar essa decisão. Se achar que foi engano, fale com ele."
     : "";
+  // **O diálogo diz a recusa no mesmo lugar** (2.0.7): o título muda, e a
+  // saída deixa de ser «sair da espera», porque não há mais o que esperar.
+  $("auth-espera-titulo").textContent = recusado ? FRASES_DA_ESPERA.tituloRecusada : FRASES_DA_ESPERA.titulo;
+  $("auth-voltar").textContent = recusado ? FRASES_DA_ESPERA.fecharRecusada : FRASES_DA_ESPERA.sairDaEspera;
 
   if (chegando) {
+    // **Um diálogo por cima da entrada** (2.0.7, pedido do dono: «deveria
+    // aparecer um modal explicando que está aguardando liberação»), e não mais
+    // uma tela inteira no lugar dela: a entrada continua atrás, apagada pelo
+    // véu, e o foco dela fica guardado para a volta.
     guardarFoco("tela-boot");
-    $("tela-boot").hidden = true;
     // Escrito por `$("tela-auth")` e não pela variável acima, para o guarda que
     // conta transições enxergar esta: ele procura um id de tela seguido de
     // `.hidden = false`, e uma transição que ele não lê é uma transição que
@@ -813,14 +820,41 @@ function sairDaEspera() {
 }
 
 $("auth-voltar").addEventListener("click", sairDaEspera);
+// Apertar fora do diálogo da espera (2.0.7) é o mesmo que o botão dele: com
+// pedido esperando, pergunta antes; recusada, fecha.
+fecharAoClicarFora("tela-auth", () => {
+  if (esperaNaTela()) sairDaEspera();
+});
 
 // Esc numa espera pendente também é tentar sair, e ganha a mesma pergunta. Fora
 // dela não faz nada, como antes: a recusa sai pelo botão.
+/** Se o diálogo da espera está na frente, em qualquer estado (2.0.7). */
+function esperaNaTela() {
+  const tela = $("tela-auth");
+  return !tela.hidden && tela.dataset.modo === "espera";
+}
+
 document.addEventListener("keydown", (evento) => {
-  if (evento.key !== "Escape" || evento.defaultPrevented || !esperaPendenteNaTela()) return;
+  if (evento.key !== "Escape" || evento.defaultPrevented || !esperaNaTela()) return;
   if (!$("tela-auth").contains(document.activeElement) && document.activeElement !== document.body) return;
   evento.preventDefault();
   sairDaEspera();
+});
+
+// **O foco não sai do diálogo da espera** (`aria-modal`, 2.0.7): a entrada
+// continua atrás dele, e o Tab não pode cair nela.
+document.addEventListener("keydown", (evento) => {
+  if (evento.key !== "Tab" || !esperaNaTela()) return;
+  const tela = $("tela-auth");
+  const lista = [...tela.querySelectorAll("button, summary")].filter((no) => focavel(no));
+  if (lista.length === 0) return;
+  const primeiro = lista[0];
+  const ultimo = lista[lista.length - 1];
+  const ativo = document.activeElement;
+  if (!tela.contains(ativo) || (evento.shiftKey && (ativo === primeiro || ativo === tela)) || (!evento.shiftKey && ativo === ultimo)) {
+    evento.preventDefault();
+    (evento.shiftKey ? ultimo : primeiro).focus();
+  }
 });
 
 // A cabeça da sala de espera: só falta a aprovação de quem hospeda. Escrita uma

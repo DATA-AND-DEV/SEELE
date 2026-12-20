@@ -2328,19 +2328,37 @@ const FRASES_DO_CONVITE = Object.freeze({
 });
 
 /**
- * **A senha do servidor, de quem entra** (`oferecerASenhaNaEntrada`, em
- * `tela-boot.js`): a nota debaixo de CREDENCIAL RECUSADA. O servidor recusa
- * igual a senha errada, o convite gasto e o vencido, e a nota não afirma que
- * ele tem senha.
+ * **A senha do servidor, de quem entra**: o diálogo `#entrada-senha`
+ * (`pedirASenhaNaEntrada`, em `tela-boot.js`) e a folha da entrada do celular
+ * (`celular-entrada.js`). Até a 2.0.7 era uma linha vermelha com o campo
+ * embaixo; o dono pediu um diálogo próprio, sem cara de erro.
+ *
+ * O servidor recusa igual a senha errada, o convite gasto, o vencido e a falta
+ * de segredo (spec 08). O que a janela sabe é **o que ela mesma mandou**, e é
+ * isso que escolhe o começo: sem segredo nenhum (o `#CÓDIGO`, o endereço, o
+ * cartão), a recusa só pode ser de um servidor fechado, e a frase o afirma; com
+ * um convite, não dá para saber se faltou a senha ou se o link já foi usado, e
+ * a frase diz as duas coisas. Ela nunca afirma que o servidor tem senha.
  */
 const FRASES_DA_SENHA_NA_ENTRADA = Object.freeze({
+  semSegredo: Object.freeze({
+    titulo: "Este servidor é fechado",
+    texto: "Ele só deixa entrar com a senha ou com um convite. Se você tem a senha, digite aqui. Se não tem, peça ao dono do servidor um link de convite.",
+  }),
+  comSegredo: Object.freeze({
+    titulo: "Este servidor pode pedir uma senha",
+    texto: "O servidor não aceitou a entrada com este link. Ou ele pede senha, ou o link já foi usado ou venceu. Se você tem a senha, digite aqui. Se não tem, peça ao dono do servidor um link novo.",
+  }),
+  // A segunda recusa, depois da senha digitada: dentro do diálogo, sem
+  // fechá-lo. Num servidor só de convites, toda senha é recusada.
+  naoAceita: "A senha não foi aceita. Confira e tente de novo. Se o servidor não tem senha, peça ao dono um link de convite.",
   // Quem tem a senha é o dono do servidor, e a nota diz a quem pedir: o amigo
   // do relato de 29/11 não sabia que faltava a senha, nem com quem ela estava.
-  nota: "Se este servidor tem senha, peça-a ao dono do servidor e digite-a aqui. Ela nunca vem no link.",
-  // Os dois rótulos, para a entrada pelo link do navegador (`celular-entrada.js`);
-  // na entrada do app eles estão na marcação.
+  nota: "A senha nunca vem no link: quem a tem é o dono do servidor.",
   rotulo: "Senha do servidor",
-  entrar: "Entrar com a senha",
+  entrar: "Entrar",
+  entrando: "Entrando…",
+  cancelar: "Cancelar",
 });
 
 /**
@@ -2391,6 +2409,15 @@ const FRASES_DA_ESPERA = Object.freeze({
   // A «ENTRAR EM» do celular não confere sozinha.
   // O que fazer quando o dono aprovar fica na linha embaixo (`FRASES_DO_CELULAR.entrada.entrarEm.aoAprovar`).
   naoEErroCelular: "Não é erro: o pedido chegou ao servidor, e o convite não foi gasto.",
+  // O diálogo da espera (2.0.7): a mesma caixa diz a recusa, quando ela chega
+  // enquanto se espera, e a saída muda de nome junto.
+  tituloRecusada: "Sua entrada foi recusada",
+  sairDaEspera: "Sair da espera",
+  fecharRecusada: "Fechar",
+  // A folha do celular (2.0.7) também confere sozinha, como o diálogo do desktop.
+  confereSozinho: "Esta tela confere a aprovação automaticamente enquanto estiver aberta, e entra sozinha quando liberarem.",
+  guardado: "Seu pedido fica guardado no servidor. Você pode voltar mais tarde ou avisar o dono do servidor por outro canal.",
+  repique: (segundos) => `Tentando de novo em ${segundos} s`,
   // A caixa de sair.
   tituloSair: "Você só está esperando a aprovação",
   nadaErrado: "Nada deu errado. O pedido chegou, e o dono do servidor só ainda não decidiu.",
@@ -4536,13 +4563,12 @@ const FRASES_DO_CELULAR = Object.freeze({
         "Ele não abre no navegador. Abra-o no app, ou peça ao dono do servidor o link do navegador."]),
     }),
     entrarEm: Object.freeze({
-      // A espera da aprovação (t6f): o formulário sai, e fica o que fazer.
-      // A ENTRAR EM do celular não bate sozinha (a do desktop bate a cada 15 s).
+      // A espera da aprovação (t6f): o formulário sai, e fica o que acontece.
+      // Desde a 2.0.7 a espera é uma folha que bate sozinha a cada 15 s, como
+      // a do desktop (`esperarNaFolha`), e o ENTRAR AGORA saiu.
       aoAprovar: (apelido) => apelido
-        ? `Quando o dono aprovar, toque em «Entrar agora»: você entra como ${apelido}, sem pedir de novo.`
-        : "Quando o dono aprovar, toque em «Entrar agora»: você entra sem pedir de novo.",
-      entrarAgora: "Entrar agora",
-      sairDaEspera: "Sair da espera",
+        ? `Quando o dono aprovar, você entra como ${apelido}, sem pedir de novo.`
+        : "Quando o dono aprovar, você entra sem pedir de novo.",
       titulo: "Entrar em",
       endereco: "Endereço do servidor",
       impressao: "Identificação do servidor",
@@ -4568,11 +4594,9 @@ const FRASES_DO_CELULAR = Object.freeze({
       paraHospedar: "Para hospedar um servidor seu, use o app do SEELE no computador.",
       primeiraEntrada: "Sem conta, seu perfil fica guardado só neste aparelho.",
       entrar: "Entrar",
-      // A senha do servidor, pedida depois de uma credencial recusada: as
-      // mesmas palavras da entrada do app (`FRASES_DA_SENHA_NA_ENTRADA`).
-      senha: FRASES_DA_SENHA_NA_ENTRADA.rotulo,
-      senhaNota: FRASES_DA_SENHA_NA_ENTRADA.nota,
-      entrarComASenha: FRASES_DA_SENHA_NA_ENTRADA.entrar,
+      // A senha do servidor, pedida depois de uma credencial recusada, é a
+      // folha da entrada desde a 2.0.7, com as palavras do diálogo do app
+      // (`FRASES_DA_SENHA_NA_ENTRADA`).
       agoraNao: "Agora não",
       servidores: "Servidores deste aparelho",
     }),
@@ -4645,11 +4669,12 @@ const FRASES_DO_CELULAR = Object.freeze({
         "A entrada parou para não perder o seu perfil. Mantenha esta página aberta e toque em «Entrar» de novo."]),
       "apelido-tomado": Object.freeze(["Este apelido já está em uso neste servidor",
         "Escolha outro. Se o apelido era seu, este aparelho perdeu o seu perfil: peça ao dono do servidor para liberar o apelido. O link continua valendo."]),
-      // O servidor recusa igual o convite já usado e a senha errada (spec 08),
-      // e a tela não sabe qual foi: diz as duas, e o campo da senha vem junto.
-      // Era «ESTE CONVITE JÁ FOI USADO», que num servidor com senha era falso.
+      // O servidor recusa igual o convite já usado e a senha errada (spec 08).
+      // Desde a 2.0.7 quem pede a senha é a folha (`pedirASenhaNaFolha`), e
+      // esta frase só fala onde não há folha: a recusa de um servidor da lista
+      // que a identidade já não tem aberto.
       "segredo-recusado": Object.freeze(["O servidor não aceitou esta entrada",
-        "Ou o servidor tem senha, ou este convite já foi usado. Se tem senha, peça-a ao dono do servidor e digite-a abaixo; se não tem, peça a ele um link novo."]),
+        "Ou o servidor tem senha, ou este convite já foi usado. Peça ao dono do servidor a senha ou um link novo."]),
       "convite-vencido": Object.freeze(["Este convite venceu",
         "Peça um link novo ao dono do servidor."]),
       // O código do servidor (ADR 0069): quem respondeu não tem a chave que o

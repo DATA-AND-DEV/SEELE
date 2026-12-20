@@ -642,3 +642,104 @@
   .auth-selo { align-items: flex-start; }
   .auth-selo .auth-nota { text-align: left; }
 }
+
+/* ---- 2.0.7: a espera virou diálogo ----
+   Pedido do dono: «deveria aparecer um modal explicando que está aguardando
+   liberação». A `#tela-auth` só existe para a espera desde 04/12/2026, e agora
+   ela é a caixa pequena de todo diálogo do app (`.nomear-caixa`, de
+   `camada-nomear.css`), centrada sobre o véu, com a entrada atrás. As regras
+   de cima continuam valendo para o que está dentro; aqui só muda a moldura, e
+   o que um diálogo não mostra: o «Entrar no servidor» de quando isto era
+   tela, o botão desligado (a contagem e a frase já dizem o que ele dizia) e o
+   endereço, que foi para os detalhes. Só tokens que já existem. */
+#tela-auth {
+  position: fixed;
+  inset: 0;
+  z-index: 26;
+  height: auto;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+}
+#tela-auth[hidden] { display: none; }
+#tela-auth::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--seele-negro-absoluto);
+  opacity: .8;
+}
+#tela-auth .auth-grade {
+  position: relative;
+  display: block;
+  flex: 0 1 auto;
+  width: 100%;
+  max-width: 460px;
+  max-height: calc(100dvh - 48px);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  background: var(--seele-negro-painel);
+  border: 1px solid var(--seele-linha-forte);
+  border-radius: var(--seele-raio-painel);
+  font-family: var(--seele-ui);
+}
+#tela-auth .auth-entrada {
+  padding: 28px 30px;
+  gap: 16px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+#tela-auth .auth-cabeca,
+#tela-auth .botao-auth { display: none; }
+#tela-auth .auth-espera-cabeca {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#tela-auth .auth-espera-titulo {
+  font-size: 26px;
+  line-height: 1.15;
+}
+#tela-auth .auth-espera-nao-e-erro {
+  font-size: 14px;
+  line-height: 1.55;
+}
+#tela-auth .auth-corpo { gap: 16px; }
+#tela-auth .auth-espera { gap: 12px; }
+#tela-auth .auth-espera-frase {
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+#tela-auth .auth-espera-fatos { font-size: 13px; line-height: 1.55; }
+#tela-auth .auth-repique { margin: 0; }
+#tela-auth .auth-parede { margin: 0; }
+#tela-auth .auth-voltar {
+  align-self: flex-end;
+  min-height: 44px;
+}
+#tela-auth .auth-entrada > .auth-aperto {
+  padding-top: 14px;
+  margin-top: 0;
+}
+#tela-auth .auth-aperto .campo-auth { margin: 0 0 8px; }
+#tela-auth .auth-aperto .auth-valor { padding: 8px 12px; font-size: 14px; }
+
+/* Pendente: o título e a frase de baixo já dizem que o pedido foi enviado e
+   que só falta a aprovação; a caixa da razão repetiria. Tentando de novo (o
+   servidor não respondeu), ela volta, porque aí ela é a notícia. */
+#tela-auth[data-espera="pendente"] .auth-espera-frase { display: none; }
+/* Recusada: não há mais o que esperar, nem contagem, e o ponto que pulsa
+   mentiria. Ficam o título, a razão, a parede e o FECHAR. */
+#tela-auth[data-espera="recusada"] :is(.auth-espera-rotulo, .auth-espera-nao-e-erro, .auth-espera-fatos, .auth-repique) { display: none; }
+
+@media (max-width: 520px) {
+  #tela-auth { padding: 12px; }
+  #tela-auth .auth-entrada { padding: 20px 16px; }
+  #tela-auth .auth-espera-titulo { font-size: 20px; }
+  #tela-auth .auth-voltar { align-self: stretch; width: 100%; }
+}

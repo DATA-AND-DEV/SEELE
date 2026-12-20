@@ -347,10 +347,11 @@
     rotuloDoCampo.replaceChildren(novo("span", "ramal-entrada-nome", nomeDoCampo), campo);
     porId("botao-conectar").textContent = F.entrar;
     // A tentativa pode vir de Amigos ou de um cartão longe do campo de
-    // convite. Cancelar e a senha não podem sumir com a rolagem da grade.
+    // convite. Cancelar não pode sumir com a rolagem da grade. (A senha do
+    // servidor morava aqui; desde a 2.0.7 ela é o diálogo `#entrada-senha`.)
     const andamento = novo("div", "ramal-inicio-andamento");
     andamento.append(porId("boot-etapa"), porId("boot-ligacao-microfone"),
-      porId("boot-cancelar-ligacao"), porId("boot-erro"), porId("boot-teste-de-conexao"), porId("boot-senha"));
+      porId("boot-cancelar-ligacao"), porId("boot-erro"), porId("boot-teste-de-conexao"));
     boot.append(andamento);
     lateral.append(marca, casa, atalhoAmigos("ramal-inicio-amigos"), ajustes, perfil);
     boot.prepend(lateral);
