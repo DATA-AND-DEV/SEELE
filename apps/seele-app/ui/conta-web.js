@@ -855,7 +855,7 @@ function abrirOServidorDaContaPelaChave(chave) {
  * entrar direto, sem o diálogo. A sincronia do desktop grava o conhecido sem
  * convite (`do_conhecido`): a chave do item é a impressão do servidor, e o
  * endereço é o alvo, `IP:porta` ou `#CÓDIGO`. O endereço cru não é link no
- * navegador; com a impressão ao lado, é: `https://seele.sh/#IP:porta?fp=…`,
+ * navegador; com a impressão ao lado, é: `<origem>/#IP:porta?fp=…`,
  * a forma que o `ler_entrada` e o `analisar_convite` já leem. A origem é a do
  * `.wasm` (`origem_dos_links`), e não uma cópia daqui. `null` sem o servidor.
  */
