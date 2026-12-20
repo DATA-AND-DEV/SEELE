@@ -1100,7 +1100,10 @@ mod testes {
     fn a_chave_da_semente_e_a_do_app_nativo() {
         let semente = [7_u8; 32];
         let mut cego = CegoDaPagina::nova();
-        let derivada = op(&mut cego, json!({ "ChaveDaSemente": { "semente": hex(&semente) } }));
+        let derivada = op(
+            &mut cego,
+            json!({ "ChaveDaSemente": { "semente": hex(&semente) } }),
+        );
         let nativa = ChaveDeEnvelope::da_semente(&semente);
         let montgomery = ed25519_dalek::SigningKey::from_bytes(&semente)
             .verifying_key()
@@ -1109,11 +1112,20 @@ mod testes {
         assert_eq!(derivada["publica"], json!(hex(&montgomery)));
         assert_eq!(derivada["publica"], json!(hex(&nativa.publica())));
         assert_eq!(derivada["chave"], json!(hex(&nativa.bytes())));
-        assert_eq!(derivada["assinar"], json!(hex(&cego::o_que_se_assina(&montgomery))));
+        assert_eq!(
+            derivada["assinar"],
+            json!(hex(&cego::o_que_se_assina(&montgomery)))
+        );
         // A mesma semente, a mesma chave; outra semente, outra.
-        let de_novo = op(&mut cego, json!({ "ChaveDaSemente": { "semente": hex(&semente) } }));
+        let de_novo = op(
+            &mut cego,
+            json!({ "ChaveDaSemente": { "semente": hex(&semente) } }),
+        );
         assert_eq!(de_novo, derivada);
-        let outra = op(&mut cego, json!({ "ChaveDaSemente": { "semente": hex(&[8_u8; 32]) } }));
+        let outra = op(
+            &mut cego,
+            json!({ "ChaveDaSemente": { "semente": hex(&[8_u8; 32]) } }),
+        );
         assert_ne!(outra["publica"], derivada["publica"]);
         // Uma semente torta é recusada, sem chave.
         let torta = op(&mut cego, json!({ "ChaveDaSemente": { "semente": "abc" } }));
