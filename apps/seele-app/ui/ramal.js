@@ -130,7 +130,12 @@
 
     aplicar();
     janelaClara.addEventListener("change", aplicar);
-    invoke("tema_da_janela", { tema: null }).catch(() => null).then(guardado => {
+    // **A entrada espera esta leitura** (o pisca da interface antiga, 21/12).
+    // No app o tema guardado vem do disco depois de a página montar, e quem
+    // tinha escolhido o claro via a entrada no escuro e depois no claro.
+    // `entrada-pronta.js` só a mostra quando esta promessa se cumpre (com um
+    // limite de tempo). O tema continua só no Tauri, e não na origem.
+    globalThis.temaDaJanelaLido = invoke("tema_da_janela", { tema: null }).catch(() => null).then(guardado => {
       if (escolha) return;
       escolha = botoes.has(guardado) ? guardado : "escuro";
       botoes.get(escolha).checked = true;

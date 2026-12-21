@@ -949,12 +949,13 @@
 
 /* Direção visual 0.17.4 — componente proprietário. */
 /* **A entrada não pinta antes de ser recomposta** (o pisca da interface
-   antiga, 21/12). O `index.html` traz `#tela-boot` na composição antiga, e é
-   `composicao-0174.js`, o último script da página, que a monta como a nova:
-   até ele rodar, o navegador pintava a antiga e trocava. Escondida, e não
-   tirada do fluxo: as medidas e os ouvintes ficam onde estão. A marca
-   `data-composta` sai no `finally` daquele arquivo. Sem animação de reserva:
-   o movimento reduzido (`acessibilidade.css`) a desligaria. */
+   antiga, 21/12). O `index.html` traz `#tela-boot` na composição antiga, e são
+   `composicao-0174.js` e `ramal.js`, do fim da página, que a montam como a
+   nova (com o tema): até eles rodarem, o navegador pintava a antiga e trocava.
+   Escondida, e não tirada do fluxo: as medidas e os ouvintes ficam onde estão.
+   A marca `data-composta` é do último script, `entrada-pronta.js`. Sem
+   animação de reserva: o movimento reduzido (`acessibilidade.css`) a
+   desligaria. */
 #tela-boot:not([data-composta]) { visibility: hidden; }
 
 #tela-boot {

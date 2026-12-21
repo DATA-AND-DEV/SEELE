@@ -34820,15 +34820,19 @@ if (falhas.length) { console.log(falhas.join("\n")); process.exit(1); }
 /// depois a nova).
 ///
 /// A causa: `#tela-boot` nasce no `index.html` na composição antiga, e quem a
-/// monta como a nova é `composicao-0174.js`, um script do fim da página; até
-/// ele rodar, o navegador pintava a antiga. O par que prende a causa:
+/// monta como a nova são `composicao-0174.js` e `ramal.js` (a moldura e o
+/// tema), do fim da página; até eles rodarem, o navegador pintava a antiga. O
+/// que prende a causa:
 ///
 /// - `tela-boot.css` esconde a entrada enquanto ela não tem `data-composta`;
-/// - `composicao-0174.js` põe a marca num `finally`, depois da composição, e
-///   ninguém mais a põe (uma marca de outro lugar soltaria a entrada antes).
+/// - a marca é de `entrada-pronta.js`, o **último** script da página, e só
+///   dele (uma marca de outro lugar soltaria a entrada antes da moldura);
+/// - no computador, a marca espera a leitura do tema guardado que `ramal.js`
+///   publica (no app ela vai ao disco), com um limite de 1 s, para a entrada
+///   já aparecer no tema escolhido; o tema continua só no Tauri.
 ///
-/// O comportamento, quadro a quadro e com a composição atrasada de propósito,
-/// é a bancada `entrada-sem-pisca.cjs`, nos dois motores.
+/// O comportamento, quadro a quadro e com os scripts atrasados de propósito, é
+/// a bancada `entrada-sem-pisca.cjs`, nos dois motores.
 #[test]
 fn a_entrada_nao_pinta_antes_de_ser_recomposta() {
     let css: String = without_comments(&read("ui/tela-boot.css"))
@@ -34839,44 +34843,59 @@ fn a_entrada_nao_pinta_antes_de_ser_recomposta() {
         "`tela-boot.css` não esconde mais a entrada antes da composição: a interface antiga volta a piscar"
     );
 
-    let composicao = without_comments(&read("ui/composicao-0174.js"));
-    let (antes, depois) = composicao
-        .split_once("} finally {")
-        .expect("`composicao-0174.js` não tem mais o `finally` que solta a entrada");
-    assert!(
-        antes
-            .trim_start()
-            .trim_start_matches("\"use strict\";")
-            .trim_start()
-            .starts_with("try {"),
-        "a composição não está inteira dentro do `try`: a marca pode sair antes dela"
-    );
-    assert!(
-        !antes.contains("data-composta"),
-        "a marca de composta sai antes do fim da composição"
-    );
-    assert!(
-        depois.contains(r#"getElementById("tela-boot")?.setAttribute("data-composta", "")"#),
-        "o `finally` de `composicao-0174.js` não põe a marca na entrada: uma falha a deixaria escondida"
-    );
-
     let index = without_comments(&read("ui/index.html"));
-    assert!(
-        index.contains(r#"<script src="composicao-0174.js"></script>"#),
-        "o `index.html` não carrega `composicao-0174.js`: a entrada ficaria escondida"
+    let scripts: Vec<&str> = index
+        .split("<script src=\"")
+        .skip(1)
+        .filter_map(|resto| resto.split_once('"').map(|(nome, _)| nome))
+        .collect();
+    assert_eq!(
+        scripts.last(),
+        Some(&"entrada-pronta.js"),
+        "`entrada-pronta.js` não é o último script da página: o que vier depois dele muda a entrada já à vista"
     );
+    for quem in ["composicao-0174.js", "ramal.js"] {
+        assert!(
+            scripts.contains(&quem),
+            "o `index.html` não carrega `{quem}`, que monta a entrada nova"
+        );
+    }
     assert!(
         !index.contains("data-composta"),
         "o `index.html` já traz a entrada marcada como composta"
     );
+
+    let pronta = without_comments(&read("ui/entrada-pronta.js"));
+    assert!(
+        pronta.contains(r#"getElementById("tela-boot")?.setAttribute("data-composta", "")"#),
+        "`entrada-pronta.js` não põe mais a marca na entrada: ela ficaria escondida"
+    );
     for nome in ui_files(".js") {
-        if nome == "composicao-0174.js" {
+        if nome == "entrada-pronta.js" {
             continue;
         }
         let texto = without_comments(&read(&format!("ui/{nome}")));
         assert!(
             !texto.contains("data-composta") && !texto.contains("dataset.composta"),
-            "`{nome}` mexe na marca de composta da entrada, que é só de `composicao-0174.js`"
+            "`{nome}` mexe na marca de composta da entrada, que é só de `entrada-pronta.js`"
         );
     }
+
+    // O tema: no computador a marca espera a leitura do tema guardado (no app,
+    // ao disco), com um limite de tempo; e o tema continua fora da origem.
+    let ramal = without_comments(&read("ui/ramal.js"));
+    assert!(
+        ramal.contains(r#"globalThis.temaDaJanelaLido = invoke("tema_da_janela", { tema: null })"#),
+        "`ramal.js` não publica mais a leitura do tema que a entrada espera: quem escolheu o claro vê o escuro antes"
+    );
+    assert!(
+        !ramal.contains("seele.tema-da-janela"),
+        "`ramal.js` passou a guardar o tema na origem: no app ele é só do Tauri"
+    );
+    let espera: String = pronta.split_whitespace().collect();
+    assert!(
+        espera.contains("constlido=globalThis.temaDaJanelaLido;")
+            && espera.contains("Promise.race([lido,newPromise((pronto)=>setTimeout(pronto,1000))]).then(marcar,marcar);"),
+        "`entrada-pronta.js` não espera mais o tema, ou espera sem limite de tempo (uma pergunta presa deixaria a entrada escondida)"
+    );
 }
