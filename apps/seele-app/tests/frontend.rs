@@ -996,8 +996,16 @@ fn the_shared_layer_loads_before_the_screens_and_accessibility_loads_last() {
         // lê na primeira linha (`window.__TAURI__`), e põe a marca da casca
         // antes da primeira pintura. `tests/web.rs` exige que ela seja o
         // primeiro script da página.
+        //
+        // E os dois do tema cedo (`tema-cedo.js` e `celular-tema-cedo.js`, o
+        // pisca da interface antiga, 21/12), pelo mesmo motivo da ponte: só
+        // leem a escolha guardada e põem o tema na raiz antes da primeira
+        // pintura, sem chamar nada de `base.js`
+        // (`a_entrada_nao_pinta_antes_de_ser_recomposta` os prende a isso).
         if !source.ends_with(".js")
             || source == "ponte-web.js"
+            || source == "tema-cedo.js"
+            || source == "celular-tema-cedo.js"
             || source == "base.js"
             || source == "mods-runtime.js"
             || source == "mods-estilos.js"
@@ -34829,7 +34837,13 @@ if (falhas.length) { console.log(falhas.join("\n")); process.exit(1); }
 ///   dele (uma marca de outro lugar soltaria a entrada antes da moldura);
 /// - no computador, a marca espera a leitura do tema guardado que `ramal.js`
 ///   publica (no app ela vai ao disco), com um limite de 1 s, para a entrada
-///   já aparecer no tema escolhido; o tema continua só no Tauri.
+///   já aparecer no tema escolhido; o tema continua só no Tauri;
+/// - e o que se vê enquanto ela se esconde, o fundo da página, já é o da
+///   entrada no tema escolhido: `tema-cedo.js`, logo depois da ponte no
+///   `<head>`, põe o tema na raiz antes da primeira pintura (só lendo, das
+///   mesmas chaves de quem guarda; o do celular é `celular-tema-cedo.js`,
+///   logo depois), e `tela-boot.css` dá à página o fundo da entrada até a
+///   marca.
 ///
 /// O comportamento, quadro a quadro e com os scripts atrasados de propósito, é
 /// a bancada `entrada-sem-pisca.cjs`, nos dois motores.
@@ -34841,6 +34855,10 @@ fn a_entrada_nao_pinta_antes_de_ser_recomposta() {
     assert!(
         css.contains("#tela-boot:not([data-composta]){visibility:hidden;}"),
         "`tela-boot.css` não esconde mais a entrada antes da composição: a interface antiga volta a piscar"
+    );
+    assert!(
+        css.contains(":root:not(:has(#tela-boot[data-composta])),:root:not(:has(#tela-boot[data-composta]))body{background-color:var(--seele-ramal-fundo);}"),
+        "`tela-boot.css` não dá mais à página o fundo da entrada enquanto ela se esconde: o negro absoluto pisca antes (o claro inteiro, para quem o escolheu)"
     );
 
     let index = without_comments(&read("ui/index.html"));
@@ -34854,6 +34872,21 @@ fn a_entrada_nao_pinta_antes_de_ser_recomposta() {
         Some(&"entrada-pronta.js"),
         "`entrada-pronta.js` não é o último script da página: o que vier depois dele muda a entrada já à vista"
     );
+    let ponte = scripts.iter().position(|nome| *nome == "ponte-web.js");
+    assert!(
+        ponte.is_some_and(|ponte| {
+            scripts.get(ponte + 1) == Some(&"tema-cedo.js")
+                && scripts.get(ponte + 2) == Some(&"celular-tema-cedo.js")
+        }),
+        "`tema-cedo.js` e `celular-tema-cedo.js` não vêm logo depois da ponte: o tema chega à raiz depois da primeira pintura, ou antes da casca e da chave da página"
+    );
+    let cabeca = index.split("</head>").next().unwrap_or_default();
+    for cedo in ["tema-cedo.js", "celular-tema-cedo.js"] {
+        assert!(
+            cabeca.contains(&format!(r#"<script src="{cedo}"></script>"#)),
+            "`{cedo}` saiu do `<head>`: o fundo pinta antes do tema"
+        );
+    }
     for quem in ["composicao-0174.js", "ramal.js"] {
         assert!(
             scripts.contains(&quem),
@@ -34892,6 +34925,34 @@ fn a_entrada_nao_pinta_antes_de_ser_recomposta() {
         !ramal.contains("seele.tema-da-janela"),
         "`ramal.js` passou a guardar o tema na origem: no app ele é só do Tauri"
     );
+    // O tema cedo só lê, das chaves de quem guarda: a da página (a ponte) e a
+    // do celular (`celular-ramal.js`); no app, a cor da janela.
+    let cedo = without_comments(&read("ui/tema-cedo.js"));
+    assert!(
+        cedo.contains("raiz.dataset.tema = tema;")
+            && cedo.contains("if (PONTE_NO_LUGAR_DO_TAURI) {")
+            && cedo.contains("const escolha = guardadoNaOrigem(CHAVES_DA_ORIGEM.tema);"),
+        "`tema-cedo.js` não põe mais o tema na raiz, ou não lê a escolha da página na chave da ponte"
+    );
+    let cedo_do_celular = without_comments(&read("ui/celular-tema-cedo.js"));
+    let celular = without_comments(&read("ui/celular-ramal.js"));
+    assert!(
+        cedo_do_celular.contains(r#"localStorage.getItem("seele.celular.aparencia")"#)
+            && cedo_do_celular.contains("document.documentElement.dataset.tema =")
+            && celular.contains(r#"const chaveDoTema = "seele.celular.aparencia";"#),
+        "`celular-tema-cedo.js` não põe mais o tema na raiz, ou não lê a chave de `celular-ramal.js`"
+    );
+    for (nome, codigo) in [
+        ("tema-cedo.js", &cedo),
+        ("celular-tema-cedo.js", &cedo_do_celular),
+    ] {
+        assert!(
+            !codigo.contains("setItem")
+                && !codigo.contains("removeItem")
+                && !codigo.contains("invoke("),
+            "`{nome}` passou a guardar ou a perguntar o tema: ele só lê, antes da primeira pintura"
+        );
+    }
     let espera: String = pronta.split_whitespace().collect();
     assert!(
         espera.contains("constlido=globalThis.temaDaJanelaLido;")

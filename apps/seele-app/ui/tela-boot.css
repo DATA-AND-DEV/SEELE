@@ -957,6 +957,12 @@
    animação de reserva: o movimento reduzido (`acessibilidade.css`) a
    desligaria. */
 #tela-boot:not([data-composta]) { visibility: hidden; }
+/* E o que se vê nesse meio tempo, o fundo da página, já é o da entrada, no
+   tema que `tema-cedo.js` pôs na raiz antes da primeira pintura: sem isto, o
+   negro absoluto piscava antes da entrada (o claro inteiro, para quem o
+   escolheu). Só até a marca: depois, cada tela pinta o próprio fundo. */
+:root:not(:has(#tela-boot[data-composta])),
+:root:not(:has(#tela-boot[data-composta])) body { background-color: var(--seele-ramal-fundo); }
 
 #tela-boot {
   overflow-y: auto;
