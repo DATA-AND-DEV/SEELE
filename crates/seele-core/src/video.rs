@@ -1076,6 +1076,32 @@ impl AlvoDaPrevia {
     }
 }
 
+/// O que entra na lista do Mac: os monitores, e das janelas só as que uma
+/// pessoa escolhe mostrar.
+///
+/// Com o tamanho de verdade (21/12) a lista do sistema traz junto o que não é
+/// janela de ninguém: a barra de menus e o Dock (camadas 24 e 20), janelas de
+/// 1×1 de utilitários, e as molduras do Stage Manager («WindowManager», na
+/// camada 0). Fica a camada 0, com tamanho, fora do Stage Manager. O filtro
+/// vem **antes** de numerar: o `id` é a posição nesta lista, e a prévia e o
+/// compartilhar procuram por ele.
+#[cfg(target_os = "macos")]
+fn janela_que_se_escolhe(fonte: &seele_video::captura::macos::Fonte) -> bool {
+    use seele_video::captura::macos::Fonte;
+    match fonte {
+        Fonte::Monitor { .. } => true,
+        Fonte::Janela {
+            alvo, aplicativo, ..
+        } => {
+            let (largura, altura) = fonte.tamanho();
+            alvo.window_layer() == 0
+                && aplicativo.as_deref() != Some("WindowManager")
+                && largura >= 2
+                && altura >= 2
+        }
+    }
+}
+
 /// O que esta máquina pode transmitir, na ordem em que o sistema enumera:
 /// monitores primeiro, janelas depois.
 ///
@@ -1101,6 +1127,7 @@ pub fn fontes_de_tela() -> Result<Vec<FonteDeTela>, ErroDeFontes> {
 
         Ok(lista
             .into_iter()
+            .filter(janela_que_se_escolhe)
             .enumerate()
             .map(|(indice, fonte)| {
                 let rotulo = fonte.rotulo();
@@ -1108,11 +1135,21 @@ pub fn fontes_de_tela() -> Result<Vec<FonteDeTela>, ErroDeFontes> {
                     Fonte::Monitor {
                         largura, altura, ..
                     } => (true, *largura, *altura),
-                    // Uma janela não publica tamanho pela `SCWindow` que esta
-                    // lista carrega, e zero aqui quer dizer «não sei» — o mesmo
-                    // contrato do `HostUplink` do protocolo. A casca escreve
-                    // travessão, e nunca `0×0`.
-                    Fonte::Janela { .. } => (false, 0, 0),
+                    // **O tamanho da janela é o quadro da `SCWindow`** (o mesmo
+                    // `tamanho()` que a captura usa para a proporção), em
+                    // pontos, como o do monitor. Aqui ficava zero, «não sei»,
+                    // e a caixa tira as fontes de tamanho zero: no Mac a lista
+                    // não mostrava janela nenhuma desde a 0.13 (achado de
+                    // 21/12). Uma janela de quadro vazio continua zero e
+                    // continua fora da caixa.
+                    Fonte::Janela { .. } => {
+                        let (largura, altura) = fonte.tamanho();
+                        (
+                            false,
+                            u32::try_from(largura).unwrap_or(u32::MAX),
+                            u32::try_from(altura).unwrap_or(u32::MAX),
+                        )
+                    }
                 };
                 FonteDeTela {
                     id: indice as u64,
@@ -2802,5 +2839,55 @@ mod a_vaga_da_previa {
             );
         }
         assert_eq!(medidas_da_previa(3840, 2160), (640, 360));
+    }
+}
+
+/// **As janelas do Mac na lista, com tamanho e sem o que não é janela** (achado de
+/// 21/12: a caixa não mostrava janela nenhuma desde a 0.13, porque a lista as
+/// mandava com tamanho zero e a casca tira as de tamanho zero).
+///
+/// Medição na máquina de verdade, e por isso ignorada: precisa da permissão de
+/// gravar a tela e de janelas abertas.
+#[cfg(all(test, target_os = "macos"))]
+mod as_janelas_do_mac {
+    use super::fontes_de_tela;
+
+    #[test]
+    #[ignore = "medição: precisa da permissão de gravar a tela e de janelas abertas"]
+    fn a_lista_do_mac_traz_janelas_com_tamanho_e_sem_o_que_nao_e_janela() {
+        let lista = fontes_de_tela().expect("a lista de fontes");
+        let janelas: Vec<_> = lista.iter().filter(|f| !f.monitor()).collect();
+        for janela in &janelas {
+            let (camada, na_tela) = match &*janela.alvo {
+                seele_video::captura::macos::Fonte::Janela { alvo, .. } => {
+                    (alvo.window_layer(), alvo.is_on_screen())
+                }
+                seele_video::captura::macos::Fonte::Monitor { .. } => (0, true),
+            };
+            println!(
+                "  janela: {} · {}×{} · camada {camada} · na tela {na_tela}",
+                janela.rotulo(),
+                janela.largura(),
+                janela.altura()
+            );
+        }
+        let com_tamanho = janelas
+            .iter()
+            .filter(|j| j.largura() > 0 && j.altura() > 0)
+            .count();
+        println!("  {} janelas, {com_tamanho} com tamanho", janelas.len());
+        assert!(
+            com_tamanho > 0,
+            "nenhuma janela com tamanho: a caixa não mostra nenhuma"
+        );
+
+        // A prévia e a captura não saem daqui: a foto do sistema e o fluxo da
+        // ScreenCaptureKit exigem a sessão gráfica de um app, e num binário de
+        // teste o CoreGraphics aborta (`CGS_REQUIRE_INIT`). As duas são
+        // provadas no app de desenvolvimento.
+        assert!(
+            janelas.iter().all(|j| j.largura() >= 2 && j.altura() >= 2),
+            "uma janela sem tamanho entrou na lista"
+        );
     }
 }

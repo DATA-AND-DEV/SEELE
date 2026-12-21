@@ -26613,6 +26613,57 @@ fn o_seletor_de_tela_lista_fora_da_interface_e_a_previa_nao_segura_a_escolha() {
     );
 }
 
+/// **No Mac a caixa de compartilhar mostra as janelas** (achado de 21/12).
+///
+/// Desde a 0.13 a lista do Mac mandava toda janela com largura e altura zero
+/// («não sei»), e `desenharFontesDeTela` tira as fontes de tamanho zero: no Mac
+/// só se compartilhava um monitor inteiro. O tamanho é o quadro da `SCWindow`
+/// (`Fonte::tamanho`, o mesmo que a captura usa), e a lista tira o que não é
+/// janela de ninguém (barra de menus, Dock, 1×1, molduras do Stage Manager)
+/// antes de numerar. Lido das fontes; a sonda
+/// `as_janelas_do_mac` (ignorada, precisa de tela) mede a lista de verdade.
+#[test]
+fn no_mac_a_caixa_de_compartilhar_mostra_as_janelas() {
+    let video = without_comments(&read("../../crates/seele-core/src/video.rs"));
+    let lista = body_of(&video, "pub fn fontes_de_tela(");
+    let mac = lista
+        .split_once("#[cfg(target_os = \"windows\")]")
+        .map_or(lista.as_str(), |(antes, _)| antes);
+    assert!(
+        !mac.contains("Fonte::Janela { .. } => (false, 0, 0)"),
+        "a lista do Mac voltou a mandar as janelas com tamanho zero: a caixa as tira todas"
+    );
+    assert!(
+        mac.contains("fonte.tamanho()"),
+        "a janela do Mac não leva o tamanho do quadro dela para a lista"
+    );
+    let filtro = mac
+        .find(".filter(janela_que_se_escolhe)")
+        .expect("a lista do Mac não tira o que não é janela");
+    let numera = mac.find(".enumerate()").expect("a lista do Mac não numera");
+    assert!(
+        filtro < numera,
+        "a lista do Mac filtra depois de numerar: o `id` deixa de ser a posição"
+    );
+    let escolhe = body_of(&video, "fn janela_que_se_escolhe(");
+    for trecho in [
+        "window_layer() == 0",
+        "\"WindowManager\"",
+        "largura >= 2",
+        "altura >= 2",
+    ] {
+        assert!(
+            escolhe.contains(trecho),
+            "o filtro das janelas do Mac perdeu `{trecho}`"
+        );
+    }
+    let caixa = read("ui/camada-compartilhar.js");
+    assert!(
+        caixa.contains("fonte.largura > 0 && fonte.altura > 0"),
+        "a caixa deixou de tirar as fontes sem tamanho"
+    );
+}
+
 /// **O seletor de tela não abre captura para listar** (Windows, 21/12: «ao
 /// clicar na opção, o SEELE começou a travar extremamente, dificultando até
 /// mesmo de escolher qual janela compartilhar»).
