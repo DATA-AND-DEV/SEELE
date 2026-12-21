@@ -9,6 +9,7 @@ struct Roteiro {
     entradas: Vec<(u8, bool)>,
     colhidas: usize,
     sem_bytes: bool,
+    so_delta: bool,
     consultas: usize,
 }
 
@@ -38,9 +39,9 @@ impl Transformador for Roteiro {
         })
     }
 
-    fn entregar(&mut self, imagem: &QuadroI420, chave: bool) -> Result<(), ErroDeVideo> {
+    fn entregar(&mut self, imagem: &QuadroI420, chave: bool) -> Result<i64, ErroDeVideo> {
         self.entradas.push((*imagem.luma().first().unwrap(), chave));
-        Ok(())
+        Ok(i64::try_from(self.entradas.len()).unwrap())
     }
 
     fn colher(&mut self) -> Result<Option<Saida>, ErroDeVideo> {
@@ -51,9 +52,9 @@ impl Transformador for Roteiro {
         Ok(Some(Saida {
             quadro: QuadroCodificado {
                 bytes: vec![self.colhidas as u8],
-                chave: self.colhidas == 1,
+                chave: !self.so_delta && self.colhidas == 1,
             },
-            anterior: self.colhidas < self.entradas.len(),
+            carimbo: Some(i64::try_from(self.colhidas).unwrap()),
         }))
     }
 }
@@ -293,6 +294,41 @@ fn duas_saidas_antes_da_proxima_entrada_chegam_na_ordem() {
         .avancar(&mut mft, None, false, agora + PRAZO)
         .unwrap()
         .is_none());
+}
+
+#[test]
+fn pedido_em_voo_nao_forca_duas_chaves_e_o_seguinte_continua_valendo() {
+    // Saída antes da permissão, depois dela ou com crédito do passo anterior.
+    for agenda in ["I.OII", "I.IOI", "II.OI"] {
+        let mut mft = Roteiro::com(agenda);
+        let mut fluxo = Fluxo::default();
+        let agora = Instant::now();
+        fluxo.avancar(&mut mft, imagem(1), true, agora).unwrap();
+        // A bomba só pode baixar o pedido depois de ver esta saída.
+        let chave = fluxo.avancar(&mut mft, imagem(2), true, agora).unwrap();
+        assert!(chave.unwrap().chave, "{agenda}");
+        assert_eq!(mft.entradas, [(1, true), (2, false)], "{agenda}");
+        // Outra solicitação já no próximo tique, sem uma borda falsa entre elas.
+        fluxo.avancar(&mut mft, imagem(3), true, agora).unwrap();
+        assert_eq!(mft.entradas[2], (3, true), "{agenda}");
+    }
+}
+
+#[test]
+fn pedido_em_voo_ignora_delta_anterior_mas_pode_insistir_se_foi_recusado() {
+    let mut mft = Roteiro::com("I.I.IOIOI");
+    mft.so_delta = true;
+    let mut fluxo = Fluxo::default();
+    for id in 1..=5 {
+        fluxo
+            .avancar(&mut mft, imagem(id), id >= 2, Instant::now())
+            .unwrap();
+    }
+    // A 1ª saída só responde à imagem 1. A 2ª responde à 2, sem IDR.
+    assert_eq!(
+        mft.entradas,
+        [(1, false), (2, true), (3, false), (4, false), (5, true)]
+    );
 }
 
 #[test]

@@ -19,14 +19,15 @@ pub(super) enum Evento {
 
 pub(super) struct Saida {
     pub(super) quadro: QuadroCodificado,
-    /// A marca da saída ainda precede a última imagem entregue ao MFT.
-    pub(super) anterior: bool,
+    /// O instante da amostra na linha do tempo do MFT, quando disponível.
+    pub(super) carimbo: Option<i64>,
 }
 
 pub(super) trait Transformador {
     /// A fila vazia devolve `None` imediatamente. Nunca espera um evento.
     fn evento(&mut self) -> Result<Option<Evento>, ErroDeVideo>;
-    fn entregar(&mut self, imagem: &QuadroI420, chave: bool) -> Result<(), ErroDeVideo>;
+    /// Devolve o carimbo desta entrada, na mesma unidade das saídas.
+    fn entregar(&mut self, imagem: &QuadroI420, chave: bool) -> Result<i64, ErroDeVideo>;
     fn colher(&mut self) -> Result<Option<Saida>, ErroDeVideo>;
 }
 
@@ -36,6 +37,8 @@ pub(super) struct Fluxo {
     saida_anunciada: bool,
     espera_entrada: Option<Instant>,
     espera_saida: Option<Instant>,
+    ultima_entrega: i64,
+    chave_em_voo: Option<i64>,
     chave: bool,
     // Uma só imagem crua, movida da captura. Também serve para a primeira
     // chave da reserva, caso a janela pare de mudar bem na hora da falha.
@@ -50,7 +53,10 @@ impl Fluxo {
     ) -> Result<(), ErroDeVideo> {
         if self.pedidos != 0 && self.espera_entrada.is_some() {
             if let Some(imagem) = &self.ultima {
-                mft.entregar(imagem, self.chave)?;
+                self.ultima_entrega = mft.entregar(imagem, self.chave)?;
+                if self.chave {
+                    self.chave_em_voo = Some(self.ultima_entrega);
+                }
                 self.pedidos -= 1;
                 self.chave = false;
                 self.espera_entrada = None;
@@ -75,7 +81,9 @@ impl Fluxo {
         }
         // Sem imagem a entregar, a bomba mantém o pedido até sair a
         // chave. Um tique só de colheita não deve armar a próxima imagem.
-        if self.espera_entrada.is_some() {
+        // A bomba mantém o pedido até ver a chave. Não o envie duas
+        // vezes, mesmo se a próxima permissão vier antes da resposta.
+        if self.espera_entrada.is_some() && self.chave_em_voo.is_none() {
             self.chave |= chave;
         }
         self.entregar_se_pedido(mft, agora)?;
@@ -111,7 +119,17 @@ impl Fluxo {
                     if let Some(saida) = mft.colher()? {
                         // Há progresso, mas o último quadro da janela pode
                         // continuar pendente. Não suponha uma saída por entrada.
-                        self.espera_saida = saida.anterior.then_some(agora);
+                        let anterior = saida.carimbo.is_some_and(|t| t < self.ultima_entrega);
+                        self.espera_saida = anterior.then_some(agora);
+                        // Um delta atrasado não é uma recusa. Ao alcançar a
+                        // imagem marcada, a bomba pode insistir se ainda não
+                        // houve chave. Sem carimbo, só sabemos que houve saída.
+                        if self
+                            .chave_em_voo
+                            .is_some_and(|pedido| saida.carimbo.is_none_or(|t| t >= pedido))
+                        {
+                            self.chave_em_voo = None;
+                        }
                         pronta = Some(saida.quadro);
                     }
                 }

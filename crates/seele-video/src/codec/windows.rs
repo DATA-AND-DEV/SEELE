@@ -294,7 +294,6 @@ pub struct Codificador {
     /// O carimbo do próximo quadro, em unidades de 100 ns — a unidade do
     /// Media Foundation.
     contador: i64,
-    carimbo_da_ultima: i64,
     /// A conversão em NV12 usa sempre a mesma área local. As amostras
     /// entregues ao MFT têm outra vida, regida por GetInputStreamInfo.
     nv12: Vec<u8>,
@@ -390,7 +389,6 @@ impl Codificador {
             quadros_por_segundo: config.cadencia.hz(),
             teto_bps: config.teto_bps,
             contador: 0,
-            carimbo_da_ultima: 0,
             amostras: Amostras::novas(bandeiras, MFT_INPUT_STREAM_DOES_NOT_ADDREF.0 as u32),
             fluxo: Fluxo::default(),
             disse_da_chave: false,
@@ -754,11 +752,10 @@ impl Codificador {
         // SAFETY: a amostra devolvida pelo MFT ainda está viva. Sem
         // carimbo, a saída por si só comprova progresso. Uma entrega
         // anterior conhecida não deve quitar a imagem que veio depois.
-        let anterior =
-            unsafe { amostra.GetSampleTime() }.is_ok_and(|tempo| tempo < self.carimbo_da_ultima);
+        let carimbo = unsafe { amostra.GetSampleTime() }.ok();
         Ok(Some(Saida {
             quadro: super::QuadroCodificado { chave, bytes },
-            anterior,
+            carimbo,
         }))
     }
 }
@@ -946,7 +943,7 @@ impl super::CodificaVideo for Codificador {
             };
             let resultado = self
                 .entregar(&quadro, pedido_de_chave)
-                .and_then(|()| self.tirar_saida())
+                .and_then(|_| self.tirar_saida())
                 .map(|saida| saida.map(|s| s.quadro));
             self.fluxo.ultima = Some(quadro);
             return resultado;
@@ -1000,12 +997,11 @@ impl Transformador for Codificador {
         &mut self,
         quadro: &super::QuadroI420,
         pedido_de_chave: bool,
-    ) -> Result<(), ErroDeVideo> {
+    ) -> Result<i64, ErroDeVideo> {
         self.para_nv12(quadro)?;
         if pedido_de_chave {
-            // O pedido fica ligado até a chave sair (`seele-core::bomba`), então
-            // isto roda a cada quadro enquanto ela não sai: a recusa é dita uma
-            // vez por codificador, e não por quadro.
+            // O fluxo assíncrono reconhece pelo carimbo quando este
+            // pedido já teve resposta. Uma recusa é dita só uma vez.
             if let Err(erro) = self.botao(&CODECAPI_AVEncVideoForceKeyFrame, Valor::Ui4(1)) {
                 if !self.disse_da_chave {
                     self.disse_da_chave = true;
@@ -1014,7 +1010,7 @@ impl Transformador for Codificador {
             }
         }
         let amostra = self.amostra()?;
-        self.carimbo_da_ultima = self.contador;
+        let carimbo = self.contador;
         self.contador = self
             .contador
             .saturating_add(10_000_000 / i64::from(self.quadros_por_segundo.max(1)));
@@ -1022,7 +1018,8 @@ impl Transformador for Codificador {
         // SAFETY: a amostra continua viva durante a chamada. O MFT
         // que a retém adquire sua própria referência.
         unsafe { self.transformador.ProcessInput(0, &amostra, 0) }
-            .map_err(|erro| recusa("entregar um quadro ao codificador", erro))
+            .map_err(|erro| recusa("entregar um quadro ao codificador", erro))?;
+        Ok(carimbo)
     }
 
     fn colher(&mut self) -> Result<Option<Saida>, ErroDeVideo> {
