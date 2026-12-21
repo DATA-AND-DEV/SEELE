@@ -26626,8 +26626,11 @@ fn o_seletor_de_tela_lista_fora_da_interface_e_a_previa_nao_segura_a_escolha() {
 /// - listar não pede prévia nenhuma;
 /// - os cartões que aparecem pedem uma prévia por vez, nunca duas vivas;
 /// - uma prévia que chega depois de a lista mudar não entra em cartão nenhum;
-/// - escolher um cartão cancela a que está saindo e para a fila;
+/// - escolher um cartão cancela a que está saindo e para a fila, e a que volta
+///   depois disso não pinta cartão nenhum;
 /// - fechar a caixa cancela também;
+/// - reabrir depois de cancelar uma escolha não deixa nada sair antes de uma
+///   escolha nova, nem com a sessão atrasada e a caixa já à vista;
 /// - a capacidade de som é perguntada uma vez, e não a cada escolha.
 ///
 /// O lado nativo tem os seus em `seele-core` (`a_vaga_da_previa`) e o de baixo.
@@ -26658,8 +26661,10 @@ const sistema = (cmd, args) => {
     return new Promise((r) => respostas.push((url = "data:image/jpeg;base64,AAAA") => { vivas -= 1; r(url); }));
   }
   if (cmd === "cancelar_previas_de_tela") { cancelamentos += 1; return null; }
+  if (cmd === "snapshot" && sessaoAtrasada) return sessaoAtrasada.then(() => ({ minha_transmissao: null }));
   return undefined;
 };
+let sessaoAtrasada = null;
 const c = await caixaDeTela({ sistema, observador: FalsoIO });
 const vezes = (cmd) => c.chamadas.filter((x) => x === cmd).length;
 
@@ -26694,9 +26699,12 @@ confere("a prévia não foi posta no cartão dela", primeiro && primeiro.dataset
 const escolhida = cartoes()[3].children[0].textContent;
 await c.clicarNaFonte(escolhida);
 confere("escolher não cancelou a prévia em curso", cancelamentos === 1);
+const emTransito = pedidos[1];
 respostas.shift()?.();
 await tick(); await tick();
 confere("depois da escolha a fila seguiu: " + pedidos.length, pedidos.length === 2);
+const pintado = emTransito && cartoes().find((b) => b.dataset.fonte === String(emTransito.id) && b.dataset.nomeDaFonte === emTransito.nome);
+confere("a prévia que voltou depois da escolha pintou o cartão", !pintado || pintado.dataset.comPrevia !== "sim");
 FalsoIO.ultimo?.mostrar(cartoes());
 await tick();
 confere("o redesenho da escolha voltou a pedir prévia: " + pedidos.length, pedidos.length === 2);
@@ -26722,6 +26730,29 @@ c.ctx.fecharCompartilhar();
 confere("fechar a caixa não cancelou a prévia em curso", cancelamentos === antes + 1);
 respostas.splice(0).forEach((r) => r());
 await tick();
+
+// Escolher, cancelar e reabrir com a sessão atrasada (revisão de 21/12): a
+// caixa já está à vista e a lista ainda não veio. Nada sai até uma escolha
+// desta abertura, nem pelo botão nem pelo ouvinte dele.
+await ate(c.abrir(), "abrir de novo");
+await c.clicarNaFonte(cartoes()[1].children[0].textContent);
+confere("a escolha antes de cancelar não armou", c.armada() !== null && c.$("compartilhar-comecar").disabled === false);
+c.ctx.fecharCompartilhar();
+let soltarASessao;
+sessaoAtrasada = new Promise((r) => { soltarASessao = r; });
+const reabrindo = c.abrir();
+await tick();
+confere("a caixa reaberta não apareceu antes da sessão", c.$("compartilhar").hidden === false);
+confere("na reabertura a escolha cancelada continuou armada: " + c.armada(), c.armada() === null);
+confere("na reabertura o COMPARTILHAR ficou aceso antes da lista", c.$("compartilhar-comecar").disabled === true);
+await c.comecar();
+confere("a reabertura mandou a fonte cancelada: " + JSON.stringify(c.enviadas), c.enviadas.length === 0);
+sessaoAtrasada = null;
+soltarASessao();
+await ate(reabrindo, "reabrir com a sessão atrasada");
+confere("sem escolha nova o COMPARTILHAR acendeu", c.$("compartilhar-comecar").disabled === true);
+await c.comecar();
+confere("sem escolha nova a caixa mandou fonte: " + JSON.stringify(c.enviadas), c.enviadas.length === 0);
 corpoTerminou = true;
 "##
         ),

@@ -383,9 +383,10 @@ function oQueDizerDaPermissao(permissao) {
  * vazia; a lista; e o snapshot, porque é ele que diz se já há transmissão nesta
  * sala e de quem ela é.
  */
-async function desenharCompartilhar({ relistar = false } = {}) {
+async function desenharCompartilhar({ relistar = false, relistaComecada = false } = {}) {
   // A relista desarma a escolha e trava o COMEÇAR **antes** de qualquer espera.
-  if (relistar) comecarARelista();
+  // `abrirCompartilhar` já a começou antes de mostrar a caixa.
+  if (relistar && !relistaComecada) comecarARelista();
   let permissao;
   try {
     permissao = await conferirPermissaoDeTela();
@@ -637,7 +638,9 @@ async function seguirAsPrevias() {
   } finally {
     previaEmCurso = false;
   }
-  if (geracao === geracaoDaLista && typeof url === "string" && url.startsWith("data:image/")) {
+  // Escolher ou fechar congela os cartões: a prévia que já estava saindo e
+  // volta depois disso não pinta mais nada.
+  if (geracao === geracaoDaLista && !previasParadas && typeof url === "string" && url.startsWith("data:image/")) {
     previasDasFontes.set(chave, url);
     for (const cartao of $("compartilhar-fontes").querySelectorAll(".compartilhar-fonte")) {
       if (cartao.dataset.fonte === String(id) && cartao.dataset.nomeDaFonte === nome) vestirAPrevia(cartao, url);
@@ -1001,6 +1004,11 @@ async function abrirCompartilhar() {
   // `hidden`, e no Windows a lista e o som podiam segurar a caixa. Os cartões
   // da abertura anterior saem, e a frase diz que a lista está vindo.
   repovoar($("compartilhar-fontes"), []);
+  // **A escolha da abertura anterior sai antes de a caixa aparecer** e antes de
+  // qualquer espera: com a caixa à vista e a lista ainda vindo, um COMPARTILHAR
+  // aceso mandaria a fonte que a pessoa já cancelou (revisão de 21/12).
+  // É a mesma relista do desenho abaixo, só que começada aqui.
+  comecarARelista();
   $("compartilhar-sem-fonte").textContent = "Procurando telas e janelas…";
   $("compartilhar-sem-fonte").hidden = false;
   previasParadas = false;
@@ -1035,7 +1043,7 @@ async function abrirCompartilhar() {
       sincronizarPilulas("compartilhar-quadros");
     }
   } catch (_) { /* O desenho abaixo mostra falhas da sessão. */ }
-  await desenharCompartilhar({ relistar: true });
+  await desenharCompartilhar({ relistar: true, relistaComecada: true });
 }
 
 /** Fecha, devolvendo o teclado a quem abriu. */

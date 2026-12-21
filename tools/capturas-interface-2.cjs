@@ -256,7 +256,8 @@ function ponte({ tabela, retratos, sessoes }) {
   // **As imagens que a ponte não dá**: a tela que alguém compartilha e as
   // prévias das janelas. Desenhadas aqui, à mão, num canvas (um vale ao pôr do
   // sol, um bloco de notas, uma área de trabalho), e entregues à casca pelos
-  // caminhos dela: o `pintar` do palco e o evento `seele://previa-de-tela`.
+  // caminhos dela: o `pintar` do palco e o comando `previa_de_tela` (as
+  // imagens da cena em `cap.previas`, pelo `id` da fonte).
   cap.pintura = (tipo, w = 1280, h = 720) => {
     const c = document.createElement("canvas");
     c.width = w; c.height = h;
@@ -308,6 +309,8 @@ function ponte({ tabela, retratos, sessoes }) {
         cap.chamadas.push(cmd);
         switch (cmd) {
           case "snapshot": return cap.retratos[cap.vista()] ?? null;
+          // Uma prévia por cartão à vista, pedida pela caixa (2.1.0).
+          case "previa_de_tela": return cap.previas?.[args?.id] ?? null;
           case "sessoes": return cap.sessoes;
           case "ver_sessao": {
             for (const s of cap.sessoes ?? []) s.na_vista = s.carimbo.sessao === args.sessao;
@@ -793,17 +796,14 @@ const CENAS = {
       await naSessao(aba);
       await abrirAChamada(aba);
       await aTelaDaBia(aba);
-      await aba.evaluate(() => abrirCompartilhar());
-      await espera(aba, 500);
-      // As prévias das janelas, como o Rust as manda depois de `previas_de_tela`.
+      // As prévias das janelas, que a caixa pede uma a uma (`previa_de_tela`)
+      // para os cartões à vista.
       await aba.evaluate(() => {
-        const previa = (id, nome, tipo) => window.__cap.emitir(
-          { id, nome, url: window.__cap.pintura(tipo, 480, 300).toDataURL("image/png") }, "seele://previa-de-tela");
-        previa(0, "Monitor embutido", "monitor");
-        previa(1, "Vale", "vale");
-        previa(2, "Notas da trilha", "notas");
+        const previa = (tipo) => window.__cap.pintura(tipo, 480, 300).toDataURL("image/png");
+        window.__cap.previas = { 0: previa("monitor"), 1: previa("vale"), 2: previa("notas") };
       });
-      await espera(aba, 300);
+      await aba.evaluate(() => abrirCompartilhar());
+      await espera(aba, 800);
     },
   },
 
