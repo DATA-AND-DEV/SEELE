@@ -26649,14 +26649,25 @@ fn no_mac_a_caixa_de_compartilhar_mostra_as_janelas() {
     for trecho in [
         "window_layer() == 0",
         "\"WindowManager\"",
-        "largura >= 2",
-        "altura >= 2",
+        "tamanho_de_janela_de_verdade(largura, altura)",
     ] {
         assert!(
             escolhe.contains(trecho),
             "o filtro das janelas do Mac perdeu `{trecho}`"
         );
     }
+    // O piso de tamanho (achado B da prova de 21/12): um ajudante de 12 × 7
+    // passava pelo piso de 2 × 2. Nenhuma janela de verdade tem lado menor que
+    // 50 pontos.
+    assert!(
+        video.contains("const MENOR_LADO_DA_JANELA: usize = 50;"),
+        "o piso de tamanho das janelas do Mac mudou: confira o ajudante de 12 × 7"
+    );
+    let piso = body_of(&video, "const fn tamanho_de_janela_de_verdade(");
+    assert!(
+        piso.contains("largura >= MENOR_LADO_DA_JANELA && altura >= MENOR_LADO_DA_JANELA"),
+        "o piso de tamanho não vale para os dois lados da janela do Mac"
+    );
     let caixa = read("ui/camada-compartilhar.js");
     assert!(
         caixa.contains("fonte.largura > 0 && fonte.altura > 0"),

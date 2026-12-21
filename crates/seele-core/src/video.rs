@@ -1076,15 +1076,33 @@ impl AlvoDaPrevia {
     }
 }
 
+/// **O menor lado de uma janela que alguém escolhe mostrar**, em pontos.
+///
+/// Uma janela de verdade do Mac tem, no mínimo, a barra de título (28 pontos)
+/// e algum conteúdo embaixo; abaixo de 50 pontos de lado ela não serve para
+/// nada que se mostre. Na prova de 21/12 passava pelo piso antigo, de 2 × 2,
+/// uma janela auxiliar do Editor de Texto de 12 × 7, sem nada dentro. As
+/// miniaturas do Stage Manager, as menores janelas de verdade da lista
+/// (101 × 117 na mesma prova), ficam bem acima.
+#[cfg(any(target_os = "macos", test))]
+const MENOR_LADO_DA_JANELA: usize = 50;
+
+/// Se uma janela deste tamanho entra na lista (ver [`MENOR_LADO_DA_JANELA`]).
+#[cfg(any(target_os = "macos", test))]
+const fn tamanho_de_janela_de_verdade(largura: usize, altura: usize) -> bool {
+    largura >= MENOR_LADO_DA_JANELA && altura >= MENOR_LADO_DA_JANELA
+}
+
 /// O que entra na lista do Mac: os monitores, e das janelas só as que uma
 /// pessoa escolhe mostrar.
 ///
 /// Com o tamanho de verdade (21/12) a lista do sistema traz junto o que não é
 /// janela de ninguém: a barra de menus e o Dock (camadas 24 e 20), janelas de
-/// 1×1 de utilitários, e as molduras do Stage Manager («WindowManager», na
-/// camada 0). Fica a camada 0, com tamanho, fora do Stage Manager. O filtro
-/// vem **antes** de numerar: o `id` é a posição nesta lista, e a prévia e o
-/// compartilhar procuram por ele.
+/// 1×1 de utilitários, janelas auxiliares pequenas e as molduras do Stage
+/// Manager («WindowManager», na camada 0). Fica a camada 0, com tamanho de
+/// janela de verdade, fora do Stage Manager. O filtro vem **antes** de
+/// numerar: o `id` é a posição nesta lista, e a prévia e o compartilhar
+/// procuram por ele.
 #[cfg(target_os = "macos")]
 fn janela_que_se_escolhe(fonte: &seele_video::captura::macos::Fonte) -> bool {
     use seele_video::captura::macos::Fonte;
@@ -1096,9 +1114,30 @@ fn janela_que_se_escolhe(fonte: &seele_video::captura::macos::Fonte) -> bool {
             let (largura, altura) = fonte.tamanho();
             alvo.window_layer() == 0
                 && aplicativo.as_deref() != Some("WindowManager")
-                && largura >= 2
-                && altura >= 2
+                && tamanho_de_janela_de_verdade(largura, altura)
         }
+    }
+}
+
+#[cfg(test)]
+mod o_tamanho_da_janela_do_mac {
+    use super::{tamanho_de_janela_de_verdade, MENOR_LADO_DA_JANELA};
+
+    #[test]
+    fn a_janela_auxiliar_pequena_fica_fora_e_a_miniatura_do_stage_manager_fica() {
+        // O ajudante de 12 × 7 do Editor de Texto (prova de 21/12) e os
+        // tamanhos logo abaixo do piso ficam fora.
+        assert!(!tamanho_de_janela_de_verdade(12, 7));
+        assert!(!tamanho_de_janela_de_verdade(2, 2));
+        assert!(!tamanho_de_janela_de_verdade(MENOR_LADO_DA_JANELA - 1, 800));
+        assert!(!tamanho_de_janela_de_verdade(800, MENOR_LADO_DA_JANELA - 1));
+        // A miniatura do Stage Manager e uma janela comum entram.
+        assert!(tamanho_de_janela_de_verdade(101, 117));
+        assert!(tamanho_de_janela_de_verdade(1100, 800));
+        assert!(tamanho_de_janela_de_verdade(
+            MENOR_LADO_DA_JANELA,
+            MENOR_LADO_DA_JANELA
+        ));
     }
 }
 
@@ -2886,8 +2925,11 @@ mod as_janelas_do_mac {
         // teste o CoreGraphics aborta (`CGS_REQUIRE_INIT`). As duas são
         // provadas no app de desenvolvimento.
         assert!(
-            janelas.iter().all(|j| j.largura() >= 2 && j.altura() >= 2),
-            "uma janela sem tamanho entrou na lista"
+            janelas.iter().all(|j| super::tamanho_de_janela_de_verdade(
+                j.largura() as usize,
+                j.altura() as usize
+            )),
+            "uma janela menor que o piso entrou na lista"
         );
     }
 }
