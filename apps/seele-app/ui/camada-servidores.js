@@ -816,12 +816,17 @@ globalThis.listaDaEntradaDesenhada = new Promise((pronta) => {
  * (COMEÇAR e JÁ TENHO AS 24 PALAVRAS) vão para baixo do campo, onde nada
  * desce. Elas continuam só da primeira abertura e de quem não tem nome: o CSS
  * as mostra com a lista vazia, e `tela-boot.js` as esconde com um nome.
+ *
+ * Quem tirou a lista das esperas (o celular, `celular-ramal.js`, que não tem
+ * boas-vindas) vê a lista sempre «tarde», e não há nada a segurar: as ações
+ * ficam onde estão, escondidas com a boas-vindas.
  */
 function aPrimeiraListaDaEntradaSaiu() {
   if (!avisarAListaDaEntrada) return;
   const boot = $("tela-boot");
   const conectar = boot.querySelector(".inicio-conectar");
-  if (getComputedStyle(boot).visibility !== "hidden") {
+  const esperada = globalThis.listaDaEntradaDesenhada !== null;
+  if (esperada && getComputedStyle(boot).visibility !== "hidden") {
     boot.dataset.boasVindas = "tarde";
     if (conectar) conectar.append($("boas-vindas-acoes"));
   }
@@ -838,6 +843,34 @@ function desenharServidoresNaEntrada(conhecidos) {
     desenharAListaDaEntrada(conhecidos);
   } finally {
     aPrimeiraListaDaEntradaSaiu();
+    oTituloDaListaTarde();
+  }
+}
+
+/**
+ * **O título da lista na abertura tarde** (o ajuste do desenho, 21/12). A nota
+ * «Você ainda não entrou em nenhum servidor» mora acima do campo do link, e ao
+ * chegar o desceria: com a lista vazia, ela sai (`boas-vindas.css`), e o título
+ * «Meus servidores» diz o mesmo na linha dele, «Nenhum servidor ainda». Se o
+ * título novo quebrasse em mais linhas que o de sempre (janela estreita, ou a
+ * página ampliada), o campo desceria do mesmo jeito: fica «Meus servidores», e
+ * a nota continua, só para o leitor de tela (`data-titulo-da-lista="mantido"`).
+ * Com um servidor na lista, o título volta.
+ */
+function oTituloDaListaTarde() {
+  const boot = $("tela-boot");
+  if (boot.dataset.boasVindas !== "tarde" || boot.dataset.moldura !== "ramal") return;
+  const titulo = boot.querySelector(".boot-esq > .boot-painel-cabeca .boot-painel-titulo");
+  if (!titulo) return;
+  const texto = FRASES_DO_RAMAL.entrada;
+  porOTexto(titulo, texto.meusServidores);
+  delete boot.dataset.tituloDaLista;
+  if ($("boot-servidores-vazio").hidden) return;
+  const altura = titulo.offsetHeight;
+  porOTexto(titulo, texto.nenhumServidor);
+  if (titulo.offsetHeight > altura) {
+    porOTexto(titulo, texto.meusServidores);
+    boot.dataset.tituloDaLista = "mantido";
   }
 }
 

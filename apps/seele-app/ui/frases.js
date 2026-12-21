@@ -6517,6 +6517,9 @@ const FRASES_DO_RAMAL = Object.freeze({
   inicio: "Início",
   entrada: Object.freeze({
     meusServidores: "Meus servidores",
+    // O mesmo título, quando a lista chega vazia depois da entrada à vista
+    // (`camada-servidores.js`, o ajuste do desenho): ele faz o papel da nota.
+    nenhumServidor: "Nenhum servidor ainda",
     porConvite: "Entrar por convite",
     endereco: "Endereço, código ou link",
     nesteComputador: "Neste computador",

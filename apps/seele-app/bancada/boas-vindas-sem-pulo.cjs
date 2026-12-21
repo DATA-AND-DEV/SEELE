@@ -12,9 +12,14 @@
 // - lista vazia dentro do limite: a boas-vindas já está no primeiro quadro, e
 //   o campo não se mexe;
 // - lista com um servidor, ou que falha, dentro do limite: o campo não se mexe;
-// - lista vazia depois do limite: a entrada aparece sem esperar mais, a
-//   boas-vindas não entra por cima, a nota da lista vazia e as ações (COMEÇAR,
-//   JÁ TENHO AS 24 PALAVRAS) aparecem abaixo do campo, e o campo não se mexe;
+// - lista vazia depois do limite (1280, 720 e 480 px; 480 é a janela mínima
+//   do app, 720, com a página ampliada a 150%): a entrada aparece sem esperar
+//   mais, a boas-vindas não entra por cima, o título «Meus servidores» vira
+//   «Nenhum servidor ainda» na mesma linha e a nota separada sai, e as ações
+//   (COMEÇAR, JÁ TENHO AS 24 PALAVRAS) aparecem juntas à esquerda, 12 px
+//   abaixo do campo, 8 px entre elas; e o campo não se mexe;
+// - o mesmo com o título forçado a quebrar: fica «Meus servidores», e a nota
+//   só para o leitor de tela;
 // - lista com um servidor depois do limite: a entrada aparece sem esperar mais
 //   (sem espaço reservado; o cartão entra e o campo desce, como decidido);
 // - a página (a ponte do navegador): a boas-vindas já no primeiro quadro;
@@ -65,7 +70,11 @@ function sondarOsQuadros() {
     const campo = caixa(boot?.querySelector(".inicio-conectar .campo input") ?? null);
     const heroi = boot?.querySelector(".boas-vindas");
     const acoes = caixa(document.getElementById("boas-vindas-acoes"));
-    const nota = caixa(document.getElementById("boot-servidores-vazio"));
+    const nota = document.getElementById("boot-servidores-vazio");
+    const titulo = boot?.querySelector(".boot-esq > .boot-painel-cabeca .boot-painel-titulo");
+    const [comecar, palavras] = document.querySelectorAll("#boas-vindas-acoes > button");
+    const tela = (no) => (no && no.getClientRects().length ? no.getBoundingClientRect() : null);
+    const secao = tela(boot?.querySelector(".inicio-conectar") ?? null);
     window.__quadros.push({
       ms: Math.round(performance.now() - t0),
       vista: Boolean(boot && getComputedStyle(boot).visibility !== "hidden"),
@@ -73,8 +82,15 @@ function sondarOsQuadros() {
       campoFim: campo ? Math.round(campo.bottom) : null,
       heroi: Boolean(heroi && getComputedStyle(heroi).display !== "none"),
       acoes: acoes ? Math.round(acoes.top) : null,
-      nota: nota ? Math.round(nota.top) : null,
+      // A nota à vista (no layout), só para o leitor (um pixel recortado), ou fora.
+      nota: !nota || nota.hidden || !nota.getClientRects().length ? "fora" : nota.getBoundingClientRect().width <= 1 ? "leitor" : "vista",
+      titulo: titulo?.textContent ?? null,
+      mantido: boot?.dataset.tituloDaLista ?? null,
+      acoesEsquerda: secao && tela(comecar) ? Math.round(tela(comecar).left - secao.left) : null,
+      acoesEntre: tela(comecar) && tela(palavras) && Math.round(tela(palavras).top) === Math.round(tela(comecar).top) ? Math.round(tela(palavras).left - tela(comecar).right) : null,
       cartoes: document.querySelectorAll("#boot-servidores-lista > li").length,
+      acoesNoCampo: Boolean(document.querySelector(".inicio-conectar > #boas-vindas-acoes")),
+      tarde: boot?.dataset.boasVindas === "tarde",
     });
     if (performance.now() - t0 < 2800) requestAnimationFrame(olhar);
   };
@@ -82,9 +98,17 @@ function sondarOsQuadros() {
 }
 
 // Tudo pelo argumento: a função vai à página como texto, sem o que a cerca.
-function preparo({ casca, tabela, atraso, lista }) {
+function preparo({ casca, tabela, atraso, lista, estreitarOTitulo }) {
   {
     window.__listaChegou = null;
+    if (estreitarOTitulo) {
+      // Pelo CSSOM, e não por um `<style>`: o CSP da página recusa estilo embutido.
+      // «Meus servidores» tem uns 177 px a 24 px, e «Nenhum servidor ainda», uns
+      // 246: 210 px cabe o primeiro numa linha e quebra o segundo.
+      document.addEventListener("DOMContentLoaded", () => {
+        document.querySelector(".boot-esq > .boot-painel-cabeca .boot-painel-titulo")?.style.setProperty("max-width", "210px", "important");
+      }, { once: true });
+    }
     if (casca !== "pagina") {
       window.__TAURI__ = {
         core: { invoke: async (cmd) => {
@@ -113,9 +137,9 @@ function preparo({ casca, tabela, atraso, lista }) {
   }
 }
 
-async function caso(browser, porta, { casca = "app", atraso = DENTRO, lista = [], nome }) {
+async function caso(browser, porta, { casca = "app", atraso = DENTRO, lista = [], largura = 1280, estreitarOTitulo = false, nome }) {
   const contexto = await browser.newContext({
-    viewport: casca === "celular" ? { width: 390, height: 844 } : { width: 1280, height: 860 },
+    viewport: casca === "celular" ? { width: 390, height: 844 } : { width: largura, height: 860 },
     colorScheme: "dark",
   });
   const page = await contexto.newPage();
@@ -123,7 +147,7 @@ async function caso(browser, porta, { casca = "app", atraso = DENTRO, lista = []
   page.on("pageerror", (e) => erros.push(String(e)));
   await page.route(/^https?:/, (rota) => (rota.request().url().startsWith(`http://127.0.0.1:${porta}/`) ? rota.continue() : rota.abort()));
   await page.addInitScript(sondarOsQuadros);
-  await page.addInitScript(preparo, { casca, tabela: TABELA, atraso, lista: lista === "falha" ? "falha" : lista });
+  await page.addInitScript(preparo, { casca, tabela: TABELA, atraso, lista: lista === "falha" ? "falha" : lista, estreitarOTitulo });
   await page.goto(`http://127.0.0.1:${porta}/`);
   await page.waitForTimeout(3000);
   const quadros = await page.evaluate(() => window.__quadros);
@@ -175,14 +199,27 @@ function campoParado({ titulo, vistos }) {
     assert.ok(r.primeiro.ms < 1000, `${r.titulo}: a entrada esperou o limite inteiro (${r.primeiro.ms} ms) com a lista já respondida`);
     console.log(`ok — ${r.titulo}: a entrada em ${r.primeiro.ms} ms, o campo parado em ${r.primeiro.campo} px`);
 
-    // 4. A lista vazia depois do limite: nada entra por cima do campo.
-    r = await caso(browser, porta, { lista: [], atraso: DEPOIS, nome: "app · lista vazia em 1,5 s" });
-    assert.ok(r.primeiro.ms < r.chegou, `${r.titulo}: a entrada esperou a lista além do limite (${r.primeiro.ms} ms, a lista em ${r.chegou} ms)`);
+    // 4. A lista vazia depois do limite: nada entra por cima do campo, em
+    //    três larguras (a 720 é a janela mínima do app; a 480, ela ampliada a 150%).
+    for (const largura of [1280, 720, 480]) {
+      r = await caso(browser, porta, { lista: [], atraso: DEPOIS, largura, nome: `app · lista vazia em 1,5 s · ${largura} px` });
+      assert.ok(r.primeiro.ms < r.chegou, `${r.titulo}: a entrada esperou a lista além do limite (${r.primeiro.ms} ms, a lista em ${r.chegou} ms)`);
+      campoParado(r);
+      assert.ok(!r.vistos.some((q) => q.heroi), `${r.titulo}: a boas-vindas entrou por cima do campo depois do limite`);
+      assert.equal(r.ultimo.titulo, "Nenhum servidor ainda", `${r.titulo}: o título da lista não diz que ela está vazia`);
+      assert.ok(r.vistos.every((q) => q.nota !== "vista"), `${r.titulo}: a nota separada da lista vazia apareceu (ela desceria o campo)`);
+      assert.equal(r.ultimo.acoes - r.ultimo.campoFim, 12, `${r.titulo}: as ações não estão 12 px abaixo do campo`);
+      assert.equal(r.ultimo.acoesEsquerda, 0, `${r.titulo}: as ações não começam na margem da seção`);
+      assert.equal(r.ultimo.acoesEntre, 8, `${r.titulo}: as duas ações não estão juntas, 8 px uma da outra`);
+      console.log(`ok — ${r.titulo}: a entrada em ${r.primeiro.ms} ms, antes da lista; «Nenhum servidor ainda», as ações 12 px abaixo do campo, parado em ${r.primeiro.campo} px`);
+    }
+    // O título novo quebraria a linha: fica o de sempre, e a nota só para o leitor.
+    r = await caso(browser, porta, { lista: [], atraso: DEPOIS, estreitarOTitulo: true, nome: "app · lista vazia em 1,5 s · título que quebraria" });
     campoParado(r);
-    assert.ok(!r.vistos.some((q) => q.heroi), `${r.titulo}: a boas-vindas entrou por cima do campo depois do limite`);
-    assert.ok(r.ultimo.acoes !== null && r.ultimo.acoes >= r.ultimo.campoFim, `${r.titulo}: as ações não apareceram abaixo do campo (ações em ${r.ultimo.acoes}, o campo acaba em ${r.ultimo.campoFim})`);
-    assert.ok(r.ultimo.nota !== null && r.ultimo.nota >= r.ultimo.campoFim, `${r.titulo}: a nota da lista vazia não está abaixo do campo`);
-    console.log(`ok — ${r.titulo}: a entrada em ${r.primeiro.ms} ms, antes da lista; as ações e a nota abaixo do campo, parado em ${r.primeiro.campo} px`);
+    assert.equal(r.ultimo.titulo, "Meus servidores", `${r.titulo}: o título trocou mesmo quebrando a linha`);
+    assert.equal(r.ultimo.mantido, "mantido", `${r.titulo}: a entrada não marcou o título mantido`);
+    assert.equal(r.ultimo.nota, "leitor", `${r.titulo}: a nota não ficou só para o leitor de tela`);
+    console.log(`ok — ${r.titulo}: fica «Meus servidores», a nota só para o leitor de tela, o campo parado em ${r.primeiro.campo} px`);
 
     // 5. Um servidor depois do limite: a entrada não espera mais, e não há espaço reservado.
     r = await caso(browser, porta, { lista: UM_SERVIDOR, atraso: DEPOIS, nome: "app · um servidor em 1,5 s" });
@@ -203,9 +240,12 @@ function campoParado({ titulo, vistos }) {
     // Sem tema a esperar e sem a lista, a marca sai no próprio último script,
     // antes do DOMContentLoaded; esperando, sairia até 1 s depois dele.
     assert.ok(r.tempos.marca !== null && r.tempos.pronto !== null && r.tempos.marca <= r.tempos.pronto, `${r.titulo}: o celular esperou alguma coisa para marcar a entrada (marca em ${r.tempos.marca} ms, DOMContentLoaded em ${r.tempos.pronto} ms)`);
-    console.log(`ok — ${r.titulo}: a entrada em ${r.primeiro.ms} ms, marcada antes do DOMContentLoaded, sem esperar a lista`);
+    // E a lista vazia que chega com a entrada à vista não traz as ações da
+    // boas-vindas para o celular (ele não tem boas-vindas).
+    assert.ok(r.vistos.every((q) => q.acoes === null && !q.acoesNoCampo && !q.tarde), `${r.titulo}: a lista que chega depois levou as ações da boas-vindas para o campo do celular`);
+    console.log(`ok — ${r.titulo}: a entrada em ${r.primeiro.ms} ms, marcada antes do DOMContentLoaded, sem esperar a lista, e sem as ações da boas-vindas`);
 
-    console.log(`boas-vindas sem pulo (${nomeDoMotor}): com a lista atrasada ${DENTRO} ms, o campo do link não se mexe e a boas-vindas já vem no primeiro quadro; com ela atrasada ${DEPOIS} ms, a entrada não espera mais que 1 s, nada entra por cima do campo, e as ações da primeira abertura aparecem abaixo dele; na página, a boas-vindas no primeiro quadro; e o celular não espera a lista.`);
+    console.log(`boas-vindas sem pulo (${nomeDoMotor}): com a lista atrasada ${DENTRO} ms, o campo do link não se mexe e a boas-vindas já vem no primeiro quadro; com ela atrasada ${DEPOIS} ms, a entrada não espera mais que 1 s, nada entra por cima do campo (nem a nota: o título diz «Nenhum servidor ainda», ou ela fica só para o leitor), e as ações da primeira abertura aparecem abaixo dele; na página, a boas-vindas no primeiro quadro; e o celular não espera a lista.`);
   } finally {
     await browser.close();
     servidor.close();

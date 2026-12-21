@@ -35483,9 +35483,11 @@ fn a_entrada_nao_pinta_antes_de_ser_recomposta() {
 ///   falha (`finally`), e `entrada-pronta.js` a espera junto com o tema;
 /// - se a lista chega com a entrada já à vista, a entrada ganha
 ///   `data-boas-vindas="tarde"`: a boas-vindas não entra mais por cima do
-///   campo, as ações dela vão para dentro de `.inicio-conectar`, abaixo do
-///   campo, e a nota da lista vazia desce para depois do campo (`order: 4`,
-///   acima da `order: 3` do campo).
+///   campo; as ações dela vão para dentro de `.inicio-conectar`, juntas à
+///   esquerda, 12 px abaixo do campo; e a nota da lista vazia, que mora acima
+///   do campo, sai: o título «Meus servidores» vira «Nenhum servidor ainda».
+///   Se o título novo quebraria a linha, fica o de sempre, e a nota fica só
+///   para o leitor de tela (`data-titulo-da-lista="mantido"`).
 ///
 /// O quadro a quadro, nos dois motores, é da bancada `boas-vindas-sem-pulo.cjs`.
 #[test]
@@ -35498,12 +35500,13 @@ fn a_boas_vindas_nao_empurra_o_campo_do_link() {
         "`camada-servidores.js` não publica mais a primeira lista desenhada que a entrada espera"
     );
     assert!(
-        servidores.contains("functiondesenharServidoresNaEntrada(conhecidos){try{desenharAListaDaEntrada(conhecidos);}finally{aPrimeiraListaDaEntradaSaiu();}}"),
+        servidores.contains("functiondesenharServidoresNaEntrada(conhecidos){try{desenharAListaDaEntrada(conhecidos);}finally{aPrimeiraListaDaEntradaSaiu();oTituloDaListaTarde();}}"),
         "a primeira lista não avisa a entrada depois de desenhar, ou não avisa quando o desenho falha"
     );
     assert!(
-        servidores.contains(r#"if(getComputedStyle(boot).visibility!=="hidden"){boot.dataset.boasVindas="tarde";if(conectar)conectar.append($("boas-vindas-acoes"));}"#),
-        "a lista que chega com a entrada à vista não marca mais a boas-vindas como tarde, ou não leva as ações para baixo do campo"
+        servidores.contains("constesperada=globalThis.listaDaEntradaDesenhada!==null;")
+            && servidores.contains(r#"if(esperada&&getComputedStyle(boot).visibility!=="hidden"){boot.dataset.boasVindas="tarde";if(conectar)conectar.append($("boas-vindas-acoes"));}"#),
+        "a lista que chega com a entrada à vista não marca mais a boas-vindas como tarde, não leva as ações para baixo do campo, ou leva também no celular (que não espera a lista)"
     );
     assert!(
         servidores.contains(r#"constconectar=boot.querySelector(".inicio-conectar");"#),
@@ -35523,14 +35526,28 @@ fn a_boas_vindas_nao_empurra_o_campo_do_link() {
         "as ações da boas-vindas tarde aparecem também para quem tem servidor"
     );
     assert!(
-        css.contains(r#":root:not([data-casca="celular"]) #tela-boot[data-boas-vindas="tarde"] .boot-esq > #boot-servidores:has(> #boot-servidores-vazio:not([hidden])) { order: 4; }"#),
-        "a nota da lista vazia que chega tarde não desce mais para depois do campo do link (ele é a `order: 3`)"
+        css.contains(r#":root:not([data-casca="celular"]) #tela-boot#tela-boot[data-boas-vindas="tarde"] .inicio-conectar > .boas-vindas-acoes { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; margin: 12px 0 0; }"#)
+            && css.contains(r#":root:not([data-casca="celular"]) #tela-boot#tela-boot[data-boas-vindas="tarde"] .inicio-conectar > .boas-vindas-acoes > .botao-fantasma { margin-left: 0; }"#),
+        "as ações da boas-vindas tarde não estão mais juntas à esquerda, 12 px abaixo do campo e 8 px uma da outra"
     );
-    let ordem_do_campo: String = without_comments(&read("ui/tela-boot.css"))
+    assert!(
+        css.contains(r#":root:not([data-casca="celular"]) #tela-boot[data-boas-vindas="tarde"]:not([data-titulo-da-lista="mantido"]) #boot-servidores-vazio { display: none; }"#),
+        "a nota da lista vazia que chega tarde aparece de novo acima do campo (ela o desceria)"
+    );
+    assert!(
+        css.contains(r#":root:not([data-casca="celular"]) #tela-boot[data-boas-vindas="tarde"][data-titulo-da-lista="mantido"] #boot-servidores-vazio { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }"#),
+        "com o título mantido, a nota da lista vazia não fica mais só para o leitor de tela"
+    );
+    assert!(
+        servidores.contains("aPrimeiraListaDaEntradaSaiu();oTituloDaListaTarde();")
+            && servidores.contains("constaltura=titulo.offsetHeight;porOTexto(titulo,texto.nenhumServidor);if(titulo.offsetHeight>altura){porOTexto(titulo,texto.meusServidores);boot.dataset.tituloDaLista=\"mantido\";}"),
+        "o título da lista tarde não diz mais que ela está vazia, ou troca mesmo quebrando a linha"
+    );
+    let frases: String = without_comments(&read("ui/frases.js"))
         .split_whitespace()
         .collect();
     assert!(
-        ordem_do_campo.contains("#tela-boot:not(:has(.inicio-introducao)).inicio-conectar{order:3;"),
-        "o campo do link mudou de `order` em `tela-boot.css`: confira a `order: 4` da nota da lista vazia tarde em `boas-vindas.css`"
+        frases.contains(r#"nenhumServidor:"Nenhumservidorainda","#),
+        "a frase do título da lista vazia tarde mudou: confira com o desenho aprovado"
     );
 }

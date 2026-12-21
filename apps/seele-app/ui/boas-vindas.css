@@ -167,22 +167,45 @@
 
 /* **A lista chegou com a entrada já à vista** (o ajuste do desenho, 21/12):
    `entrada-pronta.js` espera a primeira lista por até 1 s, e com ela a
-   boas-vindas já vem no primeiro quadro. Se a lista passa do limite, a
-   boas-vindas não entra mais por cima do campo do link nesta abertura
-   (`data-boas-vindas="tarde"`, posto por `camada-servidores.js`, que tira a
-   seção pelo seletor de cima), e as ações vão para baixo do campo, dentro de
-   `.inicio-conectar`: aparecem só com a lista vazia, como a boas-vindas. */
-:root:not([data-casca="celular"]) #tela-boot[data-boas-vindas="tarde"] .inicio-conectar > .boas-vindas-acoes {
-  margin-top: var(--seele-e2);
+   boas-vindas já vem no primeiro quadro. Se a lista passa do limite, nada
+   entra por cima do campo do link nesta abertura (`data-boas-vindas="tarde"`,
+   de `camada-servidores.js`):
+   - a boas-vindas não entra (o seletor da seção, no alto deste arquivo);
+   - as ações dela vão para baixo do campo, dentro de `.inicio-conectar`, à
+     esquerda, na margem da seção, 8 px entre elas e 12 px abaixo do campo,
+     podendo quebrar a fileira; aparecem só
+     com a lista vazia, como a boas-vindas;
+   - a nota da lista vazia, que mora acima do campo, sai: o título da lista
+     diz o mesmo («Nenhum servidor ainda»). Se o título novo quebraria a
+     linha, ele fica o de sempre e a nota fica só para o leitor de tela
+     (`data-titulo-da-lista="mantido"`; a receita do `.anuncio` de `base.css`). */
+/* `#tela-boot#tela-boot`: acima da regra das ações do Ramal (`ramal.css`,
+   `margin: 0`). E o fantasma não vai para a outra ponta (`base.css`,
+   `.botao-fantasma { margin-left: auto }`): as duas ficam juntas. */
+:root:not([data-casca="celular"]) #tela-boot#tela-boot[data-boas-vindas="tarde"] .inicio-conectar > .boas-vindas-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+:root:not([data-casca="celular"]) #tela-boot#tela-boot[data-boas-vindas="tarde"] .inicio-conectar > .boas-vindas-acoes > .botao-fantasma {
+  margin-left: 0;
 }
 #tela-boot:not(:has(#boot-servidores-vazio:not([hidden]))) .inicio-conectar > .boas-vindas-acoes {
   display: none;
 }
-/* E a nota da lista vazia («Você ainda não entrou em nenhum servidor»), que
-   no Ramal mora acima do campo, também desceria o campo ao chegar: ela vai
-   para baixo dele, na coluna (flex; o campo é a `order: 3` de `tela-boot.css`).
-   Só a nota e o rótulo, sem nada que receba foco, então a ordem do teclado
-   não muda. Com um servidor na lista, ela volta ao lugar de sempre. */
-:root:not([data-casca="celular"]) #tela-boot[data-boas-vindas="tarde"] .boot-esq > #boot-servidores:has(> #boot-servidores-vazio:not([hidden])) {
-  order: 4;
+:root:not([data-casca="celular"]) #tela-boot[data-boas-vindas="tarde"]:not([data-titulo-da-lista="mantido"]) #boot-servidores-vazio {
+  display: none;
+}
+:root:not([data-casca="celular"]) #tela-boot[data-boas-vindas="tarde"][data-titulo-da-lista="mantido"] #boot-servidores-vazio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
