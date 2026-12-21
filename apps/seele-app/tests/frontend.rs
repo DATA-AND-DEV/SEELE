@@ -16282,6 +16282,120 @@ fn o_servidor_nao_impoe_uma_transmissao_que_ninguem_pediu() {
     );
 }
 
+/// O corpo de uma função de um arquivo da página, sem comentários.
+fn corpo_da_funcao(fonte: &str, assinatura: &str) -> String {
+    fonte
+        .split(assinatura)
+        .nth(1)
+        .and_then(|resto| resto.split("\n}\n").next())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+#[test]
+fn o_palco_nao_diz_ninguem_com_alguem_compartilhando() {
+    // Prova das janelas no Mac (21/12/2026): com a Ana compartilhando, quem
+    // assistia via «Ninguém está compartilhando a tela» — na troca de tela,
+    // porque a escolha («Ver Ana») era um número que morria com a transmissão
+    // antiga e recusava a nova, e enquanto a imagem não chegava. A frase passa
+    // a dizer quem compartilha (frases aprovadas), e a escolha segue a pessoa.
+    // A bancada é `bancada/palco-sem-imagem.cjs`.
+    let chamada = without_comments(&read("ui/tela-chamada.js"));
+    let desenho = corpo_da_funcao(&chamada, "function desenharPalco");
+    let quem = desenho
+        .find("!palco.hidden ? fraseDoPalcoSemImagem(snapshot, naCascaDoCelular())")
+        .unwrap_or(usize::MAX);
+    let ninguem = desenho
+        .find("\"Ninguém está compartilhando a tela\"")
+        .unwrap_or(0);
+    assert!(
+        quem < ninguem,
+        "o palco à vista sem imagem voltou a dizer que ninguém compartilha; \
+         a frase de sempre é só para o palco escondido:\n{desenho}"
+    );
+
+    let palco = without_comments(&read("ui/palco-imagem.js"));
+    let transmissoes = corpo_da_funcao(&palco, "function desenharTransmissoes");
+    assert!(
+        transmissoes
+            .contains("if (Array.isArray(snapshot?.transmissoes)) seguirAEscolha(alheias);"),
+        "a escolha deixou de seguir a pessoa na troca de tela:\n{transmissoes}"
+    );
+    let seguir = corpo_da_funcao(&palco, "function seguirAEscolha");
+    for trecho in [
+        "trocarDeTransmissao(sucessora.tela)",
+        "telaQuerida = undefined;",
+        "transmissao.de === dona",
+    ] {
+        assert!(
+            seguir.contains(trecho),
+            "seguirAEscolha perdeu «{trecho}»:\n{seguir}"
+        );
+    }
+
+    let frases = without_comments(&read("ui/frases.js"));
+    for frase in [
+        "`${nome} está compartilhando a tela. A imagem ainda não chegou.`",
+        "`${nome} está compartilhando a tela.`",
+        "`${n} pessoas estão compartilhando a tela.`",
+    ] {
+        assert!(
+            frases.contains(frase),
+            "a frase aprovada mudou ou sumiu: {frase}"
+        );
+    }
+}
+
+#[test]
+fn a_imagem_que_nao_vem_tem_frase_dos_dois_lados() {
+    // Prova das janelas no Mac (21/12/2026), achado A: a janela minimizada, ou
+    // na lateral do Stage Manager, não manda quadro, e a prévia de quem
+    // compartilha e o palco de quem assiste ficavam pretos e mudos. Medido: as
+    // fontes que mandam imagem mandam em 1 a 3 s; o aviso sai em 5 s e some com
+    // o primeiro quadro pintado.
+    let palco = without_comments(&read("ui/palco-imagem.js"));
+    assert!(
+        palco.contains("const SEM_IMAGEM_MS = 5000;"),
+        "o tempo do aviso da imagem que não veio mudou sem medida nova"
+    );
+    let abrir = corpo_da_funcao(&palco, "async function abrirImagemDaTela");
+    let em_curso = abrir.find("telaEmCurso = tela;").unwrap_or(usize::MAX);
+    let arma = abrir.find("armarOAvisoSemImagem(tela);").unwrap_or(0);
+    assert!(
+        em_curso < arma,
+        "a abertura deixou de armar o aviso, ou o arma antes de ser a tela em curso:\n{abrir}"
+    );
+    for assinatura in ["function pintar", "function fecharImagemDaTela"] {
+        let corpo = corpo_da_funcao(&palco, assinatura);
+        assert!(
+            corpo.contains("desarmarOAvisoSemImagem();"),
+            "{assinatura} deixou de desarmar o aviso, e a frase sai por cima da imagem:\n{corpo}"
+        );
+    }
+    let frase = corpo_da_funcao(&palco, "function fraseDaImagemQueNaoVeio");
+    for trecho in [
+        "retrato?.minha_transmissao?.tela === tela",
+        "dataset.plataforma === \"macos\"",
+        "FRASES_DO_PALCO_SEM_IMAGEM.minhaSemImagem(noMac)",
+        "FRASES_DO_PALCO_SEM_IMAGEM.esperando(nome)",
+    ] {
+        assert!(
+            frase.contains(trecho),
+            "a frase da imagem que não veio perdeu «{trecho}»:\n{frase}"
+        );
+    }
+    let frases = without_comments(&read("ui/frases.js"));
+    for texto in [
+        "Se a janela estiver minimizada ou na lateral do Stage Manager",
+        "Se a janela estiver minimizada, abra a janela de novo ou escolha outra.",
+    ] {
+        assert!(
+            frases.contains(texto),
+            "a frase aprovada para quem compartilha mudou ou sumiu: {texto}"
+        );
+    }
+}
+
 #[test]
 fn os_pacotes_que_nao_voltam_nao_se_chamam_sincronizacao() {
     // **Duas falhas vestiam a mesma frase, e ela descrevia só uma.**

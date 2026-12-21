@@ -340,8 +340,13 @@ function desenharPalco(snapshot, voice_room) {
     // si mesmo pelo servidor, e a câmera tem o quadro dela.
     palco.hidden = !(Array.isArray(snapshot?.transmissoes) &&
       snapshot.transmissoes.some((transmissao) => !transmissao.e_minha));
+    //
+    // **Com o palco à vista, alguém está compartilhando** (prova das janelas no
+    // Mac, 21/12/2026): a frase dizia «Ninguém está compartilhando a tela»
+    // também aqui — na troca de tela e enquanto a imagem não chegava. Quem e o
+    // quê vêm de `fraseDoPalcoSemImagem` (`palco-imagem.js`).
     $("palco-quem").textContent = !snapshot ? "Desconectado"
-      : !palco.hidden && naCascaDoCelular() ? FRASES_DO_CELULAR.voz.escolherTela
+      : !palco.hidden ? fraseDoPalcoSemImagem(snapshot, naCascaDoCelular())
       : "Ninguém está compartilhando a tela";
     if ("fala" in $("palco-quadro").dataset) delete $("palco-quadro").dataset.fala;
     desenharOQuadroDaTela(palco);

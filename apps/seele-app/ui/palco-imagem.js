@@ -228,6 +228,65 @@ function deuCerto() {
   if (onde) onde.hidden = true;
 }
 
+/**
+ * **Quanto o palco espera a primeira imagem antes de dizer que ela não veio.**
+ *
+ * Medido no Mac em 21/12/2026: a janela parada, a janela em movimento e o
+ * monitor mandam a primeira imagem em 1 a 3 s, para quem compartilha e para
+ * quem assiste. A janela minimizada, ou na lateral do Stage Manager, não manda
+ * nunca. Cinco segundos separam as duas coisas sem assustar quem só está
+ * esperando.
+ */
+const SEM_IMAGEM_MS = 5000;
+
+/** O aviso armado na abertura, ou `null`. */
+let avisoSemImagem = null;
+
+/**
+ * Arma o aviso da imagem que não veio, para a transmissão que acabou de abrir.
+ *
+ * A prévia preta sem frase era o achado A da prova das janelas no Mac: quem
+ * compartilhava uma janela minimizada via preto, e quem assistia também. O
+ * primeiro quadro pintado desarma (`pintar`), e fechar também (`fecharImagemDaTela`).
+ * Se a imagem chegar depois do aviso, `pintar` o apaga, e a imagem aparece sozinha.
+ */
+function armarOAvisoSemImagem(tela) {
+  desarmarOAvisoSemImagem();
+  const minha = identidadeDoPalco();
+  avisoSemImagem = setTimeout(() => {
+    avisoSemImagem = null;
+    if (!aindaDoPalco(minha) || telaEmCurso !== tela) return;
+    // Uma explicação mais certa já está à vista (versão, perfil, decodificador):
+    // ela fica.
+    const onde = $("palco-falha");
+    if (onde && !onde.hidden) return;
+    naoDeuParaMostrar(fraseDaImagemQueNaoVeio(tela));
+  }, SEM_IMAGEM_MS);
+}
+
+function desarmarOAvisoSemImagem() {
+  if (avisoSemImagem === null) return;
+  clearTimeout(avisoSemImagem);
+  avisoSemImagem = null;
+}
+
+/**
+ * A frase da imagem que não veio: a de quem compartilha diz o que fazer com a
+ * janela; a de quem assiste diz quem está compartilhando e que a imagem ainda
+ * não chegou. Frases aprovadas (`FRASES_DO_PALCO_SEM_IMAGEM`).
+ */
+function fraseDaImagemQueNaoVeio(tela) {
+  const retrato = typeof desenhado !== "undefined" ? desenhado : null;
+  if (retrato?.minha_transmissao?.tela === tela) {
+    const noMac = document.getElementById("barra-janela")?.dataset.plataforma === "macos";
+    return FRASES_DO_PALCO_SEM_IMAGEM.minhaSemImagem(noMac);
+  }
+  const dela = (Array.isArray(retrato?.transmissoes) ? retrato.transmissoes : [])
+    .find((transmissao) => transmissao.tela === tela);
+  const nome = dela ? nomeDeQuem(retrato, dela.de) : "Alguém";
+  return FRASES_DO_PALCO_SEM_IMAGEM.esperando(nome);
+}
+
 /** Desenha um quadro decodificado e o solta. */
 function pintar(quadro) {
   // **Aqui e não em `configure`.** Configurar é dizer que se pretende
@@ -235,6 +294,7 @@ function pintar(quadro) {
   // explicação apagada cedo demais some no instante em que ela é mais
   // verdadeira — entre armar e o primeiro quadro é exatamente onde o defeito
   // de perfil da 0.8.5 morava.
+  desarmarOAvisoSemImagem();
   deuCerto();
   const tela = $("palco-imagem");
   try {
@@ -274,6 +334,10 @@ async function abrirImagemDaTela(tela, largura, altura) {
   // abrindo uma coisa que ninguém pediu, e devolvê-la é o que faz a escolha
   // significar alguma coisa. `undefined` passa: aí ninguém escolheu, e o
   // religar automático é o comportamento certo.
+  //
+  // Na troca de tela a escolha muda de número pelo retrato (`seguirAEscolha`):
+  // uma abertura nova que chega antes dele é devolvida aqui e pedida de volta
+  // lá, com um quadro-chave a mais.
   if (telaQuerida !== undefined && telaQuerida !== tela) {
     invoke("assistir", { tela, quero: false }).catch((falha) => {
       if (falha !== "NotConnected") console.warn("recusar a transmissão:", falha);
@@ -284,6 +348,7 @@ async function abrirImagemDaTela(tela, largura, altura) {
   telaEmCurso = tela;
   esperandoChave = true;
   carimbo = 0;
+  armarOAvisoSemImagem(tela);
 
   if (typeof VideoDecoder === "undefined") {
     console.warn("esta janela não tem VideoDecoder; a tela alheia não será desenhada");
@@ -525,6 +590,7 @@ function fecharImagemDaTela() {
   epocaDoPalco += 1;
   // O pedido de chave em curso era da abertura que fecha.
   chaveChegou();
+  desarmarOAvisoSemImagem();
   if (decodificador) {
     try {
       decodificador.close();
@@ -1107,6 +1173,73 @@ listen("seele://event", (evento) => {
 // ---------------------------------------------------------------- a escolha
 
 /**
+ * **De quem é cada transmissão alheia**, pelo número dela, como os retratos
+ * disseram. Guarda também a da escolha depois que ela some da sala: é por ela
+ * que a troca de tela acha a sucessora (`seguirAEscolha`).
+ */
+const donoDaTela = new Map();
+
+/**
+ * **A escolha segue a pessoa, e morre com a transmissão.**
+ *
+ * `telaQuerida` era um número para sempre: quando a Ana trocava de tela, a
+ * transmissão escolhida acabava, a nova (outro número) era recusada por
+ * `abrirImagemDaTela`, e o palco dizia «Ninguém está compartilhando a tela» com
+ * a Ana compartilhando. Prova das janelas no Mac, 21/12/2026.
+ *
+ * Agora, sumindo a escolhida: a nova transmissão da mesma pessoa vira a
+ * escolhida e é pedida; sem sucessora, a escolha volta a ser de ninguém, e o
+ * servidor decide, como para quem nunca escolheu. O NÃO VER (`null`) não muda.
+ */
+function seguirAEscolha(alheias) {
+  for (const transmissao of alheias) donoDaTela.set(transmissao.tela, transmissao.de);
+  if (typeof telaQuerida === "number" && !alheias.some((transmissao) => transmissao.tela === telaQuerida)) {
+    const dona = donoDaTela.get(telaQuerida);
+    const sucessora = dona === undefined ? undefined : alheias.find((transmissao) => transmissao.de === dona);
+    if (sucessora) {
+      trocarDeTransmissao(sucessora.tela).catch((falha) => console.warn("seguir a troca de tela:", falha));
+    } else {
+      telaQuerida = undefined;
+    }
+  }
+  // O mapa fica do tamanho da sala: as que sumiram saem, menos a escolhida.
+  for (const tela of [...donoDaTela.keys()]) {
+    if (tela !== telaQuerida && !alheias.some((transmissao) => transmissao.tela === tela)) donoDaTela.delete(tela);
+  }
+}
+
+/**
+ * **A frase do palco sem imagem, quando alguém está compartilhando.**
+ *
+ * Era «Ninguém está compartilhando a tela» em todos os casos, e era falsa: o
+ * palco só aparece sem imagem quando há transmissão alheia. Frases aprovadas
+ * (`FRASES_DO_PALCO_SEM_IMAGEM`). `null` quando não há transmissão alheia: aí a
+ * frase de sempre é a verdadeira.
+ *
+ * @param {object} snapshot o retrato desenhado
+ * @param {boolean} celular se é a casca do celular, que convida a escolher
+ */
+function fraseDoPalcoSemImagem(snapshot, celular) {
+  const alheias = (Array.isArray(snapshot?.transmissoes) ? snapshot.transmissoes : [])
+    .filter((transmissao) => !transmissao.e_minha);
+  if (alheias.length === 0) return null;
+  const nome = (transmissao) => nomeDeQuem(snapshot, transmissao.de);
+  const escolhida = typeof telaQuerida === "number"
+    ? alheias.find((transmissao) => transmissao.tela === telaQuerida)
+    : undefined;
+  if (escolhida) return FRASES_DO_PALCO_SEM_IMAGEM.esperando(nome(escolhida));
+  if (telaQuerida === null) {
+    if (celular) return FRASES_DO_CELULAR.voz.escolherTela;
+    return alheias.length === 1
+      ? FRASES_DO_PALCO_SEM_IMAGEM.semVer(nome(alheias[0]))
+      : FRASES_DO_PALCO_SEM_IMAGEM.varias(alheias.length);
+  }
+  return alheias.length === 1
+    ? FRASES_DO_PALCO_SEM_IMAGEM.esperando(nome(alheias[0]))
+    : FRASES_DO_PALCO_SEM_IMAGEM.varias(alheias.length);
+}
+
+/**
  * Desenha a lista de transmissões da sala e marca a que está no palco.
  *
  * # Por que ela mora aqui
@@ -1159,6 +1292,7 @@ function desenharTransmissoes(snapshot) {
   // Quem transmite não assiste a si mesmo pelo servidor — o espelho dele é
   // local —, então a própria transmissão não entra na escolha.
   const alheias = lista.filter((transmissao) => !transmissao.e_minha);
+  if (Array.isArray(snapshot?.transmissoes)) seguirAEscolha(alheias);
   porOEscondido(onde, alheias.length === 0);
   if (onde.hidden) {
     if (onde.firstChild) onde.replaceChildren();

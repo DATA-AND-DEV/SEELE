@@ -2806,6 +2806,30 @@ const FRASES_DA_TELA_NA_GRADE = Object.freeze({
   nomeDaOutra: (rotulo) => `${rotulo}: não está na imagem agora`,
 });
 
+/**
+ * **O palco enquanto a imagem não chegou** (prova das janelas no Mac,
+ * 21/12/2026).
+ *
+ * Quem assistia via «Ninguém está compartilhando a tela» com alguém
+ * compartilhando: na troca de tela e quando a fonte ainda não tinha mandado
+ * imagem. E quem compartilhava uma janela minimizada, ou parada na lateral do
+ * Stage Manager, via a prévia preta sem explicação nenhuma: a captura dessa
+ * janela não entrega quadro.
+ *
+ * `esperando` vale para quem assiste, antes de a imagem abrir e depois de
+ * aberta sem quadro. `semVer` é para quem apertou «Parar de ver». `varias` é
+ * só sem uma pessoa escolhida. `minhaSemImagem` é para quem compartilha.
+ */
+const FRASES_DO_PALCO_SEM_IMAGEM = Object.freeze({
+  esperando: (nome) => `${nome} está compartilhando a tela. A imagem ainda não chegou.`,
+  semVer: (nome) => `${nome} está compartilhando a tela.`,
+  varias: (n) => `${n} pessoas estão compartilhando a tela.`,
+  minhaSemImagem: (noMac) => (noMac
+    ? "A imagem ainda não apareceu. Se a janela estiver minimizada ou na lateral do Stage Manager, " +
+      "traga a janela para a frente ou escolha outra."
+    : "A imagem ainda não apareceu. Se a janela estiver minimizada, abra a janela de novo ou escolha outra."),
+});
+
 const FRASES_DA_CAMERA = Object.freeze({
   // O rótulo do controle, em palavras, para quem não vê o ícone.
   ligar: "Ligar a câmera",
