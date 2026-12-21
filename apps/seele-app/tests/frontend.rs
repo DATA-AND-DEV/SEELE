@@ -28824,6 +28824,8 @@ const palcoDeTeste = async ({ segurarOSuporte = false } = {}) => {
     chaves: () => pedidos.filter((p) => p.cmd === "pedir_quadro_chave").length,
     abrir: async () => { evento({ ScreenOpened: { screen: 7, width: 640, height: 360 } }); await tick(); },
     chegou: async (chave, marca) => { evento({ ScreenFrame: { screen: 7, key: chave, data: quadro(chave, marca) } }); await tick(); },
+    chegouCru: async (chave, bytes) => { evento({ ScreenFrame: { screen: 7, key: chave, data: Buffer.from(bytes).toString("base64") } }); await tick(); },
+    falha: () => $("palco-falha").textContent,
     soltarOSuporte: () => liberarOSuporte && liberarOSuporte(),
   };
 };
@@ -28889,6 +28891,38 @@ confere("(4) a chave nova e os deltas depois dela não foram decodificados: " + 
 b.avancar(20000);
 await b.chegou(false, 13);
 confere("(4) saiu da recuperação e ainda pede chave: " + b.chaves(), b.chaves() === 4);
+corpoAcabou = true;
+"##
+        ),
+    );
+}
+
+/// **Um quadro-chave sem SPS pede outro**, em vez de deixar quem assiste parado
+/// numa frase. O codificador do sistema no Windows pode mandar o SPS só na
+/// primeira chave; quem entra depois recebia uma chave que não arma, via «A
+/// imagem chegou num formato desconhecido» e ficava nela — com a janela parada,
+/// nenhum delta chegava para disparar `recuperarAChave`, e o pedido nunca saía.
+/// O limite e o backoff são os de sempre: o pedido da abertura ainda vale no
+/// primeiro segundo.
+#[test]
+fn a_chave_sem_sps_pede_outra_chave() {
+    rodar_node(
+        "a chave sem SPS",
+        &format!(
+            "{PALCO_NODE}\n{}",
+            r##"
+const p = await palcoDeTeste();
+await p.abrir();                                   // o pedido da abertura, no relógio 0
+confere("a abertura não pediu chave: " + p.chaves(), p.chaves() === 1);
+p.avancar(1100);                                   // passou o prazo do pedido da abertura
+await p.chegouCru(true, [0, 0, 0, 1, 0x65, 0x88, 1, 2, 3]);
+confere("a chave sem SPS armou um decodificador: " + p.decoders.length, p.decoders.length === 0);
+confere("a chave sem SPS não pediu outra: " + p.chaves(), p.chaves() === 2);
+confere("a frase não diz que está pedindo de novo: " + p.falha(), p.falha().includes("Pedindo de novo"));
+await p.chegouCru(true, [0, 0, 0, 1, 0x65, 0x88, 4, 5, 6]);
+confere("a segunda chave sem SPS, dentro do prazo, pediu em rajada: " + p.chaves(), p.chaves() === 2);
+await p.chegou(true, 1);                           // a chave com SPS arma, como sempre
+confere("a chave com SPS não armou depois da sem SPS: " + p.decoders.length, p.decoders.length === 1);
 corpoAcabou = true;
 "##
         ),

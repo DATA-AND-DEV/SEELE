@@ -64,6 +64,8 @@
 //! inventar uma medida — ou cobrar duas vezes pelo mesmo sintoma, que é o que o
 //! cabeçalho de [`crate::caminho`] chama de segunda armadilha.
 
+mod cabecalhos;
+
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
@@ -1433,6 +1435,8 @@ pub async fn escoar_com_espelho(
     let mut chave_pendente = None;
     let mut precisa_chave = false;
     let mut contagem = Contagem::default();
+    // O SPS e o PPS do fluxo de agora, para a chave que vier sem eles.
+    let mut cabecalhos = cabecalhos::CabecalhosDaChave::default();
 
     while let Some(evento) = eventos.recv().await {
         match evento {
@@ -1484,6 +1488,7 @@ pub async fn escoar_com_espelho(
                 geracao = nova;
                 chave_pendente = None;
                 precisa_chave = false;
+                cabecalhos.esquecer();
                 contagem.fluxos += 1;
                 espelho(EspelhoDaTela::Abriu {
                     largura: cabecalho.width,
@@ -1530,9 +1535,11 @@ pub async fn escoar_com_espelho(
                     }
                     continue;
                 }
+                // Antes do fio e do espelho: a chave que sai é a que arma.
+                let bytes = cabecalhos.completar(&quadro.bytes, quadro.chave);
                 if let Some(viva) = transmissao.as_mut() {
                     let envio = viva
-                        .enviar_quadro(&quadro.bytes, quadro.chave, Instant::now())
+                        .enviar_quadro(&bytes, quadro.chave, Instant::now())
                         .await?;
                     // **Acima do teto do fio, dito e seguido de chave.** Com o
                     // teto em 4 MiB, acima do quadro cru de 1080p, isto é um
@@ -1549,7 +1556,7 @@ pub async fn escoar_com_espelho(
                         contagem.grandes_demais += 1;
                         let pediu_chave = pedido_de_chave.is_some_and(PedidoDeChave::pedir);
                         tracing::warn!(
-                            tamanho = quadro.bytes.len(),
+                            tamanho = bytes.len(),
                             teto = crate::tela::MAX_QUADRO_LEN,
                             pediu_chave,
                             "um quadro de tela passou do teto do fio e foi descartado; o próximo \
@@ -1558,7 +1565,7 @@ pub async fn escoar_com_espelho(
                     }
                     if matches!(envio, crate::tela::Envio::Descartado(_)) {
                         if (!precisa_chave || quadro.chave)
-                            && quadro.bytes.len() <= crate::tela::MAX_QUADRO_LEN
+                            && bytes.len() <= crate::tela::MAX_QUADRO_LEN
                         {
                             if let Some(pedido) = pedido_de_chave {
                                 pedido.pedir();
@@ -1587,7 +1594,7 @@ pub async fn escoar_com_espelho(
                     if !matches!(envio, crate::tela::Envio::Descartado(_)) {
                         espelho(EspelhoDaTela::Quadro {
                             chave: quadro.chave,
-                            bytes: &quadro.bytes,
+                            bytes: &bytes,
                         });
                     }
                 }
@@ -3016,6 +3023,141 @@ pub(crate) mod tests {
                 .count(),
             1
         );
+    }
+
+    /// **Toda chave que sai leva SPS e PPS**, mesmo quando o codificador só os
+    /// pôs na primeira. É o caminho de hardware simulado: o MFT do Windows pode
+    /// mandar os cabeçalhos uma vez só, e quem entra depois recebia chave atrás
+    /// de chave que o visor não arma («um frame só», ou preto).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_chave_sem_cabecalhos_sai_com_os_do_fluxo() {
+        let (saida, _entrada) = par_paciente().await;
+        let (manda, mut eventos) = canal::channel(32);
+        let nal = |corpo: &[u8]| [&[0_u8, 0, 0, 1][..], corpo].concat();
+        let sps = [0x67, 0x42, 0xc0, 0x1f, 0xda, 0x01];
+        let pps = [0x68, 0xce, 0x3c, 0x80];
+        let primeira = [nal(&sps), nal(&pps), nal(&[0x65, 0x88, 0x84, 1])].concat();
+        let delta = nal(&[0x41, 0x9a, 0x02, 2]);
+        let segunda = nal(&[0x65, 0x88, 0x84, 3]);
+        let fluxo = |geracao| EventoDaBomba::Fluxo {
+            geracao,
+            resolucao: Resolucao::P540,
+            medidas: (960, 540),
+            teto_bps: 8_000_000,
+        };
+        let quadros = [
+            (1, true, &primeira),
+            (2, false, &delta),
+            (3, true, &segunda),
+        ];
+        manda.send(fluxo(1)).await.unwrap();
+        for (sequencia, chave, bytes) in quadros {
+            manda
+                .send(EventoDaBomba::Quadro(QuadroParaOFio {
+                    geracao: 1,
+                    sequencia,
+                    chave,
+                    bytes: bytes.clone(),
+                }))
+                .await
+                .unwrap();
+            for _ in 0..crate::tela::FATIAS_DO_QUADRO_CHAVE {
+                manda.send(EventoDaBomba::Escoar).await.unwrap();
+            }
+        }
+        // Um fluxo novo é um codificador novo: o que estava guardado não vale.
+        manda.send(fluxo(2)).await.unwrap();
+        manda
+            .send(EventoDaBomba::Quadro(QuadroParaOFio {
+                geracao: 2,
+                sequencia: 4,
+                chave: true,
+                bytes: segunda.clone(),
+            }))
+            .await
+            .unwrap();
+        manda.send(EventoDaBomba::Fim(None)).await.unwrap();
+        let mut vistos = Vec::new();
+        escoar_com_espelho(
+            &saida,
+            None,
+            ScreenId(44),
+            ScreenSource::Window,
+            &mut eventos,
+            |evento| {
+                if let EspelhoDaTela::Quadro { chave, bytes } = evento {
+                    vistos.push((chave, super::cabecalhos::tipos(bytes)));
+                }
+            },
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            vistos,
+            vec![
+                (true, vec![7, 8, 5]),
+                (false, vec![1]),
+                (true, vec![7, 8, 5]),
+                (true, vec![5]),
+            ],
+            "uma chave saiu sem o SPS e o PPS que o fluxo já tinha mostrado"
+        );
+    }
+
+    /// O mesmo contrato com o **OpenH264 de verdade**, pela bomba: toda chave —
+    /// a primeira e as pedidas no meio — sai com SPS e PPS.
+    #[test]
+    fn toda_chave_do_openh264_sai_com_sps_e_pps() {
+        let Some(biblioteca) = biblioteca() else {
+            return;
+        };
+        let (bomba, mut eventos) = ligar(
+            biblioteca,
+            CapturaDeMentira::default(),
+            arranjo(
+                TetoDeVideo::com_caminho(8_000_000).com_caminho_de_quem_hospeda(8_000_000),
+                SignalBand::Nominal,
+                Resolucao::P540,
+            ),
+            || {},
+        )
+        .expect("criar a thread da tela");
+        let mut cabecalhos = super::cabecalhos::CabecalhosDaChave::default();
+        let mut chaves = Vec::new();
+        let mut quadros = 0;
+        while chaves.len() < 4 && quadros < 120 {
+            match esperar(&mut eventos) {
+                Some(EventoDaBomba::Quadro(quadro)) => {
+                    quadros += 1;
+                    if quadros % 10 == 0 {
+                        bomba.chave();
+                    }
+                    if quadro.chave {
+                        let cru = super::cabecalhos::tipos(&quadro.bytes);
+                        let saiu =
+                            super::cabecalhos::tipos(&cabecalhos.completar(&quadro.bytes, true));
+                        chaves.push((cru, saiu));
+                    }
+                }
+                Some(_) => {}
+                None => break,
+            }
+        }
+        bomba.parar();
+        assert!(
+            chaves.len() >= 3,
+            "o OpenH264 não atendeu os pedidos: {chaves:?}"
+        );
+        for (cru, saiu) in &chaves {
+            for tipos in [cru, saiu] {
+                assert!(
+                    tipos.contains(&7) && tipos.contains(&8) && tipos.contains(&5),
+                    "uma chave do OpenH264 sem SPS, PPS ou IDR: {chaves:?}"
+                );
+            }
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

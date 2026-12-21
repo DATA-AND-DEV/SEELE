@@ -340,7 +340,11 @@ async function armarPeloSps(bytes) {
     const codec = codecDoSps(bytes);
     if (!codec) {
       console.warn("o quadro-chave veio sem SPS; não dá para saber o perfil");
-      naoDeuParaMostrar("A imagem chegou num formato desconhecido.");
+      naoDeuParaMostrar("A imagem chegou incompleta. Pedindo de novo…");
+      // E a próxima chave é PEDIDA. Sem o pedido, quem entrou depois ficava
+      // nesta frase até alguém, por acaso, pedir uma chave — com a janela
+      // parada, nunca. O limite e o backoff são os de sempre.
+      recuperarAChave();
       return;
     }
     const config = {
