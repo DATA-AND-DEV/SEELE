@@ -2022,8 +2022,21 @@ pub(crate) mod tests {
     }
 
     /// Uma janela que mostra uma imagem e para: um quadro, e depois nada, viva.
+    ///
+    /// Guarda os inícios como a [`CapturaDeMentira`]. É a captura dos testes
+    /// que contam chaves pedidas: parada, a fonte só volta ao codificador
+    /// quando uma chave é pedida (`memoria`), e o GOP do codificador do
+    /// sistema, que conta quadros, não solta chave nenhuma por conta própria.
     #[derive(Debug, Default, Clone)]
-    struct CapturaDeUmQuadro;
+    struct CapturaDeUmQuadro {
+        inicios: Arc<Mutex<Vec<(usize, usize)>>>,
+    }
+
+    impl CapturaDeUmQuadro {
+        fn inicios(&self) -> Vec<(usize, usize)> {
+            self.inicios.lock().unwrap().clone()
+        }
+    }
 
     #[derive(Debug)]
     struct FonteDeUmQuadro {
@@ -2046,6 +2059,10 @@ pub(crate) mod tests {
             resolucao: Resolucao,
             _cadencia: Cadencia,
         ) -> Result<Self::Fonte, CapturaRecusou> {
+            self.inicios
+                .lock()
+                .unwrap()
+                .push((resolucao.largura(), resolucao.altura()));
             Ok(FonteDeUmQuadro {
                 largura: resolucao.largura(),
                 altura: resolucao.altura(),
@@ -3268,7 +3285,7 @@ pub(crate) mod tests {
         };
         let (bomba, mut eventos) = ligar(
             biblioteca,
-            CapturaDeUmQuadro,
+            CapturaDeUmQuadro::default(),
             arranjo(
                 TetoDeVideo::com_caminho(8_000_000).com_caminho_de_quem_hospeda(8_000_000),
                 SignalBand::Nominal,
@@ -3301,6 +3318,38 @@ pub(crate) mod tests {
             resposta.geracao, primeiro.geracao,
             "a chave saiu noutro fluxo"
         );
+    }
+
+    /// A janela em que um fluxo novo tem de atender a algum pedido de chave.
+    ///
+    /// Era de 600 ms, e sob carga reprovava sem defeito: a chave de abertura
+    /// saía atrasada e empurrava o piso de [`ENTRE_CHAVES`] para depois da
+    /// janela. Agora a janela só começa depois da chave de abertura
+    /// ([`esperar_a_chave_de_abertura`]) e de um piso inteiro, e é folgada.
+    ///
+    /// Folgada sem deixar passar defeito porque os testes que a usam capturam
+    /// uma janela parada ([`CapturaDeUmQuadro`]): sem quadro novo, o GOP do
+    /// VideoToolbox e do Media Foundation (uma chave a cada dois segundos de
+    /// quadros, sem pedido e sem olhar o balde) não solta nada, e toda chave
+    /// que sai na janela foi pedida. Com a captura mexendo, aquela chave caía
+    /// na janela e as mutações MB4 e MN1 de `mutar-parte1.py` sobreviviam.
+    const JANELA_DOS_PEDIDOS: Duration = Duration::from_secs(3);
+
+    /// Espera a chave com que o fluxo `geracao` abre.
+    ///
+    /// É a do codificador novo: sai sem pedido e sem passar pelo balde. A janela
+    /// dos pedidos começa depois dela, e não depois do `Fluxo`: atrasada pela
+    /// carga, ela empurrava o piso para dentro da janela.
+    fn esperar_a_chave_de_abertura(eventos: &mut canal::Receiver<EventoDaBomba>, geracao: u64) {
+        let limite = Instant::now() + PACIENCIA;
+        while let Some(quadro) =
+            proximo_quadro(eventos, limite.saturating_duration_since(Instant::now()))
+        {
+            if quadro.geracao == geracao && quadro.chave {
+                return;
+            }
+        }
+        panic!("o fluxo {geracao} não abriu com chave");
     }
 
     /// Conta as chaves que saem em `duracao` com um pedido a cada 10 ms.
@@ -3337,7 +3386,7 @@ pub(crate) mod tests {
         let teto = || TetoDeVideo::com_caminho(8_000_000).com_caminho_de_quem_hospeda(8_000_000);
         let (parada, mut eventos) = ligar(
             biblioteca.clone(),
-            CapturaDeUmQuadro,
+            CapturaDeUmQuadro::default(),
             arranjo(teto(), SignalBand::Nominal, Resolucao::P540),
             || {},
         )
@@ -3391,7 +3440,7 @@ pub(crate) mod tests {
                 .com_caminho_de_quem_hospeda(20_000_000)
                 .com_espectadores(1)
         };
-        let captura = CapturaDeMentira::default();
+        let captura = CapturaDeUmQuadro::default();
         let (bomba, mut eventos) = ligar(
             biblioteca,
             captura.clone(),
@@ -3423,13 +3472,13 @@ pub(crate) mod tests {
             if esperado == Resolucao::P720 {
                 // O fluxo novo tem balde novo: a espera do velho (60 s) não
                 // fica, e um pedido é atendido no ritmo de sempre.
+                esperar_a_chave_de_abertura(&mut eventos, geracao);
                 thread::sleep(ENTRE_CHAVES);
                 while eventos.try_recv().is_ok() {}
-                let soltas =
-                    chaves_com_pedidos_sem_parar(&bomba, &mut eventos, Duration::from_millis(600));
+                let soltas = chaves_com_pedidos_sem_parar(&bomba, &mut eventos, JANELA_DOS_PEDIDOS);
                 assert!(
                     !soltas.is_empty(),
-                    "o degrau novo herdou a espera da dívida do fluxo velho"
+                    "o degrau novo herdou a espera da dívida do fluxo velho: {soltas:?}"
                 );
             }
         }
@@ -3592,7 +3641,7 @@ pub(crate) mod tests {
             .com_espectadores(1);
         let (bomba, mut eventos) = ligar(
             biblioteca,
-            CapturaDeMentira::default(),
+            CapturaDeUmQuadro::default(),
             arranjo(fibra, SignalBand::Nominal, Resolucao::P1080),
             || {},
         )
@@ -3611,6 +3660,7 @@ pub(crate) mod tests {
             (Resolucao::P720, 2),
             "o fluxo esperado não abriu",
         );
+        esperar_a_chave_de_abertura(&mut eventos, 2);
         assert_eq!(
             proximo_fluxo(&mut eventos, Duration::from_millis(800)),
             None,
@@ -3619,11 +3669,11 @@ pub(crate) mod tests {
         // E não segura as chaves do fluxo novo.
         thread::sleep(ENTRE_CHAVES);
         while eventos.try_recv().is_ok() {}
-        let chaves = chaves_com_pedidos_sem_parar(&bomba, &mut eventos, Duration::from_millis(600));
+        let chaves = chaves_com_pedidos_sem_parar(&bomba, &mut eventos, JANELA_DOS_PEDIDOS);
         bomba.parar();
         assert!(
             !chaves.is_empty(),
-            "a dívida do fluxo velho segurou as chaves do novo"
+            "a dívida do fluxo velho segurou as chaves do novo: {chaves:?}"
         );
     }
 
@@ -3639,7 +3689,7 @@ pub(crate) mod tests {
         let fibra = TetoDeVideo::com_caminho(20_000_000).com_caminho_de_quem_hospeda(20_000_000);
         let (bomba, mut eventos) = ligar(
             biblioteca,
-            CapturaDeMentira::default(),
+            CapturaDeUmQuadro::default(),
             arranjo(
                 fibra.com_espectadores(12),
                 SignalBand::Nominal,
@@ -3664,13 +3714,14 @@ pub(crate) mod tests {
             (Resolucao::P1080, 2),
             "o fluxo esperado não abriu",
         );
+        esperar_a_chave_de_abertura(&mut eventos, 2);
         thread::sleep(ENTRE_CHAVES);
         while eventos.try_recv().is_ok() {}
-        let chaves = chaves_com_pedidos_sem_parar(&bomba, &mut eventos, Duration::from_millis(600));
+        let chaves = chaves_com_pedidos_sem_parar(&bomba, &mut eventos, JANELA_DOS_PEDIDOS);
         bomba.parar();
         assert!(
             !chaves.is_empty(),
-            "o degrau novo herdou a espera de 60 s da dívida do velho"
+            "o degrau novo herdou a espera de 60 s da dívida do velho: {chaves:?}"
         );
     }
 
@@ -3761,7 +3812,7 @@ pub(crate) mod tests {
         };
         let (bomba, mut eventos) = ligar(
             biblioteca,
-            CapturaDeUmQuadro,
+            CapturaDeUmQuadro::default(),
             arranjo(
                 TetoDeVideo::com_caminho(8_000_000).com_caminho_de_quem_hospeda(8_000_000),
                 SignalBand::Nominal,
