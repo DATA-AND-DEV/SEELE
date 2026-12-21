@@ -12238,60 +12238,52 @@ fn volumes_locais(
 /// [`permissao_de_tela`] é quem diz qual foi a recusa. Por isso os dois são
 /// comandos separados e a janela chama os dois — uma lista vazia sem motivo é
 /// um beco.
+///
+/// **Fora da linha principal** (Windows, 21/12): um comando síncrono do Tauri
+/// roda na linha da interface, e enumerar monitores e janelas pode demorar.
+/// A caixa de compartilhar já está à vista enquanto isto corre.
 #[tauri::command]
-fn fontes_de_tela(
+async fn fontes_de_tela(
     session: State<'_, Session>,
     carimbo: sessoes::CarimboDaJanela,
 ) -> Result<Vec<seele_ffi::FonteDeTela>, ConnectionError> {
-    session.conexao(carimbo)?.fontes_de_tela()
+    let conexao = session.conexao(carimbo)?;
+    tauri::async_runtime::spawn_blocking(move || conexao.fontes_de_tela())
+        .await
+        .map_err(|_| ConnectionError::ScreenShareUnavailable)?
 }
 
-/// Uma prévia como ela vai à janela: de qual fonte (o `id` e o nome que a lista
-/// deu) e a imagem, em `data:`.
-#[derive(Clone, serde::Serialize)]
-struct PreviaNaJanela {
-    id: u64,
-    nome: String,
-    url: String,
-}
-
-/// **Tira a prévia de cada fonte da última lista** e as manda à janela uma a
-/// uma (`seele://previa-de-tela`), para a caixa de compartilhar mostrar o que
-/// cada monitor e cada janela tem, e não só o título.
+/// **A prévia de uma fonte**, pedida pela caixa quando o cartão dela aparece,
+/// e devolvida em `data:` (`null` quando não veio).
 ///
-/// Volta na hora: capturar leva tempo, e a lista não espera por isso. Uma
-/// rodada por vez; um pedido no meio de outra não faz nada (a tela pede de
-/// novo quando a lista muda).
+/// Uma por vez: pedir outra cancela esta (`seele_ffi::Connection::previa_de_tela`).
+/// Listar não abre captura nenhuma; até a 2.0.7 a caixa pedia as prévias de
+/// todas as fontes de uma vez, oito capturas abertas juntas, e travava no
+/// Windows com placa dedicada e monitor grande.
 #[tauri::command]
-fn previas_de_tela(
-    app: AppHandle,
+async fn previa_de_tela(
     session: State<'_, Session>,
     carimbo: sessoes::CarimboDaJanela,
-) -> Result<(), ConnectionError> {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static EM_CURSO: AtomicBool = AtomicBool::new(false);
-
+    id: u64,
+    nome: String,
+) -> Result<Option<String>, ConnectionError> {
     let conexao = session.conexao(carimbo)?;
-    if EM_CURSO.swap(true, Ordering::AcqRel) {
-        return Ok(());
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        conexao.previas_de_tela(|id, nome, previa| {
-            let Some(url) = previa_em_data(&previa) else {
-                return;
-            };
-            let _ = app.emit(
-                "seele://previa-de-tela",
-                PreviaNaJanela {
-                    id,
-                    nome: nome.to_owned(),
-                    url,
-                },
-            );
-        });
-        EM_CURSO.store(false, Ordering::Release);
-    });
-    Ok(())
+    let previa = tauri::async_runtime::spawn_blocking(move || {
+        conexao
+            .previa_de_tela(id, &nome)
+            .and_then(|previa| previa_em_data(&previa))
+    })
+    .await
+    .ok()
+    .flatten();
+    Ok(previa)
+}
+
+/// Cancela a prévia em curso, sem esperar: a caixa fechou, ou a pessoa
+/// escolheu.
+#[tauri::command]
+fn cancelar_previas_de_tela() {
+    seele_ffi::Connection::cancelar_previas_de_tela();
 }
 
 /// A prévia em JPEG, como `data:`. Uma miniatura de 320 pontos fica em poucos
@@ -12614,9 +12606,23 @@ fn som_da_tela(
 ///
 /// R21. Não depende de sessão: é propriedade desta máquina e deste sistema, e a
 /// pergunta é feita quando alguém está escolhendo o que compartilhar.
+///
+/// **Perguntada uma vez por processo, e fora da linha principal** (Windows,
+/// 21/12): no Windows a resposta sai de um `cmd /d /c ver`, que a 2.0.7 rodava
+/// na linha da interface a cada abertura da caixa e a cada cartão escolhido.
 #[tauri::command]
-fn exclusao_do_som_da_captura() -> seele_ffi::ExclusaoDoSom {
-    seele_ffi::Connection::exclusao_do_som_da_captura()
+async fn exclusao_do_som_da_captura() -> seele_ffi::ExclusaoDoSom {
+    static DITA: std::sync::OnceLock<seele_ffi::ExclusaoDoSom> = std::sync::OnceLock::new();
+    if let Some(dita) = DITA.get() {
+        return *dita;
+    }
+    match tauri::async_runtime::spawn_blocking(seele_ffi::Connection::exclusao_do_som_da_captura)
+        .await
+    {
+        Ok(dita) => *DITA.get_or_init(|| dita),
+        // A pergunta não voltou: não guarda, e a próxima abertura pergunta de novo.
+        Err(_) => seele_ffi::ExclusaoDoSom::SemCaptura,
+    }
 }
 
 /// Altera a resolução sem interromper a captura.
@@ -16972,7 +16978,8 @@ fn main() {
             volumes_locais,
             avisos_dos_dados_locais,
             fontes_de_tela,
-            previas_de_tela,
+            previa_de_tela,
+            cancelar_previas_de_tela,
             permissao_de_tela,
             pedir_permissao_de_tela,
             abrir_ajustes_da_gravacao_de_tela,

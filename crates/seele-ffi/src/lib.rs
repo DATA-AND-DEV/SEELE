@@ -95,13 +95,10 @@ pub use types::{
 pub use seele_core::enlace::este_processo_tem_tela;
 pub use seele_core::PreviaDeTela;
 
-/// Quantas fontes ganham prévia numa abertura da caixa de compartilhar.
-pub const MAX_PREVIAS_DE_TELA: usize = 24;
-
-/// Quantas capturas de prévia ficam abertas ao mesmo tempo. Abertas juntas,
-/// uma fonte que não entrega quadro não segura as outras; em lotes, a caixa
-/// não abre vinte e quatro capturas de uma vez.
-const LOTE_DE_PREVIAS: usize = 8;
+/// **A vaga das prévias da caixa de compartilhar**, uma por processo: no
+/// máximo uma captura de prévia aberta de cada vez, em qualquer sessão. Ver
+/// [`seele_core::VagaDePrevia`].
+static VAGA_DE_PREVIA: seele_core::VagaDePrevia = seele_core::VagaDePrevia::nova();
 
 /// **A regra da menção**, pura: se `corpo` chama a pessoa de apelido `base` e
 /// marca `tag`. É a função que a sessão usa para marcar
@@ -4859,6 +4856,8 @@ impl Connection {
     /// monitor e sem janela **não** é erro: a lista vem vazia, porque não ter o
     /// que compartilhar é estado.
     pub fn fontes_de_tela(&self) -> Result<Vec<FonteDeTela>, ConnectionError> {
+        // Uma lista nova renumera: a prévia que estava saindo é de outra lista.
+        Self::cancelar_previas_de_tela();
         let fontes = match seele_core::fontes_de_tela() {
             Ok(fontes) => fontes,
             // **Vazio, e não erro**, e é o contrato escrito acima: uma recusa de
@@ -4940,6 +4939,8 @@ impl Connection {
         fonte: u64,
         limites: LimitesDeTela,
     ) -> Result<(), ConnectionError> {
+        // **Escolher nunca espera prévia**: a que estiver saindo desiste sozinha.
+        Self::cancelar_previas_de_tela();
         let comecou = self.comecar_a_transmitir(fonte, limites);
         // O pedido é guardado **quando há transmissão a que ele pertença**, e
         // apagado quando não há. Guardá-lo depois de uma recusa poria, na coluna
@@ -5219,67 +5220,44 @@ impl Connection {
     /// Lista de novo quando não há listagem guardada, e **só** nesse caso: uma
     /// casca que desenhou o menu tem a lista, e relistar por baixo dela
     /// renumeraria os índices no meio da escolha.
-    /// **As prévias da última lista de fontes** ([`Self::fontes_de_tela`]): a
-    /// imagem de cada monitor e de cada janela, entregue a `cada` com o `id` e
-    /// o nome que a lista deu, uma por vez e na ordem da lista.
+    /// **A prévia de uma fonte da última lista** ([`Self::fontes_de_tela`]),
+    /// pedida pela caixa quando o cartão dela aparece: uma por vez, pequena,
+    /// e fora de qualquer trava.
     ///
-    /// Capturar leva tempo (abrir a captura, esperar o primeiro quadro), e
-    /// quem chama roda isto fora da linha principal. A trava da lista só é
-    /// tomada para abrir cada captura: a espera pelo quadro é fora dela, e um
-    /// `compartilhar_tela` no meio não fica preso. Uma fonte que não entrega
-    /// quadro (minimizada, fechada entre a lista e agora) fica sem prévia.
+    /// A trava da lista só é tomada para achar a fonte (pelo `id` **e** pelo
+    /// nome que a lista deu, porque uma relista renumera) e copiar o alvo dela:
+    /// a captura abre e espera o quadro com a trava solta, e escolher a fonte
+    /// no meio não fica esperando. Pedir outra prévia cancela esta; escolher a
+    /// fonte, fechar a caixa ou listar de novo também
+    /// ([`Self::cancelar_previas_de_tela`]).
     ///
-    /// No máximo [`MAX_PREVIAS_DE_TELA`] fontes: além disso a caixa já é uma
-    /// lista longa, e cada prévia custa uma captura.
-    pub fn previas_de_tela(&self, mut cada: impl FnMut(u64, &str, seele_core::PreviaDeTela)) {
-        let ids: Vec<u64> = self.shared.fontes_de_tela.lock().map_or_else(
-            |_| Vec::new(),
-            |guardadas| {
+    /// Bloqueia até [`seele_core::PRAZO_DA_PREVIA_SOB_DEMANDA`]: quem chama
+    /// roda isto fora da linha principal. `None` quando a fonte não está mais
+    /// na lista, não entregou quadro a tempo, ou foi cancelada.
+    #[must_use]
+    pub fn previa_de_tela(&self, id: u64, nome: &str) -> Option<seele_core::PreviaDeTela> {
+        let alvo = self
+            .shared
+            .fontes_de_tela
+            .lock()
+            .ok()
+            .and_then(|guardadas| {
                 guardadas
                     .iter()
-                    .map(seele_core::FonteDeTela::id)
-                    .take(MAX_PREVIAS_DE_TELA)
-                    .collect()
-            },
-        );
-        for lote in ids.chunks(LOTE_DE_PREVIAS) {
-            let mut abertas = Vec::with_capacity(lote.len());
-            let mut a_lista_mudou = false;
-            for id in lote {
-                let comecada = self
-                    .shared
-                    .fontes_de_tela
-                    .lock()
-                    .ok()
-                    .and_then(|guardadas| {
-                        guardadas
-                            .iter()
-                            .find(|fonte| fonte.id() == *id)
-                            .map(|fonte| (fonte.rotulo().to_owned(), fonte.comecar_previa()))
-                    });
-                match comecada {
-                    Some((nome, Ok(em_curso))) => abertas.push(((*id, nome), em_curso)),
-                    Some((nome, Err(erro))) => {
-                        tracing::debug!(%erro, fonte = %nome, "a prévia desta fonte não abriu");
-                    }
-                    None => {
-                        // A lista mudou (uma relista, uma fonte escolhida): o
-                        // resto é de outra lista, e a tela pede de novo.
-                        a_lista_mudou = true;
-                        break;
-                    }
-                }
-            }
-            seele_core::colher_previas(
-                abertas,
-                seele_core::PRAZO_DA_PREVIA,
-                seele_core::PreviaEmCurso::olhar,
-                |(id, nome), previa| cada(id, &nome, previa),
-            );
-            if a_lista_mudou {
-                return;
-            }
-        }
+                    .find(|fonte| fonte.id() == id && fonte.rotulo() == nome)
+                    .map(seele_core::FonteDeTela::alvo_da_previa)
+            })?;
+        VAGA_DE_PREVIA.tirar(
+            seele_core::PRAZO_DA_PREVIA_SOB_DEMANDA,
+            || alvo.comecar_previa(),
+            seele_core::PreviaEmCurso::olhar,
+        )
+    }
+
+    /// Cancela a prévia em curso, **sem esperar** que ela feche: a escolha da
+    /// fonte e o fechar da caixa passam na hora.
+    pub fn cancelar_previas_de_tela() {
+        VAGA_DE_PREVIA.cancelar();
     }
 
     fn fonte_escolhida(&self, fonte: u64) -> Result<seele_core::FonteDeTela, ConnectionError> {

@@ -187,10 +187,10 @@ pub use tofu::{MemoryPinStore, PinDecision, PinStore, Verdict};
 /// tinha o que passar para a bomba.
 pub use video::{
     colher_previas, fontes_de_tela, pedir_permissao_de_tela, permissao_de_tela, previa_do_quadro,
-    Ajuste, Captura, CapturaDoSistema, CapturaEmCaixa, CapturaRecusou, Compartilhamento,
-    ErroDeCompartilhamento, ErroDeFontes, FonteDeQuadros, FonteDeTela, LimitesDeTela, Olhada,
-    Passo as PassoDeVideo, PedidoDeTela, PermissaoDeTela, PreviaDeTela, PreviaEmCurso,
-    LADO_DA_PREVIA, PRAZO_DA_PREVIA,
+    Ajuste, AlvoDaPrevia, Captura, CapturaDoSistema, CapturaEmCaixa, CapturaRecusou,
+    Compartilhamento, ErroDeCompartilhamento, ErroDeFontes, FonteDeQuadros, FonteDeTela,
+    LimitesDeTela, Olhada, Passo as PassoDeVideo, PedidoDeTela, PermissaoDeTela, PreviaDeTela,
+    PreviaEmCurso, VagaDePrevia, LADO_DA_PREVIA, PRAZO_DA_PREVIA, PRAZO_DA_PREVIA_SOB_DEMANDA,
 };
 
 pub use seele_audio::device::{consentimento_do_microfone, ConsentimentoDoMicrofone};

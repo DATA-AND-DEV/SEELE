@@ -434,8 +434,14 @@ impl Captura for CapturaEmCaixa {
 /// isso é o desenho e não um recheio: sem captura não há como construir uma
 /// [`FonteDeTela`], então o tipo diz por construção o que
 /// [`fontes_de_tela`] diria por erro.
+///
+/// No macOS vai num `Arc`: a `SCDisplay` e a `SCWindow` não são `Clone`, e a
+/// prévia precisa de uma cópia do alvo para abrir **fora** da trava da lista
+/// ([`AlvoDaPrevia`]). No Windows o `Alvo` já é `Clone` (o `HWND` e o
+/// `HMONITOR` são `Copy`), e o `Arc` não serviria lá: eles são `Send` sem ser
+/// `Sync`.
 #[cfg(target_os = "macos")]
-type AlvoDoSistema = seele_video::captura::macos::Fonte;
+type AlvoDoSistema = std::sync::Arc<seele_video::captura::macos::Fonte>;
 #[cfg(target_os = "windows")]
 type AlvoDoSistema = seele_video::captura::windows::Alvo;
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -816,6 +822,107 @@ impl PreviaEmCurso {
 /// De quanto em quanto se olha de novo o que ainda não veio.
 const ENTRE_OLHADAS: std::time::Duration = std::time::Duration::from_millis(15);
 
+/// Quanto se espera pela prévia de **uma** fonte pedida sob demanda. Menor que
+/// [`PRAZO_DA_PREVIA`]: as prévias agora vêm uma por vez, e uma janela que não
+/// entrega quadro (minimizada, parada) seguraria a vez das outras pelo prazo
+/// inteiro. Uma fonte viva entrega o primeiro quadro bem antes disto.
+pub const PRAZO_DA_PREVIA_SOB_DEMANDA: std::time::Duration = std::time::Duration::from_millis(600);
+
+/// **A vaga única das prévias da caixa de compartilhar** (Windows, 21/12).
+///
+/// A 2.0.7 abria até oito capturas de uma vez, em até três lotes, só para
+/// desenhar os cartões, e a caixa travava com uma placa dedicada e um monitor
+/// grande enquanto a pessoa tentava escolher. Aqui:
+///
+/// - **no máximo uma prévia viva** no processo: a captura abre e fecha com a
+///   vaga na mão;
+/// - **a pedida agora cancela a anterior**: quem chega sobe a geração, e a que
+///   estava esperando quadro desiste na próxima olhada (15 ms) e fecha;
+/// - **[`Self::cancelar`] não espera nada**: a escolha da fonte e o fechar da
+///   caixa só sobem a geração, e a prévia em curso sai sozinha.
+///
+/// Os tipos são parâmetros (`abrir`, `olhar`) para a regra ter teste sem tela.
+#[derive(Debug)]
+pub struct VagaDePrevia {
+    geracao: std::sync::atomic::AtomicU64,
+    vez: std::sync::Mutex<()>,
+}
+
+impl Default for VagaDePrevia {
+    fn default() -> Self {
+        Self::nova()
+    }
+}
+
+impl VagaDePrevia {
+    /// Uma vaga livre.
+    #[must_use]
+    pub const fn nova() -> Self {
+        Self {
+            geracao: std::sync::atomic::AtomicU64::new(0),
+            vez: std::sync::Mutex::new(()),
+        }
+    }
+
+    /// Cancela a prévia em curso e as que esperam a vez, **sem esperar** que
+    /// elas fechem.
+    pub fn cancelar(&self) {
+        self.geracao
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+    }
+
+    fn vale(&self, minha: u64) -> bool {
+        self.geracao.load(std::sync::atomic::Ordering::Acquire) == minha
+    }
+
+    /// Tira **uma** prévia: cancela a anterior, espera a vez, abre com
+    /// `abrir`, olha com `olhar` até `prazo` e fecha. `None` quando não veio,
+    /// quando a captura não abriu, ou quando outra prévia ou um
+    /// [`Self::cancelar`] chegou no meio.
+    pub fn tirar<E, P>(
+        &self,
+        prazo: std::time::Duration,
+        abrir: impl FnOnce() -> Result<E, String>,
+        mut olhar: impl FnMut(&mut E) -> Olhada<P>,
+    ) -> Option<P> {
+        let minha = self
+            .geracao
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+            .wrapping_add(1);
+        let _vez = self
+            .vez
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !self.vale(minha) {
+            return None;
+        }
+        let mut em_curso = match abrir() {
+            Ok(em_curso) => em_curso,
+            Err(erro) => {
+                tracing::debug!(%erro, "a prévia desta fonte não abriu");
+                return None;
+            }
+        };
+        let fim = std::time::Instant::now() + prazo;
+        loop {
+            if !self.vale(minha) {
+                return None;
+            }
+            match olhar(&mut em_curso) {
+                Olhada::Veio(pronta) => return Some(pronta),
+                Olhada::NaoVem => return None,
+                Olhada::Ainda => {}
+            }
+            if std::time::Instant::now() >= fim {
+                return None;
+            }
+            std::thread::sleep(ENTRE_OLHADAS);
+        }
+        // `em_curso` cai aqui, com a vez ainda na mão: a captura fecha antes
+        // de a próxima abrir.
+    }
+}
+
 /// **Colhe várias prévias abertas juntas**, entregando cada uma a `cada`
 /// **assim que vem**, até `prazo` no todo.
 ///
@@ -852,6 +959,59 @@ pub fn colher_previas<C, E, P>(
 }
 
 impl FonteDeTela {
+    /// **Uma cópia barata do alvo, para a prévia** sob demanda: quem a pede
+    /// copia isto com a trava da lista na mão, larga a trava, e só então abre
+    /// a captura ([`AlvoDaPrevia::comecar_previa`]). Abrir com a trava tomada
+    /// segurava a escolha da fonte enquanto o sistema inicializava a captura.
+    #[must_use]
+    pub fn alvo_da_previa(&self) -> AlvoDaPrevia {
+        AlvoDaPrevia {
+            alvo: self.alvo.clone(),
+        }
+    }
+
+    /// [`AlvoDaPrevia::comecar_previa`] desta fonte, com quem chama segurando
+    /// a fonte. A casca usa [`Self::alvo_da_previa`], para não abrir com a
+    /// trava da lista tomada.
+    ///
+    /// # Errors
+    ///
+    /// O que o sistema disse ao recusar a captura.
+    pub fn comecar_previa(&self) -> Result<PreviaEmCurso, String> {
+        self.alvo_da_previa().comecar_previa()
+    }
+}
+
+/// O alvo de uma fonte separado da lista, só para tirar a prévia dela. Ver
+/// [`FonteDeTela::alvo_da_previa`].
+pub struct AlvoDaPrevia {
+    alvo: AlvoDoSistema,
+}
+
+impl std::fmt::Debug for AlvoDaPrevia {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AlvoDaPrevia")
+    }
+}
+
+/// As medidas da captura de uma prévia no Windows: a fonte inteira cabendo no
+/// dobro do lado da prévia (o cartão é desenhado em densidade dupla), pares.
+/// Era o degrau de 540p: uma conversão de 960 × 540 por prévia para virar 320.
+#[cfg_attr(
+    all(not(target_os = "windows"), not(test)),
+    expect(dead_code, reason = "só a captura do Windows abre com estas medidas")
+)]
+fn medidas_da_previa(largura: usize, altura: usize) -> (usize, usize) {
+    let lado = LADO_DA_PREVIA * 2;
+    if largura == 0 || altura == 0 {
+        return (lado, lado / 2);
+    }
+    let passo = largura.max(altura).div_ceil(lado).max(1);
+    let par = |valor: usize| (valor / passo).max(2) & !1;
+    (par(largura), par(altura))
+}
+
+impl AlvoDaPrevia {
     /// **Abre a captura desta fonte só para a prévia** da caixa de
     /// compartilhar: no menor degrau e na menor cadência, e sem o som (no
     /// Windows, a captura de som de um programa é outra coisa a abrir, e uma
@@ -894,11 +1054,7 @@ impl FonteDeTela {
         #[cfg(target_os = "windows")]
         {
             let (largura, altura) = self.alvo.tamanho();
-            let medidas = seele_video::codec::medidas_para(
-                Resolucao::P540,
-                largura as usize,
-                altura as usize,
-            );
+            let medidas = medidas_da_previa(largura as usize, altura as usize);
             seele_video::captura::windows::Captura::iniciar_com_medidas(
                 &self.alvo,
                 Resolucao::P540,
@@ -964,7 +1120,7 @@ pub fn fontes_de_tela() -> Result<Vec<FonteDeTela>, ErroDeFontes> {
                     monitor,
                     largura,
                     altura,
-                    alvo: fonte,
+                    alvo: std::sync::Arc::new(fonte),
                 }
             })
             .collect())
@@ -2398,5 +2554,152 @@ mod erro_de_captura_por_medidas {
         assert!(vertical.to_string().contains("720×1280"));
         let antiga = CapturaRecusou::nova(Resolucao::P720, "driver recusou");
         assert_eq!((antiga.largura, antiga.altura), (1280, 720));
+    }
+}
+
+#[cfg(test)]
+mod a_vaga_da_previa {
+    use super::{medidas_da_previa, Olhada, VagaDePrevia, LADO_DA_PREVIA};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    /// Uma captura de mentira que conta quantas estão abertas ao mesmo tempo.
+    struct Aberta(Arc<AtomicUsize>);
+    impl Drop for Aberta {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn nunca_ha_duas_previas_vivas() {
+        let vaga = Arc::new(VagaDePrevia::nova());
+        let vivas = Arc::new(AtomicUsize::new(0));
+        let maior = Arc::new(AtomicUsize::new(0));
+        let linhas: Vec<_> = (0..8)
+            .map(|_| {
+                let (vaga, vivas, maior) = (vaga.clone(), vivas.clone(), maior.clone());
+                std::thread::spawn(move || {
+                    vaga.tirar(
+                        Duration::from_millis(80),
+                        || {
+                            let agora = vivas.fetch_add(1, Ordering::SeqCst) + 1;
+                            maior.fetch_max(agora, Ordering::SeqCst);
+                            std::thread::sleep(Duration::from_millis(5));
+                            Ok(Aberta(vivas.clone()))
+                        },
+                        |_| Olhada::<()>::Ainda,
+                    )
+                })
+            })
+            .collect();
+        for linha in linhas {
+            assert!(linha.join().expect("a linha terminou").is_none());
+        }
+        assert_eq!(
+            maior.load(Ordering::SeqCst),
+            1,
+            "duas prévias abertas juntas"
+        );
+        assert_eq!(vivas.load(Ordering::SeqCst), 0, "sobrou captura aberta");
+    }
+
+    #[test]
+    fn cancelar_tira_a_previa_que_espera_quadro_sem_esperar_o_prazo() {
+        let vaga = Arc::new(VagaDePrevia::nova());
+        let vivas = Arc::new(AtomicUsize::new(0));
+        let (v, c) = (vaga.clone(), vivas.clone());
+        let linha = std::thread::spawn(move || {
+            v.tirar(
+                Duration::from_secs(30),
+                || {
+                    c.fetch_add(1, Ordering::SeqCst);
+                    Ok(Aberta(c.clone()))
+                },
+                |_| Olhada::<()>::Ainda,
+            )
+        });
+        while vivas.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let antes = Instant::now();
+        vaga.cancelar();
+        assert!(linha.join().expect("a linha terminou").is_none());
+        assert!(
+            antes.elapsed() < Duration::from_secs(1),
+            "o cancelar esperou {:?}",
+            antes.elapsed()
+        );
+        assert_eq!(vivas.load(Ordering::SeqCst), 0, "a captura não fechou");
+    }
+
+    #[test]
+    fn a_pedida_depois_tira_a_vez_da_anterior() {
+        let vaga = Arc::new(VagaDePrevia::nova());
+        let vivas = Arc::new(AtomicUsize::new(0));
+        let (v, c) = (vaga.clone(), vivas.clone());
+        let anterior = std::thread::spawn(move || {
+            v.tirar(
+                Duration::from_secs(30),
+                || {
+                    c.fetch_add(1, Ordering::SeqCst);
+                    Ok(Aberta(c.clone()))
+                },
+                |_| Olhada::<u8>::Ainda,
+            )
+        });
+        while vivas.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let agora = vaga.tirar(Duration::from_secs(1), || Ok(()), |()| Olhada::Veio(7_u8));
+        assert_eq!(agora, Some(7));
+        assert!(anterior.join().expect("a linha terminou").is_none());
+        assert_eq!(vivas.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_previa_que_nao_vem_desiste_no_prazo() {
+        let vaga = VagaDePrevia::nova();
+        let antes = Instant::now();
+        let veio = vaga.tirar(
+            Duration::from_millis(60),
+            || Ok(()),
+            |()| Olhada::<()>::Ainda,
+        );
+        assert!(veio.is_none());
+        assert!(antes.elapsed() < Duration::from_millis(500));
+        // E a vaga fica livre para a próxima.
+        assert_eq!(
+            vaga.tirar(Duration::from_millis(60), || Ok(()), |()| Olhada::Veio(1)),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn a_captura_da_previa_e_pequena_e_par() {
+        for (largura, altura) in [
+            (3840, 2160),
+            (2560, 1440),
+            (1920, 1080),
+            (1000, 3000),
+            (7, 5),
+            (0, 0),
+        ] {
+            let (l, a) = medidas_da_previa(largura, altura);
+            assert!(
+                l >= 2 && a >= 2 && l % 2 == 0 && a % 2 == 0,
+                "{largura}×{altura} → {l}×{a}"
+            );
+            assert!(
+                l <= LADO_DA_PREVIA * 2 && a <= LADO_DA_PREVIA * 2,
+                "{largura}×{altura} → {l}×{a}"
+            );
+            assert!(
+                l * a <= 960 * 540,
+                "{largura}×{altura} → {l}×{a} passa do degrau de 540p"
+            );
+        }
+        assert_eq!(medidas_da_previa(3840, 2160), (640, 360));
     }
 }

@@ -26437,7 +26437,8 @@ const FONTES_BASE = [{ nome: "Monitor 1", monitor: true }, { nome: "SEELE" }, { 
 const girada = (n) => FONTES_BASE.map((_, i) => FONTES_BASE[(i + n) % FONTES_BASE.length]);
 // `sistema(cmd, args)` responde antes da tabela daqui (e `undefined` deixa passar): é o macOS de mentira
 // do guarda da gravação de tela negada. `plataforma` põe o sistema na barra e carrega o `frases.js` de verdade.
-const caixaDeTela = async ({ listas = girada, falhar = null, sistema = null, plataforma = null } = {}) => {
+// `observador` põe um `IntersectionObserver` de mentira: sem ele a caixa não pede prévia nenhuma.
+const caixaDeTela = async ({ listas = girada, falhar = null, sistema = null, plataforma = null, observador = null } = {}) => {
   const els = {};
   const $ = (id) => (els[id] ??= new El(id));
   const chamadas = [];       // todo comando que a caixa mandou, na ordem
@@ -26499,6 +26500,7 @@ const caixaDeTela = async ({ listas = girada, falhar = null, sistema = null, pla
     document: { activeElement: null, createElement: () => new El(""), getElementById: (id) => $(id) },
     window: { addEventListener() {} },
     ...(plataforma ? {} : { FRASES_DA_TELA_NO_NAVEGADOR: {} }),
+    ...(observador ? { IntersectionObserver: observador } : {}),
   });
   if (plataforma) {
     $("barra-janela").dataset.plataforma = plataforma;
@@ -26527,6 +26529,204 @@ const caixaDeTela = async ({ listas = girada, falhar = null, sistema = null, pla
   };
 };
 "##;
+
+/// **O lado nativo do seletor de tela** (Windows, 21/12), lido das fontes: o
+/// par de `o_seletor_de_tela_nao_abre_captura_para_listar_e_tira_uma_previa_por_vez`.
+///
+/// - listar e perguntar o som correm fora da linha da interface (um comando
+///   síncrono do Tauri roda nela), e o som é perguntado uma vez por processo;
+/// - listar não abre captura e cancela a prévia que estava saindo;
+/// - só há um lugar que abre captura de prévia, e é dentro da vaga única
+///   (`seele_core::VagaDePrevia`), com a trava da lista já solta;
+/// - escolher a fonte cancela a prévia antes de começar, sem esperar por ela.
+#[test]
+fn o_seletor_de_tela_lista_fora_da_interface_e_a_previa_nao_segura_a_escolha() {
+    let main = without_comments(&read("src/main.rs"));
+    for (assinatura, exige) in [
+        ("async fn fontes_de_tela(", "spawn_blocking"),
+        ("async fn previa_de_tela(", "spawn_blocking"),
+        ("async fn exclusao_do_som_da_captura(", "OnceLock"),
+    ] {
+        let corpo = body_of(&main, assinatura);
+        assert!(
+            corpo.contains(exige),
+            "`{assinatura}` não usa `{exige}`: a caixa de compartilhar espera a linha da interface"
+        );
+    }
+    assert!(
+        !main.contains("fn previas_de_tela("),
+        "voltou o comando que tira as prévias de todas as fontes de uma vez"
+    );
+
+    let ffi = without_comments(&read("../../crates/seele-ffi/src/lib.rs"));
+    let metodo = |assinatura: &str| -> String {
+        let depois = ffi
+            .split_once(assinatura)
+            .unwrap_or_else(|| panic!("`{assinatura}` sumiu do seele-ffi"))
+            .1;
+        depois
+            .split_once("\n    }\n")
+            .map_or(depois, |(corpo, _)| corpo)
+            .to_owned()
+    };
+    let listar = metodo("pub fn fontes_de_tela(&self)");
+    assert!(
+        !listar.contains("comecar_previa") && !listar.contains("VAGA_DE_PREVIA.tirar"),
+        "listar as fontes abre prévia"
+    );
+    assert!(
+        listar.contains("cancelar_previas_de_tela"),
+        "listar de novo não cancela a prévia da lista anterior"
+    );
+    assert_eq!(
+        ffi.matches("comecar_previa").count(),
+        1,
+        "a captura de prévia abre em mais de um lugar do seele-ffi"
+    );
+    assert!(
+        !ffi.contains("colher_previas"),
+        "o seele-ffi voltou a colher várias prévias abertas juntas"
+    );
+    let previa = metodo("pub fn previa_de_tela(&self");
+    let (trava, resto) = previa
+        .split_once("VAGA_DE_PREVIA.tirar(")
+        .expect("a prévia não passa pela vaga única");
+    let trava: String = trava.split_whitespace().collect();
+    assert!(
+        trava.contains("fontes_de_tela.lock()") && !trava.contains("comecar_previa"),
+        "a prévia abre a captura com a trava da lista na mão"
+    );
+    assert!(
+        resto.contains("comecar_previa"),
+        "a captura da prévia abre fora da vaga única"
+    );
+    let escolher = metodo("pub fn compartilhar_tela(");
+    let cancela = escolher
+        .find("cancelar_previas_de_tela")
+        .expect("escolher a fonte não cancela a prévia em curso");
+    let comeca = escolher
+        .find("comecar_a_transmitir")
+        .expect("compartilhar_tela não começa a transmissão");
+    assert!(
+        cancela < comeca,
+        "a prévia só é cancelada depois de a transmissão começar"
+    );
+}
+
+/// **O seletor de tela não abre captura para listar** (Windows, 21/12: «ao
+/// clicar na opção, o SEELE começou a travar extremamente, dificultando até
+/// mesmo de escolher qual janela compartilhar»).
+///
+/// A 2.0.7 só mostrava a caixa depois da permissão, do módulo, da lista, do som
+/// e da sessão, e ao desenhar a lista pedia as prévias de todas as fontes: o
+/// núcleo abria até oito capturas juntas. A caixa é a fonte real, com um
+/// `IntersectionObserver` de mentira:
+///
+/// - a caixa aparece com a lista ainda pendente, e diz que está procurando;
+/// - listar não pede prévia nenhuma;
+/// - os cartões que aparecem pedem uma prévia por vez, nunca duas vivas;
+/// - uma prévia que chega depois de a lista mudar não entra em cartão nenhum;
+/// - escolher um cartão cancela a que está saindo e para a fila;
+/// - fechar a caixa cancela também;
+/// - a capacidade de som é perguntada uma vez, e não a cada escolha.
+///
+/// O lado nativo tem os seus em `seele-core` (`a_vaga_da_previa`) e o de baixo.
+#[test]
+fn o_seletor_de_tela_nao_abre_captura_para_listar_e_tira_uma_previa_por_vez() {
+    rodar_node(
+        "o seletor de tela sem capturas antecipadas",
+        &format!(
+            "{CAIXA_NODE}\n{}",
+            r##"
+El.prototype.querySelectorAll = function (seletor) {
+  if (seletor !== ".compartilhar-fonte") return [];
+  return this.children.map((li) => li.children[0]).filter((b) => b && b.className === "compartilhar-fonte");
+};
+Object.defineProperty(El.prototype, "style", { get() { return (this._style ??= { setProperty() {}, removeProperty() {} }); } });
+class FalsoIO {
+  constructor(cb) { this.cb = cb; this.alvos = new Set(); FalsoIO.ultimo = this; }
+  observe(el) { this.alvos.add(el); }
+  disconnect() { this.alvos.clear(); }
+  mostrar(els) { this.cb(els.filter((el) => this.alvos.has(el)).map((target) => ({ target, isIntersecting: true }))); }
+}
+const pedidos = [];
+const respostas = [];
+let vivas = 0, maior = 0, cancelamentos = 0;
+const sistema = (cmd, args) => {
+  if (cmd === "previa_de_tela") {
+    vivas += 1; maior = Math.max(maior, vivas); pedidos.push(args);
+    return new Promise((r) => respostas.push((url = "data:image/jpeg;base64,AAAA") => { vivas -= 1; r(url); }));
+  }
+  if (cmd === "cancelar_previas_de_tela") { cancelamentos += 1; return null; }
+  return undefined;
+};
+const c = await caixaDeTela({ sistema, observador: FalsoIO });
+const vezes = (cmd) => c.chamadas.filter((x) => x === cmd).length;
+
+// A caixa aparece antes da lista.
+c.$("compartilhar").hidden = true;
+const soltarALista = c.segurar("fontes_de_tela");
+const abrindo = c.abrir();
+await tick();
+confere("a caixa esperou a lista para aparecer", c.$("compartilhar").hidden === false);
+confere("a caixa não diz que está procurando: " + c.$("compartilhar-sem-fonte").textContent,
+  !c.$("compartilhar-sem-fonte").hidden && /Procurando/.test(c.$("compartilhar-sem-fonte").textContent));
+soltarALista();
+await ate(abrindo, "abrir");
+
+// Listar não abre captura.
+confere("listar pediu prévia: " + c.chamadas.join(", "), !c.chamadas.some((cmd) => /previa/.test(cmd)));
+confere("a lista não chegou", c.$("compartilhar-sem-fonte").hidden && c.$("compartilhar-fontes").children.length === 4);
+
+// Os cartões à vista: uma prévia por vez.
+const cartoes = () => c.$("compartilhar-fontes").children.map((li) => li.children[0]);
+FalsoIO.ultimo?.mostrar(cartoes().slice(0, 3));
+await tick();
+confere("pediu " + pedidos.length + " prévias de uma vez", pedidos.length === 1 && maior === 1);
+respostas.shift()?.();
+await tick(); await tick();
+confere("a segunda prévia não foi pedida depois da primeira: " + pedidos.length, pedidos.length === 2);
+confere("duas prévias vivas ao mesmo tempo", maior <= 1);
+const primeiro = pedidos[0] && cartoes().find((b) => b.dataset.fonte === String(pedidos[0].id) && b.dataset.nomeDaFonte === pedidos[0].nome);
+confere("a prévia não foi posta no cartão dela", primeiro && primeiro.dataset.comPrevia === "sim");
+
+// Escolher cancela a que está saindo e para a fila.
+const escolhida = cartoes()[3].children[0].textContent;
+await c.clicarNaFonte(escolhida);
+confere("escolher não cancelou a prévia em curso", cancelamentos === 1);
+respostas.shift()?.();
+await tick(); await tick();
+confere("depois da escolha a fila seguiu: " + pedidos.length, pedidos.length === 2);
+FalsoIO.ultimo?.mostrar(cartoes());
+await tick();
+confere("o redesenho da escolha voltou a pedir prévia: " + pedidos.length, pedidos.length === 2);
+confere("a capacidade de som foi perguntada " + vezes("exclusao_do_som_da_captura") + " vezes", vezes("exclusao_do_som_da_captura") === 1);
+
+// Uma lista nova: a prévia atrasada da anterior não entra.
+c.ctx.fecharCompartilhar();
+await ate(c.abrir(), "reabrir");
+FalsoIO.ultimo?.mostrar(cartoes().slice(0, 1));
+await tick();
+const pedida = pedidos.length;
+confere("a reabertura não pediu a prévia do cartão à vista", pedida === 3);
+await ate(c.ctx.desenharCompartilhar({ relistar: true }), "a relista");
+respostas.shift()?.("data:image/jpeg;base64,VELHA");
+await tick(); await tick();
+confere("a prévia de uma lista anterior entrou num cartão", !cartoes().some((b) => b.dataset.comPrevia === "sim"));
+
+// Fechar cancela.
+FalsoIO.ultimo?.mostrar(cartoes().slice(0, 1));
+await tick();
+const antes = cancelamentos;
+c.ctx.fecharCompartilhar();
+confere("fechar a caixa não cancelou a prévia em curso", cancelamentos === antes + 1);
+respostas.splice(0).forEach((r) => r());
+await tick();
+corpoTerminou = true;
+"##
+        ),
+    );
+}
 
 /// **A gravação de tela que o macOS negou não gira em falso** (relato do dono em
 /// 13/11/2026, com a 1.0.0: «não habilita nunca, fica num loop infinito»).

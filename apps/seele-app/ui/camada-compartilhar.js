@@ -564,30 +564,98 @@ function desenharSaidasDaPermissao(saidas) {
  * escolher pelo que se vê e não só pelo título (duas janelas do mesmo programa
  * têm o mesmo nome).
  *
- * Elas chegam uma a uma, depois da lista (`seele://previa-de-tela`): capturar
- * uma imagem de cada janela leva tempo, e a lista não espera por isso. Cada uma
- * vem com o `id` **e o nome** da fonte na lista de que saiu: o `id` é a posição
- * naquela lista, e uma relista o troca de dono — a prévia só é posta no cartão
- * cujo nome também bate.
+ * **Sob demanda, uma por vez** (Windows, 21/12). A 2.0.7 pedia as de todas as
+ * fontes ao desenhar a lista, e o núcleo abria até oito capturas juntas: no
+ * Windows, com placa dedicada e monitor grande, a caixa travava enquanto a
+ * pessoa tentava escolher. Agora listar não abre captura nenhuma. Cada cartão
+ * que aparece na caixa entra na fila (`IntersectionObserver`), e a fila pede
+ * uma prévia (`previa_de_tela`), espera a resposta e só então pede a próxima.
+ * O cartão que sai de vista sai da fila. Escolher um cartão, fechar a caixa ou
+ * listar de novo para a fila e cancela a que está saindo
+ * (`cancelar_previas_de_tela`, que não espera nada).
+ *
+ * Cada prévia é da fonte pelo `id` **e** pelo nome na lista de que saiu: o `id`
+ * é a posição naquela lista, e uma relista o troca de dono. Uma resposta que
+ * chega depois de a lista mudar (`geracaoDaLista`) é jogada fora.
  */
 const previasDasFontes = new Map();
 const chaveDaPrevia = (id, nome) => `${id}\u0000${nome}`;
-let previasPedidasPara = null;
+/** Os cartões à vista que ainda não têm prévia, na ordem em que apareceram. */
+const filaDePrevias = new Map();
+/** As fontes já pedidas nesta lista (com ou sem imagem): não se pede de novo. */
+const previasTentadas = new Set();
+let previaEmCurso = false;
+let previasParadas = false;
+let geracaoDasPrevias = -1;
+const vigiaDosCartoes = typeof IntersectionObserver === "function"
+  ? new IntersectionObserver((entradas) => {
+    for (const { target: botao, isIntersecting } of entradas) {
+      const chave = chaveDaPrevia(Number(botao.dataset.fonte), botao.dataset.nomeDaFonte);
+      if (isIntersecting && !previasTentadas.has(chave)) filaDePrevias.set(chave, botao);
+      else filaDePrevias.delete(chave);
+    }
+    seguirAsPrevias();
+  })
+  : null;
 
-/** Pede as prévias da lista de agora, uma vez por lista. */
-function pedirAsPrevias(fontes) {
-  const desta = fontes.map((fonte) => chaveDaPrevia(fonte.id, fonte.nome)).join("\u0001");
-  if (desta === previasPedidasPara || fontes.length === 0) return;
-  previasPedidasPara = desta;
-  // Uma prévia de uma lista que já não é esta não tem a quem servir.
-  for (const chave of [...previasDasFontes.keys()]) {
-    if (!fontes.some((fonte) => chaveDaPrevia(fonte.id, fonte.nome) === chave)) previasDasFontes.delete(chave);
+/** Recomeça a fila para a lista de agora (`geracaoDaLista`). */
+function comecarAsPreviasDaLista() {
+  if (geracaoDasPrevias === geracaoDaLista) return;
+  geracaoDasPrevias = geracaoDaLista;
+  previasDasFontes.clear();
+  previasTentadas.clear();
+  filaDePrevias.clear();
+  previasParadas = false;
+}
+
+/** Para a fila e cancela a prévia que está saindo, sem esperar por ela. */
+function pararAsPrevias() {
+  previasParadas = true;
+  filaDePrevias.clear();
+  vigiaDosCartoes?.disconnect();
+  if (previaEmCurso && !telaPeloNavegador()) invoke("cancelar_previas_de_tela").catch(() => {});
+}
+
+/** Pede a próxima prévia da fila, se não há outra saindo. */
+async function seguirAsPrevias() {
+  if (previaEmCurso || previasParadas || $("compartilhar").hidden) return;
+  const proxima = filaDePrevias.entries().next();
+  if (proxima.done) return;
+  const [chave, botao] = proxima.value;
+  filaDePrevias.delete(chave);
+  previasTentadas.add(chave);
+  const geracao = geracaoDaLista;
+  const id = Number(botao.dataset.fonte);
+  const nome = botao.dataset.nomeDaFonte;
+  previaEmCurso = true;
+  let url = null;
+  try {
+    url = await invoke("previa_de_tela", { id, nome });
+  } catch (falha) {
+    // Sem prévia o cartão segue como sempre foi: o nome e as medidas.
+    console.warn("previa_de_tela:", falha);
+  } finally {
+    previaEmCurso = false;
   }
-  invoke("previas_de_tela").catch((falha) => {
-    // Sem prévia a caixa segue como sempre foi: o nome e as medidas.
-    previasPedidasPara = null;
-    console.warn("previas_de_tela:", falha);
-  });
+  if (geracao === geracaoDaLista && typeof url === "string" && url.startsWith("data:image/")) {
+    previasDasFontes.set(chave, url);
+    for (const cartao of $("compartilhar-fontes").querySelectorAll(".compartilhar-fonte")) {
+      if (cartao.dataset.fonte === String(id) && cartao.dataset.nomeDaFonte === nome) vestirAPrevia(cartao, url);
+    }
+  }
+  seguirAsPrevias();
+}
+
+/** Põe os cartões desenhados na vigia: os que aparecem pedem a prévia. */
+function vigiarOsCartoes(lista) {
+  if (!vigiaDosCartoes || previasParadas || telaPeloNavegador()) return;
+  vigiaDosCartoes.disconnect();
+  filaDePrevias.clear();
+  for (const botao of lista.querySelectorAll(".compartilhar-fonte")) {
+    if (!previasTentadas.has(chaveDaPrevia(Number(botao.dataset.fonte), botao.dataset.nomeDaFonte))) {
+      vigiaDosCartoes.observe(botao);
+    }
+  }
 }
 
 /** Põe a prévia num cartão (ou tira a que ele tinha). */
@@ -602,17 +670,6 @@ function vestirAPrevia(botao, url) {
     delete botao.dataset.comPrevia;
   }
 }
-
-listen("seele://previa-de-tela", ({ payload }) => {
-  if (!payload || typeof payload.url !== "string" || !payload.url.startsWith("data:image/")) return;
-  previasDasFontes.set(chaveDaPrevia(payload.id, payload.nome), payload.url);
-  if ($("compartilhar").hidden) return;
-  for (const botao of $("compartilhar-fontes").querySelectorAll(".compartilhar-fonte")) {
-    if (botao.dataset.fonte === String(payload.id) && botao.dataset.nomeDaFonte === payload.nome) {
-      vestirAPrevia(botao, payload.url);
-    }
-  }
-});
 
 function desenharFontesDeTela(fontes, permissao, listou) {
   fontes = fontes.filter(fonte => fonte.largura > 0 && fonte.altura > 0
@@ -635,7 +692,7 @@ function desenharFontesDeTela(fontes, permissao, listou) {
   }
 
   vazio.hidden = true;
-  pedirAsPrevias(fontes);
+  comecarAsPreviasDaLista();
   // Rede: a lista é a mesma em que se escolheu (só uma relista a troca, e ela já
   // desarmou), mas um `id` que não está nela nunca vai ao `compartilhar_tela`.
   if (fonteArmada !== null && !fontes.some((fonte) => fonte.id === fonteArmada)) {
@@ -669,6 +726,7 @@ function desenharFontesDeTela(fontes, permissao, listou) {
       return item;
     }),
   );
+  vigiarOsCartoes(lista);
 }
 
 /**
@@ -787,6 +845,7 @@ function limitesEscolhidos() {
  * Lida uma vez: é propriedade da máquina e do sistema, e não muda dentro de uma
  * sessão.
  */
+let somDaCapturaDito = null;
 async function desenharSomDaCaptura() {
   const aviso = $("compartilhar-som-aviso");
   if (!aviso) return;
@@ -797,12 +856,14 @@ async function desenharSomDaCaptura() {
     aviso.textContent = "Este navegador não envia o som do computador. Sua voz continua normal.";
     return;
   }
-  let dito = null;
-  try {
-    dito = await invoke("exclusao_do_som_da_captura");
-  } catch (falha) {
+  // Perguntada uma vez por página: é da máquina, e o Rust também a guarda.
+  // A 2.0.7 perguntava a cada desenho da caixa, e cada cartão escolhido redesenha.
+  somDaCapturaDito ??= invoke("exclusao_do_som_da_captura").catch((falha) => {
     console.warn("exclusão do som da captura:", falha);
-  }
+    somDaCapturaDito = null;
+    return null;
+  });
+  const dito = await somDaCapturaDito;
   aviso.hidden = false;
   if (dito === "Excluido") {
     aviso.dataset.exclusao = "sim";
@@ -935,6 +996,22 @@ async function abrirCompartilhar() {
   erroDeTela = null;
   // O «os Ajustes foram abertos» é de um aperto da abertura anterior.
   feitoNaPermissao = null;
+  // **A caixa aparece antes de qualquer resposta** (Windows, 21/12): a 2.0.7
+  // esperava a permissão, o módulo, a lista, o som e a sessão para tirar o
+  // `hidden`, e no Windows a lista e o som podiam segurar a caixa. Os cartões
+  // da abertura anterior saem, e a frase diz que a lista está vindo.
+  repovoar($("compartilhar-fontes"), []);
+  $("compartilhar-sem-fonte").textContent = "Procurando telas e janelas…";
+  $("compartilhar-sem-fonte").hidden = false;
+  previasParadas = false;
+  $("compartilhar").hidden = false;
+  // O foco na caixa e não na lista: quem abriu ainda vai ler o que a permissão
+  // diz, e um leitor de tela que começasse no meio da lista não anunciaria o
+  // título que diz o que é isto.
+  $("compartilhar").focus();
+  anunciar(
+    "Compartilhar tela. Escolha uma tela ou janela e a qualidade. Esc fecha.",
+  );
   try {
     const snapshot = await invoke("snapshot");
     // Quem vai ver, como a frase do protótipo: a sala de voz em que se está e o servidor.
@@ -959,22 +1036,15 @@ async function abrirCompartilhar() {
     }
   } catch (_) { /* O desenho abaixo mostra falhas da sessão. */ }
   await desenharCompartilhar({ relistar: true });
-  $("compartilhar").hidden = false;
-  // O foco na caixa e não na lista: quem abriu ainda vai ler o que a permissão
-  // diz, e um leitor de tela que começasse no meio da lista não anunciaria o
-  // título que diz o que é isto.
-  $("compartilhar").focus();
-  anunciar(
-    "Compartilhar tela. Escolha uma tela ou janela e a qualidade. Esc fecha.",
-  );
 }
 
 /** Fecha, devolvendo o teclado a quem abriu. */
 function fecharCompartilhar() {
   $("compartilhar").hidden = true;
-  // As prévias são da caixa aberta: a próxima abertura pede as de então.
+  // As prévias são da caixa aberta: a que está saindo é cancelada, e a
+  // próxima abertura pede as de então.
+  pararAsPrevias();
   previasDasFontes.clear();
-  previasPedidasPara = null;
   // A mesma conferência de `voltarParaTela`: a tela de baixo pode ter trocado
   // enquanto a caixa estava aberta, e `focus()` num nó fora da árvore não faz
   // nada e não reporta nada.
@@ -990,6 +1060,7 @@ function fecharCompartilhar() {
  */
 function abandonarCompartilhar() {
   $("compartilhar").hidden = true;
+  pararAsPrevias();
   focoAntesDeCompartilhar = null;
   fonteArmada = null;
   geracaoDaLista += 1;
@@ -1013,6 +1084,9 @@ $("compartilhar-fontes").addEventListener("click", (evento) => {
   if (!alvo) return;
   // Enquanto a lista é lida de novo, os botões são da lista velha: não valem.
   if (relistasPendentes > 0) return;
+  // **Escolher nunca espera prévia**: a fila para, e a que está saindo é
+  // cancelada. As que já vieram continuam nos cartões.
+  pararAsPrevias();
   fonteArmada = Number(alvo.dataset.fonte);
   erroDeTela = null;
   desenharCompartilhar().catch((falha) => console.warn("fontes_de_tela:", falha));
