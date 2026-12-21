@@ -1,5 +1,12 @@
 // Reorganiza os próprios controles, preservando IDs, eventos e estado.
 "use strict";
+// **A entrada só aparece recomposta** (o pisca da interface antiga, 21/12). O
+// `index.html` traz `#tela-boot` na composição antiga, e este arquivo é o
+// último script da página: sem a marca, o navegador pintava a entrada antiga
+// até aqui e trocava pela nova. `tela-boot.css` a esconde enquanto não há
+// `data-composta`, e a marca sai no `finally`: uma falha no meio não deixa a
+// entrada escondida para sempre.
+try {
 (() => {
   const boot = document.getElementById("tela-boot");
   // `CELULAR` e `CASCA_LARGA` só existem na casca que os declara.
@@ -394,3 +401,6 @@
     }
   }
 })();
+} finally {
+  document.getElementById("tela-boot")?.setAttribute("data-composta", "");
+}

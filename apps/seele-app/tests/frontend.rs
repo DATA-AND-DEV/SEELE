@@ -34814,3 +34814,69 @@ if (falhas.length) { console.log(falhas.join("\n")); process.exit(1); }
         String::from_utf8_lossy(&saida.stderr)
     );
 }
+
+/// **A entrada não pisca com a interface antiga** (21/12, pedido do Alexandre:
+/// a página e o aplicativo mostravam a interface antiga por um instante e só
+/// depois a nova).
+///
+/// A causa: `#tela-boot` nasce no `index.html` na composição antiga, e quem a
+/// monta como a nova é `composicao-0174.js`, um script do fim da página; até
+/// ele rodar, o navegador pintava a antiga. O par que prende a causa:
+///
+/// - `tela-boot.css` esconde a entrada enquanto ela não tem `data-composta`;
+/// - `composicao-0174.js` põe a marca num `finally`, depois da composição, e
+///   ninguém mais a põe (uma marca de outro lugar soltaria a entrada antes).
+///
+/// O comportamento, quadro a quadro e com a composição atrasada de propósito,
+/// é a bancada `entrada-sem-pisca.cjs`, nos dois motores.
+#[test]
+fn a_entrada_nao_pinta_antes_de_ser_recomposta() {
+    let css: String = without_comments(&read("ui/tela-boot.css"))
+        .split_whitespace()
+        .collect();
+    assert!(
+        css.contains("#tela-boot:not([data-composta]){visibility:hidden;}"),
+        "`tela-boot.css` não esconde mais a entrada antes da composição: a interface antiga volta a piscar"
+    );
+
+    let composicao = without_comments(&read("ui/composicao-0174.js"));
+    let (antes, depois) = composicao
+        .split_once("} finally {")
+        .expect("`composicao-0174.js` não tem mais o `finally` que solta a entrada");
+    assert!(
+        antes
+            .trim_start()
+            .trim_start_matches("\"use strict\";")
+            .trim_start()
+            .starts_with("try {"),
+        "a composição não está inteira dentro do `try`: a marca pode sair antes dela"
+    );
+    assert!(
+        !antes.contains("data-composta"),
+        "a marca de composta sai antes do fim da composição"
+    );
+    assert!(
+        depois.contains(r#"getElementById("tela-boot")?.setAttribute("data-composta", "")"#),
+        "o `finally` de `composicao-0174.js` não põe a marca na entrada: uma falha a deixaria escondida"
+    );
+
+    let index = without_comments(&read("ui/index.html"));
+    assert!(
+        index.contains(r#"<script src="composicao-0174.js"></script>"#),
+        "o `index.html` não carrega `composicao-0174.js`: a entrada ficaria escondida"
+    );
+    assert!(
+        !index.contains("data-composta"),
+        "o `index.html` já traz a entrada marcada como composta"
+    );
+    for nome in ui_files(".js") {
+        if nome == "composicao-0174.js" {
+            continue;
+        }
+        let texto = without_comments(&read(&format!("ui/{nome}")));
+        assert!(
+            !texto.contains("data-composta") && !texto.contains("dataset.composta"),
+            "`{nome}` mexe na marca de composta da entrada, que é só de `composicao-0174.js`"
+        );
+    }
+}
