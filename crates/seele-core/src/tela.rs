@@ -949,6 +949,30 @@ impl Balde {
             false
         }
     }
+
+    /// Gasta para um quadro-chave, que **nunca fica preso para sempre**.
+    ///
+    /// Igual a [`Self::gastar`] quando a chave cabe. Quando ela é maior que o
+    /// balde inteiro — 1080p com texto a 600 kbps, 75 000 bytes de balde —,
+    /// `gastar` a recusaria toda vez: os deltas são jogados fora à espera da
+    /// chave, o balde enche, e a chave continua maior que ele. A imagem parava
+    /// no último quadro, ou ficava preta se a chave fosse a primeira.
+    ///
+    /// Aqui, com o balde **cheio**, a chave sai e as fichas ficam negativas.
+    /// A dívida é paga antes de qualquer outro quadro sair, então a média
+    /// continua no teto: o que muda é só que a rajada de um segundo vira a de
+    /// uma chave. Com o balde pela metade ela ainda espera, no máximo o tempo
+    /// de encher, que é um segundo.
+    fn gastar_chave(&mut self, bytes: usize, agora: Instant) -> bool {
+        self.repor(agora);
+        let custo = bytes as f64;
+        if self.fichas >= custo || self.fichas >= self.capacidade {
+            self.fichas -= custo;
+            true
+        } else {
+            false
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1530,9 +1554,25 @@ impl Transmissao {
         // novo, e a imagem ficava parada até o balde encher. Medido em
         // 11/11/2026: 40 quadros-chave recusados em 20 s sem perda nenhuma, e
         // era isso o «defeito de partida» do RTP.
-        if self.midia.is_none() && !self.balde.gastar(total, agora) {
-            self.descartados += 1;
-            return Ok(Envio::Descartado(MotivoDeDescarte::AcimaDoTeto));
+        if self.midia.is_none() {
+            let cabe = if chave {
+                self.balde.gastar_chave(total, agora)
+            } else {
+                self.balde.gastar(total, agora)
+            };
+            if !cabe {
+                self.descartados += 1;
+                return Ok(Envio::Descartado(MotivoDeDescarte::AcimaDoTeto));
+            }
+            // Raro, e é o sinal de que a chave só saiu por causa da dívida:
+            // sem esta linha, «a imagem parou no canal» não tem onde procurar.
+            if chave && total as f64 > self.balde.capacidade {
+                tracing::info!(
+                    tamanho = total,
+                    balde = self.balde.capacidade as u64,
+                    "um quadro-chave maior que o balde do canal saiu com o balde cheio"
+                );
+            }
         }
         if self.midia.is_some() {
             let envio = self.mandar_pela_midia(crate::transporte::Trilha::Video, bytes, agora)?;
@@ -2889,6 +2929,80 @@ pub(crate) mod tests {
 
         let (enviados, descartados, _) = transmissao.contagem();
         assert_eq!((enviados, descartados), (2, 1));
+    }
+
+    /// **Pelo canal, a chave maior que o balde inteiro não fica presa para
+    /// sempre.** Antes, ela era recusada toda vez: os deltas iam fora à espera
+    /// dela, o balde enchia, e ela continuava maior que ele. Quem assistia
+    /// ficava no último quadro, ou no preto.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pelo_canal_a_chave_maior_que_o_balde_sai_com_o_balde_cheio() {
+        com_prazo(pelo_canal_a_chave_maior_que_o_balde_sai_com_o_balde_cheio_corpo()).await;
+    }
+
+    async fn pelo_canal_a_chave_maior_que_o_balde_sai_com_o_balde_cheio_corpo() {
+        let (saida, entrada) = par().await;
+        let tela = ler_ao_lado(entrada, 3);
+        let agora = Instant::now();
+        // 80 kbps: 10 000 bytes de balde, e uma chave de 30 000.
+        let mut transmissao = Transmissao::abrir(&saida, cabecalho(), 80_000, agora)
+            .await
+            .expect("abrir");
+        let mut chave = vec![0, 0, 0, 1, 0x65];
+        chave.resize(30_000, 0x5A);
+        let comum = [7_u8; 1_000];
+
+        assert_eq!(
+            transmissao
+                .enviar_quadro(&comum, false, agora)
+                .await
+                .unwrap(),
+            Envio::Enviado
+        );
+        // Balde pela metade: a chave espera, como antes.
+        assert_eq!(
+            transmissao
+                .enviar_quadro(&chave, true, agora)
+                .await
+                .unwrap(),
+            Envio::Descartado(MotivoDeDescarte::AcimaDoTeto)
+        );
+        // Um segundo depois o balde está cheio, e ela sai mesmo maior que ele.
+        let cheio = agora + Duration::from_secs(1);
+        let envio = transmissao
+            .enviar_quadro(&chave, true, cheio)
+            .await
+            .unwrap();
+        assert!(
+            matches!(envio, Envio::Enviado | Envio::Espalhando),
+            "a chave maior que o balde ficou presa com o balde cheio: {envio:?}"
+        );
+        while transmissao.chave_em_voo() {
+            transmissao.escoar_chave().await.unwrap();
+        }
+        // A dívida é paga antes do próximo quadro: um segundo depois ainda
+        // faltam 10 000 bytes, e a média não passa do teto.
+        assert_eq!(
+            transmissao
+                .enviar_quadro(&comum, false, cheio + Duration::from_secs(1))
+                .await
+                .unwrap(),
+            Envio::Descartado(MotivoDeDescarte::AcimaDoTeto),
+            "a chave saiu sem deixar dívida, e a média passou do teto"
+        );
+        let paga = cheio + Duration::from_millis(2_200);
+        assert_eq!(
+            transmissao
+                .enviar_quadro(&comum, false, paga)
+                .await
+                .unwrap(),
+            Envio::Enviado
+        );
+        let (_, quadros) = o_que_chegou(tela).await;
+        assert_eq!(
+            quadros.iter().map(|q| q.bytes.len()).collect::<Vec<_>>(),
+            vec![1_000, 30_000, 1_000]
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
