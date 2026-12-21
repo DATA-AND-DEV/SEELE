@@ -321,8 +321,18 @@ impl Fonte {
 impl std::fmt::Debug for Fonte {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // `SCDisplay` e `SCWindow` são ponteiros opacos sem `Debug`, e o
-        // ponteiro não diz nada a ninguém. O rótulo diz.
-        write!(f, "Fonte({})", self.rotulo())
+        // ponteiro não diz nada a ninguém. **O título fica de fora:** é dado da
+        // pessoa (o nome de um documento, de uma conversa), e um `?fonte` num
+        // registro o gravaria (parecer de 21/12). Só o tipo e o número.
+        match self {
+            Self::Monitor {
+                id,
+                largura,
+                altura,
+                ..
+            } => write!(f, "Fonte(Monitor {id} ({largura}×{altura}))"),
+            Self::Janela { id, .. } => write!(f, "Fonte(Janela {id})"),
+        }
     }
 }
 
@@ -1102,6 +1112,23 @@ fn sem_tela_no_teste() {
 mod testes {
     use super::*;
     use std::time::Duration;
+
+    /// O `Debug` de `Fonte` não escreve o título nem o aplicativo da janela
+    /// (não se monta uma `SCWindow` num teste: confere-se o código).
+    #[test]
+    fn o_debug_da_fonte_nao_escreve_o_titulo() {
+        let corpo = include_str!("macos.rs")
+            .split_once("impl std::fmt::Debug for Fonte {")
+            .and_then(|(_, depois)| depois.split_once("\n}\n"))
+            .map(|(corpo, _)| corpo)
+            .expect("o Debug de Fonte sumiu");
+        assert!(
+            !["rotulo", "titulo", "aplicativo"]
+                .iter()
+                .any(|n| corpo.contains(n)),
+            "o Debug de Fonte escreve o título ou o aplicativo da janela"
+        );
+    }
 
     /// Uma linha de luma com preenchimento: `largura` bytes úteis e mais lixo
     /// depois, que é exatamente o que o sistema entrega.
