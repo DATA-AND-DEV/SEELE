@@ -15,7 +15,7 @@ pub(super) enum ComReserva {
         biblioteca: BibliotecaDeVideo,
     },
     Software {
-        motor: Box<Codificador>,
+        motor: Box<dyn CodificaVideo>,
         precisa_chave: bool,
         pendente: Option<QuadroI420>,
     },

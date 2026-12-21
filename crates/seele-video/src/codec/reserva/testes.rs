@@ -13,6 +13,9 @@ struct Falha {
     teto: u32,
     hz: u32,
     esperar: bool,
+    // Na reserva de teste, o primeiro passo pula a imagem, o seguinte
+    // promete chave mas devolve uma fatia delta. Só o terceiro começa o vídeo.
+    passo_da_reserva: Option<u8>,
 }
 
 impl Drop for Falha {
@@ -59,6 +62,18 @@ impl CodificaVideo for Falha {
         quadro: &QuadroI420,
         pedido: bool,
     ) -> Result<Option<QuadroCodificado>, ErroDeVideo> {
+        if let Some(passo) = &mut self.passo_da_reserva {
+            *passo += 1;
+            assert_eq!(pedido, *passo <= 3, "pedido de chave no passo {passo}");
+            assert_eq!(quadro.luma()[0], if *passo <= 3 { 17 } else { 29 });
+            if *passo == 1 {
+                return Ok(None);
+            }
+            return Ok(Some(QuadroCodificado {
+                chave: *passo <= 3,
+                bytes: vec![0, 0, 0, 1, if *passo == 3 { 0x65 } else { 0x41 }, 1],
+            }));
+        }
         self.codificar_ou_colher(Some(quadro.clone()), pedido)
     }
     fn codificar_ou_colher(
@@ -83,6 +98,29 @@ impl CodificaVideo for Falha {
             detalhe: "falha simulada".into(),
         })
     }
+}
+
+#[test]
+fn a_reserva_insiste_com_a_mesma_imagem_ate_a_primeira_idr_de_verdade() {
+    let mut ativo = ComReserva::Software {
+        motor: Box::new(Falha {
+            largou: Arc::default(),
+            ultima: None,
+            teto: 2_000_000,
+            hz: 30,
+            esperar: false,
+            passo_da_reserva: Some(0),
+        }),
+        precisa_chave: true,
+        pendente: None,
+    };
+    let imagem = |id| QuadroI420::novo(2, 2, vec![id; 4], vec![128], vec![128]).unwrap();
+    assert!(ativo.codificar(&imagem(17), false).unwrap().is_none());
+    assert!(ativo.codificar_ou_colher(None, false).unwrap().is_none());
+    let primeira = ativo.codificar_ou_colher(None, false).unwrap().unwrap();
+    assert!(primeira.chave && nal_e_chave(&primeira.bytes));
+    assert!(ativo.codificar_ou_colher(None, false).unwrap().is_none());
+    assert!(!ativo.codificar(&imagem(29), false).unwrap().unwrap().chave);
 }
 
 #[test]
@@ -117,6 +155,7 @@ fn falha_na_entrega_ou_na_janela_parada_troca_por_chave_decodificavel() {
             teto: 2_000_000,
             hz: 30,
             esperar,
+            passo_da_reserva: None,
         };
         let mut ativo = ComReserva::novo(falha, &biblioteca);
         ativo.ajustar_teto(900_000).unwrap();

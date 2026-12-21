@@ -236,6 +236,28 @@ fn so_a_garantia_explicita_permite_reusar_a_amostra() {
 }
 
 #[test]
+fn cada_saida_com_um_quadro_de_atraso_renova_o_prazo_enquanto_a_janela_muda() {
+    let mut mft = Roteiro::com("I.IOIOIOIO");
+    let mut fluxo = Fluxo::default();
+    let inicio = Instant::now();
+    fluxo.avancar(&mut mft, imagem(1), false, inicio).unwrap();
+    // Mais de um prazo inteiro com a saída sempre um quadro atrás.
+    for passo in 1_u8..=4 {
+        let agora = inicio + PRAZO / 2 * u32::from(passo);
+        let saida = fluxo
+            .avancar(&mut mft, imagem(passo + 1), false, agora)
+            .unwrap()
+            .unwrap();
+        assert_eq!(saida.bytes, [passo]);
+    }
+    // O último progresso renova o prazo, mas não quita a quinta entrega.
+    let erro = fluxo
+        .avancar(&mut mft, None, false, inicio + PRAZO * 3)
+        .unwrap_err();
+    assert!(erro.to_string().contains("saída"), "{erro}");
+}
+
+#[test]
 fn uma_saida_antiga_nao_quita_a_imagem_seguinte_se_o_motor_parar() {
     let mut mft = Roteiro::com("II.O");
     let mut fluxo = Fluxo::default();
