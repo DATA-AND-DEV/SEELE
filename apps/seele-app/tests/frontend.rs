@@ -34833,8 +34833,11 @@ if (falhas.length) { console.log(falhas.join("\n")); process.exit(1); }
 /// que prende a causa:
 ///
 /// - `tela-boot.css` esconde a entrada enquanto ela não tem `data-composta`;
-/// - a marca é de `entrada-pronta.js`, o **último** script da página, e só
-///   dele (uma marca de outro lugar soltaria a entrada antes da moldura);
+/// - a marca é de `entrada-pronta.js`, o **último** script da página (uma
+///   marca de outro lugar soltaria a entrada antes da moldura); a única outra
+///   é a de reserva, por tempo, de `tema-cedo.js`: 3 s depois do
+///   `DOMContentLoaded`, para `entrada-pronta.js` que não chega ou quebra
+///   (revisão do Snake);
 /// - no computador, a marca espera a leitura do tema guardado que `ramal.js`
 ///   publica (no app ela vai ao disco), com um limite de 1 s, para a entrada
 ///   já aparecer no tema escolhido; o tema continua só no Tauri;
@@ -34904,15 +34907,31 @@ fn a_entrada_nao_pinta_antes_de_ser_recomposta() {
         "`entrada-pronta.js` não põe mais a marca na entrada: ela ficaria escondida"
     );
     for nome in ui_files(".js") {
-        if nome == "entrada-pronta.js" {
+        if nome == "entrada-pronta.js" || nome == "tema-cedo.js" {
             continue;
         }
         let texto = without_comments(&read(&format!("ui/{nome}")));
         assert!(
             !texto.contains("data-composta") && !texto.contains("dataset.composta"),
-            "`{nome}` mexe na marca de composta da entrada, que é só de `entrada-pronta.js`"
+            "`{nome}` mexe na marca de composta da entrada, que é só de `entrada-pronta.js` (e, por tempo, de `tema-cedo.js`)"
         );
     }
+    // A reserva por tempo: contada do `DOMContentLoaded` (antes dele, numa rede
+    // lenta, ela soltaria a entrada antiga), e maior que a espera de 1 s de
+    // `entrada-pronta.js`, para nunca passar à frente dela.
+    let reserva: String = without_comments(&read("ui/tema-cedo.js"))
+        .split_whitespace()
+        .collect();
+    assert!(
+        reserva.contains(r#"constsoltar=()=>document.getElementById("tela-boot")?.setAttribute("data-composta","");"#)
+            && reserva.contains(r#"document.addEventListener("DOMContentLoaded",()=>setTimeout(soltar,3000),{once:true});"#),
+        "`tema-cedo.js` não tem mais a marca de reserva, 3 s depois do `DOMContentLoaded`: um `entrada-pronta.js` que não chega ou quebra deixaria a entrada escondida para sempre"
+    );
+    assert_eq!(
+        reserva.matches("data-composta").count(),
+        1,
+        "`tema-cedo.js` põe a marca de composta mais de uma vez, ou fora da reserva por tempo"
+    );
 
     // O tema: no computador a marca espera a leitura do tema guardado (no app,
     // ao disco), com um limite de tempo; e o tema continua fora da origem.

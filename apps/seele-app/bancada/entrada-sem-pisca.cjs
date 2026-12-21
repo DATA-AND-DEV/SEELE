@@ -19,7 +19,9 @@
 //
 // E a outra metade: uma composição que quebra no meio não deixa a entrada
 // escondida para sempre (a marca é de `entrada-pronta.js`, um script à parte),
-// e uma pergunta do tema que não volta também não.
+// e uma pergunta do tema que não volta também não. Nem um `entrada-pronta.js`
+// que não chega ou quebra: a reserva por tempo de `tema-cedo.js` a solta 3 s
+// depois do `DOMContentLoaded` (revisão do Snake).
 //
 // Casos: o app do computador (a ponte do Tauri simulada), a página (a ponte do
 // navegador, sem Tauri) e o celular (a casca `celular`); escuro e claro; com
@@ -107,7 +109,7 @@ function preparo({ casca, tabela, tema, prender, noAparelho }) {
   }
 }
 
-async function caso(browser, porta, { casca, claro, quebrar = false, prender = false, janelaOposta = false, guardadoNoAparelho = false }) {
+async function caso(browser, porta, { casca, claro, quebrar = false, prender = false, janelaOposta = false, guardadoNoAparelho = false, semPronta = false, prontaQuebrada = false }) {
   // O sistema da página fica no tema oposto ao escolhido: a escolha é a da
   // origem, e não a do sistema. O app abre a janela já na cor guardada
   // (`main.rs`, `.theme(tema.nativo())`), e a página vê essa cor; com
@@ -123,6 +125,8 @@ async function caso(browser, porta, { casca, claro, quebrar = false, prender = f
   await page.route(/^https?:/, async (rota) => {
     const url = rota.request().url();
     if (!url.startsWith(`http://127.0.0.1:${porta}/`)) return rota.abort();
+    // O último script não chega: só a reserva por tempo solta a entrada.
+    if (semPronta && url.includes("/entrada-pronta.js")) return rota.abort();
     // O `ramal.js` chega depois do `composicao-0174.js`: um quadro entre os
     // dois mostraria a entrada recomposta e ainda sem a moldura.
     if (url.includes("composicao-0174.js")) await new Promise((r) => setTimeout(r, ATRASO));
@@ -139,7 +143,8 @@ async function caso(browser, porta, { casca, claro, quebrar = false, prender = f
   const noAparelho = guardadoNoAparelho ? (claro ? "claro" : "escuro") : null;
   await page.addInitScript(preparo, { casca, tabela: TAURI, tema, prender, noAparelho });
   await page.goto(`http://127.0.0.1:${porta}/`);
-  await page.waitForTimeout(2700);
+  // Sem a marca do último script, a reserva vem 3 s depois do DOMContentLoaded.
+  await page.waitForTimeout(semPronta || prontaQuebrada ? 5500 : 2700);
   const quadros = await page.evaluate(() => window.__quadros);
   // A casca é a pedida: sem isto, um preparo quebrado rodaria tudo como página.
   const naPagina = await page.evaluate(() => ({ ponte: PONTE_NO_LUGAR_DO_TAURI, casca: document.documentElement.dataset.casca }));
@@ -163,7 +168,7 @@ async function caso(browser, porta, { casca, claro, quebrar = false, prender = f
   if (larga && !quebrar && !prender) assert.equal(temaFinal, tema, `${casca}: o tema final não é o escolhido`);
   if (noAparelho) assert.equal(temaFinal, noAparelho, "celular: o tema final não é o guardado no aparelho");
   const noTemaErrado = quadros.filter((q) => q.vista && q.tema !== temaFinal);
-  const nome = `${nomeDoMotor} · ${casca} · ${claro ? "claro" : "escuro"}${quebrar ? " · composição quebrada" : ""}${prender ? " · tema preso" : ""}${janelaOposta ? " · janela no tema oposto" : ""}${guardadoNoAparelho ? " · escolhido no aparelho" : ""}`;
+  const nome = `${nomeDoMotor} · ${casca} · ${claro ? "claro" : "escuro"}${quebrar ? " · composição quebrada" : ""}${prender ? " · tema preso" : ""}${janelaOposta ? " · janela no tema oposto" : ""}${guardadoNoAparelho ? " · escolhido no aparelho" : ""}${semPronta ? " · sem entrada-pronta.js" : ""}${prontaQuebrada ? " · entrada-pronta.js quebrado" : ""}`;
   // O fundo de cada quadro, desde o primeiro, é o do fim. Não vale com a
   // composição quebrada (a entrada do fim não é a nova) nem com a janela no
   // tema oposto (antes da leitura do disco não há como saber a escolha).
@@ -175,7 +180,8 @@ async function caso(browser, porta, { casca, claro, quebrar = false, prender = f
   assert.equal(fim.composta, true, `${nome}: a entrada não recebeu a marca de composta`);
   assert.equal(fim.visibilidade, "visible", `${nome}: a entrada ficou escondida depois da composição`);
   if (quebrar) assert.ok(erros.some((e) => e.includes("composição quebrada de propósito")), `${nome}: a quebra não aconteceu: ${erros.join(" | ")}`);
-  console.log(`ok — ${nome}: ${quadros.length} quadros, nenhum com a entrada antiga à vista; ${quebrar || prender ? "a entrada aparece mesmo assim" : "a entrada aparece recomposta"}`);
+  if (prontaQuebrada) assert.ok(erros.some((e) => e.includes("entrada-pronta quebrada de propósito")), `${nome}: a quebra não aconteceu: ${erros.join(" | ")}`);
+  console.log(`ok — ${nome}: ${quadros.length} quadros, nenhum com a entrada antiga à vista; ${quebrar || prender || semPronta || prontaQuebrada ? "a entrada aparece mesmo assim" : "a entrada aparece recomposta"}`);
 }
 
 (async () => {
@@ -184,6 +190,9 @@ async function caso(browser, porta, { casca, claro, quebrar = false, prender = f
   const quebrada = servir({ trocas: { "composicao-0174.js": [["  const esquerda = boot?.querySelector(\".boot-esq\");", "  throw new Error(\"composição quebrada de propósito\");\n  const esquerda = boot?.querySelector(\".boot-esq\");"]] } });
   await new Promise((ok) => normal.listen(0, "127.0.0.1", ok));
   await new Promise((ok) => quebrada.listen(0, "127.0.0.1", ok));
+  // O último script quebra logo na primeira linha: a marca dele nunca sai.
+  const prontaQuebrada = servir({ trocas: { "entrada-pronta.js": [["\"use strict\";", "\"use strict\";\nthrow new Error(\"entrada-pronta quebrada de propósito\");"]] } });
+  await new Promise((ok) => prontaQuebrada.listen(0, "127.0.0.1", ok));
   const browser = await motor.launch({ headless: true });
   try {
     for (const casca of ["app", "pagina", "celular"]) {
@@ -194,10 +203,13 @@ async function caso(browser, porta, { casca, claro, quebrar = false, prender = f
     await caso(browser, normal.address().port, { casca: "app", claro: true, janelaOposta: true });
     await caso(browser, normal.address().port, { casca: "app", claro: false, janelaOposta: true });
     for (const claro of [false, true]) await caso(browser, normal.address().port, { casca: "celular", claro, guardadoNoAparelho: true });
-    console.log(`entrada sem pisca (${nomeDoMotor}): com a composição e a moldura atrasadas ${ATRASO} e ${ATRASO + 300} ms e o tema do disco atrasado, nenhum quadro pinta a entrada antiga nem no tema errado, nem um fundo diferente do da entrada, no app, na página e no celular, no escuro e no claro; e nem uma composição quebrada nem a pergunta do tema presa deixam a entrada escondida.`);
+    for (const casca of ["app", "pagina", "celular"]) await caso(browser, normal.address().port, { casca, claro: false, semPronta: true });
+    await caso(browser, prontaQuebrada.address().port, { casca: "pagina", claro: true, prontaQuebrada: true });
+    console.log(`entrada sem pisca (${nomeDoMotor}): com a composição e a moldura atrasadas ${ATRASO} e ${ATRASO + 300} ms e o tema do disco atrasado, nenhum quadro pinta a entrada antiga nem no tema errado, nem um fundo diferente do da entrada, no app, na página e no celular, no escuro e no claro; e nem uma composição quebrada, nem a pergunta do tema presa, nem um entrada-pronta.js que não chega ou quebra deixam a entrada escondida.`);
   } finally {
     await browser.close();
     normal.close();
     quebrada.close();
+    prontaQuebrada.close();
   }
 })().catch((e) => { console.error(e); process.exit(1); });
