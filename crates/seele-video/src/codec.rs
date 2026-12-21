@@ -467,17 +467,25 @@ pub mod windows;
 mod assincrono;
 #[cfg(any(target_os = "windows", test))]
 mod reserva;
+#[cfg(any(target_os = "windows", test))]
+pub use reserva::trocas_para_software;
 
 /// O que a cola precisa de um codificador, seja ele qual for.
 ///
 /// # Por que existe
+///
+/// Quem transmite um jogo divide a CPU com ele. Por isso `armar` tenta
+/// primeiro o motor do sistema e deixa o mesmo caminho para o software.
 ///
 /// Uma captura pode entregar uma imagem antes de o codificador do sistema
 /// ter uma saída. A bomba oferece a captura mais recente ou consulta o
 /// trabalho pendente. O mesmo contrato vale para o OpenH264 se for preciso
 /// trocar de codificador durante o compartilhamento.
 ///
-/// O teto e a cadência em uso acompanham essa troca.
+/// Só entra no contrato o que a transmissão usa. `ajustar_quadros` ficou
+/// de fora enquanto só o `Codificador` o conhecia. Hoje a reserva precisa
+/// herdar, além do teto, a cadência em uso. Voltar aos 60 quadros iniciais
+/// depois de uma redução gastaria justamente a CPU que se quis poupar.
 ///
 /// # O que fica de fora, e por quê
 ///
@@ -667,6 +675,8 @@ pub fn nal_e_chave(bytes: &[u8]) -> bool {
 /// O macOS tenta o VideoToolbox e o Windows tenta o Media Foundation.
 /// Se a abertura falhar, ambos usam o OpenH264. No Windows o mesmo módulo
 /// também fica de reserva para uma falha depois da abertura.
+/// A queda é obrigatória. Uma máquina sem aceleração ou um driver que
+/// recusa 1080p60 não pode perder o compartilhamento por isso.
 ///
 /// # Errors
 ///

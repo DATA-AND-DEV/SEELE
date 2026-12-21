@@ -6,6 +6,16 @@ use super::{
 };
 mod desmonte;
 use desmonte::EmUso;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static TROCAS: AtomicUsize = AtomicUsize::new(0);
+
+/// Trocas em curso de transmissão do MFT para o OpenH264 neste processo.
+/// Não conta o software escolhido já na abertura.
+#[must_use]
+pub fn trocas_para_software() -> usize {
+    TROCAS.load(Ordering::Relaxed)
+}
 
 pub(super) trait Sistema: CodificaVideo {
     fn tomar_ultima(&mut self) -> Option<QuadroI420>;
@@ -98,13 +108,11 @@ impl CodificaVideo for ComReserva {
         let mut imagem = nova;
         if let Self::Sistema { motor, biblioteca } = self {
             let motor = motor.as_mut();
-            match motor.codificar_ou_colher(imagem.take(), pedido) {
-                Err(erro @ ErroDeVideo::CodecRecusou { .. }) => {
-                    tracing::warn!(%erro, "o codificador do sistema falhou, a tela passa para o OpenH264");
-                }
+            let erro = match motor.codificar_ou_colher(imagem.take(), pedido) {
+                Err(erro @ ErroDeVideo::CodecRecusou { .. }) => erro,
                 // Uma imagem com medidas erradas, por exemplo, não prova falha do MFT.
                 outro => return outro,
-            }
+            };
             let config = ConfigDoCodificador {
                 medidas: Some(motor.medidas()),
                 resolucao: motor.resolucao(),
@@ -120,6 +128,10 @@ impl CodificaVideo for ComReserva {
                 precisa_chave: true,
                 pendente: motor.tomar_ultima(),
             };
+            // Não alternar no meio de um fluxo entre um driver que pode
+            // continuar preso e o software. A próxima abertura tenta o MFT.
+            let trocas_para_software = TROCAS.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+            tracing::warn!(%erro, trocas_para_software, "o codificador do sistema falhou, a tela passou para o OpenH264");
         }
 
         let Self::Software {

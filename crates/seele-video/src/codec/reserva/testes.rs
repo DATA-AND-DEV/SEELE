@@ -159,6 +159,7 @@ fn falha_na_entrega_ou_na_janela_parada_troca_por_chave_decodificavel() {
         return;
     };
     for esperar in [false, true] {
+        let antes = trocas_para_software();
         let (largou, fim) = mpsc::channel();
         let falha = Falha {
             largou,
@@ -193,6 +194,11 @@ fn falha_na_entrega_ou_na_janela_parada_troca_por_chave_decodificavel() {
         fim.recv_timeout(LIMITE)
             .expect("o motor antigo não foi solto");
         assert_eq!(ativo.nome(), NOME_DO_OPENH264);
+        // Os demais testes podem trocar de motor em paralelo.
+        assert!(
+            trocas_para_software() > antes,
+            "a troca não entrou no contador local"
+        );
         assert!(primeira.chave && nal_e_chave(&primeira.bytes));
         assert_eq!(ativo.medidas(), (320, 180));
         assert_eq!(ativo.cadencia(), Cadencia::Q30);
