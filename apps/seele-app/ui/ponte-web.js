@@ -4721,7 +4721,8 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   // **As prévias das fontes**: nesta casca a única fonte é o seletor do
   // navegador, e é ele quem mostra a prévia de cada tela e janela. Não há o
   // que mandar à caixa, e o cartão fica só com o nome.
-  previas_de_tela: () => Promise.resolve(null),
+  previa_de_tela: () => Promise.resolve(null),
+  cancelar_previas_de_tela: () => Promise.resolve(null),
   permissao_de_tela: () => comASessao(async () => ((await sondarATela(await pelaPagina("codec_da_tela")({}))) ? "Concedida" : "NaoSeSabe")),
   pedir_permissao_de_tela: () =>
     comASessao(async () => ((await sondarATela(await pelaPagina("codec_da_tela")({}))) ? "Concedida" : "NaoSeSabe")),

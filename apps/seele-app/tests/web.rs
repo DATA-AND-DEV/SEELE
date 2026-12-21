@@ -466,6 +466,77 @@ fn todo_comando_que_a_casca_chama_esta_na_ponte_nas_duas_cascas() {
     );
 }
 
+/// Os nomes dos corpos em `ATENDIMENTOS_DA_PONTE`: cada chave do objeto está
+/// no começo de uma linha com dois espaços, como `nome: …` ou `nome(…`.
+fn corpos_da_ponte(ponte: &str) -> BTreeSet<String> {
+    let codigo = sem_comentarios(ponte);
+    let objeto = codigo
+        .split_once("const ATENDIMENTOS_DA_PONTE = Object.freeze({\n")
+        .expect("a ponte não declara `ATENDIMENTOS_DA_PONTE`")
+        .1
+        .split_once("\n});")
+        .expect("`ATENDIMENTOS_DA_PONTE` não fecha com `});`")
+        .0;
+    let corpos: BTreeSet<String> = objeto
+        .lines()
+        .filter_map(|linha| linha.strip_prefix("  "))
+        .filter_map(|resto| {
+            let nome: String = resto
+                .chars()
+                .take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '_')
+                .collect();
+            let depois = &resto[nome.len()..];
+            (!nome.is_empty() && (depois.starts_with(": ") || depois.starts_with('(')))
+                .then_some(nome)
+        })
+        .collect();
+    assert!(
+        corpos.len() >= 100,
+        "a ponte tem {} corpos: a leitura quebrou",
+        corpos.len()
+    );
+    corpos
+}
+
+/// **Todo nome atendido tem corpo, e todo corpo é de um nome atendido.**
+///
+/// A bancada `ponte-web.cjs` confere o mesmo («as listas e os corpos»), mas só
+/// roda no `check-runtime`. O seletor de tela trocou `previas_de_tela` por
+/// `previa_de_tela` e `cancelar_previas_de_tela` na lista e não no corpo, e o
+/// guarda acima, que só confere as listas contra a casca, não viu: o PC
+/// respondia `ComandoDesconhecido` a um comando que a lista diz atender.
+#[test]
+fn todo_nome_atendido_tem_corpo_e_todo_corpo_esta_numa_lista() {
+    let ponte = ler("ui/ponte-web.js");
+    let l = listas_da_ponte();
+    let corpos = corpos_da_ponte(&ponte);
+    let atendidos: BTreeSet<String> = l
+        .atendidos
+        .iter()
+        .chain(&l.so_na_larga)
+        .chain(&lista_da_ponte(&ponte, "COMANDOS_DA_PAGINA"))
+        .cloned()
+        .collect();
+    let sem_corpo: Vec<_> = atendidos
+        .iter()
+        .filter(|nome| !corpos.contains(*nome) && !l.a_fazer.contains(*nome))
+        .collect();
+    assert!(
+        sem_corpo.is_empty(),
+        "atendidos sem corpo e fora de `AINDA_A_FAZER`: {sem_corpo:?}"
+    );
+    let corpo_e_a_fazer: Vec<_> = corpos.intersection(&l.a_fazer).collect();
+    assert!(
+        corpo_e_a_fazer.is_empty(),
+        "têm corpo e ainda estão em `AINDA_A_FAZER`: {corpo_e_a_fazer:?}"
+    );
+    let corpo_sem_lista: Vec<_> = corpos.difference(&atendidos).collect();
+    assert!(
+        corpo_sem_lista.is_empty(),
+        "corpos que nenhuma lista atende, e que ninguém chama: {corpo_sem_lista:?}"
+    );
+}
+
 /// O corpo da função de um comando no `main.rs`, sem os comentários.
 fn corpo_do_comando(main: &str, comando: &str) -> Option<String> {
     let inicio = [
