@@ -9148,6 +9148,10 @@ fn as_somas_e_o_envio_usam_o_inventario_aprovado_e_nao_a_pasta() {
     );
 }
 
+// Só no Unix: o link é feito com `std::os::unix::fs::symlink`, e no Windows
+// link simbólico é outra API e pede privilégio. Sem isto o `xtask` nem
+// compila lá.
+#[cfg(unix)]
 #[test]
 fn um_link_ou_uma_pasta_com_nome_de_anexo_para_antes_de_qualquer_efeito() {
     // A simulação do Snake: um link simbólico com o nome canônico do DMG,
@@ -9753,6 +9757,10 @@ fn um_aprovado_ausente_ilegivel_ou_link_nao_termina_com_sucesso() {
     }
 }
 
+// Só no Unix: o link é feito com `std::os::unix::fs::symlink`, e no Windows
+// link simbólico é outra API e pede privilégio. Sem isto o `xtask` nem
+// compila lá.
+#[cfg(unix)]
 #[test]
 fn um_link_oculto_em_entrega_tambem_para_antes_de_qualquer_efeito() {
     // A baixa da terceira validação do Snake: um link de nome iniciado por
@@ -10209,6 +10217,10 @@ fn a_copia_aprovada_some_tambem_com_sinal() {
     }
 }
 
+// Só no Unix: o link é feito com `std::os::unix::fs::symlink`, e no Windows
+// link simbólico é outra API e pede privilégio. Sem isto o `xtask` nem
+// compila lá.
+#[cfg(unix)]
 #[test]
 fn um_link_de_nome_com_dois_pontos_tambem_para_antes_de_qualquer_efeito() {
     // A baixa da quarta validação do Snake: `..nome` escapava do `.[!.]*`.
