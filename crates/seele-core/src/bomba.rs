@@ -65,6 +65,9 @@
 //! cabeçalho de [`crate::caminho`] chama de segunda armadilha.
 
 mod cabecalhos;
+mod memoria;
+
+use memoria::{FonteComMemoria, ESPERA_PELA_IMAGEM_NOVA};
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -567,6 +570,7 @@ where
         biblioteca,
         captura,
         fonte: None,
+        ultima_chave: Instant::now(),
         arranjo,
         compartilhamento: None,
         geracao: 0,
@@ -611,10 +615,34 @@ enum Andamento {
     Para,
 }
 
+/// Sem chave há este tempo, a próxima é pedida, com a fonte mexendo ou não.
+///
+/// O GOP do codificador conta quadros, e não tempo: a 2 quadros por segundo —
+/// a WGC numa área de trabalho quase parada — 60 quadros são 30 s, e com a
+/// janela parada são nunca. Esta é a rede para o pedido de chave que se perdeu.
+///
+/// **A conta da banda.** O custo é `chave × 8 / intervalo`, e só existe quando
+/// nenhuma chave saiu no intervalo — com a fonte mexendo a 30 quadros o GOP já
+/// manda uma a cada 2 s, e esta não soma nada. Uma chave de 1080p com texto
+/// fica entre 30 e 100 KB: a 5 s, 48 a 160 kbps; com a janela parada, o resto
+/// do teto está ocioso, porque não há delta nenhum para mandar. A medida da
+/// RTX (`MEDIDAS-NA-RTX.md`, M4) fecha o número.
+const CHAVE_POR_TEMPO: Duration = Duration::from_secs(5);
+
+/// Se a última chave saiu há [`CHAVE_POR_TEMPO`] ou mais.
+fn chave_vencida(ultima: Instant, agora: Instant) -> bool {
+    agora.saturating_duration_since(ultima) >= CHAVE_POR_TEMPO
+}
+
 struct Laco<C: Captura> {
     biblioteca: BibliotecaDeVideo,
     captura: C,
-    fonte: Option<C::Fonte>,
+    /// A fonte da captura, com a última imagem guardada para o pedido de
+    /// chave com a janela parada (`memoria`).
+    fonte: Option<FonteComMemoria<C::Fonte>>,
+    /// Quando saiu a última chave, para a chave por tempo
+    /// ([`CHAVE_POR_TEMPO`]).
+    ultima_chave: Instant,
     arranjo: Arranjo,
     compartilhamento: Option<Compartilhamento>,
     geracao: u64,
@@ -741,6 +769,11 @@ impl<C: Captura> Laco<C> {
             }
 
             self.escoar_pendentes();
+            // A chave por tempo: quem perdeu o pedido, ou o pedido que se
+            // perdeu, volta a ver imagem sem ninguém mexer na janela.
+            if chave_vencida(self.ultima_chave, Instant::now()) {
+                pedido_de_chave = true;
+            }
             // A captura já guarda só o quadro mais recente. Esperar aqui mantém
             // as referências H.264 intactas e continua escoando áudio e chave.
             let passo = if (self.confirmar_quadros && self.aguardando_quadro.is_some())
@@ -749,6 +782,13 @@ impl<C: Captura> Laco<C> {
             {
                 Ok(Passo::SemQuadro)
             } else {
+                // Chave pedida e janela parada: a última imagem volta ao
+                // codificador e sai como chave (`memoria`).
+                if pedido_de_chave {
+                    if let Some(fonte) = self.fonte.as_ref() {
+                        fonte.repetir_se_parada(Instant::now(), ESPERA_PELA_IMAGEM_NOVA);
+                    }
+                }
                 self.tique(pedido_de_chave)
             };
             match passo {
@@ -761,6 +801,7 @@ impl<C: Captura> Laco<C> {
                     // um quadro-chave que nunca foi feito.
                     if codificado.chave {
                         pedido_de_chave = false;
+                        self.ultima_chave = Instant::now();
                     }
                     if !self.entregar(codificado) {
                         pedido_de_chave = true;
@@ -995,7 +1036,8 @@ impl<C: Captura> Laco<C> {
             .captura
             .iniciar_com_medidas(para, cadencia, medidas)
             .map_err(|erro: CapturaRecusou| QuedaDaBomba::da_captura(&erro))?;
-        self.fonte = Some(fonte);
+        self.fonte = Some(FonteComMemoria::nova(fonte));
+        self.ultima_chave = Instant::now();
         self.geracao += 1;
         self.aguardando_quadro = None;
         self.emitir(EventoDaBomba::Fluxo {
@@ -1046,7 +1088,9 @@ impl<C: Captura> Laco<C> {
             .map_err(|erro: CapturaRecusou| QuedaDaBomba::da_captura(&erro))?;
 
         self.compartilhamento = Some(compartilhamento);
-        self.fonte = Some(fonte);
+        self.fonte = Some(FonteComMemoria::nova(fonte));
+        // Codificador novo: o primeiro quadro dele já é chave.
+        self.ultima_chave = Instant::now();
         self.geracao += 1;
         self.aguardando_quadro = None;
         self.emitir(EventoDaBomba::Fluxo {
@@ -1843,6 +1887,39 @@ pub(crate) mod tests {
             _cadencia: Cadencia,
         ) -> Result<Self::Fonte, CapturaRecusou> {
             Ok(FonteParada)
+        }
+    }
+
+    /// Uma janela que mostra uma imagem e para: um quadro, e depois nada, viva.
+    #[derive(Debug, Default, Clone)]
+    struct CapturaDeUmQuadro;
+
+    #[derive(Debug)]
+    struct FonteDeUmQuadro {
+        largura: usize,
+        altura: usize,
+        dada: std::sync::atomic::AtomicBool,
+    }
+
+    impl FonteDeQuadros for FonteDeUmQuadro {
+        fn tomar(&self) -> Option<QuadroI420> {
+            (!self.dada.swap(true, Ordering::Relaxed)).then(|| quadro(self.largura, self.altura, 0))
+        }
+    }
+
+    impl Captura for CapturaDeUmQuadro {
+        type Fonte = FonteDeUmQuadro;
+
+        fn iniciar(
+            &mut self,
+            resolucao: Resolucao,
+            _cadencia: Cadencia,
+        ) -> Result<Self::Fonte, CapturaRecusou> {
+            Ok(FonteDeUmQuadro {
+                largura: resolucao.largura(),
+                altura: resolucao.altura(),
+                dada: std::sync::atomic::AtomicBool::new(false),
+            })
         }
     }
 
@@ -3023,6 +3100,117 @@ pub(crate) mod tests {
                 .count(),
             1
         );
+    }
+
+    /// O próximo quadro codificado em até `prazo`, ou `None`.
+    fn proximo_quadro(
+        eventos: &mut canal::Receiver<EventoDaBomba>,
+        prazo: Duration,
+    ) -> Option<QuadroParaOFio> {
+        let limite = Instant::now() + prazo;
+        while Instant::now() < limite {
+            match eventos.try_recv() {
+                Ok(EventoDaBomba::Quadro(quadro)) => return Some(quadro),
+                Ok(_) | Err(canal::error::TryRecvError::Empty) => {
+                    thread::sleep(Duration::from_millis(2));
+                }
+                Err(canal::error::TryRecvError::Disconnected) => return None,
+            }
+        }
+        None
+    }
+
+    /// **Com a janela parada, o pedido de chave é atendido** com a última
+    /// imagem, em menos de um segundo. Antes, o pedido ficava guardado até a
+    /// captura mandar um quadro novo, e a janela parada não manda: quem entrou
+    /// depois via um quadro só, ou preto, até alguém mexer na janela.
+    #[test]
+    fn com_a_janela_parada_o_pedido_de_chave_sai_com_a_ultima_imagem() {
+        let Some(biblioteca) = biblioteca() else {
+            return;
+        };
+        let (bomba, mut eventos) = ligar(
+            biblioteca,
+            CapturaDeUmQuadro,
+            arranjo(
+                TetoDeVideo::com_caminho(8_000_000).com_caminho_de_quem_hospeda(8_000_000),
+                SignalBand::Nominal,
+                Resolucao::P540,
+            ),
+            || {},
+        )
+        .expect("criar a thread da tela");
+        let primeiro = proximo_quadro(&mut eventos, PACIENCIA).expect("o quadro da janela");
+        assert!(primeiro.chave);
+        // A janela já parou: nada sai sem pedido.
+        assert!(
+            proximo_quadro(&mut eventos, Duration::from_millis(400)).is_none(),
+            "saiu quadro sem pedido com a janela parada"
+        );
+
+        let pediu = Instant::now();
+        assert!(bomba.chave());
+        let resposta = proximo_quadro(&mut eventos, Duration::from_secs(2));
+        let demorou = pediu.elapsed();
+        bomba.parar();
+        let resposta = resposta.expect("com a janela parada, o pedido de chave ficou sem resposta");
+        assert!(resposta.chave, "a resposta ao pedido não saiu como chave");
+        assert!(
+            demorou < Duration::from_secs(1),
+            "a chave levou {demorou:?}, e quem entrou ficou esse tempo sem imagem"
+        );
+        assert_eq!(
+            resposta.geracao, primeiro.geracao,
+            "a chave saiu noutro fluxo"
+        );
+    }
+
+    /// **A chave por tempo** sai com a janela parada e sem pedido nenhum, para
+    /// o pedido que se perdeu no caminho.
+    #[test]
+    fn com_a_janela_parada_sai_uma_chave_por_tempo() {
+        let Some(biblioteca) = biblioteca() else {
+            return;
+        };
+        let (bomba, mut eventos) = ligar(
+            biblioteca,
+            CapturaDeUmQuadro,
+            arranjo(
+                TetoDeVideo::com_caminho(8_000_000).com_caminho_de_quem_hospeda(8_000_000),
+                SignalBand::Nominal,
+                Resolucao::P540,
+            ),
+            || {},
+        )
+        .expect("criar a thread da tela");
+        let primeiro = proximo_quadro(&mut eventos, PACIENCIA).expect("o quadro da janela");
+        let saiu = Instant::now();
+        let seguinte = proximo_quadro(&mut eventos, CHAVE_POR_TEMPO + Duration::from_secs(2))
+            .map(|quadro| (quadro, saiu.elapsed()));
+        // E uma só: a chave que saiu zera o relógio, e não vira rajada.
+        let rajada = proximo_quadro(&mut eventos, Duration::from_secs(1));
+        bomba.parar();
+        assert!(rajada.is_none(), "a chave por tempo virou rajada");
+        assert!(primeiro.chave);
+        let (seguinte, quando) = seguinte.expect("nenhuma chave por tempo com a janela parada");
+        assert!(seguinte.chave);
+        assert!(
+            quando >= CHAVE_POR_TEMPO - Duration::from_millis(100),
+            "a chave por tempo saiu cedo demais: {quando:?}"
+        );
+    }
+
+    #[test]
+    fn a_chave_vence_no_intervalo_e_nao_antes() {
+        let t = Instant::now();
+        assert!(!chave_vencida(t, t));
+        assert!(!chave_vencida(
+            t,
+            t + CHAVE_POR_TEMPO - Duration::from_millis(1)
+        ));
+        assert!(chave_vencida(t, t + CHAVE_POR_TEMPO));
+        // Relógio que anda para trás não vence nada.
+        assert!(!chave_vencida(t + Duration::from_secs(60), t));
     }
 
     /// **Toda chave que sai leva SPS e PPS**, mesmo quando o codificador só os
