@@ -463,22 +463,21 @@ pub mod macos;
 #[cfg(target_os = "windows")]
 pub mod windows;
 
+#[cfg(any(target_os = "windows", test))]
+mod assincrono;
+#[cfg(any(target_os = "windows", test))]
+mod reserva;
+
 /// O que a cola precisa de um codificador, seja ele qual for.
 ///
 /// # Por que existe
 ///
-/// Porque hoje há um só — o OpenH264, em software, na CPU — e o próximo é por
-/// hardware: VideoToolbox no macOS, Media Foundation no Windows. Quem
-/// transmite é, quase sempre, quem está jogando, e o custo de codificar sai do
-/// mesmo processador que desenha o jogo. Do outro lado isso já está resolvido:
-/// quem assiste entrega os bytes ao decodificador do sistema, que é acelerado
-/// por GPU. A conta desequilibrada é só de quem transmite.
+/// Uma captura pode entregar uma imagem antes de o codificador do sistema
+/// ter uma saída. A bomba oferece a captura mais recente ou consulta o
+/// trabalho pendente. O mesmo contrato vale para o OpenH264 se for preciso
+/// trocar de codificador durante o compartilhamento.
 ///
-/// Esta interface é o lugar onde o segundo entra sem que a cola saiba. Ela
-/// carrega **o que a cola usa**, e nada além: `ajustar_quadros` existe no
-/// [`Codificador`] e não está aqui porque ninguém o chama — pôr no contrato uma
-/// coisa que ninguém pede é obrigar toda implementação futura a inventar uma
-/// resposta para uma pergunta que não é feita.
+/// O teto e a cadência em uso acompanham essa troca.
 ///
 /// # O que fica de fora, e por quê
 ///
@@ -556,8 +555,26 @@ pub trait CodificaVideo: Send + std::fmt::Debug {
     /// [`ErroDeVideo::CodecRecusou`] quando o codificador não aceita o número.
     fn ajustar_quadros(&mut self, quadros_por_segundo: u32) -> Result<u32, ErroDeVideo>;
 
-    /// Codifica um quadro. `Ok(None)` é o controle de taxa tendo pulado este
-    /// quadro para não estourar o teto: **não é perda e não é erro**.
+    /// Recebe a última imagem da captura por valor. Um tique sem
+    /// imagem ainda pode ter saída no codificador assíncrono. Os síncronos
+    /// só trabalham quando há imagem nova.
+    ///
+    /// # Errors
+    ///
+    /// Os mesmos de [`Self::codificar`].
+    fn codificar_ou_colher(
+        &mut self,
+        nova: Option<QuadroI420>,
+        pedido_de_chave: bool,
+    ) -> Result<Option<QuadroCodificado>, ErroDeVideo> {
+        match nova {
+            Some(imagem) => self.codificar(&imagem, pedido_de_chave),
+            None => Ok(None),
+        }
+    }
+
+    /// Codifica um quadro. `Ok(None)` pode ser o controle de taxa pulando
+    /// um quadro ou o codificador assíncrono ainda trabalhando.
     ///
     /// # Errors
     ///
@@ -647,15 +664,9 @@ pub fn nal_e_chave(bytes: &[u8]) -> bool {
 
 /// Arma o melhor codificador que esta máquina tem para o que foi pedido.
 ///
-/// **É aqui que o codificador por hardware vai entrar**, e é para isto que a
-/// costura existe: tentar o do sistema primeiro e cair para o OpenH264 quando
-/// ele recusar. Cair é obrigatório e não é gentileza — uma máquina sem suporte,
-/// ou um driver que recusa 1080p60, não pode perder o compartilhamento inteiro
-/// por causa disso.
-///
-/// Hoje há um caminho só, e a função existe assim mesmo: a alternativa era a
-/// cola chamar `Codificador::novo` direto e alguém ter de caçar as chamadas no
-/// dia da troca. Uma porta com uma saída só continua sendo a porta.
+/// O macOS tenta o VideoToolbox e o Windows tenta o Media Foundation.
+/// Se a abertura falhar, ambos usam o OpenH264. No Windows o mesmo módulo
+/// também fica de reserva para uma falha depois da abertura.
 ///
 /// # Errors
 ///
@@ -727,7 +738,7 @@ fn armar_no_windows(
                 codificador = codificador.nome(),
                 "a tela vai pelo codificador do sistema"
             );
-            return Ok(Box::new(codificador));
+            return Ok(Box::new(reserva::ComReserva::novo(codificador, biblioteca)));
         }
         Err(erro) => {
             tracing::info!(

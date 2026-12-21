@@ -420,6 +420,9 @@ fn o_codificador_armado_nao_sai_em_baseline() {
             chave = Some(saida);
             break;
         }
+        // O MFT assíncrono devolve o controle antes de anunciar a saída.
+        #[cfg(windows)]
+        std::thread::sleep(std::time::Duration::from_secs_f64(1.0 / 30.0));
     }
     let chave = chave.expect("trinta tentativas e nenhum quadro saiu");
     assert!(chave.chave, "o primeiro quadro pedido tem de ser chave");

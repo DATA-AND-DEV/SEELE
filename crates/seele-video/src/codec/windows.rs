@@ -16,7 +16,7 @@
 //!
 //! # Só os que fornecem a própria saída
 //!
-//! `colher` chama `ProcessOutput` sem amostra de saída, e isso só vale para o
+//! `tirar_saida` chama `ProcessOutput` sem amostra de saída, e isso só vale para o
 //! MFT que aloca a dele — os de hardware. O «H264 Encoder MFT» de software da
 //! Microsoft, que é o que uma máquina sem codificador de hardware enumera,
 //! espera a amostra de quem chama e responde `E_INVALIDARG` a todo quadro. Por
@@ -33,13 +33,13 @@
 //! | «Microsoft AVC DX12 Encoder» | hardware, assínc.  | 0x100     | sim     |
 //! | «H264 Encoder MFT»           | software, síncrono | 0x0       | não     |
 //!
-//! # O que este código **não** foi
+//! # Durante a transmissão
 //!
-//! **Executado.** Ele compila para `x86_64-pc-windows-msvc` a partir de um Mac,
-//! que é o quanto daqui se alcança, e nada substitui rodá-lo numa máquina de
-//! verdade. É por isso que a queda de [`super::armar`] importa mais aqui do que
-//! no macOS: se qualquer coisa deste caminho falhar, o compartilhamento
-//! continua saindo pelo OpenH264 em vez de não sair.
+//! Cada `METransformNeedInput` autoriza uma entrega. O fluxo guarda as
+//! permissões entre tiques e colhe `METransformHaveOutput` mesmo com a
+//! captura parada. O MFT assíncrono não bloqueia a bomba esperando evento.
+//! Se ele falhar ou parar de responder, a reserva de [`super::armar`]
+//! recomeça pelo OpenH264 com um quadro-chave.
 #![allow(unsafe_code)]
 
 use windows::core::{Interface as _, GUID};
@@ -47,21 +47,24 @@ use windows::Win32::Media::MediaFoundation::{
     eAVEncCommonRateControlMode_CBR, CODECAPI_AVEncCommonMeanBitRate,
     CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount,
     CODECAPI_AVEncMPVGOPSize, CODECAPI_AVEncVideoForceKeyFrame, CODECAPI_AVLowLatencyMode,
-    ICodecAPI, IMFActivate, IMFMediaEventGenerator, IMFMediaType, IMFSample, IMFTransform,
+    ICodecAPI, IMFActivate, IMFMediaEventGenerator, IMFMediaType, IMFSample, IMFTransform, MEError,
     METransformHaveOutput, METransformNeedInput, MFCreateMediaType, MFCreateMemoryBuffer,
     MFCreateSample, MFMediaType_Video, MFShutdown, MFStartup, MFTEnumEx,
     MFT_FRIENDLY_NAME_Attribute, MFVideoFormat_H264, MFVideoFormat_NV12,
-    MFVideoInterlace_Progressive, MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS,
-    MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG, MFT_ENUM_FLAG_ASYNCMFT, MFT_ENUM_FLAG_HARDWARE,
-    MFT_ENUM_FLAG_SORTANDFILTER, MFT_ENUM_FLAG_SYNCMFT, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
+    MFVideoInterlace_Progressive, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG,
+    MFT_ENUM_FLAG_ASYNCMFT, MFT_ENUM_FLAG_HARDWARE, MFT_ENUM_FLAG_SORTANDFILTER,
+    MFT_ENUM_FLAG_SYNCMFT, MFT_INPUT_STREAM_DOES_NOT_ADDREF, MFT_INPUT_STREAM_INFO,
+    MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
     MFT_MESSAGE_NOTIFY_END_OF_STREAM, MFT_MESSAGE_NOTIFY_END_STREAMING,
     MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_OUTPUT_DATA_BUFFER,
     MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES,
-    MFT_REGISTER_TYPE_INFO, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE,
-    MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_TRANSFORM_ASYNC,
+    MFT_REGISTER_TYPE_INFO, MF_EVENT_FLAG_NO_WAIT, MF_E_NO_EVENTS_AVAILABLE,
+    MF_E_TRANSFORM_NEED_MORE_INPUT, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
+    MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_TRANSFORM_ASYNC,
     MF_TRANSFORM_ASYNC_UNLOCK, MF_VERSION,
 };
 
+use super::assincrono::{Amostras, Evento, Fluxo, Saida, Transformador};
 use super::{Cadencia, Resolucao};
 use crate::ErroDeVideo;
 
@@ -137,7 +140,7 @@ impl Busca {
 ///
 /// Assíncronos entram na busca porque **quase todo encoder de hardware é
 /// assíncrono**: excluí-los seria pedir hardware e aceitar só software. O preço
-/// é o laço de eventos em [`Codificador::codificar`].
+/// é o laço de eventos em `assincrono::Fluxo`.
 fn procurar(busca: Busca) -> Result<(IMFActivate, IMFTransform), ErroDeVideo> {
     let entrada = MFT_REGISTER_TYPE_INFO {
         guidMajorType: MFMediaType_Video,
@@ -270,7 +273,6 @@ fn tipo(
 }
 
 /// O codificador por hardware do Windows.
-#[derive(Debug)]
 pub struct Codificador {
     /// Quem montou o transformador, guardado para poder desmontá-lo.
     ///
@@ -292,25 +294,25 @@ pub struct Codificador {
     /// O carimbo do próximo quadro, em unidades de 100 ns — a unidade do
     /// Media Foundation.
     contador: i64,
-    /// O quadro convertido para NV12, reaproveitado entre chamadas. Alocar 3 MB
-    /// por quadro a 60 quadros seria 180 MB por segundo passando pelo alocador.
+    carimbo_da_ultima: i64,
+    /// A conversão em NV12 usa sempre a mesma área local. As amostras
+    /// entregues ao MFT têm outra vida, regida por GetInputStreamInfo.
     nv12: Vec<u8>,
-    /// As amostras que vão ao MFT, reaproveitadas em rodízio. Ver
-    /// [`Codificador::amostra`] para por que são várias e não uma.
-    anel: Vec<IMFSample>,
-    /// Qual delas é a vez.
-    proxima_do_anel: usize,
+    amostras: Amostras<IMFSample>,
+    fluxo: Fluxo,
     /// A recusa do pedido de quadro-chave já foi dita (uma vez por codificador).
     disse_da_chave: bool,
 }
 
-/// Quantas amostras giram no anel de entrada.
-///
-/// Quatro: o laço espera a saída de cada quadro antes de entregar o próximo,
-/// então o MFT nunca tem mais de um ou dois na mão. O que sobra é margem para um
-/// codificador que segure um pouco mais, e o teto de memória fica em quatro
-/// quadros — 12 MB a 1080p — em vez de crescer com o tempo de transmissão.
-const ANEL: usize = 4;
+// Tanto a imagem em espera como o NV12 local podem conter a tela inteira.
+impl std::fmt::Debug for Codificador {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Codificador")
+            .field("nome", &self.nome)
+            .field("assincrono", &self.eventos.is_some())
+            .finish_non_exhaustive()
+    }
+}
 
 // SAFETY: as interfaces COM daqui são todas de apartamento livre — o MFT é
 // criado sem `CoInitialize` de STA e a documentação do Media Foundation trata
@@ -369,6 +371,13 @@ impl Codificador {
             }
         };
 
+        // SAFETY: o tipo de entrada do fluxo 0 já foi definido em preparar.
+        // Sem informação positiva, o MFT pode reter a amostra até depois
+        // de ProcessOutput. Um rodízio de quatro amostras não prova soltura.
+        let mut info = MFT_INPUT_STREAM_INFO::default();
+        let bandeiras = unsafe { transformador.GetInputStreamInfo(0, &mut info) }
+            .ok()
+            .map(|()| info.dwFlags);
         let (largura, altura) = medidas;
         Ok(Self {
             ativador,
@@ -381,8 +390,9 @@ impl Codificador {
             quadros_por_segundo: config.cadencia.hz(),
             teto_bps: config.teto_bps,
             contador: 0,
-            anel: Vec::with_capacity(ANEL),
-            proxima_do_anel: 0,
+            carimbo_da_ultima: 0,
+            amostras: Amostras::novas(bandeiras, MFT_INPUT_STREAM_DOES_NOT_ADDREF.0 as u32),
+            fluxo: Fluxo::default(),
             disse_da_chave: false,
             // Y inteiro mais um plano de croma com metade das linhas.
             nv12: vec![0; largura * altura + largura * altura.div_ceil(2)],
@@ -611,24 +621,8 @@ impl Codificador {
 impl Codificador {
     /// Embrulha o NV12 já convertido numa amostra com carimbo e duração.
     fn amostra(&mut self) -> Result<IMFSample, ErroDeVideo> {
-        // **Reaproveitar, e não alocar por quadro.** Aqui iam os 120 MB.
-        //
-        // Um quadro de 1080p em NV12 são 3 MB. Criar uma amostra e um buffer
-        // novos a cada um, a 60 por segundo, são **180 MB por segundo** passando
-        // pelo alocador — e o do Windows não devolve isso ao sistema na mesma
-        // velocidade em que recebe de volta. O relato: «estou acostumado com o
-        // SEELE a 15 MB; compartilhando tela ele vai para 120».
-        //
-        // Um anel e não uma amostra só: depois do `ProcessInput` o MFT **segura
-        // a referência** até terminar com ela, e reescrever o buffer nesse
-        // intervalo seria trocar o conteúdo de um quadro que está sendo
-        // codificado. Quatro é folga larga para um laço que espera a saída de
-        // cada quadro antes de entregar o próximo; o custo teto é 12 MB a 1080p,
-        // constante, em vez de crescer sem fim.
         let tamanho = u32::try_from(self.nv12.len()).unwrap_or(u32::MAX);
-        let volta = self.proxima_do_anel;
-        self.proxima_do_anel = (self.proxima_do_anel + 1) % ANEL;
-        if self.anel.len() < ANEL {
+        let amostra = self.amostras.obter(|| {
             // SAFETY: criam objetos novos, sem entrada nossa.
             let nova =
                 unsafe { MFCreateSample() }.map_err(|erro| recusa("criar a amostra", erro))?;
@@ -637,12 +631,9 @@ impl Codificador {
                 .map_err(|erro| recusa("criar o buffer da amostra", erro))?;
             // SAFETY: a amostra é nossa e ainda não foi entregue a ninguém.
             unsafe { nova.AddBuffer(&buffer) }.map_err(|erro| recusa("montar a amostra", erro))?;
-            self.anel.push(nova);
-        }
-        let Some(amostra) = self.anel.get(volta).cloned() else {
-            return Err(recusa("montar a amostra", "o anel de amostras encolheu"));
-        };
-        // SAFETY: a amostra é do anel e tem exatamente um buffer, posto acima.
+            Ok(nova)
+        })?;
+        // SAFETY: a amostra tem exatamente um buffer, posto acima.
         let buffer = unsafe { amostra.GetBufferByIndex(0) }
             .map_err(|erro| recusa("reencontrar o buffer da amostra", erro))?;
 
@@ -673,12 +664,7 @@ impl Codificador {
         // Foundation. Sem eles o controle de taxa não tem eixo do tempo e o
         // teto vira sugestão.
         let duracao = 10_000_000_i64 / i64::from(self.quadros_por_segundo.max(1));
-        // **Sem `AddBuffer` aqui.** O buffer entra uma vez, quando a amostra
-        // nasce; chamá-lo a cada quadro acrescentaria o mesmo buffer de novo à
-        // lista dela, e a lista cresceria para sempre — o vazamento que este
-        // anel existe para tirar, com outra cara.
-        //
-        // SAFETY: a amostra é do nosso anel.
+        // SAFETY: a amostra foi criada agora ou o MFT garantiu a devolução.
         unsafe {
             amostra
                 .SetSampleTime(self.contador)
@@ -692,7 +678,7 @@ impl Codificador {
     ///
     /// `Ok(None)` quando o codificador ainda precisa de mais entrada — que é a
     /// resposta normal nos primeiros quadros e **não** é erro.
-    fn colher(&self) -> Result<Option<super::QuadroCodificado>, ErroDeVideo> {
+    fn tirar_saida(&self) -> Result<Option<Saida>, ErroDeVideo> {
         let mut saida = [MFT_OUTPUT_DATA_BUFFER::default()];
         let mut estado = 0_u32;
         // **Sem amostra nossa, e só porque `novo` conferiu.** O MFT que chega
@@ -765,7 +751,15 @@ impl Codificador {
         // entrega AVCC e guarda os parâmetros à parte. Aqui não há conversão a
         // fazer; só falta saber se este quadro é porta de entrada.
         let chave = super::nal_e_chave(&bytes);
-        Ok(Some(super::QuadroCodificado { chave, bytes }))
+        // SAFETY: a amostra devolvida pelo MFT ainda está viva. Sem
+        // carimbo, a saída por si só comprova progresso. Uma entrega
+        // anterior conhecida não deve quitar a imagem que veio depois.
+        let anterior =
+            unsafe { amostra.GetSampleTime() }.is_ok_and(|tempo| tempo < self.carimbo_da_ultima);
+        Ok(Some(Saida {
+            quadro: super::QuadroCodificado { chave, bytes },
+            anterior,
+        }))
     }
 }
 
@@ -837,6 +831,13 @@ impl Drop for Codificador {
             let _ = self
                 .transformador
                 .ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+            // Na troca para software, descarte também as entradas e saídas
+            // em voo. Nada da referência antiga segue o novo quadro-chave.
+            if self.eventos.is_some() {
+                let _ = self
+                    .transformador
+                    .ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
+            }
             let _ = self
                 .transformador
                 .ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
@@ -923,13 +924,83 @@ impl super::CodificaVideo for Codificador {
         quadro: &super::QuadroI420,
         pedido_de_chave: bool,
     ) -> Result<Option<super::QuadroCodificado>, ErroDeVideo> {
-        if (quadro.largura(), quadro.altura()) != self.medidas {
-            return Err(ErroDeVideo::QuadroDeTamanhoErrado {
-                esperado: self.medidas,
-                recebido: (quadro.largura(), quadro.altura()),
-            });
+        self.codificar_ou_colher(Some(quadro.clone()), pedido_de_chave)
+    }
+
+    fn codificar_ou_colher(
+        &mut self,
+        nova: Option<super::QuadroI420>,
+        pedido_de_chave: bool,
+    ) -> Result<Option<super::QuadroCodificado>, ErroDeVideo> {
+        if let Some(quadro) = &nova {
+            if (quadro.largura(), quadro.altura()) != self.medidas {
+                return Err(ErroDeVideo::QuadroDeTamanhoErrado {
+                    esperado: self.medidas,
+                    recebido: (quadro.largura(), quadro.altura()),
+                });
+            }
+        }
+        if self.eventos.is_none() {
+            let Some(quadro) = nova else {
+                return Ok(None);
+            };
+            let resultado = self
+                .entregar(&quadro, pedido_de_chave)
+                .and_then(|()| self.tirar_saida())
+                .map(|saida| saida.map(|s| s.quadro));
+            self.fluxo.ultima = Some(quadro);
+            return resultado;
         }
 
+        // O laço usa o MFT como porta de entrada e saída. Devolva o estado
+        // mesmo no erro, para a reserva aproveitar a imagem mais recente.
+        let mut fluxo = std::mem::take(&mut self.fluxo);
+        let passo = fluxo.avancar(self, nova, pedido_de_chave, std::time::Instant::now());
+        self.fluxo = fluxo;
+        passo
+    }
+}
+
+impl super::reserva::Sistema for Codificador {
+    fn tomar_ultima(&mut self) -> Option<super::QuadroI420> {
+        self.fluxo.ultima.take()
+    }
+}
+
+impl Transformador for Codificador {
+    fn evento(&mut self) -> Result<Option<Evento>, ErroDeVideo> {
+        let Some(eventos) = &self.eventos else {
+            return Ok(None);
+        };
+        // SAFETY: o MFT armado é o dono da fila. Sem espera para a bomba
+        // poder ler a próxima ordem mesmo quando o driver silencia.
+        let evento = match unsafe { eventos.GetEvent(MF_EVENT_FLAG_NO_WAIT) } {
+            Ok(evento) => evento,
+            Err(erro) if erro.code() == MF_E_NO_EVENTS_AVAILABLE => return Ok(None),
+            Err(erro) => return Err(recusa("consultar o codificador", erro)),
+        };
+        // SAFETY: o evento retornado segue vivo durante as duas consultas.
+        unsafe { evento.GetStatus() }
+            .and_then(|estado| estado.ok())
+            .map_err(|erro| recusa("ler o estado do codificador", erro))?;
+        let tipo = unsafe { evento.GetType() }
+            .map_err(|erro| recusa("ler o evento do codificador", erro))?;
+        Ok(Some(if tipo == METransformNeedInput.0 as u32 {
+            Evento::Entrada
+        } else if tipo == METransformHaveOutput.0 as u32 {
+            Evento::Saida
+        } else if tipo == MEError.0 as u32 {
+            return Err(recusa("ler o evento do codificador", "MEError"));
+        } else {
+            Evento::Outro
+        }))
+    }
+
+    fn entregar(
+        &mut self,
+        quadro: &super::QuadroI420,
+        pedido_de_chave: bool,
+    ) -> Result<(), ErroDeVideo> {
         self.para_nv12(quadro)?;
         if pedido_de_chave {
             // O pedido fica ligado até a chave sair (`seele-core::bomba`), então
@@ -943,52 +1014,19 @@ impl super::CodificaVideo for Codificador {
             }
         }
         let amostra = self.amostra()?;
+        self.carimbo_da_ultima = self.contador;
         self.contador = self
             .contador
             .saturating_add(10_000_000 / i64::from(self.quadros_por_segundo.max(1)));
 
-        // **O caminho síncrono é o simples**: entrega, colhe, acabou. É o de um
-        // MFT síncrono que forneça as próprias amostras; o de software da
-        // Microsoft é síncrono e não fornece, e não chega até aqui.
-        let Some(eventos) = self.eventos.clone() else {
-            // SAFETY: a amostra é nossa e vive até o fim desta função.
-            unsafe { self.transformador.ProcessInput(0, &amostra, 0) }
-                .map_err(|erro| recusa("entregar um quadro ao codificador", erro))?;
-            return self.colher();
-        };
+        // SAFETY: a amostra continua viva durante a chamada. O MFT
+        // que a retém adquire sua própria referência.
+        unsafe { self.transformador.ProcessInput(0, &amostra, 0) }
+            .map_err(|erro| recusa("entregar um quadro ao codificador", erro))
+    }
 
-        // **E o assíncrono é o laço**, que é o preço de quase todo codificador
-        // de hardware do Windows ser assim. O MFT diz quando quer entrada e
-        // quando tem saída; nada acontece por iniciativa de quem chama.
-        //
-        // `GetEvent` sem bandeira **bloqueia**, e é isso que faz este laço
-        // terminar: ou o codificador pede o próximo quadro — e aí o nosso já
-        // entrou, então não há o que colher agora — ou ele anuncia uma saída.
-        let mut entregue = false;
-        loop {
-            // SAFETY: a fila é do próprio transformador.
-            let evento = unsafe { eventos.GetEvent(MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS(0)) }
-                .map_err(|erro| recusa("esperar o codificador", erro))?;
-            // SAFETY: o evento é o que a fila acabou de entregar.
-            let tipo = unsafe { evento.GetType() }
-                .map_err(|erro| recusa("ler o evento do codificador", erro))?;
-
-            if tipo == METransformNeedInput.0 as u32 {
-                if entregue {
-                    // Ele já engoliu o nosso e quer o seguinte: não há quadro
-                    // pronto neste tique, e isso não é perda nem erro.
-                    return Ok(None);
-                }
-                // SAFETY: a amostra vive até o fim desta função.
-                unsafe { self.transformador.ProcessInput(0, &amostra, 0) }
-                    .map_err(|erro| recusa("entregar um quadro ao codificador", erro))?;
-                entregue = true;
-            } else if tipo == METransformHaveOutput.0 as u32 {
-                if let Some(pronto) = self.colher()? {
-                    return Ok(Some(pronto));
-                }
-            }
-        }
+    fn colher(&mut self) -> Result<Option<Saida>, ErroDeVideo> {
+        self.tirar_saida()
     }
 }
 
@@ -1037,10 +1075,8 @@ mod testes {
             }
         };
 
-        // O codificador pode pedir alguns quadros antes de fechar o primeiro, e
-        // isso não é perda: a costura chama `None` de «pulado pelo teto» e quem
-        // pediu a chave continua pedindo. Vinte é folga de sobra para qualquer
-        // MFT — se não sair nada em vinte, saiu nada.
+        // O MFT pode pedir mais imagens ou ainda estar trabalhando.
+        // Quando não houver saída, dê ao driver um tique como o da bomba.
         let mut primeiro = None;
         for i in 0..20 {
             if let Some(saiu) = codificador
@@ -1050,6 +1086,7 @@ mod testes {
                 primeiro = Some(saiu);
                 break;
             }
+            std::thread::sleep(std::time::Duration::from_secs_f64(1.0 / 30.0));
         }
         let primeiro = primeiro.expect("nenhum quadro saiu em vinte entregas");
 
@@ -1084,6 +1121,7 @@ mod testes {
             {
                 return Some((entregas, saiu.chave));
             }
+            std::thread::sleep(std::time::Duration::from_secs_f64(1.0 / 30.0));
         }
         None
     }
