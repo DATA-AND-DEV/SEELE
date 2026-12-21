@@ -799,6 +799,13 @@ jobs:
       - run: node apps/seele-app/bancada/temas-do-desktop.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # A entrada não pisca com a interface antiga ao abrir (21/12), nos dois motores.
+      - run: node apps/seele-app/bancada/entrada-sem-pisca.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/entrada-sem-pisca.cjs --webkit
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/camera.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
