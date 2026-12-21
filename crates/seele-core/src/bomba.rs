@@ -3489,7 +3489,10 @@ pub(crate) mod tests {
         );
 
         // No piso: nada para descer, e nenhuma chave antes de o balde encher,
-        // por mais que peçam.
+        // por mais que peçam. A chave de abertura do 540p sai antes: atrasada
+        // pela carga, ela caía na janela e parecia uma chave com o balde em
+        // dívida.
+        esperar_a_chave_de_abertura(&mut eventos, geracao);
         thread::sleep(ENTRE_CHAVES);
         while eventos.try_recv().is_ok() {}
         let cheio_em = Instant::now() + Duration::from_millis(1_500);
