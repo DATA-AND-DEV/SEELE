@@ -3944,12 +3944,14 @@ fn a_pausa_do_espelho_vira_aviso_com_a_origem_e_o_motivo() {
         }
     }
     // A volta é a abertura de sempre, da mesma tela.
-    // E leva o nome do codificador que abriu o fluxo, como a bomba o disse.
+    // A placa ainda acompanha a bomba depois da abertura.
+    let placa = crate::bomba::CodificadorEmUso::default();
+    placa.dizer("MFT de teste");
     match aviso_do_espelho(
         EspelhoDaTela::Abriu {
             largura: 960,
             altura: 540,
-            codificador: Some("OpenH264 (software)".to_owned()),
+            codificador: Some(placa.clone()),
         },
         ScreenId(9),
         ScreenSource::Monitor,
@@ -3960,12 +3962,12 @@ fn a_pausa_do_espelho_vira_aviso_com_a_origem_e_o_motivo() {
             leitura: 3,
             codificador,
             ..
-        }) => assert_eq!(
-            codificador.as_deref(),
-            Some("OpenH264 (software)"),
-            "o espelho abriu o fluxo e o aviso perdeu o nome do codificador: o rodapé de \
-             quem transmite não tem como mostrá-lo"
-        ),
+        }) => {
+            let motor = codificador.expect("a placa da própria tela atravessa o espelho");
+            assert_eq!(motor.nome().as_deref(), Some("MFT de teste"));
+            placa.dizer("OpenH264 (software)");
+            assert_eq!(motor.nome().as_deref(), Some("OpenH264 (software)"));
+        }
         outro => panic!("a volta não é a abertura da mesma tela: {outro:?}"),
     }
     // Sem nome (a câmera, que a janela codifica), o aviso não inventa um.

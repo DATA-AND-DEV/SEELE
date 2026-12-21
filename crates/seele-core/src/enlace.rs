@@ -310,12 +310,12 @@ pub enum Aviso {
         /// renomeado aborta a anterior da mesma tela) não se distinguia do fim
         /// da que está no ar.
         leitura: u64,
-        /// **Qual codificador de vídeo abriu este fluxo**, quando a transmissão
-        /// é desta máquina e a bomba a codifica: o nome que
-        /// `seele_video::codec::CodificaVideo::nome` dá. `None` numa tela
+        /// **Codificador de vídeo em uso**, quando a transmissão é desta
+        /// máquina e a bomba a codifica. A placa acompanha inclusive a troca
+        /// para software sem reabrir o fluxo. `None` numa tela
         /// alheia (o cabeçalho do fio não diz, e não precisa) e na câmera, que
         /// a janela codifica. Dado desta máquina: não atravessa o fio.
-        codificador: Option<String>,
+        codificador: Option<crate::bomba::CodificadorEmUso>,
     },
     /// Um quadro comprimido de uma tela alheia.
     ///

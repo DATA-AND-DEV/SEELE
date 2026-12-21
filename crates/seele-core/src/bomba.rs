@@ -420,8 +420,8 @@ pub struct Bomba {
 pub struct CodificadorEmUso(Arc<std::sync::Mutex<Option<String>>>);
 
 impl CodificadorEmUso {
-    /// A thread da bomba diz qual armou.
-    fn dizer(&self, nome: &str) {
+    /// A bomba registra a abertura ou a troca de motor neste mesmo fluxo.
+    pub fn dizer(&self, nome: &str) {
         // Um cadeado envenenado fica com o nome de antes: é uma `String`, e
         // quem a escreve não entra em pânico com ela na mão.
         let mut guardado = self
@@ -1356,10 +1356,9 @@ pub enum EspelhoDaTela<'a> {
         largura: u16,
         /// Altura em pixels.
         altura: u16,
-        /// Qual codificador abriu este fluxo, quando quem escoa sabe: a alça
-        /// da bomba o diz ([`PedidoDeChave::codificador`]). `None` sem alça, e
-        /// na câmera, que a janela codifica.
-        codificador: Option<String>,
+        /// A mesma placa que a bomba atualiza quando o motor muda sem abrir
+        /// outro fluxo. `None` sem alça e na câmera, que a janela codifica.
+        codificador: Option<CodificadorEmUso>,
     },
     /// Um quadro foi escrito no fio.
     Quadro {
@@ -1489,7 +1488,9 @@ pub async fn escoar_com_espelho(
                 espelho(EspelhoDaTela::Abriu {
                     largura: cabecalho.width,
                     altura: cabecalho.height,
-                    codificador: pedido_de_chave.and_then(PedidoDeChave::codificador),
+                    codificador: pedido_de_chave
+                        .filter(|p| p.codificador().is_some())
+                        .map(|p| p.1.clone()),
                 });
             }
             EventoDaBomba::Teto { teto_bps } => {
@@ -2856,17 +2857,31 @@ pub(crate) mod tests {
             )
             .await
             .expect("o laço acabou bem");
+            // Sem novo Fluxo nem reabertura: o primeiro nome ficou velho
+            // assim que o motor mudou no meio da transmissão.
+            if let Some(alca) = pedido.filter(|p| p.codificador().is_some()) {
+                assert_eq!(
+                    ditos[0]
+                        .as_ref()
+                        .and_then(CodificadorEmUso::nome)
+                        .as_deref(),
+                    Some("MFT de teste")
+                );
+                alca.1.dizer(seele_video::codec::NOME_DO_OPENH264);
+            }
             ditos
+                .into_iter()
+                .map(|placa| placa.and_then(|p| p.nome()))
+                .collect()
         }
 
         let (manda_ordem, _ordens) = mpsc::channel();
         let placa = CodificadorEmUso::default();
-        placa.dizer(seele_video::codec::NOME_DO_OPENH264);
+        placa.dizer("MFT de teste");
         assert_eq!(
             aberto_com(Some(PedidoDeChave(manda_ordem, placa))).await,
             vec![Some(seele_video::codec::NOME_DO_OPENH264.to_owned())],
-            "a thread da bomba disse qual codificador armou, e o espelho abriu o fluxo sem \
-             o nome: a tela de quem transmite não tem como mostrá-lo"
+            "depois da troca, o espelho continua com o nome do motor antigo"
         );
 
         let (manda_ordem, _ordens) = mpsc::channel();

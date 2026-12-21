@@ -66,6 +66,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use seele_core::bomba::CodificadorEmUso;
 use seele_core::comandos::{salas, texto, Casca, Pedido};
 use seele_core::enlace::Enlace;
 use seele_core::retrato::{aviso_de, foto_da_sala};
@@ -1920,14 +1921,14 @@ struct Shared {
     /// pelo `Aviso::TelaAbriu` da mesma tela (a volta) e pelo fim da
     /// transmissão. Ver [`seele_core::retrato::ParadaDaMinhaTela`].
     parada_da_tela: Mutex<seele_core::retrato::ParadaDaMinhaTela>,
-    /// Qual codificador de vídeo abriu a transmissão desta pessoa, e de qual
-    /// tela: o que o último `Aviso::TelaAbriu` com nome disse.
+    /// A placa do último `Aviso::TelaAbriu` desta pessoa. A bomba pode
+    /// mudar o codificador sem fechar nem reabrir a transmissão.
     ///
     /// Com a tela junto porque o nome só descreve **aquela** transmissão: o
     /// retrato o veste só na tela de mesmo número
     /// ([`Self::vestir_o_codificador`]). Limpo quando a transmissão desta
     /// pessoa acaba, como o pedido acima.
-    codificador_da_tela: Mutex<Option<(seele_core::ScreenId, String)>>,
+    codificador_da_tela: Mutex<Option<(seele_core::ScreenId, CodificadorEmUso)>>,
     /// Qual transmissão esta sessão escolheu assistir, e em que estado a escolha
     /// está. ADR 0054.
     ///
@@ -2056,8 +2057,8 @@ impl Shared {
             .unwrap_or_default()
     }
 
-    /// Guarda qual codificador abriu a transmissão desta pessoa, ou esquece.
-    fn gravar_codificador_da_tela(&self, de: Option<(seele_core::ScreenId, String)>) {
+    /// Guarda a placa da transmissão desta pessoa, ou esquece.
+    fn gravar_codificador_da_tela(&self, de: Option<(seele_core::ScreenId, CodificadorEmUso)>) {
         if let Ok(mut guardado) = self.codificador_da_tela.lock() {
             *guardado = de;
         }
@@ -2070,7 +2071,7 @@ impl Shared {
     /// seria o rodapé afirmando o que ninguém mediu. Um cadeado envenenado
     /// deixa o `None`, que a tela lê como «não sei».
     fn vestir_o_codificador(&self, foto: &mut seele_core::retrato::FotoDaSala) {
-        let Some((tela, nome)) = self
+        let Some((tela, placa)) = self
             .codificador_da_tela
             .lock()
             .ok()
@@ -2078,12 +2079,13 @@ impl Shared {
         else {
             return;
         };
+        let nome = placa.nome();
         for em_curso in [&mut foto.minha_transmissao, &mut foto.tela]
             .into_iter()
             .flatten()
         {
             if em_curso.e_minha && em_curso.tela == tela.0 {
-                em_curso.codificador = Some(nome.clone());
+                em_curso.codificador.clone_from(&nome);
             }
         }
     }
@@ -7077,8 +7079,8 @@ async fn drive(
                         // E o codificador junto, pelo mesmo motivo. Só a
                         // transmissão desta máquina traz nome; a de outra
                         // pessoa não mexe no que está guardado.
-                        if let Some(nome) = codificador {
-                            shared.gravar_codificador_da_tela(Some((tela, nome)));
+                        if let Some(placa) = codificador {
+                            shared.gravar_codificador_da_tela(Some((tela, placa)));
                         }
                         shared.notify(&Event::ScreenOpened {
                             screen: tela.0,

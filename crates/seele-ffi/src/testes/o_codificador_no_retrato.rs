@@ -2,15 +2,21 @@
 //!
 //! O motor sabia e a tela não contava: o `armar` do `seele-video` escolhe entre
 //! o codificador do sistema e a queda para software, e a escolha só ia ao
-//! `seele.log`. O nome sobe pelo `Aviso::TelaAbriu` da própria transmissão, a
-//! ponte o guarda com o número da tela, e o retrato o veste **só** na tela desta
+//! `seele.log`. A placa sobe pelo `Aviso::TelaAbriu` da própria transmissão, a
+//! ponte a guarda com o número da tela, e o retrato lê o nome **só** na tela desta
 //! pessoa e de mesmo número.
 
 use std::sync::{Arc, Mutex};
 
 use seele_core::{PersonId, ScreenId, ServerMessage, SessionId, Ssrc, VoiceRoomId, VoiceRoomInfo};
 
-use super::{Connection, Shared};
+use super::{CodificadorEmUso, Connection, Shared};
+
+fn motor(nome: &str) -> CodificadorEmUso {
+    let placa = CodificadorEmUso::default();
+    placa.dizer(nome);
+    placa
+}
 
 /// Uma sessão (somos a pessoa 7) na sala 1, onde nós transmitimos a tela 9 e
 /// a pessoa 3 transmite a tela 11.
@@ -67,7 +73,19 @@ fn o_retrato_carrega_o_codificador_da_transmissao_desta_pessoa() {
     );
 
     // O que o `drive` faz ao receber o `Aviso::TelaAbriu` da própria tela.
-    shared.gravar_codificador_da_tela(Some((ScreenId(9), "OpenH264 (software)".into())));
+    let placa = motor("MFT de teste");
+    shared.gravar_codificador_da_tela(Some((ScreenId(9), placa.clone())));
+    assert_eq!(
+        conexao
+            .snapshot()
+            .minha_transmissao
+            .unwrap()
+            .codificador
+            .as_deref(),
+        Some("MFT de teste")
+    );
+    // Nenhum aviso novo chegou à ponte.
+    placa.dizer("OpenH264 (software)");
     let retrato = conexao.snapshot();
     assert_eq!(
         retrato
@@ -91,7 +109,7 @@ fn o_codificador_nao_veste_a_tela_de_outra_pessoa_nem_a_de_antes() {
     let (conexao, shared) = sessao();
     // Assistindo a tela 11, que é da pessoa 3.
     let _ = shared.gravar_tela_escolhida(super::EscolhaDeTela::Esta(ScreenId(11)));
-    shared.gravar_codificador_da_tela(Some((ScreenId(9), "VideoToolbox".into())));
+    shared.gravar_codificador_da_tela(Some((ScreenId(9), motor("VideoToolbox"))));
     let retrato = conexao.snapshot();
     assert_eq!(
         retrato
@@ -103,7 +121,7 @@ fn o_codificador_nao_veste_a_tela_de_outra_pessoa_nem_a_de_antes() {
     );
 
     // O nome de uma transmissão de antes (outra tela) não veste a de agora.
-    shared.gravar_codificador_da_tela(Some((ScreenId(4), "VideoToolbox".into())));
+    shared.gravar_codificador_da_tela(Some((ScreenId(4), motor("VideoToolbox"))));
     assert_eq!(
         conexao
             .snapshot()
@@ -117,7 +135,7 @@ fn o_codificador_nao_veste_a_tela_de_outra_pessoa_nem_a_de_antes() {
 #[test]
 fn o_codificador_morre_com_a_transmissao() {
     let (conexao, shared) = sessao();
-    shared.gravar_codificador_da_tela(Some((ScreenId(9), "VideoToolbox".into())));
+    shared.gravar_codificador_da_tela(Some((ScreenId(9), motor("VideoToolbox"))));
     // A transmissão acaba pelo caminho de verdade: o `fold` do `ScreenShareStopped`.
     super::fold(
         &shared,
@@ -127,13 +145,12 @@ fn o_codificador_morre_com_a_transmissao() {
         },
     );
     assert!(conexao.snapshot().minha_transmissao.is_none());
-    assert_eq!(
+    assert!(
         shared
             .codificador_da_tela
             .lock()
             .expect("o cadeado do codificador")
-            .clone(),
-        None,
+            .is_none(),
         "a transmissão acabou e o codificador dela ficou guardado: a próxima, com o mesmo \
          número, nasceria com o nome de antes"
     );
