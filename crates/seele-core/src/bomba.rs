@@ -4048,9 +4048,12 @@ pub(crate) mod tests {
         let mut recepcao = aceitar_com_paciencia(&entrada, || escoando.is_finished()).await;
         let mut decodificados = 0;
         for _ in 0..12 {
-            let quadro = tokio::time::timeout(Duration::from_secs(5), recepcao.proximo_quadro())
+            // A paciência de 60 s, e não 5 s: sob carga o fluxo fica lento sem
+            // travar (até 7,6 s por quadro, medido com 8 processos), e o que
+            // este teste prende são as referências, não o tempo.
+            let quadro = tokio::time::timeout(PACIENCIA, recepcao.proximo_quadro())
                 .await
-                .unwrap()
+                .expect("o quadro não chegou nem em 60 s: o fluxo travou")
                 .unwrap()
                 .unwrap();
             if decoder.decodificar(&quadro.bytes).unwrap().is_some() {
