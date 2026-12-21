@@ -310,7 +310,7 @@ fn pedido_em_voo_nao_forca_duas_chaves_e_o_seguinte_continua_valendo() {
         assert_eq!(mft.entradas, [(1, true), (2, false)], "{agenda}");
         // Outra solicitação já no próximo tique, sem uma borda falsa entre elas.
         fluxo.avancar(&mut mft, imagem(3), true, agora).unwrap();
-        assert_eq!(mft.entradas[2], (3, true), "{agenda}");
+        assert_eq!(mft.entradas.get(2), Some(&(3, true)), "{agenda}");
     }
 }
 

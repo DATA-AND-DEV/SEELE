@@ -79,7 +79,7 @@ fn o_retrato_carrega_o_codificador_da_transmissao_desta_pessoa() {
         conexao
             .snapshot()
             .minha_transmissao
-            .unwrap()
+            .expect("a transmissão local continua aberta")
             .codificador
             .as_deref(),
         Some("MFT de teste")

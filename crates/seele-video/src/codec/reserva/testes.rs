@@ -69,7 +69,10 @@ impl CodificaVideo for Falha {
         if let Some(passo) = &mut self.passo_da_reserva {
             *passo += 1;
             assert_eq!(pedido, *passo <= 3, "pedido de chave no passo {passo}");
-            assert_eq!(quadro.luma()[0], if *passo <= 3 { 17 } else { 29 });
+            assert_eq!(
+                quadro.luma().first().copied(),
+                Some(if *passo <= 3 { 17 } else { 29 })
+            );
             if *passo == 1 {
                 return Ok(None);
             }

@@ -2861,8 +2861,9 @@ pub(crate) mod tests {
             // assim que o motor mudou no meio da transmissão.
             if let Some(alca) = pedido.filter(|p| p.codificador().is_some()) {
                 assert_eq!(
-                    ditos[0]
-                        .as_ref()
+                    ditos
+                        .first()
+                        .and_then(Option::as_ref)
                         .and_then(CodificadorEmUso::nome)
                         .as_deref(),
                     Some("MFT de teste")

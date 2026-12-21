@@ -73,12 +73,16 @@ impl EmUso {
     }
 
     pub(super) fn as_ref(&self) -> &dyn Sistema {
-        let (motor, _) = self.sessao.as_ref().expect("o motor só sai no desmonte");
+        let Some((motor, _)) = &self.sessao else {
+            unreachable!("somente Drop retira o motor, depois do último empréstimo")
+        };
         motor.as_ref()
     }
 
     pub(super) fn as_mut(&mut self) -> &mut dyn Sistema {
-        let (motor, _) = self.sessao.as_mut().expect("o motor só sai no desmonte");
+        let Some((motor, _)) = &mut self.sessao else {
+            unreachable!("somente Drop retira o motor, depois do último empréstimo")
+        };
         motor.as_mut()
     }
 }
