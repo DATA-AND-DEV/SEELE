@@ -29,6 +29,12 @@
 //    chega apaga a frase e a imagem aparece.
 // 5. A própria transmissão sem quadro: depois de 5 s, a frase de quem
 //    compartilha (a do Mac); o quadro que chega apaga a frase.
+// 6. A escolhida acaba sem sucessora: a escolha volta a ser de ninguém, e a
+//    transmissão de outra pessoa abre sem recusa.
+// 7. A Lia troca de tela enquanto o Rafa compartilha (B4 do parecer de 21/12):
+//    a escolha segue a Lia, e não pula para o Rafa, mesmo com ele primeiro na
+//    lista.
+// 8. A própria transmissão sem quadro fora do Mac: a frase sem o Stage Manager.
 //
 // Rodar:  node apps/seele-app/bancada/palco-sem-imagem.cjs [--webkit]
 
@@ -51,6 +57,7 @@ const DUAS = "2 pessoas estão compartilhando a tela.";
 const MINHA_NO_MAC =
   "A imagem ainda não apareceu. Se a janela estiver minimizada ou na lateral do Stage Manager, " +
   "traga a janela para a frente ou escolha outra.";
+const MINHA_FORA_DO_MAC = "A imagem ainda não apareceu. Se a janela estiver minimizada, abra a janela de novo ou escolha outra.";
 const NINGUEM = "Ninguém está compartilhando a tela";
 
 (async () => {
@@ -302,6 +309,40 @@ const NINGUEM = "Ninguém está compartilhando a tela";
       assert.deepEqual(await comandosDesde(i), [], `a tela do Rafa foi recusada: ${JSON.stringify(await comandosDesde(i))}`);
       assert.equal(fim.canvas, true, `a tela do Rafa não abriu sozinha: ${JSON.stringify(fim)}`);
       assert.equal(fim.telaEmCurso, 13, `o palco não está na tela do Rafa: ${JSON.stringify(fim)}`);
+    });
+
+    await caso("7. a Lia troca de tela enquanto o Rafa compartilha: a escolha segue a Lia, não o Rafa", async () => {
+      await page.evaluate(() => { fecharImagemDaTela(); telaQuerida = undefined; });
+      // O Rafa primeiro na lista: uma sucessora «de qualquer pessoa» pegaria a dele.
+      await comRetrato("r.tela = { tela: 14, de: 2, e_minha: false, espectadores: 3, parada: null, pedido: null }; r.transmissoes = [{ tela: 15, de: 3, e_minha: false, espectadores: 3, parada: null, assistida: false }, { tela: 14, de: 2, e_minha: false, espectadores: 3, parada: null, assistida: true }];");
+      await page.evaluate(() => { telaQuerida = 14; });
+      await abrir(14);
+      await chave(14);
+      const i = await marco();
+      await emitir({ ScreenClosed: { screen: 14 } });
+      await comRetrato("r.tela = null; r.transmissoes = [{ tela: 15, de: 3, e_minha: false, espectadores: 3, parada: null, assistida: false }, { tela: 16, de: 2, e_minha: false, espectadores: 3, parada: null, assistida: true }];");
+      const meio = await oQueSeVe();
+      assert.equal(meio.telaQuerida, 16, `a escolha não seguiu a Lia: ${JSON.stringify(meio)}`);
+      assert.equal(meio.quem, ESPERANDO_LIA, `o palco não diz que a imagem da Lia está a caminho: ${JSON.stringify(meio)}`);
+      await abrir(16);
+      await chave(16);
+      await comRetrato("r.tela = { tela: 16, de: 2, e_minha: false, espectadores: 3, parada: null, pedido: null };");
+      const fim = await oQueSeVe();
+      assert.equal(fim.canvas, true, `a tela nova da Lia não abriu sozinha: ${JSON.stringify(fim)}`);
+      assert.equal(fim.telaEmCurso, 16, `o palco não está na tela nova da Lia: ${JSON.stringify(fim)}`);
+      const doRafa = (await comandosDesde(i)).filter(([tela, quero]) => tela === 15 && quero === true);
+      assert.deepEqual(doRafa, [], `a escolha pulou para o Rafa: ${JSON.stringify(await comandosDesde(i))}`);
+    });
+
+    await caso("8. a própria tela sem quadro fora do Mac: a frase sem o Stage Manager", async () => {
+      await page.evaluate(() => { fecharImagemDaTela(); telaQuerida = undefined; $("barra-janela").dataset.plataforma = "windows"; });
+      await comRetrato("r.tela = null; r.transmissoes = [{ tela: 17, de: 1, e_minha: true, espectadores: 1, parada: null, assistida: false }]; r.minha_transmissao = { tela: 17, de: 1, e_minha: true, espectadores: 1, parada: null, pedido: null };");
+      await abrir(17);
+      await redesenhar();
+      await page.waitForTimeout(5600);
+      assert.equal((await oQueSeVe()).falha, MINHA_FORA_DO_MAC, `fora do Mac, a frase errada: ${JSON.stringify(await oQueSeVe())}`);
+      await chave(17);
+      assert.equal((await oQueSeVe()).falha, null, `o quadro chegou e a frase ficou: ${JSON.stringify(await oQueSeVe())}`);
     });
 
     assert.deepEqual(erros, [], `erros na página: ${erros.join(" | ")}`);
