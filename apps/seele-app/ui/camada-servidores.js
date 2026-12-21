@@ -795,10 +795,53 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 /**
+ * **A entrada espera a primeira lista desenhada** (o ajuste do desenho nas
+ * boas-vindas, 21/12). A boas-vindas só entra quando a lista diz que não há
+ * servidor (`boas-vindas.css`), e entrava por cima do campo do link já à vista,
+ * que descia. Agora `entrada-pronta.js` espera esta promessa junto com a do
+ * tema, com o mesmo limite de 1 s: o primeiro quadro já vem com a boas-vindas,
+ * ou sem ela. Ela se cumpre depois de a lista estar no DOM, e não na resposta
+ * do `conhecidos`: entre os dois ainda há o conferidor do código. Uma lista que
+ * falha também se desenha (escondida), e solta a entrada do mesmo jeito.
+ */
+let avisarAListaDaEntrada = null;
+globalThis.listaDaEntradaDesenhada = new Promise((pronta) => {
+  avisarAListaDaEntrada = pronta;
+});
+
+/**
+ * **A lista chegou com a entrada já à vista** (passou do limite, ou a entrada
+ * saiu pela reserva por tempo): a boas-vindas não entra mais por cima do
+ * campo nesta abertura (`data-boas-vindas="tarde"`), e as ações dela
+ * (COMEÇAR e JÁ TENHO AS 24 PALAVRAS) vão para baixo do campo, onde nada
+ * desce. Elas continuam só da primeira abertura e de quem não tem nome: o CSS
+ * as mostra com a lista vazia, e `tela-boot.js` as esconde com um nome.
+ */
+function aPrimeiraListaDaEntradaSaiu() {
+  if (!avisarAListaDaEntrada) return;
+  const boot = $("tela-boot");
+  const conectar = boot.querySelector(".inicio-conectar");
+  if (getComputedStyle(boot).visibility !== "hidden") {
+    boot.dataset.boasVindas = "tarde";
+    if (conectar) conectar.append($("boas-vindas-acoes"));
+  }
+  avisarAListaDaEntrada();
+  avisarAListaDaEntrada = null;
+}
+
+/**
  * A mesma lista, sempre à vista na entrada (0.17). Onde `conhecidos` não existe
  * (o navegador recusa), ela fica escondida inteira.
  */
 function desenharServidoresNaEntrada(conhecidos) {
+  try {
+    desenharAListaDaEntrada(conhecidos);
+  } finally {
+    aPrimeiraListaDaEntradaSaiu();
+  }
+}
+
+function desenharAListaDaEntrada(conhecidos) {
   conhecidosDaEntrada = conhecidos;
   const bloco = $("boot-servidores");
   const abertas = sessoesAbertas();

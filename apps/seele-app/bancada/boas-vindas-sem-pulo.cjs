@@ -1,0 +1,216 @@
+// **O campo do link não desce quando a boas-vindas entra** (o ajuste do desenho,
+// 21/12).
+//
+// A boas-vindas só entra quando a lista de servidores responde que não há
+// nenhum (`boas-vindas.css`), e a entrada já estava à vista sem ela: na
+// primeira abertura, o campo do link descia uns 100 px. Agora a entrada
+// espera a primeira lista desenhada junto com o tema (`entrada-pronta.js`),
+// com o mesmo limite de 1 s. A bancada atrasa a resposta do `conhecidos` e
+// confere, em cada quadro com a entrada à vista (`requestAnimationFrame`),
+// o topo do campo do link:
+//
+// - lista vazia dentro do limite: a boas-vindas já está no primeiro quadro, e
+//   o campo não se mexe;
+// - lista com um servidor, ou que falha, dentro do limite: o campo não se mexe;
+// - lista vazia depois do limite: a entrada aparece sem esperar mais, a
+//   boas-vindas não entra por cima, a nota da lista vazia e as ações (COMEÇAR,
+//   JÁ TENHO AS 24 PALAVRAS) aparecem abaixo do campo, e o campo não se mexe;
+// - lista com um servidor depois do limite: a entrada aparece sem esperar mais
+//   (sem espaço reservado; o cartão entra e o campo desce, como decidido);
+// - a página (a ponte do navegador): a boas-vindas já no primeiro quadro;
+// - o celular não espera a lista: a entrada aparece antes dela.
+//
+// Rodar:  PLAYWRIGHT=… node apps/seele-app/bancada/boas-vindas-sem-pulo.cjs [--webkit]
+
+const path = require("node:path");
+const assert = require("node:assert/strict");
+const { servir, respostas } = require(path.join(__dirname, "telas.cjs"));
+const pw = require("./playwright.cjs");
+const webkit = process.argv.includes("--webkit");
+const motor = webkit ? pw.webkit() : pw.chromium();
+const nomeDoMotor = webkit ? "webkit" : "chromium";
+const DENTRO = 400;
+const DEPOIS = 1500;
+const UM_SERVIDOR = [{ alvo: "lia.exemplo.br:8383", nome: "Oficina da Lia", apelido: "alex", visto_em: 1766300000 }];
+
+const TABELA = respostas({
+  snapshot: null, microfones: [], saidas: [], amigos: [], servidores: [], apelido_local: null,
+  pacotes_no_cache: [], aceites_de_mods: [], previas_consentidas: [],
+});
+
+/** Em cada quadro: a entrada à vista, o topo do campo, a boas-vindas e as ações. */
+function sondarOsQuadros() {
+  const t0 = performance.now();
+  window.__quadros = [];
+  // Quando a marca de composta sai, e quando o DOMContentLoaded: sem espera,
+  // a marca sai no último script, antes do DOMContentLoaded.
+  window.__tempos = { marca: null, pronto: null };
+  document.addEventListener("DOMContentLoaded", () => { window.__tempos.pronto = Math.round(performance.now() - t0); }, { once: true });
+  new MutationObserver((_, o) => {
+    if (!document.getElementById("tela-boot")?.hasAttribute("data-composta")) return;
+    window.__tempos.marca = Math.round(performance.now() - t0);
+    o.disconnect();
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-composta"] });
+  // A posição no layout (`offsetTop`), e não a da tela: a coluna chega com a
+  // animação `entrada-chega` (uns 6 px de deslize que somem), que é de
+  // propósito e não é o campo descendo. O deslize não empurra nada.
+  const caixa = (no) => {
+    if (!no || !no.getClientRects().length) return null;
+    let topo = 0;
+    for (let n = no; n; n = n.offsetParent) topo += n.offsetTop;
+    return { top: topo, bottom: topo + no.offsetHeight };
+  };
+  const olhar = () => {
+    const boot = document.getElementById("tela-boot");
+    const campo = caixa(boot?.querySelector(".inicio-conectar .campo input") ?? null);
+    const heroi = boot?.querySelector(".boas-vindas");
+    const acoes = caixa(document.getElementById("boas-vindas-acoes"));
+    const nota = caixa(document.getElementById("boot-servidores-vazio"));
+    window.__quadros.push({
+      ms: Math.round(performance.now() - t0),
+      vista: Boolean(boot && getComputedStyle(boot).visibility !== "hidden"),
+      campo: campo ? Math.round(campo.top) : null,
+      campoFim: campo ? Math.round(campo.bottom) : null,
+      heroi: Boolean(heroi && getComputedStyle(heroi).display !== "none"),
+      acoes: acoes ? Math.round(acoes.top) : null,
+      nota: nota ? Math.round(nota.top) : null,
+      cartoes: document.querySelectorAll("#boot-servidores-lista > li").length,
+    });
+    if (performance.now() - t0 < 2800) requestAnimationFrame(olhar);
+  };
+  requestAnimationFrame(olhar);
+}
+
+// Tudo pelo argumento: a função vai à página como texto, sem o que a cerca.
+function preparo({ casca, tabela, atraso, lista }) {
+  {
+    window.__listaChegou = null;
+    if (casca !== "pagina") {
+      window.__TAURI__ = {
+        core: { invoke: async (cmd) => {
+          if (cmd === "tema_da_janela") return new Promise((r) => setTimeout(() => r("escuro"), 300));
+          if (cmd === "conhecidos") {
+            return new Promise((r, n) => setTimeout(() => {
+              window.__listaChegou = Math.round(performance.now());
+              if (lista === "falha") n("falha de propósito");
+              else r(lista);
+            }, atraso));
+          }
+          return Object.hasOwn(tabela, cmd) ? tabela[cmd] : null;
+        } },
+        app: { getVersion: async () => "2.1.0" },
+        event: { listen: async () => () => {} },
+        window: { getCurrentWindow: () => ({ onCloseRequested() {}, isMaximized: async () => false }) },
+      };
+    }
+    if (casca === "celular") {
+      new MutationObserver((_, o) => {
+        if (!document.documentElement) return;
+        document.documentElement.dataset.casca = "celular";
+        o.disconnect();
+      }).observe(document, { childList: true });
+    }
+  }
+}
+
+async function caso(browser, porta, { casca = "app", atraso = DENTRO, lista = [], nome }) {
+  const contexto = await browser.newContext({
+    viewport: casca === "celular" ? { width: 390, height: 844 } : { width: 1280, height: 860 },
+    colorScheme: "dark",
+  });
+  const page = await contexto.newPage();
+  const erros = [];
+  page.on("pageerror", (e) => erros.push(String(e)));
+  await page.route(/^https?:/, (rota) => (rota.request().url().startsWith(`http://127.0.0.1:${porta}/`) ? rota.continue() : rota.abort()));
+  await page.addInitScript(sondarOsQuadros);
+  await page.addInitScript(preparo, { casca, tabela: TABELA, atraso, lista: lista === "falha" ? "falha" : lista });
+  await page.goto(`http://127.0.0.1:${porta}/`);
+  await page.waitForTimeout(3000);
+  const quadros = await page.evaluate(() => window.__quadros);
+  const chegou = await page.evaluate(() => window.__listaChegou);
+  const tempos = await page.evaluate(() => window.__tempos);
+  const naPagina = await page.evaluate(() => ({ ponte: PONTE_NO_LUGAR_DO_TAURI, casca: document.documentElement.dataset.casca ?? null }));
+  await contexto.close();
+  const titulo = `${nomeDoMotor} · ${nome}`;
+  assert.equal(naPagina.ponte, casca === "pagina", `${titulo}: a ponte do navegador ${naPagina.ponte ? "ligou" : "não ligou"}`);
+  if (casca === "celular") assert.equal(naPagina.casca, "celular", `${titulo}: a casca do celular não ligou`);
+  assert.deepEqual(erros, [], `${titulo}: erros na página`);
+  const vistos = quadros.filter((q) => q.vista);
+  assert.ok(vistos.length > 0, `${titulo}: a entrada não apareceu`);
+  const primeiro = vistos[0];
+  const ultimo = vistos.at(-1);
+  return { titulo, vistos, primeiro, ultimo, chegou, tempos };
+}
+
+/** O topo do campo, do primeiro ao último quadro à vista, é um só. */
+function campoParado({ titulo, vistos }) {
+  const topos = [...new Set(vistos.map((q) => q.campo))];
+  assert.equal(topos.length, 1, `${titulo}: o campo do link se mexeu: ${topos.join(" → ")} px`);
+  assert.notEqual(topos[0], null, `${titulo}: o campo do link não está à vista`);
+}
+
+(async () => {
+  const servidor = servir();
+  await new Promise((ok) => servidor.listen(0, "127.0.0.1", ok));
+  const porta = servidor.address().port;
+  const browser = await motor.launch({ headless: true });
+  try {
+    // 1. Primeira abertura, a lista vazia dentro do limite.
+    let r = await caso(browser, porta, { lista: [], nome: "app · lista vazia em 400 ms" });
+    campoParado(r);
+    assert.ok(r.primeiro.heroi, `${r.titulo}: o primeiro quadro veio sem a boas-vindas (ela entraria depois, por cima do campo)`);
+    assert.ok(r.ultimo.acoes !== null && r.ultimo.acoes < r.ultimo.campo, `${r.titulo}: as ações não estão na boas-vindas, acima do campo`);
+    console.log(`ok — ${r.titulo}: a boas-vindas no primeiro quadro (${r.primeiro.ms} ms), o campo parado em ${r.primeiro.campo} px`);
+
+    // 2. Quem já tem servidor, dentro do limite.
+    r = await caso(browser, porta, { lista: UM_SERVIDOR, nome: "app · um servidor em 400 ms" });
+    campoParado(r);
+    assert.ok(r.primeiro.cartoes === 1 && !r.vistos.some((q) => q.heroi), `${r.titulo}: o primeiro quadro veio sem o cartão, ou com a boas-vindas`);
+    console.log(`ok — ${r.titulo}: o cartão no primeiro quadro, sem boas-vindas, o campo parado em ${r.primeiro.campo} px`);
+
+    // 3. A lista que falha, dentro do limite: a entrada sai sem esperar o limite.
+    r = await caso(browser, porta, { lista: "falha", nome: "app · lista que falha em 400 ms" });
+    campoParado(r);
+    assert.ok(!r.vistos.some((q) => q.heroi), `${r.titulo}: a boas-vindas apareceu com a lista quebrada`);
+    assert.ok(r.primeiro.ms < 1000, `${r.titulo}: a entrada esperou o limite inteiro (${r.primeiro.ms} ms) com a lista já respondida`);
+    console.log(`ok — ${r.titulo}: a entrada em ${r.primeiro.ms} ms, o campo parado em ${r.primeiro.campo} px`);
+
+    // 4. A lista vazia depois do limite: nada entra por cima do campo.
+    r = await caso(browser, porta, { lista: [], atraso: DEPOIS, nome: "app · lista vazia em 1,5 s" });
+    assert.ok(r.primeiro.ms < r.chegou, `${r.titulo}: a entrada esperou a lista além do limite (${r.primeiro.ms} ms, a lista em ${r.chegou} ms)`);
+    campoParado(r);
+    assert.ok(!r.vistos.some((q) => q.heroi), `${r.titulo}: a boas-vindas entrou por cima do campo depois do limite`);
+    assert.ok(r.ultimo.acoes !== null && r.ultimo.acoes >= r.ultimo.campoFim, `${r.titulo}: as ações não apareceram abaixo do campo (ações em ${r.ultimo.acoes}, o campo acaba em ${r.ultimo.campoFim})`);
+    assert.ok(r.ultimo.nota !== null && r.ultimo.nota >= r.ultimo.campoFim, `${r.titulo}: a nota da lista vazia não está abaixo do campo`);
+    console.log(`ok — ${r.titulo}: a entrada em ${r.primeiro.ms} ms, antes da lista; as ações e a nota abaixo do campo, parado em ${r.primeiro.campo} px`);
+
+    // 5. Um servidor depois do limite: a entrada não espera mais, e não há espaço reservado.
+    r = await caso(browser, porta, { lista: UM_SERVIDOR, atraso: DEPOIS, nome: "app · um servidor em 1,5 s" });
+    assert.ok(r.primeiro.ms < r.chegou, `${r.titulo}: a entrada esperou a lista além do limite (${r.primeiro.ms} ms, a lista em ${r.chegou} ms)`);
+    assert.ok(r.primeiro.cartoes === 0 && r.ultimo.cartoes === 1, `${r.titulo}: o cartão não chegou depois`);
+    assert.ok(!r.vistos.some((q) => q.heroi), `${r.titulo}: a boas-vindas apareceu com servidor`);
+    console.log(`ok — ${r.titulo}: a entrada em ${r.primeiro.ms} ms, sem espaço reservado; o cartão entra quando chega`);
+
+    // 6. A página: a lista vem da origem, e a boas-vindas já está no primeiro quadro.
+    r = await caso(browser, porta, { casca: "pagina", nome: "página · primeira abertura" });
+    campoParado(r);
+    assert.ok(r.primeiro.heroi, `${r.titulo}: o primeiro quadro veio sem a boas-vindas`);
+    console.log(`ok — ${r.titulo}: a boas-vindas no primeiro quadro (${r.primeiro.ms} ms), o campo parado em ${r.primeiro.campo} px`);
+
+    // 7. O celular não espera a lista.
+    r = await caso(browser, porta, { casca: "celular", lista: [], atraso: DEPOIS, nome: "celular · lista em 1,5 s" });
+    assert.ok(r.primeiro.ms < r.chegou, `${r.titulo}: o celular esperou a lista (${r.primeiro.ms} ms, a lista em ${r.chegou} ms)`);
+    // Sem tema a esperar e sem a lista, a marca sai no próprio último script,
+    // antes do DOMContentLoaded; esperando, sairia até 1 s depois dele.
+    assert.ok(r.tempos.marca !== null && r.tempos.pronto !== null && r.tempos.marca <= r.tempos.pronto, `${r.titulo}: o celular esperou alguma coisa para marcar a entrada (marca em ${r.tempos.marca} ms, DOMContentLoaded em ${r.tempos.pronto} ms)`);
+    console.log(`ok — ${r.titulo}: a entrada em ${r.primeiro.ms} ms, marcada antes do DOMContentLoaded, sem esperar a lista`);
+
+    console.log(`boas-vindas sem pulo (${nomeDoMotor}): com a lista atrasada ${DENTRO} ms, o campo do link não se mexe e a boas-vindas já vem no primeiro quadro; com ela atrasada ${DEPOIS} ms, a entrada não espera mais que 1 s, nada entra por cima do campo, e as ações da primeira abertura aparecem abaixo dele; na página, a boas-vindas no primeiro quadro; e o celular não espera a lista.`);
+  } finally {
+    await browser.close();
+    servidor.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

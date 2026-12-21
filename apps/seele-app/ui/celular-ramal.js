@@ -24,6 +24,11 @@
 (() => {
   if (document.documentElement.dataset.casca !== "celular") return;
 
+  // O celular não tem boas-vindas (ele entra pelo convite), e a entrada não
+  // espera a lista de servidores por ela: `entrada-pronta.js` só espera o que
+  // estiver publicado (o ajuste do desenho, 21/12; `camada-servidores.js`).
+  globalThis.listaDaEntradaDesenhada = null;
+
   const raiz = document.documentElement;
 
   // ---------------------------------------------------------- a aparência

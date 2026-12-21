@@ -767,6 +767,12 @@ jobs:
       - run: node apps/seele-app/bancada/pos-release-ui.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      - run: node apps/seele-app/bancada/boas-vindas-sem-pulo.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/boas-vindas-sem-pulo.cjs --webkit
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/desktop-estreito.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5

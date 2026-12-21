@@ -35455,10 +35455,82 @@ fn a_entrada_nao_pinta_antes_de_ser_recomposta() {
             "`{nome}` passou a guardar ou a perguntar o tema: ele só lê, antes da primeira pintura"
         );
     }
+    // O tema e a primeira lista de servidores (a boas-vindas sem pulo), juntos,
+    // com um limite comum de 1 s; o celular tira a lista das esperas.
     let espera: String = pronta.split_whitespace().collect();
     assert!(
         espera.contains("constlido=globalThis.temaDaJanelaLido;")
-            && espera.contains("Promise.race([lido,newPromise((pronto)=>setTimeout(pronto,1000))]).then(marcar,marcar);"),
-        "`entrada-pronta.js` não espera mais o tema, ou espera sem limite de tempo (uma pergunta presa deixaria a entrada escondida)"
+            && espera.contains("constlista=globalThis.listaDaEntradaDesenhada;")
+            && espera.contains("Promise.race([Promise.all(esperas),newPromise((pronto)=>setTimeout(pronto,1000))]).then(marcar,marcar);"),
+        "`entrada-pronta.js` não espera mais o tema e a lista, ou espera sem limite de tempo (uma pergunta presa deixaria a entrada escondida)"
+    );
+    let celular_ramal: String = without_comments(&read("ui/celular-ramal.js"))
+        .split_whitespace()
+        .collect();
+    assert!(
+        celular_ramal.contains(r#"if(document.documentElement.dataset.casca!=="celular")return;globalThis.listaDaEntradaDesenhada=null;"#),
+        "o celular passou a esperar a lista de servidores para mostrar a entrada (ele não tem boas-vindas)"
+    );
+}
+
+/// **O campo do link não desce quando a boas-vindas entra** (o ajuste do
+/// desenho, 21/12). A boas-vindas só entra quando a lista de servidores diz que
+/// não há nenhum, e a entrada já estava à vista sem ela: o campo do link descia.
+/// Agora:
+///
+/// - `camada-servidores.js` publica a primeira lista desenhada
+///   (`listaDaEntradaDesenhada`), cumprida depois do desenho, também quando ele
+///   falha (`finally`), e `entrada-pronta.js` a espera junto com o tema;
+/// - se a lista chega com a entrada já à vista, a entrada ganha
+///   `data-boas-vindas="tarde"`: a boas-vindas não entra mais por cima do
+///   campo, as ações dela vão para dentro de `.inicio-conectar`, abaixo do
+///   campo, e a nota da lista vazia desce para depois do campo (`order: 4`,
+///   acima da `order: 3` do campo).
+///
+/// O quadro a quadro, nos dois motores, é da bancada `boas-vindas-sem-pulo.cjs`.
+#[test]
+fn a_boas_vindas_nao_empurra_o_campo_do_link() {
+    let servidores: String = without_comments(&read("ui/camada-servidores.js"))
+        .split_whitespace()
+        .collect();
+    assert!(
+        servidores.contains("globalThis.listaDaEntradaDesenhada=newPromise((pronta)=>{avisarAListaDaEntrada=pronta;});"),
+        "`camada-servidores.js` não publica mais a primeira lista desenhada que a entrada espera"
+    );
+    assert!(
+        servidores.contains("functiondesenharServidoresNaEntrada(conhecidos){try{desenharAListaDaEntrada(conhecidos);}finally{aPrimeiraListaDaEntradaSaiu();}}"),
+        "a primeira lista não avisa a entrada depois de desenhar, ou não avisa quando o desenho falha"
+    );
+    assert!(
+        servidores.contains(r#"if(getComputedStyle(boot).visibility!=="hidden"){boot.dataset.boasVindas="tarde";if(conectar)conectar.append($("boas-vindas-acoes"));}"#),
+        "a lista que chega com a entrada à vista não marca mais a boas-vindas como tarde, ou não leva as ações para baixo do campo"
+    );
+    assert!(
+        servidores.contains(r#"constconectar=boot.querySelector(".inicio-conectar");"#),
+        "as ações da boas-vindas tarde não vão mais para o bloco do campo do link"
+    );
+
+    let css: String = without_comments(&read("ui/boas-vindas.css"))
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        css.contains(r#":root:not([data-casca="celular"]) #tela-boot:not([data-boas-vindas="tarde"]):has(#boot-servidores-vazio:not([hidden])) .boas-vindas { display: grid;"#),
+        "a boas-vindas voltou a entrar por cima do campo quando a lista chega tarde"
+    );
+    assert!(
+        css.contains(r#"#tela-boot:not(:has(#boot-servidores-vazio:not([hidden]))) .inicio-conectar > .boas-vindas-acoes { display: none; }"#),
+        "as ações da boas-vindas tarde aparecem também para quem tem servidor"
+    );
+    assert!(
+        css.contains(r#":root:not([data-casca="celular"]) #tela-boot[data-boas-vindas="tarde"] .boot-esq > #boot-servidores:has(> #boot-servidores-vazio:not([hidden])) { order: 4; }"#),
+        "a nota da lista vazia que chega tarde não desce mais para depois do campo do link (ele é a `order: 3`)"
+    );
+    let ordem_do_campo: String = without_comments(&read("ui/tela-boot.css"))
+        .split_whitespace()
+        .collect();
+    assert!(
+        ordem_do_campo.contains("#tela-boot:not(:has(.inicio-introducao)).inicio-conectar{order:3;"),
+        "o campo do link mudou de `order` em `tela-boot.css`: confira a `order: 4` da nota da lista vazia tarde em `boas-vindas.css`"
     );
 }
