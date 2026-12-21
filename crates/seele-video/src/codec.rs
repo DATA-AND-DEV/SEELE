@@ -731,14 +731,16 @@ fn armar_no_windows(
     config: ConfigDoCodificador,
     busca: windows::Busca,
 ) -> Result<Box<dyn CodificaVideo>, ErroDeVideo> {
-    match windows::Codificador::novo_com(&config, busca) {
+    match reserva::ComReserva::novo(biblioteca, || {
+        windows::Codificador::novo_com(&config, busca)
+    }) {
         Ok(codificador) => {
             tracing::info!(
                 resolucao = ?config.resolucao,
                 codificador = codificador.nome(),
                 "a tela vai pelo codificador do sistema"
             );
-            return Ok(Box::new(reserva::ComReserva::novo(codificador, biblioteca)));
+            return Ok(Box::new(codificador));
         }
         Err(erro) => {
             tracing::info!(

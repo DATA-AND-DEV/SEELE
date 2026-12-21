@@ -805,6 +805,30 @@ fn botao_dito(transformador: &IMFTransform, nome: &'static str, chave: &GUID, va
     }
 }
 
+/// Mantém o COM aberto nesta thread até o último Release do MFT.
+pub(super) fn apartamento_de_desmonte() -> Result<impl Drop, ()> {
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+    struct Apartamento(std::marker::PhantomData<*const ()>);
+    impl Drop for Apartamento {
+        fn drop(&mut self) {
+            // SAFETY: o guarda é local da thread em que a abertura teve êxito.
+            unsafe { CoUninitialize() };
+        }
+    }
+    // SAFETY: thread própria, sem STA e sem ponteiros do chamador.
+    // Tanto S_OK como S_FALSE exigem o fechamento na mesma thread.
+    let estado = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    if estado.is_ok() {
+        Ok(Apartamento(std::marker::PhantomData))
+    } else {
+        tracing::error!(
+            ?estado,
+            "o Windows não abriu o COM para desmontar o codificador"
+        );
+        Err(())
+    }
+}
+
 impl Drop for Codificador {
     /// Avisa o transformador de que acabou, antes de soltá-lo.
     ///
@@ -960,6 +984,7 @@ impl super::CodificaVideo for Codificador {
 
 impl super::reserva::Sistema for Codificador {
     fn tomar_ultima(&mut self) -> Option<super::QuadroI420> {
+        self.nv12 = Vec::new();
         self.fluxo.ultima.take()
     }
 }

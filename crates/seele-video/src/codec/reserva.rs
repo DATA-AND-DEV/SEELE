@@ -4,6 +4,8 @@ use super::{
     nal_e_chave, BibliotecaDeVideo, Cadencia, CodificaVideo, Codificador, ConfigDoCodificador,
     ErroDeVideo, QuadroCodificado, QuadroI420, Resolucao,
 };
+mod desmonte;
+use desmonte::EmUso;
 
 pub(super) trait Sistema: CodificaVideo {
     fn tomar_ultima(&mut self) -> Option<QuadroI420>;
@@ -11,7 +13,7 @@ pub(super) trait Sistema: CodificaVideo {
 
 pub(super) enum ComReserva {
     Sistema {
-        motor: Box<dyn Sistema>,
+        motor: EmUso,
         biblioteca: BibliotecaDeVideo,
     },
     Software {
@@ -31,11 +33,14 @@ impl std::fmt::Debug for ComReserva {
 }
 
 impl ComReserva {
-    pub(super) fn novo(motor: impl Sistema + 'static, biblioteca: &BibliotecaDeVideo) -> Self {
-        Self::Sistema {
-            motor: Box::new(motor),
+    pub(super) fn novo<S: Sistema + 'static>(
+        biblioteca: &BibliotecaDeVideo,
+        criar: impl FnOnce() -> Result<S, ErroDeVideo>,
+    ) -> Result<Self, ErroDeVideo> {
+        Ok(Self::Sistema {
+            motor: EmUso::novo(criar)?,
             biblioteca: biblioteca.clone(),
-        }
+        })
     }
 
     fn atual(&self) -> &dyn CodificaVideo {
@@ -92,6 +97,7 @@ impl CodificaVideo for ComReserva {
     ) -> Result<Option<QuadroCodificado>, ErroDeVideo> {
         let mut imagem = nova;
         if let Self::Sistema { motor, biblioteca } = self {
+            let motor = motor.as_mut();
             match motor.codificar_ou_colher(imagem.take(), pedido) {
                 Err(erro @ ErroDeVideo::CodecRecusou { .. }) => {
                     tracing::warn!(%erro, "o codificador do sistema falhou, a tela passa para o OpenH264");
@@ -107,8 +113,8 @@ impl CodificaVideo for ComReserva {
             };
             let mut reserva = Codificador::novo(biblioteca, config)?;
             reserva.ajustar_quadros(motor.quadros_por_segundo())?;
-            // A atribuição encerra o MFT antes da primeira entrega ao software.
-            // Sai com ele toda saída antiga, sem misturar referências H.264.
+            // A bomba perde o acesso ao MFT e a toda a saída antiga aqui.
+            // O driver pode demorar a soltar a sessão sem atrasar a nova IDR.
             *self = Self::Software {
                 motor: Box::new(reserva),
                 precisa_chave: true,
