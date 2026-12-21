@@ -40,9 +40,9 @@ use crate::video::FonteDeQuadros;
 /// Uma fonte que mexe entrega em 33 ms a 30 quadros; 200 ms sem nada é janela
 /// parada. Também é o intervalo mínimo entre duas repetições quando a chave
 /// pedida não saiu (o controle de taxa pulou o quadro, ou o codificador do
-/// sistema ainda não devolveu): no pior caso, cinco chaves por segundo, e só
-/// enquanto alguém está pedindo.
-pub(super) const ESPERA_PELA_IMAGEM_NOVA: Duration = Duration::from_millis(200);
+/// sistema ainda não devolveu). As chaves que saem são limitadas antes, na
+/// bomba: uma por segundo por fluxo (`ENTRE_CHAVES`).
+const ESPERA_PELA_IMAGEM_NOVA: Duration = Duration::from_millis(200);
 
 /// A última imagem entregue, em buffers que se reaproveitam.
 #[derive(Default)]
@@ -103,13 +103,15 @@ impl<F> FonteComMemoria<F> {
         }
     }
 
-    /// Arma a repetição se há imagem guardada e nada saiu há `espera`.
-    /// Devolve se armou. Uma armação vale para um `tomar` só.
-    pub(super) fn repetir_se_parada(&self, agora: Instant, espera: Duration) -> bool {
+    /// Arma a repetição se há imagem guardada e nada saiu há
+    /// [`ESPERA_PELA_IMAGEM_NOVA`]. Devolve se armou. Uma armação vale para um
+    /// `tomar` só, e a repetição conta como entrega: a próxima só depois de
+    /// outra espera inteira.
+    pub(super) fn repetir_se_parada(&self, agora: Instant) -> bool {
         let mut memoria = self.memoria.borrow_mut();
         let quieta = memoria
             .entregue
-            .is_some_and(|antes| agora.saturating_duration_since(antes) >= espera);
+            .is_some_and(|antes| agora.saturating_duration_since(antes) >= ESPERA_PELA_IMAGEM_NOVA);
         memoria.repetir = memoria.medidas.is_some() && quieta;
         memoria.repetir
     }
@@ -201,7 +203,7 @@ mod testes {
         assert_eq!(f.tomar(), Some(imagem(2)));
         assert_eq!(f.tomar(), None, "sem pedido, quieta continua quieta");
         let depois = Instant::now() + ESPERA_PELA_IMAGEM_NOVA;
-        assert!(f.repetir_se_parada(depois, ESPERA_PELA_IMAGEM_NOVA));
+        assert!(f.repetir_se_parada(depois));
         assert_eq!(
             f.tomar(),
             Some(imagem(2)),
@@ -210,11 +212,31 @@ mod testes {
         assert_eq!(f.tomar(), None, "uma armação vale um quadro só");
     }
 
+    /// A repetição renova a espera: um pedido atrás do outro com a janela
+    /// parada não vira uma chave por tique.
+    #[test]
+    fn depois_de_repetir_so_repete_de_novo_apos_outra_espera() {
+        // Relógio de verdade: a entrega é marcada com `Instant::now()`.
+        let espera = ESPERA_PELA_IMAGEM_NOVA + Duration::from_millis(20);
+        let f = fonte(vec![imagem(1)]);
+        f.tomar();
+        std::thread::sleep(espera);
+        assert!(f.repetir_se_parada(Instant::now()));
+        assert_eq!(f.tomar(), Some(imagem(1)));
+        assert!(
+            !f.repetir_se_parada(Instant::now()),
+            "repetiu de novo sem esperar: a janela parada vira uma chave por tique"
+        );
+        assert_eq!(f.tomar(), None);
+        std::thread::sleep(espera);
+        assert!(f.repetir_se_parada(Instant::now()));
+    }
+
     #[test]
     fn antes_da_espera_nao_repete() {
         let f = fonte(vec![imagem(1)]);
         f.tomar();
-        assert!(!f.repetir_se_parada(Instant::now(), ESPERA_PELA_IMAGEM_NOVA));
+        assert!(!f.repetir_se_parada(Instant::now()));
         assert_eq!(f.tomar(), None);
     }
 
@@ -223,7 +245,7 @@ mod testes {
         let f = fonte(vec![]);
         assert_eq!(f.tomar(), None);
         let depois = Instant::now() + Duration::from_secs(5);
-        assert!(!f.repetir_se_parada(depois, ESPERA_PELA_IMAGEM_NOVA));
+        assert!(!f.repetir_se_parada(depois));
         assert_eq!(f.tomar(), None);
     }
 
@@ -233,7 +255,7 @@ mod testes {
         f.tomar();
         f.fonte.acabou.set(true);
         let depois = Instant::now() + ESPERA_PELA_IMAGEM_NOVA;
-        f.repetir_se_parada(depois, ESPERA_PELA_IMAGEM_NOVA);
+        f.repetir_se_parada(depois);
         assert_eq!(f.tomar(), None, "repetiu a imagem de uma janela que fechou");
         assert!(f.memoria.borrow().medidas.is_none());
         assert!(

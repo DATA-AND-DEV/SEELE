@@ -67,7 +67,7 @@
 mod cabecalhos;
 mod memoria;
 
-use memoria::{FonteComMemoria, ESPERA_PELA_IMAGEM_NOVA};
+use memoria::FonteComMemoria;
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -169,6 +169,17 @@ pub enum Ordem {
         resolucao: Resolucao,
         /// A cadência máxima escolhida.
         cadencia: Cadencia,
+    },
+    /// Pelo canal, uma chave passou do balde e saiu deixando dívida, que só
+    /// estará paga em `cheio_em`.
+    ///
+    /// Duas consequências, as duas na bomba: nenhuma chave é codificada antes
+    /// disso — ela seria jogada fora pelo balde, e era o que acontecia a cada
+    /// tique —, e o degrau desce um, para a próxima chave caber e os deltas
+    /// voltarem a passar. No degrau mais baixo só a primeira vale.
+    ChaveAcimaDoBalde {
+        /// Quando o balde do canal volta a encher.
+        cheio_em: Instant,
     },
     /// A pessoa apertou parar.
     Parar,
@@ -571,6 +582,8 @@ where
         captura,
         fonte: None,
         ultima_chave: Instant::now(),
+        chave_segura_ate: None,
+        limite_por_chave: None,
         arranjo,
         compartilhamento: None,
         geracao: 0,
@@ -634,6 +647,40 @@ fn chave_vencida(ultima: Instant, agora: Instant) -> bool {
     agora.saturating_duration_since(ultima) >= CHAVE_POR_TEMPO
 }
 
+/// O menor intervalo entre duas chaves pedidas, por fluxo, venha o pedido de
+/// onde vier — quem assiste, quem escoa, a chave por tempo — e pelo caminho
+/// que for. A primeira depois de um segundo quieto sai na hora.
+///
+/// Um par que pede sem parar custa, no máximo, uma chave por segundo de CPU a
+/// quem transmite, e não uma por tique. Quem assiste honestamente já espera de
+/// 1 a 16 s entre pedidos (`palco-imagem.js`), e o caminho por mídia já tinha
+/// 2 s (`ENTRE_CHAVES_PELA_MIDIA`); este é o piso para todos.
+const ENTRE_CHAVES: Duration = Duration::from_secs(1);
+
+/// Se um pedido de chave pode ser atendido agora: um segundo desde a última, e
+/// o balde do canal sem dívida ([`Ordem::ChaveAcimaDoBalde`]).
+fn chave_liberada(ultima: Instant, segura_ate: Option<Instant>, agora: Instant) -> bool {
+    agora.saturating_duration_since(ultima) >= ENTRE_CHAVES
+        && segura_ate.is_none_or(|ate| agora >= ate)
+}
+
+/// O degrau logo abaixo, ou `None` no mais baixo.
+fn degrau_abaixo(resolucao: Resolucao) -> Option<Resolucao> {
+    let i = Resolucao::TODAS.iter().position(|r| *r == resolucao)?;
+    i.checked_sub(1)
+        .and_then(|j| Resolucao::TODAS.get(j).copied())
+}
+
+/// O menor dos dois degraus.
+fn menor_degrau(a: Resolucao, b: Resolucao) -> Resolucao {
+    let posicao = |r: Resolucao| Resolucao::TODAS.iter().position(|x| *x == r);
+    if posicao(a) <= posicao(b) {
+        a
+    } else {
+        b
+    }
+}
+
 struct Laco<C: Captura> {
     biblioteca: BibliotecaDeVideo,
     captura: C,
@@ -641,8 +688,15 @@ struct Laco<C: Captura> {
     /// chave com a janela parada (`memoria`).
     fonte: Option<FonteComMemoria<C::Fonte>>,
     /// Quando saiu a última chave, para a chave por tempo
-    /// ([`CHAVE_POR_TEMPO`]).
+    /// ([`CHAVE_POR_TEMPO`]) e o piso entre chaves ([`ENTRE_CHAVES`]).
     ultima_chave: Instant,
+    /// Nenhuma chave antes deste instante: o balde do canal está em dívida
+    /// ([`Ordem::ChaveAcimaDoBalde`]). Um fluxo novo tem balde novo e zera.
+    chave_segura_ate: Option<Instant>,
+    /// O degrau mais alto que esta transmissão pode usar depois de uma chave
+    /// que não coube no balde. Só desce, e vale até a transmissão acabar: subir
+    /// de novo seria voltar às fotos.
+    limite_por_chave: Option<Resolucao>,
     arranjo: Arranjo,
     compartilhamento: Option<Compartilhamento>,
     geracao: u64,
@@ -771,9 +825,14 @@ impl<C: Captura> Laco<C> {
             self.escoar_pendentes();
             // A chave por tempo: quem perdeu o pedido, ou o pedido que se
             // perdeu, volta a ver imagem sem ninguém mexer na janela.
-            if chave_vencida(self.ultima_chave, Instant::now()) {
+            let agora = Instant::now();
+            if chave_vencida(self.ultima_chave, agora) {
                 pedido_de_chave = true;
             }
+            // O pedido fica guardado; só é levado ao codificador quando pode
+            // sair ([`ENTRE_CHAVES`], e o balde sem dívida).
+            let chave_agora =
+                pedido_de_chave && chave_liberada(self.ultima_chave, self.chave_segura_ate, agora);
             // A captura já guarda só o quadro mais recente. Esperar aqui mantém
             // as referências H.264 intactas e continua escoando áudio e chave.
             let passo = if (self.confirmar_quadros && self.aguardando_quadro.is_some())
@@ -784,12 +843,12 @@ impl<C: Captura> Laco<C> {
             } else {
                 // Chave pedida e janela parada: a última imagem volta ao
                 // codificador e sai como chave (`memoria`).
-                if pedido_de_chave {
+                if chave_agora {
                     if let Some(fonte) = self.fonte.as_ref() {
-                        fonte.repetir_se_parada(Instant::now(), ESPERA_PELA_IMAGEM_NOVA);
+                        fonte.repetir_se_parada(agora);
                     }
                 }
-                self.tique(pedido_de_chave)
+                self.tique(chave_agora)
             };
             match passo {
                 Ok(Passo::SemQuadro | Passo::PuladoPeloTeto) => self.pedir_escoamento(),
@@ -940,6 +999,10 @@ impl<C: Captura> Laco<C> {
                 *pedido_de_chave = true;
                 Ok(Andamento::Segue)
             }
+            Ordem::ChaveAcimaDoBalde { cheio_em } => {
+                self.chave_acima_do_balde(cheio_em)?;
+                Ok(Andamento::Segue)
+            }
             Ordem::Teto { teto, faixa } => {
                 self.arranjo.teto = teto;
                 self.arranjo.faixa = faixa;
@@ -1038,6 +1101,7 @@ impl<C: Captura> Laco<C> {
             .map_err(|erro: CapturaRecusou| QuedaDaBomba::da_captura(&erro))?;
         self.fonte = Some(FonteComMemoria::nova(fonte));
         self.ultima_chave = Instant::now();
+        self.chave_segura_ate = None;
         self.geracao += 1;
         self.aguardando_quadro = None;
         self.emitir(EventoDaBomba::Fluxo {
@@ -1049,17 +1113,52 @@ impl<C: Captura> Laco<C> {
         Ok(())
     }
 
+    /// Uma chave passou do balde do canal ([`Ordem::ChaveAcimaDoBalde`]).
+    ///
+    /// Segura as chaves até o balde encher e desce um degrau, que é o que faz
+    /// a próxima chave caber e os deltas voltarem — em vez de o canal virar
+    /// uma sequência de fotos, uma por balde cheio. No degrau mais baixo não há
+    /// para onde descer, e só a espera vale.
+    fn chave_acima_do_balde(&mut self, cheio_em: Instant) -> Result<(), QuedaDaBomba> {
+        self.chave_segura_ate = Some(cheio_em);
+        let Some(de) = self
+            .compartilhamento
+            .as_ref()
+            .map(Compartilhamento::resolucao)
+        else {
+            return Ok(());
+        };
+        let Some(para) = degrau_abaixo(de) else {
+            return Ok(());
+        };
+        tracing::info!(
+            ?de,
+            ?para,
+            "a chave da tela não coube no balde do canal; a tela desce um degrau"
+        );
+        self.limite_por_chave = Some(para);
+        // Fluxo novo, balde novo: a espera acima deixa de valer em `armar`.
+        self.armar()
+    }
+
     /// Arma captura e codificador para o teto de agora.
     ///
     /// Um teto que mandou parar **não** é erro: sai como
     /// [`EventoDaBomba::Parou`] e a bomba fica esperando o próximo teto.
     fn armar(&mut self) -> Result<(), QuedaDaBomba> {
         let arranjo = self.arranjo;
+        // A escolha da pessoa é teto, e o limite por chave também: manda o
+        // menor (§5).
+        let escolha = self
+            .limite_por_chave
+            .map_or(arranjo.escolha_de_resolucao, |limite| {
+                menor_degrau(limite, arranjo.escolha_de_resolucao)
+            });
         let compartilhamento = match Compartilhamento::abrir_para_fonte(
             self.biblioteca.clone(),
             &arranjo.teto,
             arranjo.faixa,
-            arranjo.escolha_de_resolucao,
+            escolha,
             arranjo.cadencia,
             arranjo.prioridade,
             self.captura.tamanho_da_fonte(),
@@ -1089,8 +1188,10 @@ impl<C: Captura> Laco<C> {
 
         self.compartilhamento = Some(compartilhamento);
         self.fonte = Some(FonteComMemoria::nova(fonte));
-        // Codificador novo: o primeiro quadro dele já é chave.
+        // Codificador novo: o primeiro quadro dele já é chave, e o fluxo novo
+        // tem balde novo, cheio.
         self.ultima_chave = Instant::now();
+        self.chave_segura_ate = None;
         self.geracao += 1;
         self.aguardando_quadro = None;
         self.emitir(EventoDaBomba::Fluxo {
@@ -1235,6 +1336,11 @@ impl PedidoDeChave {
 
     fn ativar_confirmacao(&self) {
         let _ = self.0.send(Ordem::ConfirmarQuadros);
+    }
+
+    /// Diz à bomba que uma chave saiu com dívida ([`Ordem::ChaveAcimaDoBalde`]).
+    fn chave_acima_do_balde(&self, cheio_em: Instant) {
+        let _ = self.0.send(Ordem::ChaveAcimaDoBalde { cheio_em });
     }
 
     fn concluir(&self, geracao: u64, sequencia: u64) {
@@ -1585,6 +1691,13 @@ pub async fn escoar_com_espelho(
                     let envio = viva
                         .enviar_quadro(&bytes, quadro.chave, Instant::now())
                         .await?;
+                    // A chave saiu com dívida: a bomba segura as próximas e
+                    // desce o degrau (`Ordem::ChaveAcimaDoBalde`).
+                    if let Some(cheio_em) = viva.tomar_chave_com_divida() {
+                        if let Some(pedido) = pedido_de_chave {
+                            pedido.chave_acima_do_balde(cheio_em);
+                        }
+                    }
                     // **Acima do teto do fio, dito e seguido de chave.** Com o
                     // teto em 4 MiB, acima do quadro cru de 1080p, isto é um
                     // codificador doente, e o quadro descartado era referência
@@ -2287,8 +2400,14 @@ pub(crate) mod tests {
     }
 
     /// O próximo evento que não é quadro.
+    ///
+    /// Com prazo próprio: quadros chegando sem parar não o seguram para sempre.
     fn esperar_controle(eventos: &mut canal::Receiver<EventoDaBomba>) -> Option<EventoDaBomba> {
+        let limite = Instant::now() + PACIENCIA;
         loop {
+            if Instant::now() >= limite {
+                return None;
+            }
             match esperar(eventos)? {
                 EventoDaBomba::Quadro(_) | EventoDaBomba::Som(_) => {}
                 outro => return Some(outro),
@@ -3142,9 +3261,10 @@ pub(crate) mod tests {
         .expect("criar a thread da tela");
         let primeiro = proximo_quadro(&mut eventos, PACIENCIA).expect("o quadro da janela");
         assert!(primeiro.chave);
-        // A janela já parou: nada sai sem pedido.
+        // A janela já parou: nada sai sem pedido. Mais de um segundo, que é
+        // o piso entre chaves: o pedido seguinte é o primeiro, e sai na hora.
         assert!(
-            proximo_quadro(&mut eventos, Duration::from_millis(400)).is_none(),
+            proximo_quadro(&mut eventos, ENTRE_CHAVES + Duration::from_millis(200)).is_none(),
             "saiu quadro sem pedido com a janela parada"
         );
 
@@ -3156,12 +3276,260 @@ pub(crate) mod tests {
         let resposta = resposta.expect("com a janela parada, o pedido de chave ficou sem resposta");
         assert!(resposta.chave, "a resposta ao pedido não saiu como chave");
         assert!(
-            demorou < Duration::from_secs(1),
+            demorou < Duration::from_millis(500),
             "a chave levou {demorou:?}, e quem entrou ficou esse tempo sem imagem"
         );
         assert_eq!(
             resposta.geracao, primeiro.geracao,
             "a chave saiu noutro fluxo"
+        );
+    }
+
+    /// Conta as chaves que saem em `duracao` com um pedido a cada 10 ms.
+    fn chaves_com_pedidos_sem_parar(
+        bomba: &Bomba,
+        eventos: &mut canal::Receiver<EventoDaBomba>,
+        duracao: Duration,
+    ) -> Vec<Duration> {
+        let inicio = Instant::now();
+        let mut chaves = Vec::new();
+        while inicio.elapsed() < duracao {
+            let _ = bomba.chave();
+            while let Ok(evento) = eventos.try_recv() {
+                if let EventoDaBomba::Quadro(quadro) = evento {
+                    if quadro.chave {
+                        chaves.push(inicio.elapsed());
+                    }
+                }
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        chaves
+    }
+
+    /// **Um par que pede chave sem parar não passa de uma por segundo**, com a
+    /// janela parada (a última imagem refeita) e com a janela mexendo — o teto
+    /// é de quem transmite, venha o pedido de onde vier. Sem ele eram 13 em
+    /// 3 s parada, e uma por quadro mexendo.
+    #[test]
+    fn um_par_pedindo_sem_parar_nao_passa_de_uma_chave_por_segundo() {
+        let Some(biblioteca) = biblioteca() else {
+            return;
+        };
+        let teto = || TetoDeVideo::com_caminho(8_000_000).com_caminho_de_quem_hospeda(8_000_000);
+        let (parada, mut eventos) = ligar(
+            biblioteca.clone(),
+            CapturaDeUmQuadro,
+            arranjo(teto(), SignalBand::Nominal, Resolucao::P540),
+            || {},
+        )
+        .expect("criar a thread da tela");
+        proximo_quadro(&mut eventos, PACIENCIA).expect("o quadro da janela");
+        let chaves = chaves_com_pedidos_sem_parar(&parada, &mut eventos, Duration::from_secs(3));
+        parada.parar();
+        assert!(
+            (2..=3).contains(&chaves.len()),
+            "janela parada: {} chaves em 3 s ({chaves:?})",
+            chaves.len()
+        );
+        for par in chaves.windows(2) {
+            if let [antes, depois] = par {
+                assert!(
+                    *depois - *antes >= ENTRE_CHAVES - Duration::from_millis(50),
+                    "duas chaves a menos de um segundo: {chaves:?}"
+                );
+            }
+        }
+
+        let (mexendo, mut eventos) = ligar(
+            biblioteca,
+            CapturaDeMentira::default(),
+            arranjo(teto(), SignalBand::Nominal, Resolucao::P540),
+            || {},
+        )
+        .expect("criar a thread da tela");
+        proximo_quadro(&mut eventos, PACIENCIA).expect("o primeiro quadro");
+        let chaves = chaves_com_pedidos_sem_parar(&mexendo, &mut eventos, Duration::from_secs(3));
+        mexendo.parar();
+        // As do GOP do próprio codificador também contam aqui: três pedidas,
+        // no máximo, e as que o codificador põe sozinho.
+        assert!(
+            chaves.len() <= 5,
+            "janela mexendo: {} chaves em 3 s ({chaves:?})",
+            chaves.len()
+        );
+    }
+
+    /// **A chave que não coube no balde desce o degrau, e no mais baixo segura
+    /// as chaves até o balde encher.** Antes, o canal virava uma sequência de
+    /// fotos e o codificador gastava uma chave por tique, jogada fora.
+    #[test]
+    fn a_chave_acima_do_balde_desce_o_degrau_e_no_piso_segura_as_chaves() {
+        let Some(biblioteca) = biblioteca() else {
+            return;
+        };
+        let fibra = || {
+            TetoDeVideo::com_caminho(20_000_000)
+                .com_caminho_de_quem_hospeda(20_000_000)
+                .com_espectadores(1)
+        };
+        let captura = CapturaDeMentira::default();
+        let (bomba, mut eventos) = ligar(
+            biblioteca,
+            captura.clone(),
+            arranjo(fibra(), SignalBand::Nominal, Resolucao::P1080),
+            || {},
+        )
+        .expect("criar a thread da tela");
+        let Some(EventoDaBomba::Fluxo { resolucao, .. }) = esperar(&mut eventos) else {
+            panic!("a bomba não abriu o primeiro fluxo");
+        };
+        assert_eq!(resolucao, Resolucao::P1080);
+        let pedido = bomba.pedido_de_chave();
+
+        let mut anterior = Resolucao::P1080;
+        for esperado in [Resolucao::P720, Resolucao::P540] {
+            pedido.chave_acima_do_balde(Instant::now() + Duration::from_secs(60));
+            // Sob carga a bomba pode reabrir o fluxo no mesmo degrau antes; o
+            // que conta é o primeiro degrau diferente, e que seja um abaixo.
+            let mut visto = None;
+            while let Some(evento) = esperar_controle(&mut eventos) {
+                if let EventoDaBomba::Fluxo { resolucao, .. } = evento {
+                    visto = Some(resolucao);
+                    if resolucao != anterior {
+                        break;
+                    }
+                }
+            }
+            assert_eq!(visto, Some(esperado), "o degrau não desceu um");
+            anterior = esperado;
+            if esperado == Resolucao::P720 {
+                // O fluxo novo tem balde novo: a espera do velho (60 s) não
+                // fica, e um pedido é atendido no ritmo de sempre.
+                thread::sleep(ENTRE_CHAVES);
+                while eventos.try_recv().is_ok() {}
+                let soltas =
+                    chaves_com_pedidos_sem_parar(&bomba, &mut eventos, Duration::from_millis(600));
+                assert!(
+                    !soltas.is_empty(),
+                    "o degrau novo herdou a espera da dívida do fluxo velho"
+                );
+            }
+        }
+        let mut inicios = captura.inicios();
+        inicios.dedup();
+        assert_eq!(
+            inicios,
+            vec![(1920, 1080), (1280, 720), (960, 540)],
+            "a captura tinha de recomeçar em cada degrau"
+        );
+
+        // No piso: nada para descer, e nenhuma chave antes de o balde encher,
+        // por mais que peçam.
+        thread::sleep(ENTRE_CHAVES);
+        while eventos.try_recv().is_ok() {}
+        let cheio_em = Instant::now() + Duration::from_millis(1_500);
+        pedido.chave_acima_do_balde(cheio_em);
+        let chaves = chaves_com_pedidos_sem_parar(&bomba, &mut eventos, Duration::from_secs(3));
+        let comeco = cheio_em - Duration::from_millis(1_500);
+        let primeira = chaves.first().copied();
+        assert!(
+            primeira.is_some_and(|t| comeco + t >= cheio_em - Duration::from_millis(50)),
+            "uma chave saiu com o balde em dívida, para ser jogada fora: {chaves:?}"
+        );
+
+        // E o limite fica: um teto maior não sobe o degrau de volta.
+        let _ = bomba.teto(
+            TetoDeVideo::com_caminho(40_000_000)
+                .com_caminho_de_quem_hospeda(40_000_000)
+                .com_espectadores(1),
+            SignalBand::Nominal,
+        );
+        let mut subiu = None;
+        let limite = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < limite {
+            if let Ok(EventoDaBomba::Fluxo { resolucao, .. }) = eventos.try_recv() {
+                subiu = Some(resolucao);
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        bomba.parar();
+        assert_eq!(subiu, None, "o degrau subiu de volta às fotos");
+    }
+
+    /// Quem escoa leva à bomba a chave que saiu com dívida, e só ela: cada
+    /// rodada abre um fluxo novo, com o balde cheio.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_chave_com_divida_vira_ordem_para_a_bomba() {
+        let (saida, _entrada) = par_paciente().await;
+        let mut por_rodada = Vec::new();
+        for tamanho in [500, 3_000] {
+            let (manda, mut eventos) = canal::channel(32);
+            let (manda_ordem, recebe_ordem) = mpsc::channel();
+            let pedido = PedidoDeChave(manda_ordem, CodificadorEmUso::default());
+            // 8 kbps: 1 000 bytes de balde.
+            manda
+                .send(EventoDaBomba::Fluxo {
+                    geracao: 1,
+                    resolucao: Resolucao::P540,
+                    medidas: (960, 540),
+                    teto_bps: 8_000,
+                })
+                .await
+                .unwrap();
+            manda
+                .send(EventoDaBomba::Quadro(QuadroParaOFio {
+                    geracao: 1,
+                    sequencia: 1,
+                    chave: true,
+                    bytes: vec![0x65; tamanho],
+                }))
+                .await
+                .unwrap();
+            for _ in 0..crate::tela::FATIAS_DO_QUADRO_CHAVE {
+                manda.send(EventoDaBomba::Escoar).await.unwrap();
+            }
+            manda.send(EventoDaBomba::Fim(None)).await.unwrap();
+            let antes = Instant::now();
+            escoar_com_espelho(
+                &saida,
+                None,
+                ScreenId(45),
+                ScreenSource::Window,
+                &mut eventos,
+                |_| {},
+                Some(&pedido),
+                None,
+            )
+            .await
+            .unwrap();
+            let dividas: Vec<Duration> = recebe_ordem
+                .try_iter()
+                .filter_map(|ordem| match ordem {
+                    Ordem::ChaveAcimaDoBalde { cheio_em } => {
+                        Some(cheio_em.saturating_duration_since(antes))
+                    }
+                    _ => None,
+                })
+                .collect();
+            por_rodada.push(dividas);
+        }
+        assert_eq!(
+            por_rodada.first().map(Vec::len),
+            Some(0),
+            "a chave que coube no balde virou dívida: {por_rodada:?}"
+        );
+        // 3 005 bytes num balde de 1 000 que repõe 1 000 por segundo: cheio de
+        // novo cerca de 3 s depois.
+        let segunda = por_rodada.get(1).cloned().unwrap_or_default();
+        assert_eq!(
+            segunda.len(),
+            1,
+            "a chave acima do balde não virou ordem: {por_rodada:?}"
+        );
+        assert!(
+            segunda.iter().all(|d| *d >= Duration::from_millis(2_500)),
+            "{segunda:?}"
         );
     }
 
@@ -3197,6 +3565,27 @@ pub(crate) mod tests {
         assert!(
             quando >= CHAVE_POR_TEMPO - Duration::from_millis(100),
             "a chave por tempo saiu cedo demais: {quando:?}"
+        );
+    }
+
+    #[test]
+    fn a_chave_so_e_liberada_um_segundo_depois_e_sem_divida() {
+        let t = Instant::now();
+        assert!(!chave_liberada(t, None, t));
+        assert!(!chave_liberada(
+            t,
+            None,
+            t + ENTRE_CHAVES - Duration::from_millis(1)
+        ));
+        assert!(chave_liberada(t, None, t + ENTRE_CHAVES));
+        let divida = t + Duration::from_secs(3);
+        assert!(!chave_liberada(t, Some(divida), t + Duration::from_secs(2)));
+        assert!(chave_liberada(t, Some(divida), divida));
+        assert_eq!(degrau_abaixo(Resolucao::P1080), Some(Resolucao::P720));
+        assert_eq!(degrau_abaixo(Resolucao::P540), None);
+        assert_eq!(
+            menor_degrau(Resolucao::P1080, Resolucao::P540),
+            Resolucao::P540
         );
     }
 
@@ -3315,7 +3704,7 @@ pub(crate) mod tests {
         let mut cabecalhos = super::cabecalhos::CabecalhosDaChave::default();
         let mut chaves = Vec::new();
         let mut quadros = 0;
-        while chaves.len() < 4 && quadros < 120 {
+        while chaves.len() < 4 && quadros < 240 {
             match esperar(&mut eventos) {
                 Some(EventoDaBomba::Quadro(quadro)) => {
                     quadros += 1;

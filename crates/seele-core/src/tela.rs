@@ -973,7 +973,23 @@ impl Balde {
             false
         }
     }
+
+    /// Em dívida, o instante em que o balde volta a estar **cheio**, que é
+    /// quando a próxima chave grande passa. `None` sem dívida.
+    fn cheio_em(&mut self, agora: Instant) -> Option<Instant> {
+        self.repor(agora);
+        if self.fichas >= 0.0 || self.por_segundo <= 0.0 {
+            return None;
+        }
+        let falta = (self.capacidade - self.fichas) / self.por_segundo;
+        Some(agora + Duration::from_secs_f64(falta))
+    }
 }
+
+/// De quanto em quanto tempo, no máximo, o registro diz que uma chave saiu
+/// com dívida. No regime em que toda chave passa do balde, seria uma linha
+/// por chave; uma a cada meio minuto, com a contagem das caladas, diz o mesmo.
+const AVISO_DE_DIVIDA_A_CADA: Duration = Duration::from_secs(30);
 
 // ---------------------------------------------------------------------------
 // O enquadramento de quadro dentro do fluxo
@@ -1140,6 +1156,12 @@ pub struct Transmissao {
     cabecalho: ScreenHeader,
     balde: Balde,
     em_voo: Option<ChaveEmVoo>,
+    /// A última chave saiu com dívida: o instante em que o balde volta a
+    /// encher. Quem escoa leva isto à bomba ([`Self::tomar_chave_com_divida`]).
+    chave_com_divida: Option<Instant>,
+    /// O último aviso de chave com dívida no registro, e quantos foram calados
+    /// desde ele ([`AVISO_DE_DIVIDA_A_CADA`]).
+    aviso_de_divida: (Option<Instant>, u32),
     /// Os pacotes de som esperando o fluxo ficar entre quadros.
     ///
     /// **Existe porque escrever no meio de um quadro-chave corrompe o fluxo.**
@@ -1205,6 +1227,8 @@ impl Transmissao {
             cabecalho,
             balde: Balde::novo(teto_bps, agora),
             em_voo: None,
+            chave_com_divida: None,
+            aviso_de_divida: (None, 0),
             enviados: 0,
             descartados: 0,
             bytes_enviados: 0,
@@ -1241,6 +1265,8 @@ impl Transmissao {
             cabecalho,
             balde: Balde::novo(teto_bps, agora),
             em_voo: None,
+            chave_com_divida: None,
+            aviso_de_divida: (None, 0),
             enviados: 0,
             descartados: 0,
             bytes_enviados: 0,
@@ -1328,6 +1354,35 @@ impl Transmissao {
     #[must_use]
     pub const fn cabecalho(&self) -> &ScreenHeader {
         &self.cabecalho
+    }
+
+    /// A última chave saiu com dívida, e o balde volta a encher no instante
+    /// devolvido. Uma vez por chave: quem escoa leva isto à bomba, que não
+    /// codifica chave nenhuma antes disso (seria jogada fora) e desce um
+    /// degrau, para a próxima caber.
+    pub(crate) fn tomar_chave_com_divida(&mut self) -> Option<Instant> {
+        self.chave_com_divida.take()
+    }
+
+    /// O sinal de que a chave só saiu por causa da dívida — sem ele, «a imagem
+    /// parou no canal» não tem onde procurar —, mas no máximo uma linha a cada
+    /// [`AVISO_DE_DIVIDA_A_CADA`]. Só tamanhos, nunca conteúdo.
+    fn avisar_da_divida(&mut self, tamanho: usize, agora: Instant) {
+        let (ultimo, calados) = &mut self.aviso_de_divida;
+        if ultimo
+            .is_some_and(|antes| agora.saturating_duration_since(antes) < AVISO_DE_DIVIDA_A_CADA)
+        {
+            *calados = calados.saturating_add(1);
+            return;
+        }
+        tracing::info!(
+            tamanho,
+            balde = self.balde.capacidade as u64,
+            calados = *calados,
+            "um quadro-chave maior que o balde do canal saiu com o balde cheio"
+        );
+        *ultimo = Some(agora);
+        *calados = 0;
     }
 
     /// Troca o teto, mantendo o que já foi gasto neste segundo.
@@ -1564,14 +1619,9 @@ impl Transmissao {
                 self.descartados += 1;
                 return Ok(Envio::Descartado(MotivoDeDescarte::AcimaDoTeto));
             }
-            // Raro, e é o sinal de que a chave só saiu por causa da dívida:
-            // sem esta linha, «a imagem parou no canal» não tem onde procurar.
             if chave && total as f64 > self.balde.capacidade {
-                tracing::info!(
-                    tamanho = total,
-                    balde = self.balde.capacidade as u64,
-                    "um quadro-chave maior que o balde do canal saiu com o balde cheio"
-                );
+                self.chave_com_divida = self.balde.cheio_em(agora);
+                self.avisar_da_divida(total, agora);
             }
         }
         if self.midia.is_some() {
@@ -2447,6 +2497,48 @@ pub(crate) mod tests {
         assert!(!balde.gastar(1, muito_depois));
     }
 
+    /// **A dívida de uma chave grande é paga inteira**, e não perdoada: com
+    /// uma chave de quatro baldes, nada mais sai por três segundos, e a
+    /// próxima chave grande só passa com o balde cheio de novo. Uma dívida
+    /// perdoada (limitada a um balde) deixaria a média várias vezes acima do
+    /// teto, e nenhum outro teste veria.
+    #[test]
+    fn a_divida_de_uma_chave_de_quatro_baldes_e_paga_inteira() {
+        let t0 = Instant::now();
+        // 80 kbps: 10 000 bytes de balde, repostos por segundo.
+        let mut balde = Balde::novo(80_000, t0);
+        assert!(
+            balde.gastar_chave(40_000, t0),
+            "com o balde cheio a chave passa"
+        );
+        let cheio = balde.cheio_em(t0).expect("a chave deixou dívida");
+        assert_eq!(
+            cheio,
+            t0 + Duration::from_secs(4),
+            "a dívida não é a da chave inteira"
+        );
+        let em = |ms| t0 + Duration::from_millis(ms);
+        assert!(
+            !balde.gastar(100, em(1_000)),
+            "a dívida foi perdoada em parte"
+        );
+        assert!(
+            !balde.gastar(100, em(2_990)),
+            "a dívida foi perdoada em parte"
+        );
+        assert!(
+            !balde.gastar_chave(40_000, em(3_500)),
+            "chave grande com o balde em dívida"
+        );
+        assert!(
+            balde.gastar(100, em(3_100)),
+            "a dívida paga não liberou o delta"
+        );
+        // E a média: 40 000 + 100 bytes em 3,1 s com 10 000 de rajada cabe
+        // em 10 000 × (1 + 3,1).
+        assert!(balde.cheio_em(em(3_100)).is_none());
+    }
+
     // -----------------------------------------------------------------------
     // O par do enlace
     // -----------------------------------------------------------------------
@@ -2980,6 +3072,15 @@ pub(crate) mod tests {
         while transmissao.chave_em_voo() {
             transmissao.escoar_chave().await.unwrap();
         }
+        // A dívida vai para a bomba, uma vez: o balde volta a encher 3 s depois
+        // (20 005 bytes de dívida mais 10 000 de balde, a 10 000 por segundo).
+        let cheio_em = transmissao.tomar_chave_com_divida();
+        assert!(
+            cheio_em.is_some_and(|t| t >= cheio + Duration::from_millis(2_990)
+                && t <= cheio + Duration::from_millis(3_010)),
+            "{cheio_em:?}"
+        );
+        assert_eq!(transmissao.tomar_chave_com_divida(), None);
         // A dívida é paga antes do próximo quadro: um segundo depois ainda
         // faltam 10 000 bytes, e a média não passa do teto.
         assert_eq!(
@@ -3002,6 +3103,55 @@ pub(crate) mod tests {
         assert_eq!(
             quadros.iter().map(|q| q.bytes.len()).collect::<Vec<_>>(),
             vec![1_000, 30_000, 1_000]
+        );
+    }
+
+    /// No regime em que toda chave passa do balde, o registro diz isso uma vez
+    /// a cada [`AVISO_DE_DIVIDA_A_CADA`], com a conta das caladas, e não uma
+    /// linha por chave.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_chave_com_divida_e_dita_no_maximo_a_cada_trinta_segundos() {
+        let rastro = crate::rastro_de_teste::Rastro::a_partir_de(tracing::Level::INFO);
+        let _guarda = tracing::subscriber::set_default(rastro.clone());
+        let (saida, _entrada) = par().await;
+        let t0 = Instant::now();
+        // 8 kbps: 1 000 bytes de balde; chaves de 2 000 cheias de novo em 2 s.
+        let mut transmissao = Transmissao::abrir(&saida, cabecalho(), 8_000, t0)
+            .await
+            .expect("abrir");
+        // Uma chave que cabe no balde não é dívida e não é dita.
+        let pequena = [0, 0, 0, 1, 0x65, 7, 7, 7];
+        transmissao.enviar_quadro(&pequena, true, t0).await.unwrap();
+        while transmissao.chave_em_voo() {
+            transmissao.escoar_chave().await.unwrap();
+        }
+        assert_eq!(transmissao.tomar_chave_com_divida(), None);
+        let mut chave = vec![0, 0, 0, 1, 0x65];
+        chave.resize(2_000, 0x5A);
+        let mut saidas = 0;
+        for i in 0..30_u64 {
+            let agora = t0 + Duration::from_millis(1_000 + i * 2_100);
+            let envio = transmissao
+                .enviar_quadro(&chave, true, agora)
+                .await
+                .unwrap();
+            if matches!(envio, Envio::Enviado | Envio::Espalhando) {
+                saidas += 1;
+            }
+            while transmissao.chave_em_voo() {
+                transmissao.escoar_chave().await.unwrap();
+            }
+        }
+        let avisos: Vec<String> = rastro
+            .linhas()
+            .into_iter()
+            .filter(|l| l.contains("maior que o balde do canal"))
+            .collect();
+        assert_eq!(saidas, 30, "nem toda chave passou com o balde cheio");
+        assert_eq!(avisos.len(), 2, "{avisos:?}");
+        assert!(
+            avisos.get(1).is_some_and(|l| l.contains("calados=14")),
+            "{avisos:?}"
         );
     }
 
