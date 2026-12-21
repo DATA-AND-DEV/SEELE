@@ -35543,6 +35543,10 @@ fn a_boas_vindas_nao_empurra_o_campo_do_link() {
             && servidores.contains("constaltura=titulo.offsetHeight;porOTexto(titulo,texto.nenhumServidor);if(titulo.offsetHeight>altura){porOTexto(titulo,texto.meusServidores);boot.dataset.tituloDaLista=\"mantido\";}"),
         "o título da lista tarde não diz mais que ela está vazia, ou troca mesmo quebrando a linha"
     );
+    assert!(
+        css.contains(r#"@media (max-width: 700px) { :root:not([data-casca="celular"]) #tela-boot#tela-boot[data-boas-vindas="tarde"] .inicio-conectar > .boas-vindas-acoes { margin-bottom: 16px; } }"#),
+        "na janela estreita, o título da lista que vem depois do convite colou de novo nas ações da boas-vindas tarde (16 px)"
+    );
     let frases: String = without_comments(&read("ui/frases.js"))
         .split_whitespace()
         .collect();

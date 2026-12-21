@@ -209,3 +209,13 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* Na janela estreita (até 700 px, `tela-boot.css`), as colunas viram uma só e
+   a lista vem depois do bloco do convite: o título dela («Nenhum servidor
+   ainda») não cola nas ações, que pareceriam legenda dele. 16 px entre a
+   última fileira das ações e o título (o ajuste do desenho); o campo não se
+   mexe, porque a margem fica abaixo dele. */
+@media (max-width: 700px) {
+  :root:not([data-casca="celular"]) #tela-boot#tela-boot[data-boas-vindas="tarde"] .inicio-conectar > .boas-vindas-acoes {
+    margin-bottom: 16px;
+  }
+}

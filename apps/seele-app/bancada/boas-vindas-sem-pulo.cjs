@@ -87,6 +87,8 @@ function sondarOsQuadros() {
       titulo: titulo?.textContent ?? null,
       mantido: boot?.dataset.tituloDaLista ?? null,
       acoesEsquerda: secao && tela(comecar) ? Math.round(tela(comecar).left - secao.left) : null,
+      // Da última fileira das ações ao título da lista, quando ele vem depois (janela estreita).
+      acoesAteOTitulo: titulo && tela(document.getElementById("boas-vindas-acoes")) && tela(titulo).top > tela(document.getElementById("boas-vindas-acoes")).bottom ? Math.round(tela(titulo).top - tela(document.getElementById("boas-vindas-acoes")).bottom) : null,
       acoesEntre: tela(comecar) && tela(palavras) && Math.round(tela(palavras).top) === Math.round(tela(comecar).top) ? Math.round(tela(palavras).left - tela(comecar).right) : null,
       cartoes: document.querySelectorAll("#boot-servidores-lista > li").length,
       acoesNoCampo: Boolean(document.querySelector(".inicio-conectar > #boas-vindas-acoes")),
@@ -211,6 +213,9 @@ function campoParado({ titulo, vistos }) {
       assert.equal(r.ultimo.acoes - r.ultimo.campoFim, 12, `${r.titulo}: as ações não estão 12 px abaixo do campo`);
       assert.equal(r.ultimo.acoesEsquerda, 0, `${r.titulo}: as ações não começam na margem da seção`);
       assert.equal(r.ultimo.acoesEntre, 8, `${r.titulo}: as duas ações não estão juntas, 8 px uma da outra`);
+      // Na janela estreita a lista vem depois do convite: 16 px até o título dela.
+      if (largura <= 700) assert.equal(r.ultimo.acoesAteOTitulo, 16, `${r.titulo}: o título da lista colou nas ações (${r.ultimo.acoesAteOTitulo} px)`);
+      else assert.equal(r.ultimo.acoesAteOTitulo, null, `${r.titulo}: o título da lista veio depois das ações na janela larga`);
       console.log(`ok — ${r.titulo}: a entrada em ${r.primeiro.ms} ms, antes da lista; «Nenhum servidor ainda», as ações 12 px abaixo do campo, parado em ${r.primeiro.campo} px`);
     }
     // O título novo quebraria a linha: fica o de sempre, e a nota só para o leitor.
