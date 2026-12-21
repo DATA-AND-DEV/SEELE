@@ -177,7 +177,14 @@ pub enum Ordem {
     /// disso — ela seria jogada fora pelo balde, e era o que acontecia a cada
     /// tique —, e o degrau desce um, para a próxima chave caber e os deltas
     /// voltarem a passar. No degrau mais baixo só a primeira vale.
+    ///
+    /// **De um fluxo só.** A ordem diz de qual geração veio a chave, e a bomba
+    /// ignora a de um fluxo que já acabou: sem isso, uma chave de 1080p que
+    /// chegasse depois de a pessoa escolher 720p descia o degrau novo, e uma
+    /// chave grande custava dois degraus pela transmissão inteira.
     ChaveAcimaDoBalde {
+        /// O fluxo da chave que deixou a dívida.
+        geracao: u64,
         /// Quando o balde do canal volta a encher.
         cheio_em: Instant,
     },
@@ -694,8 +701,9 @@ struct Laco<C: Captura> {
     /// ([`Ordem::ChaveAcimaDoBalde`]). Um fluxo novo tem balde novo e zera.
     chave_segura_ate: Option<Instant>,
     /// O degrau mais alto que esta transmissão pode usar depois de uma chave
-    /// que não coube no balde. Só desce, e vale até a transmissão acabar: subir
-    /// de novo seria voltar às fotos.
+    /// que não coube no balde. Um teto melhor não o sobe (seria voltar às
+    /// fotos); só a pessoa o solta, escolhendo de novo ([`Ordem::Escolha`]).
+    /// Se a chave voltar a não caber, ele desce de novo.
     limite_por_chave: Option<Resolucao>,
     arranjo: Arranjo,
     compartilhamento: Option<Compartilhamento>,
@@ -999,8 +1007,12 @@ impl<C: Captura> Laco<C> {
                 *pedido_de_chave = true;
                 Ok(Andamento::Segue)
             }
-            Ordem::ChaveAcimaDoBalde { cheio_em } => {
-                self.chave_acima_do_balde(cheio_em)?;
+            Ordem::ChaveAcimaDoBalde { geracao, cheio_em } => {
+                // A dívida de um fluxo velho morreu com o balde dele, e o
+                // degrau dele já não é o de agora.
+                if geracao == self.geracao {
+                    self.chave_acima_do_balde(cheio_em)?;
+                }
                 Ok(Andamento::Segue)
             }
             Ordem::Teto { teto, faixa } => {
@@ -1015,12 +1027,17 @@ impl<C: Captura> Laco<C> {
             } => {
                 // Nada a fazer quando a escolha é a que já vale: rearmar
                 // recomeçaria o fluxo, e a imagem de todo mundo piscaria porque
-                // alguém apertou APLICAR sem ter mexido em nada.
+                // alguém apertou APLICAR sem ter mexido em nada. Com o limite
+                // da chave em vigor, a mesma escolha **muda** algo: ela o solta.
                 if self.arranjo.escolha_de_resolucao == resolucao
                     && self.arranjo.cadencia == cadencia
+                    && self.limite_por_chave.is_none()
                 {
                     return Ok(Andamento::Segue);
                 }
+                // Escolher de novo é a pessoa pedindo o degrau dela de volta.
+                // Se a chave ainda não couber, a próxima ordem desce outra vez.
+                self.limite_por_chave = None;
                 self.arranjo.escolha_de_resolucao = resolucao;
                 self.arranjo.cadencia = cadencia;
                 // `armar` e não `teto_andou`: a escolha entra na conta lá
@@ -1338,9 +1355,10 @@ impl PedidoDeChave {
         let _ = self.0.send(Ordem::ConfirmarQuadros);
     }
 
-    /// Diz à bomba que uma chave saiu com dívida ([`Ordem::ChaveAcimaDoBalde`]).
-    fn chave_acima_do_balde(&self, cheio_em: Instant) {
-        let _ = self.0.send(Ordem::ChaveAcimaDoBalde { cheio_em });
+    /// Diz à bomba que uma chave do fluxo `geracao` saiu com dívida
+    /// ([`Ordem::ChaveAcimaDoBalde`]).
+    fn chave_acima_do_balde(&self, geracao: u64, cheio_em: Instant) {
+        let _ = self.0.send(Ordem::ChaveAcimaDoBalde { geracao, cheio_em });
     }
 
     fn concluir(&self, geracao: u64, sequencia: u64) {
@@ -1695,7 +1713,7 @@ pub async fn escoar_com_espelho(
                     // desce o degrau (`Ordem::ChaveAcimaDoBalde`).
                     if let Some(cheio_em) = viva.tomar_chave_com_divida() {
                         if let Some(pedido) = pedido_de_chave {
-                            pedido.chave_acima_do_balde(cheio_em);
+                            pedido.chave_acima_do_balde(quadro.geracao, cheio_em);
                         }
                     }
                     // **Acima do teto do fio, dito e seguido de chave.** Com o
@@ -3381,28 +3399,27 @@ pub(crate) mod tests {
             || {},
         )
         .expect("criar a thread da tela");
-        let Some(EventoDaBomba::Fluxo { resolucao, .. }) = esperar(&mut eventos) else {
+        let Some(EventoDaBomba::Fluxo {
+            resolucao,
+            mut geracao,
+            ..
+        }) = esperar(&mut eventos)
+        else {
             panic!("a bomba não abriu o primeiro fluxo");
         };
         assert_eq!(resolucao, Resolucao::P1080);
         let pedido = bomba.pedido_de_chave();
 
-        let mut anterior = Resolucao::P1080;
         for esperado in [Resolucao::P720, Resolucao::P540] {
-            pedido.chave_acima_do_balde(Instant::now() + Duration::from_secs(60));
-            // Sob carga a bomba pode reabrir o fluxo no mesmo degrau antes; o
-            // que conta é o primeiro degrau diferente, e que seja um abaixo.
-            let mut visto = None;
-            while let Some(evento) = esperar_controle(&mut eventos) {
-                if let EventoDaBomba::Fluxo { resolucao, .. } = evento {
-                    visto = Some(resolucao);
-                    if resolucao != anterior {
-                        break;
-                    }
-                }
-            }
-            assert_eq!(visto, Some(esperado), "o degrau não desceu um");
-            anterior = esperado;
+            pedido.chave_acima_do_balde(geracao, Instant::now() + Duration::from_secs(60));
+            // O próximo fluxo, e só ele: uma reabertura no mesmo degrau antes
+            // da descida é uma chave a mais e uma piscada para quem assiste.
+            exigir_fluxo(
+                &mut eventos,
+                (esperado, geracao + 1),
+                "o degrau não desceu um, ou o fluxo reabriu antes no mesmo degrau",
+            );
+            geracao += 1;
             if esperado == Resolucao::P720 {
                 // O fluxo novo tem balde novo: a espera do velho (60 s) não
                 // fica, e um pedido é atendido no ritmo de sempre.
@@ -3416,12 +3433,10 @@ pub(crate) mod tests {
                 );
             }
         }
-        let mut inicios = captura.inicios();
-        inicios.dedup();
         assert_eq!(
-            inicios,
+            captura.inicios(),
             vec![(1920, 1080), (1280, 720), (960, 540)],
-            "a captura tinha de recomeçar em cada degrau"
+            "a captura tinha de recomeçar em cada degrau, uma vez só"
         );
 
         // No piso: nada para descer, e nenhuma chave antes de o balde encher,
@@ -3429,7 +3444,7 @@ pub(crate) mod tests {
         thread::sleep(ENTRE_CHAVES);
         while eventos.try_recv().is_ok() {}
         let cheio_em = Instant::now() + Duration::from_millis(1_500);
-        pedido.chave_acima_do_balde(cheio_em);
+        pedido.chave_acima_do_balde(geracao, cheio_em);
         let chaves = chaves_com_pedidos_sem_parar(&bomba, &mut eventos, Duration::from_secs(3));
         let comeco = cheio_em - Duration::from_millis(1_500);
         let primeira = chaves.first().copied();
@@ -3455,6 +3470,208 @@ pub(crate) mod tests {
         }
         bomba.parar();
         assert_eq!(subiu, None, "o degrau subiu de volta às fotos");
+    }
+
+    /// O próximo `Fluxo`, com prazo: `None` quando nenhum abriu.
+    fn proximo_fluxo(
+        eventos: &mut canal::Receiver<EventoDaBomba>,
+        prazo: Duration,
+    ) -> Option<(Resolucao, u64)> {
+        let limite = Instant::now() + prazo;
+        while Instant::now() < limite {
+            match eventos.try_recv() {
+                Ok(EventoDaBomba::Fluxo {
+                    resolucao, geracao, ..
+                }) => return Some((resolucao, geracao)),
+                Ok(_) => {}
+                Err(_) => thread::sleep(Duration::from_millis(5)),
+            }
+        }
+        None
+    }
+
+    /// Exige que o próximo `Fluxo` seja `esperado`. Se não for, reprova com
+    /// todos os eventos de controle do segundo e meio seguinte: uma reabertura
+    /// no mesmo degrau apareceu três vezes sob carga de fora, e não sob
+    /// instrumentação, e é esta lista que diz de onde ela vem.
+    fn exigir_fluxo(
+        eventos: &mut canal::Receiver<EventoDaBomba>,
+        esperado: (Resolucao, u64),
+        motivo: &str,
+    ) {
+        let veio = proximo_fluxo(eventos, PACIENCIA);
+        if veio == Some(esperado) {
+            return;
+        }
+        let mut depois = Vec::new();
+        let fim = Instant::now() + Duration::from_millis(1_500);
+        while Instant::now() < fim {
+            match eventos.try_recv() {
+                Ok(EventoDaBomba::Quadro(_) | EventoDaBomba::Som(_)) => {}
+                Ok(outro) => depois.push(format!("{outro:?}")),
+                Err(_) => thread::sleep(Duration::from_millis(5)),
+            }
+        }
+        panic!("{motivo}: veio {veio:?}, esperado {esperado:?}; depois: {depois:?}");
+    }
+
+    /// **Escolher de novo solta o limite da chave (C1).** A mesma escolha, que
+    /// sem limite não faz nada, com o limite em vigor sobe o degrau de volta;
+    /// e uma escolha diferente também o solta. Se a chave voltar a não caber,
+    /// desce de novo.
+    #[test]
+    fn escolher_de_novo_solta_o_limite_da_chave() {
+        let Some(biblioteca) = biblioteca() else {
+            return;
+        };
+        let fibra = TetoDeVideo::com_caminho(20_000_000)
+            .com_caminho_de_quem_hospeda(20_000_000)
+            .com_espectadores(1);
+        let (bomba, mut eventos) = ligar(
+            biblioteca,
+            CapturaDeMentira::default(),
+            arranjo(fibra, SignalBand::Nominal, Resolucao::P1080),
+            || {},
+        )
+        .expect("criar a thread da tela");
+        exigir_fluxo(
+            &mut eventos,
+            (Resolucao::P1080, 1),
+            "o fluxo esperado não abriu",
+        );
+        let pedido = bomba.pedido_de_chave();
+        let longe = || Instant::now() + Duration::from_secs(60);
+
+        pedido.chave_acima_do_balde(1, longe());
+        exigir_fluxo(
+            &mut eventos,
+            (Resolucao::P720, 2),
+            "o fluxo esperado não abriu",
+        );
+        // A mesma escolha de antes (1080p): solta o limite.
+        assert!(bomba.escolha(Resolucao::P1080, Cadencia::Q30));
+        exigir_fluxo(
+            &mut eventos,
+            (Resolucao::P1080, 3),
+            "a escolha de novo não soltou o limite da chave",
+        );
+
+        // Desce de novo, e uma escolha diferente também solta.
+        pedido.chave_acima_do_balde(3, longe());
+        exigir_fluxo(
+            &mut eventos,
+            (Resolucao::P720, 4),
+            "o fluxo esperado não abriu",
+        );
+        assert!(bomba.escolha(Resolucao::P540, Cadencia::Q30));
+        exigir_fluxo(
+            &mut eventos,
+            (Resolucao::P540, 5),
+            "o fluxo esperado não abriu",
+        );
+        assert!(bomba.escolha(Resolucao::P1080, Cadencia::Q30));
+        exigir_fluxo(
+            &mut eventos,
+            (Resolucao::P1080, 6),
+            "a escolha diferente não soltou o limite da chave",
+        );
+        bomba.parar();
+    }
+
+    /// **A dívida de um fluxo velho não mexe no fluxo novo (C2).** A corrida
+    /// é esta: em 1080p a pessoa escolhe 720p, e logo atrás chega a ordem da
+    /// chave de 1080p. Antes, ela descia o degrau novo (720p → 540p) e o
+    /// prendia até o fim da transmissão.
+    #[test]
+    fn a_divida_de_um_fluxo_velho_nao_desce_o_degrau_novo() {
+        let Some(biblioteca) = biblioteca() else {
+            return;
+        };
+        let fibra = TetoDeVideo::com_caminho(20_000_000)
+            .com_caminho_de_quem_hospeda(20_000_000)
+            .com_espectadores(1);
+        let (bomba, mut eventos) = ligar(
+            biblioteca,
+            CapturaDeMentira::default(),
+            arranjo(fibra, SignalBand::Nominal, Resolucao::P1080),
+            || {},
+        )
+        .expect("criar a thread da tela");
+        exigir_fluxo(
+            &mut eventos,
+            (Resolucao::P1080, 1),
+            "o fluxo esperado não abriu",
+        );
+        let pedido = bomba.pedido_de_chave();
+
+        assert!(bomba.escolha(Resolucao::P720, Cadencia::Q30));
+        pedido.chave_acima_do_balde(1, Instant::now() + Duration::from_secs(60));
+        exigir_fluxo(
+            &mut eventos,
+            (Resolucao::P720, 2),
+            "o fluxo esperado não abriu",
+        );
+        assert_eq!(
+            proximo_fluxo(&mut eventos, Duration::from_millis(800)),
+            None,
+            "a dívida do fluxo de 1080p desceu o degrau de 720p"
+        );
+        // E não segura as chaves do fluxo novo.
+        thread::sleep(ENTRE_CHAVES);
+        while eventos.try_recv().is_ok() {}
+        let chaves = chaves_com_pedidos_sem_parar(&bomba, &mut eventos, Duration::from_millis(600));
+        bomba.parar();
+        assert!(
+            !chaves.is_empty(),
+            "a dívida do fluxo velho segurou as chaves do novo"
+        );
+    }
+
+    /// **Trocar de degrau pelo teto solta a espera da dívida (C3a).** No piso a
+    /// ordem só segura as chaves; se o teto então sobe o degrau, o fluxo novo
+    /// tem balde novo e cheio, e a espera do velho não vale mais.
+    #[test]
+    fn trocar_de_degrau_pelo_teto_solta_a_espera_da_divida() {
+        let Some(biblioteca) = biblioteca() else {
+            return;
+        };
+        // 12 Mbps para doze pessoas: 1 Mbps, que só compra 540p.
+        let fibra = TetoDeVideo::com_caminho(20_000_000).com_caminho_de_quem_hospeda(20_000_000);
+        let (bomba, mut eventos) = ligar(
+            biblioteca,
+            CapturaDeMentira::default(),
+            arranjo(
+                fibra.com_espectadores(12),
+                SignalBand::Nominal,
+                Resolucao::P1080,
+            ),
+            || {},
+        )
+        .expect("criar a thread da tela");
+        exigir_fluxo(
+            &mut eventos,
+            (Resolucao::P540, 1),
+            "o fluxo esperado não abriu",
+        );
+        bomba
+            .pedido_de_chave()
+            .chave_acima_do_balde(1, Instant::now() + Duration::from_secs(60));
+        // Sai gente: o teto volta a comprar 1080p, e `trocar_de_degrau` abre o
+        // fluxo novo.
+        assert!(bomba.teto(fibra.com_espectadores(1), SignalBand::Nominal));
+        exigir_fluxo(
+            &mut eventos,
+            (Resolucao::P1080, 2),
+            "o fluxo esperado não abriu",
+        );
+        thread::sleep(ENTRE_CHAVES);
+        while eventos.try_recv().is_ok() {}
+        let chaves = chaves_com_pedidos_sem_parar(&bomba, &mut eventos, Duration::from_millis(600));
+        bomba.parar();
+        assert!(
+            !chaves.is_empty(),
+            "o degrau novo herdou a espera de 60 s da dívida do velho"
+        );
     }
 
     /// Quem escoa leva à bomba a chave que saiu com dívida, e só ela: cada
@@ -3506,9 +3723,11 @@ pub(crate) mod tests {
             let dividas: Vec<Duration> = recebe_ordem
                 .try_iter()
                 .filter_map(|ordem| match ordem {
-                    Ordem::ChaveAcimaDoBalde { cheio_em } => {
-                        Some(cheio_em.saturating_duration_since(antes))
-                    }
+                    // A geração da chave vai junto (C2): o quadro era do fluxo 1.
+                    Ordem::ChaveAcimaDoBalde {
+                        geracao: 1,
+                        cheio_em,
+                    } => Some(cheio_em.saturating_duration_since(antes)),
                     _ => None,
                 })
                 .collect();
