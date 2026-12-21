@@ -845,7 +845,11 @@ impl<C: Captura> Laco<C> {
         else {
             return Ok(Passo::SemQuadro);
         };
-        compartilhamento.passo(fonte, pedido_de_chave)
+        let passo = compartilhamento.passo(fonte, pedido_de_chave)?;
+        // A troca para OpenH264 também pode ocorrer dentro deste passo.
+        #[cfg(target_os = "windows")]
+        self.codificador.dizer(compartilhamento.codificador());
+        Ok(passo)
     }
 
     /// Dorme até o próximo tique e devolve o instante do tique seguinte.

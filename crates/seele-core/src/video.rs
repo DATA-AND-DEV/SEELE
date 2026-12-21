@@ -1882,12 +1882,16 @@ impl Compartilhamento {
         fonte: &impl FonteDeQuadros,
         pedido_de_chave: bool,
     ) -> Result<Passo, ErroDeCompartilhamento> {
-        let Some(quadro) = fonte.tomar() else {
-            return Ok(Passo::SemQuadro);
-        };
-        match self.codificador.codificar(&quadro, pedido_de_chave)? {
+        let nova = fonte.tomar();
+        let havia_imagem = nova.is_some();
+        // A janela pode parar de mudar antes que a última saída fique pronta.
+        match self
+            .codificador
+            .codificar_ou_colher(nova, pedido_de_chave)?
+        {
             Some(codificado) => Ok(Passo::Quadro(codificado)),
-            None => Ok(Passo::PuladoPeloTeto),
+            None if havia_imagem => Ok(Passo::PuladoPeloTeto),
+            None => Ok(Passo::SemQuadro),
         }
     }
 }
@@ -2096,6 +2100,87 @@ mod tests {
         fn tomar(&self) -> Option<QuadroI420> {
             self.quadros.lock().ok()?.pop()
         }
+    }
+
+    #[test]
+    fn janela_parada_ainda_colhe_a_saida_do_codificador() {
+        // Um único quadro da captura, cuja saída só fica pronta no tique
+        // seguinte. Não depende da cadência ou do hardware do sistema.
+        #[derive(Debug, Default)]
+        struct Atrasado(Option<QuadroCodificado>);
+
+        impl CodificaVideo for Atrasado {
+            fn nome(&self) -> &str {
+                "teste"
+            }
+            fn resolucao(&self) -> Resolucao {
+                Resolucao::P720
+            }
+            fn cadencia(&self) -> Cadencia {
+                Cadencia::Q30
+            }
+            fn quadros_por_segundo(&self) -> u32 {
+                30
+            }
+            fn teto_bps(&self) -> u32 {
+                CAMINHO_DA_PROVA_BPS
+            }
+            fn ajustar_teto(&mut self, _: u32) -> Result<(), ErroDeVideo> {
+                Ok(())
+            }
+            fn ajustar_quadros(&mut self, hz: u32) -> Result<u32, ErroDeVideo> {
+                Ok(hz)
+            }
+
+            fn codificar(
+                &mut self,
+                _: &QuadroI420,
+                chave: bool,
+            ) -> Result<Option<QuadroCodificado>, ErroDeVideo> {
+                self.0 = Some(QuadroCodificado {
+                    bytes: vec![42],
+                    chave,
+                });
+                Ok(None)
+            }
+
+            fn codificar_ou_colher(
+                &mut self,
+                nova: Option<QuadroI420>,
+                chave: bool,
+            ) -> Result<Option<QuadroCodificado>, ErroDeVideo> {
+                match nova {
+                    Some(imagem) => self.codificar(&imagem, chave),
+                    None => Ok(self.0.take()),
+                }
+            }
+        }
+
+        let Some(biblioteca) = biblioteca() else {
+            return;
+        };
+        let mut tela = Compartilhamento {
+            biblioteca,
+            codificador: Box::new(Atrasado::default()),
+            escolha_de_resolucao: Resolucao::P720,
+            tamanho_da_fonte: (1280, 720),
+            escolha_de_cadencia: Cadencia::Q30,
+            prioridade: Prioridade::Nitidez,
+            teto: TetoDeVideo::com_caminho(CAMINHO_DA_PROVA_BPS).teto(SignalBand::Nominal),
+        };
+        let fonte = FonteDeMentira::com(vec![quadro(Resolucao::P720, 8)]);
+        assert!(!matches!(
+            tela.passo(&fonte, true).unwrap(),
+            Passo::Quadro(_)
+        ));
+        assert_eq!(
+            tela.passo(&fonte, false).unwrap(),
+            Passo::Quadro(QuadroCodificado {
+                bytes: vec![42],
+                chave: true
+            })
+        );
+        assert_eq!(tela.passo(&fonte, false).unwrap(), Passo::SemQuadro);
     }
 
     /// Onde procurar o módulo do Cisco, na ordem: o que quem roda apontou,
@@ -2461,11 +2546,27 @@ mod tests {
         // reprovar toda vez que a régua muda, com um erro que fala de tamanho de
         // quadro e não da coisa que ele prova.
         let degrau = compartilhamento.resolucao();
-        let fonte = FonteDeMentira::com(vec![quadro(degrau, 8), quadro(degrau, 0)]);
-        let Passo::Quadro(primeiro) = compartilhamento
+        let fonte = FonteDeMentira::com(vec![quadro(degrau, 0)]);
+        let passo = compartilhamento
             .passo(&fonte, true)
-            .expect("codificar o primeiro quadro")
-        else {
+            .expect("codificar o primeiro quadro");
+        // Só no Windows o MFT pode anunciar a saída depois da entrega.
+        // Mesma captura, até vinte tiques no total, sem injetar outra imagem.
+        #[cfg(windows)]
+        let passo = {
+            let mut atual = passo;
+            for _ in 1..20 {
+                if matches!(atual, Passo::Quadro(_)) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_secs_f64(1.0 / 30.0));
+                atual = compartilhamento
+                    .passo(&fonte, true)
+                    .expect("colher o primeiro quadro");
+            }
+            atual
+        };
+        let Passo::Quadro(primeiro) = passo else {
             panic!("o primeiro quadro tinha de sair, e sair como chave");
         };
         assert!(primeiro.chave, "o primeiro quadro de um fluxo é chave");
