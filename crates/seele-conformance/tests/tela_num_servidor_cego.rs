@@ -196,6 +196,9 @@ enum Servidor {
     CegoComMarcador,
     /// O mesmo, com enchimento (NAL 12) logo antes da fatia, em todo quadro.
     CegoComEnchimento,
+    /// O mesmo, com o PPS a mais: repetido na chave (`[7, 8, 8, 5]`) e sozinho
+    /// em todo quadro comum (`[8, 1]`).
+    CegoComPpsRepetido,
 }
 
 /// A cena: um compartilha, o outro está na sala. Devolve quantos quadros
@@ -218,7 +221,10 @@ async fn cena(modo: Servidor) -> usize {
     let (membro, olhos_do_membro) = pela_ffi(endereco, casa.path(), "membro", MEMBRO).await;
     match modo {
         Servidor::Comum => {}
-        Servidor::CegoComChave | Servidor::CegoComMarcador | Servidor::CegoComEnchimento => {
+        Servidor::CegoComChave
+        | Servidor::CegoComMarcador
+        | Servidor::CegoComEnchimento
+        | Servidor::CegoComPpsRepetido => {
             assert!(
                 ate(PRAZO, || membro
                     .snapshot()
@@ -264,11 +270,14 @@ async fn cena(modo: Servidor) -> usize {
         if modo == Servidor::CegoComMarcador && chave {
             bytes.splice(..0, [0, 0, 0, 1, 9, 0x10]);
         }
-        if modo == Servidor::CegoComEnchimento {
-            // A fatia da chave vem depois do SPS (10 bytes) e do PPS (8).
-            let fatia = if chave { 18 } else { 0 };
-            bytes.splice(fatia..fatia, [0, 0, 0, 1, 12, 0xff, 0xff, 0x80]);
-        }
+        let antes_da_fatia: &[u8] = match modo {
+            Servidor::CegoComEnchimento => &[0, 0, 0, 1, 12, 0xff, 0xff, 0x80],
+            Servidor::CegoComPpsRepetido => &[0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80],
+            _ => &[],
+        };
+        // A fatia da chave vem depois do SPS (10 bytes) e do PPS (8).
+        let fatia = if chave { 18 } else { 0 };
+        bytes.splice(fatia..fatia, antes_da_fatia.iter().copied());
         let _ = dono.quadro_da_camera(chave, bytes);
         n += 1;
         tokio::time::sleep(Duration::from_millis(66)).await;
@@ -282,7 +291,7 @@ async fn cena(modo: Servidor) -> usize {
     daemon.shutdown();
     if matches!(
         modo,
-        Servidor::CegoComMarcador | Servidor::CegoComEnchimento
+        Servidor::CegoComMarcador | Servidor::CegoComEnchimento | Servidor::CegoComPpsRepetido
     ) {
         let eventos = olhos_do_membro.eventos.lock().unwrap();
         for chave in [true, false] {
@@ -334,4 +343,13 @@ async fn num_servidor_cego_a_chave_com_o_delimitador_da_nvidia_abre() {
 async fn num_servidor_cego_o_quadro_com_enchimento_antes_da_fatia_abre() {
     let _vaga = vaga::minha();
     let _ = cena(Servidor::CegoComEnchimento).await;
+}
+
+/// O RTP só leva o PPS junto do SPS, e um de cada. Repetido na chave, ele
+/// fechava a chave; sozinho nos quadros comuns, a chave abria e a imagem ficava
+/// parada.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn num_servidor_cego_o_pps_repetido_nao_fecha_a_tela() {
+    let _vaga = vaga::minha();
+    let _ = cena(Servidor::CegoComPpsRepetido).await;
 }

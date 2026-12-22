@@ -1,5 +1,5 @@
 //! **Toda chave sai com SPS e PPS na frente, e quadro nenhum sai com o que o
-//! RTP joga fora.**
+//! RTP perde no caminho: o delimitador, o enchimento e o PPS repetido.**
 //!
 //! Quem assiste só arma o decodificador com uma chave que traga o SPS — é dele
 //! que sai o perfil (`palco-imagem.js`, `armarPeloSps`). O OpenH264 repete SPS e
@@ -22,6 +22,19 @@
 //! delimitador na frente de toda chave, e foi essa a tela preta de 21/12/2026.
 //! Os dois saem aqui, antes de cifrar. Não fazem falta a decodificador nenhum,
 //! e tirá-los de quem envia serve ao servidor e à página que já estão no ar.
+//!
+//! # O PPS a mais, e o PPS sozinho
+//!
+//! O mesmo empacotador guarda um SPS e um PPS, e só os solta juntos, antes da
+//! unidade seguinte. O PPS repetido na chave, ou mandado sozinho num quadro
+//! comum, não chega, e o quadro é recusado pelo mesmo motivo. **O codificador da
+//! Intel repete o PPS em todo quadro por padrão** (`RepeatPPS`, no
+//! `mfxstructures.h` do libvpl): a chave abriria, e a imagem ficaria parada. O
+//! repetido sai aqui; o que é novo leva o SPS guardado na frente. A RTX 4070 Ti
+//! manda um de cada, só nas chaves, e nenhum PC com Intel ou AMD foi medido.
+//!
+//! **Dois PPS diferentes no mesmo quadro continuam sem passar:** o empacotador
+//! só leva o último, e a imagem pode usar os dois.
 //!
 //! **Só antes da primeira fatia.** Dela em diante os bytes são a imagem,
 //! cifrada numa peça só, e nada ali é tocado.
@@ -107,76 +120,87 @@ impl CabecalhosDaChave {
         self.pps = None;
     }
 
-    /// Os bytes como devem sair: sem o delimitador e o enchimento de antes da
-    /// primeira fatia, e com o SPS e o PPS que faltavam.
+    /// Os bytes como devem sair: sem o delimitador, o enchimento e o PPS
+    /// repetido de antes da primeira fatia, e com o SPS e o PPS que faltavam.
     ///
-    /// Só acrescenta numa chave (a marca do codificador, ou uma fatia IDR) a
-    /// que falta um dos dois e que tem o que faltava guardado. Sem cópia no
-    /// caso comum: o quadro que já vem pronto, e o que só tem o delimitador no
-    /// começo.
+    /// Os dois só faltam numa chave (a marca do codificador, ou uma fatia IDR)
+    /// ou num quadro comum com um PPS novo, e só entram se já passaram por
+    /// aqui. Sem cópia no caso comum: o quadro que já vem pronto, e o que só
+    /// tem o que tirar no começo.
     pub(super) fn completar<'a>(&mut self, bytes: &'a [u8], chave: bool) -> Cow<'a, [u8]> {
         let partes = unidades(bytes);
-        let (mut tem_sps, mut tem_pps, mut tem_idr) = (false, false, false);
-        let mut primeira_fatia = None;
-        for (n, parte) in partes.iter().enumerate() {
-            match parte.tipo() {
-                SPS => {
-                    tem_sps = true;
-                    if self.sps.as_deref() != Some(parte.corpo) {
-                        self.sps = Some(parte.corpo.to_vec());
-                    }
-                }
-                PPS => {
-                    tem_pps = true;
-                    if self.pps.as_deref() != Some(parte.corpo) {
-                        self.pps = Some(parte.corpo.to_vec());
-                    }
-                }
-                tipo => {
-                    tem_idr |= tipo == IDR;
-                    if parte.e_fatia() && primeira_fatia.is_none() {
-                        primeira_fatia = Some((n, parte.codigo));
-                    }
-                }
+        let saida = self.montar(bytes, &partes, chave);
+        for parte in &partes {
+            let guardado = match parte.tipo() {
+                SPS => &mut self.sps,
+                PPS => &mut self.pps,
+                _ => continue,
+            };
+            if guardado.as_deref() != Some(parte.corpo) {
+                *guardado = Some(parte.corpo.to_vec());
             }
         }
-        let completar = chave || tem_idr;
-        let faltam: Vec<&[u8]> = [
-            (completar && !tem_sps)
-                .then_some(self.sps.as_deref())
-                .flatten(),
-            (completar && !tem_pps)
-                .then_some(self.pps.as_deref())
-                .flatten(),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-        // Antes da primeira fatia, e não no começo: um SEI que já esteja na
-        // frente continua na frente.
-        let (fatia, ponto) = primeira_fatia.unwrap_or_default();
-        // Cada unidade vai do código dela ao da seguinte; a fatia fecha a fila.
+        saida
+    }
+
+    /// O quadro de [`Self::completar`], com o que estava guardado **antes** dele.
+    fn montar<'a>(&self, bytes: &'a [u8], partes: &[Unidade<'_>], chave: bool) -> Cow<'a, [u8]> {
+        // Sem fatia não há imagem, e não há antes dela.
+        let Some((antes, ponto)) = partes
+            .iter()
+            .position(Unidade::e_fatia)
+            .and_then(|n| Some((partes.get(..n)?, partes.get(n)?.codigo)))
+        else {
+            return Cow::Borrowed(bytes);
+        };
+        let chave = chave || partes.iter().any(|parte| parte.tipo() == IDR);
+        let tem = |tipo| antes.iter().any(|parte| parte.tipo() == tipo);
+        let mut falta_sps = self.sps.as_deref().filter(|_| !tem(SPS));
+        let falta_pps = self.pps.as_deref().filter(|_| !tem(PPS));
+        // O PPS sozinho que quem assiste já tem: ele veio com a última chave.
+        let ja_foi = self
+            .pps
+            .as_deref()
+            .filter(|_| !chave && falta_sps.is_some());
+
         let mut saida = Vec::new();
         let mut desde = 0;
-        for par in partes.get(..=fatia).unwrap_or_default().windows(2) {
-            if let [esta, seguinte] = par {
-                if esta.o_rtp_joga_fora() {
-                    saida.extend_from_slice(bytes.get(desde..esta.codigo).unwrap_or_default());
-                    desde = seguinte.codigo;
-                }
+        for (n, esta) in antes.iter().enumerate() {
+            let e_pps = esta.tipo() == PPS;
+            let repetido = || {
+                ja_foi == Some(esta.corpo) || antes.iter().take(n).any(|a| a.corpo == esta.corpo)
+            };
+            if esta.o_rtp_joga_fora() || (e_pps && repetido()) {
+                saida.extend_from_slice(bytes.get(desde..esta.codigo).unwrap_or_default());
+                // Cada unidade vai do código dela ao da seguinte.
+                desde = antes.get(n + 1).map_or(ponto, |seguinte| seguinte.codigo);
+            } else if let Some(sps) = falta_sps.filter(|_| e_pps) {
+                // Colado no PPS, e não na fatia: os dois só chegam juntos, e um
+                // SEI entre eles passaria na frente.
+                saida.extend_from_slice(bytes.get(desde..esta.codigo).unwrap_or_default());
+                saida.extend_from_slice(&INICIO);
+                saida.extend_from_slice(sps);
+                desde = esta.codigo;
+                falta_sps = None;
             }
         }
-        if saida.is_empty() && faltam.is_empty() {
-            return Cow::Borrowed(bytes.get(desde..).unwrap_or(bytes));
-        }
-        let extra: usize = faltam.iter().map(|nal| INICIO.len() + nal.len()).sum();
-        saida.reserve(bytes.len() - desde + extra);
-        saida.extend_from_slice(bytes.get(desde..ponto).unwrap_or_default());
-        for nal in faltam {
+        // Antes da primeira fatia, e não no começo: um SEI que já esteja na
+        // frente continua na frente.
+        for nal in [falta_sps, falta_pps]
+            .into_iter()
+            .flatten()
+            .filter(|_| chave)
+        {
+            saida.extend_from_slice(bytes.get(desde..ponto).unwrap_or_default());
             saida.extend_from_slice(&INICIO);
             saida.extend_from_slice(nal);
+            desde = ponto;
         }
-        saida.extend_from_slice(bytes.get(ponto..).unwrap_or_default());
+        let resto = bytes.get(desde..).unwrap_or_default();
+        if saida.is_empty() {
+            return Cow::Borrowed(resto);
+        }
+        saida.extend_from_slice(resto);
         Cow::Owned(saida)
     }
 }
@@ -243,6 +267,50 @@ mod testes {
         ] {
             assert!(matches!(c.completar(&bytes, false), Cow::Borrowed(_)));
         }
+    }
+
+    /// O RTP só leva o SPS e o PPS juntos, e um de cada: o PPS a mais, ou
+    /// sozinho, se perde no caminho, e quem assiste recusava o quadro.
+    #[test]
+    fn o_pps_repetido_sai_uma_vez_e_o_quadro_comum_nao_o_leva_de_novo() {
+        let mut c = CabecalhosDaChave::default();
+        let idr = [0x65, 0x88, 0x84];
+        let chave = quadro(&[&SPS_A, &PPS_A, &PPS_A, &idr]);
+        assert_eq!(
+            c.completar(&chave, true).as_ref(),
+            quadro(&[&SPS_A, &PPS_A, &idr])
+        );
+        let comum = [0x41, 0x9a, 2];
+        let saida = quadro(&[&[9, 0x30], &PPS_A, &comum]);
+        let saida = c.completar(&saida, false);
+        assert_eq!(saida.as_ref(), quadro(&[&comum]));
+        assert!(matches!(saida, Cow::Borrowed(_)));
+        // Com o SPS ao lado, os dois chegam: fica como veio.
+        let com_os_dois = quadro(&[&SPS_A, &PPS_A, &comum]);
+        assert_eq!(c.completar(&com_os_dois, false).as_ref(), com_os_dois);
+    }
+
+    #[test]
+    fn o_pps_novo_leva_o_sps_guardado_na_frente() {
+        let mut c = CabecalhosDaChave::default();
+        c.completar(&quadro(&[&SPS_A, &PPS_A, &[0x65, 1]]), true);
+        let pps_b = [0x68, 0x5b, 0x3c, 0x80];
+        let comum = [0x41, 0x9a, 2];
+        assert_eq!(
+            c.completar(&quadro(&[&pps_b, &comum]), false).as_ref(),
+            quadro(&[&SPS_A, &pps_b, &comum])
+        );
+        assert_eq!(
+            c.completar(&quadro(&[&pps_b, &comum]), false).as_ref(),
+            quadro(&[&comum]),
+            "o PPS novo já tinha ido"
+        );
+        // Na chave, colado no PPS: um SEI entre os dois sairia na frente deles.
+        let (sei, idr) = ([6, 5, 1, 0x80], [0x65, 7]);
+        assert_eq!(
+            c.completar(&quadro(&[&pps_b, &sei, &idr]), true).as_ref(),
+            quadro(&[&SPS_A, &pps_b, &sei, &idr])
+        );
     }
 
     /// O caminho de hardware simulado: SPS e PPS só na primeira IDR.
