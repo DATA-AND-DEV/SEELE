@@ -170,7 +170,7 @@ async function conferirAPrisma(browser, porta, largura) {
     if (reduzido) {
       assert.equal(molduras.rafa.animacao, 'none', `${onde}: a Prisma anima com o movimento reduzido`);
       // Mesmo no movimento reduzido, o traço de 4px usa o violeta do tema ativo.
-      const tons = { '#593A78': '89, 58, 120', '#DEC2EF': '222, 194, 239', '#B4A7FF': '180, 167, 255' };
+      const tons = { '#593A78': '89, 58, 120', '#E5C7FA': '229, 199, 250', '#B4A7FF': '180, 167, 255' };
       const rgb = tons[molduras.rafa.violeta];
       assert.ok(rgb, `${onde}: violeta desconhecido: ${molduras.rafa.violeta}`);
       assert.ok(molduras.rafa.anel.includes(`rgb(${rgb}) 0px 0px 0px 4px`), `${onde}: parada, a Prisma perdeu o anel violeta: ${molduras.rafa.anel}`);
