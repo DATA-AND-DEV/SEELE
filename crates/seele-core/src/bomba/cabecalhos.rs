@@ -1,4 +1,5 @@
-//! **Toda chave sai com SPS e PPS na frente.**
+//! **Toda chave sai com SPS e PPS na frente, e quadro nenhum sai com o que o
+//! RTP joga fora.**
 //!
 //! Quem assiste só arma o decodificador com uma chave que traga o SPS — é dele
 //! que sai o perfil (`palco-imagem.js`, `armarPeloSps`). O OpenH264 repete SPS e
@@ -10,6 +11,20 @@
 //! que chega sem eles ganha os dois logo antes da primeira fatia. São
 //! cabeçalhos, sem pixel nenhum; esquecidos a cada fluxo novo, porque o
 //! codificador novo tem os dele.
+//!
+//! # O delimitador e o enchimento
+//!
+//! O empacotador H.264 do RTP (`str0m`, `packet/h264.rs`) joga fora o
+//! delimitador de unidade de acesso (NAL 9) e o enchimento (NAL 12). Num
+//! servidor cego e na nuvem, o que vem antes da primeira fatia entra na
+//! conferência da cifra (`seele_proto::cifra_de_midia`): quem recebe confere
+//! sem eles, a etiqueta não bate, e o quadro é recusado. A NVIDIA põe o
+//! delimitador na frente de toda chave, e foi essa a tela preta de 21/12/2026.
+//! Os dois saem aqui, antes de cifrar. Não fazem falta a decodificador nenhum,
+//! e tirá-los de quem envia serve ao servidor e à página que já estão no ar.
+//!
+//! **Só antes da primeira fatia.** Dela em diante os bytes são a imagem,
+//! cifrada numa peça só, e nada ali é tocado.
 
 use std::borrow::Cow;
 
@@ -19,6 +34,9 @@ const INICIO: [u8; 4] = [0, 0, 0, 1];
 const SPS: u8 = 7;
 const PPS: u8 = 8;
 const IDR: u8 = 5;
+/// O delimitador de unidade de acesso.
+const DELIMITADOR: u8 = 9;
+const ENCHIMENTO: u8 = 12;
 
 /// O último SPS e o último PPS deste fluxo.
 #[derive(Debug, Default)]
@@ -42,6 +60,11 @@ impl Unidade<'_> {
     /// Fatia de imagem (1 a 5): o que tem de vir depois dos cabeçalhos.
     fn e_fatia(&self) -> bool {
         (1..=5).contains(&self.tipo())
+    }
+
+    /// O que o empacotador do RTP não leva.
+    fn o_rtp_joga_fora(&self) -> bool {
+        matches!(self.tipo(), DELIMITADOR | ENCHIMENTO)
     }
 }
 
@@ -84,16 +107,18 @@ impl CabecalhosDaChave {
         self.pps = None;
     }
 
-    /// Os bytes como devem sair: iguais, ou com o SPS e o PPS que faltavam.
+    /// Os bytes como devem sair: sem o delimitador e o enchimento de antes da
+    /// primeira fatia, e com o SPS e o PPS que faltavam.
     ///
-    /// Só mexe numa chave (a marca do codificador, ou uma fatia IDR) a que
-    /// falta um dos dois e que tem o que faltava guardado. Sem cópia no caso
-    /// comum, que é todo quadro que não é chave.
+    /// Só acrescenta numa chave (a marca do codificador, ou uma fatia IDR) a
+    /// que falta um dos dois e que tem o que faltava guardado. Sem cópia no
+    /// caso comum: o quadro que já vem pronto, e o que só tem o delimitador no
+    /// começo.
     pub(super) fn completar<'a>(&mut self, bytes: &'a [u8], chave: bool) -> Cow<'a, [u8]> {
         let partes = unidades(bytes);
         let (mut tem_sps, mut tem_pps, mut tem_idr) = (false, false, false);
         let mut primeira_fatia = None;
-        for parte in &partes {
+        for (n, parte) in partes.iter().enumerate() {
             match parte.tipo() {
                 SPS => {
                     tem_sps = true;
@@ -110,36 +135,48 @@ impl CabecalhosDaChave {
                 tipo => {
                     tem_idr |= tipo == IDR;
                     if parte.e_fatia() && primeira_fatia.is_none() {
-                        primeira_fatia = Some(parte.codigo);
+                        primeira_fatia = Some((n, parte.codigo));
                     }
                 }
             }
         }
-        if !(chave || tem_idr) || (tem_sps && tem_pps) {
-            return Cow::Borrowed(bytes);
-        }
+        let completar = chave || tem_idr;
         let faltam: Vec<&[u8]> = [
-            (!tem_sps).then_some(self.sps.as_deref()).flatten(),
-            (!tem_pps).then_some(self.pps.as_deref()).flatten(),
+            (completar && !tem_sps)
+                .then_some(self.sps.as_deref())
+                .flatten(),
+            (completar && !tem_pps)
+                .then_some(self.pps.as_deref())
+                .flatten(),
         ]
         .into_iter()
         .flatten()
         .collect();
-        if faltam.is_empty() {
-            return Cow::Borrowed(bytes);
+        // Antes da primeira fatia, e não no começo: um SEI que já esteja na
+        // frente continua na frente.
+        let (fatia, ponto) = primeira_fatia.unwrap_or_default();
+        // Cada unidade vai do código dela ao da seguinte; a fatia fecha a fila.
+        let mut saida = Vec::new();
+        let mut desde = 0;
+        for par in partes.get(..=fatia).unwrap_or_default().windows(2) {
+            if let [esta, seguinte] = par {
+                if esta.o_rtp_joga_fora() {
+                    saida.extend_from_slice(bytes.get(desde..esta.codigo).unwrap_or_default());
+                    desde = seguinte.codigo;
+                }
+            }
         }
-        // Antes da primeira fatia, e não no começo: um delimitador de unidade
-        // de acesso ou um SEI que já esteja na frente continua na frente.
-        let ponto = primeira_fatia.unwrap_or(0).min(bytes.len());
-        let (antes, depois) = bytes.split_at(ponto);
+        if saida.is_empty() && faltam.is_empty() {
+            return Cow::Borrowed(bytes.get(desde..).unwrap_or(bytes));
+        }
         let extra: usize = faltam.iter().map(|nal| INICIO.len() + nal.len()).sum();
-        let mut saida = Vec::with_capacity(bytes.len() + extra);
-        saida.extend_from_slice(antes);
+        saida.reserve(bytes.len() - desde + extra);
+        saida.extend_from_slice(bytes.get(desde..ponto).unwrap_or_default());
         for nal in faltam {
             saida.extend_from_slice(&INICIO);
             saida.extend_from_slice(nal);
         }
-        saida.extend_from_slice(depois);
+        saida.extend_from_slice(bytes.get(ponto..).unwrap_or_default());
         Cow::Owned(saida)
     }
 }
@@ -167,6 +204,47 @@ mod testes {
         partes.iter().flat_map(|p| nal(p)).collect()
     }
 
+    // A 4070 Ti entregou [9, 7, 8, 5] nas 18 chaves da sonda. Cobrimos
+    // também [9, 1] nos quadros comuns, independentemente do codificador.
+    #[test]
+    fn a_chave_da_nvidia_e_o_quadro_comum_saem_sem_o_delimitador_do_rtp() {
+        let mut c = CabecalhosDaChave::default();
+        let idr = [0x65, 0x88, 0x84];
+        let chave = quadro(&[&[9, 0x10], &SPS_A, &PPS_A, &idr]);
+        assert_eq!(
+            c.completar(&chave, true).as_ref(),
+            quadro(&[&SPS_A, &PPS_A, &idr])
+        );
+        let delta = [0, 0, 1, 9, 0x30, 0, 0, 1, 0x41, 0x9a, 2];
+        assert_eq!(c.completar(&delta, false).as_ref(), &delta[5..]);
+    }
+
+    #[test]
+    fn limpa_o_enchimento_e_repete_os_cabecalhos_sem_tocar_na_imagem() {
+        let mut c = CabecalhosDaChave::default();
+        c.completar(&quadro(&[&SPS_A, &PPS_A, &[0x65, 1]]), true);
+        let sei = [6, 0, 0, 3, 1, 0x80];
+        let idr = [0x65, 0x88, 1];
+        let enchimento = [12, 0xff, 0x80];
+        let mut entrada = quadro(&[&[9, 0x10], &sei, &enchimento, &idr, &enchimento, &idr]);
+        entrada.extend_from_slice(&[0, 0]);
+        let mut esperado = quadro(&[&sei, &SPS_A, &PPS_A, &idr, &enchimento, &idr]);
+        esperado.extend_from_slice(&[0, 0]);
+        assert_eq!(c.completar(&entrada, true).as_ref(), esperado);
+    }
+
+    #[test]
+    fn a_limpeza_so_alcanca_o_prefixo_de_uma_imagem() {
+        let mut c = CabecalhosDaChave::default();
+        for bytes in [
+            quadro(&[&[9, 0x10], &[12, 0x80]]),
+            quadro(&[&[0x41, 0x90], &[9, 0x30], &[12, 0x80]]),
+            quadro(&[&SPS_A, &PPS_A, &[0x65, 1]]),
+        ] {
+            assert!(matches!(c.completar(&bytes, false), Cow::Borrowed(_)));
+        }
+    }
+
     /// O caminho de hardware simulado: SPS e PPS só na primeira IDR.
     #[test]
     fn a_idr_sem_cabecalho_ganha_o_sps_e_o_pps_da_anterior() {
@@ -185,14 +263,14 @@ mod testes {
     }
 
     #[test]
-    fn so_o_que_falta_entra_e_entra_depois_do_delimitador() {
+    fn so_o_que_falta_entra_e_entra_antes_da_fatia() {
         let mut c = CabecalhosDaChave::default();
         c.completar(&quadro(&[&SPS_A, &PPS_A, &[0x65, 1]]), true);
         // Delimitador (9), SPS presente, PPS ausente, código de 3 bytes.
         let mut so_sps = quadro(&[&[0x09, 0xf0], &SPS_A]);
         so_sps.extend_from_slice(&[0, 0, 1, 0x65, 2]);
         let saida = c.completar(&so_sps, true);
-        assert_eq!(tipos(&saida), vec![9, SPS, PPS, IDR]);
+        assert_eq!(tipos(&saida), vec![SPS, PPS, IDR]);
     }
 
     #[test]
