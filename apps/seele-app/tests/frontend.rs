@@ -32810,7 +32810,8 @@ fn sair_de_uma_espera_pendente_pergunta_antes_e_diz_que_nada_deu_errado() {
             < folha
                 .find("text: FRASES_DA_ESPERA.titulo")
                 .expect("a folha da espera perdeu o título")
-            && folha.find("text: FRASES_DA_ESPERA.titulo") < folha.find("FRASES_DA_ESPERA.confereSozinho"),
+            && folha.find("text: FRASES_DA_ESPERA.titulo")
+                < folha.find("FRASES_DA_ESPERA.confereSozinho"),
         "no celular, a cabeça da espera não vem acima do resto da folha"
     );
 
