@@ -458,10 +458,17 @@ pub async fn serve(
         }
     };
 
-    // A chave de quem entrou, para a recepção saber quem saiu quando a sessão
-    // acabar. Provada na fase 1, então os 32 bytes já foram conferidos.
+    // A chave de quem entrou. Provada na fase 1, então os 32 bytes já foram
+    // conferidos.
     let chave_provada: Option<crate::campainha::Chave> =
         provado.public_key.as_slice().try_into().ok();
+
+    // **A passagem desta conexão pela sala**, tomada logo depois do toque e
+    // devolvida em todo caminho de saída ([`sair_da_sala`]). A saída vale por
+    // conexão, e não por chave: a conexão velha de quem já voltou por outra
+    // caindo depois não tira essa pessoa da ligação (ver «A saída vale por
+    // conexão», em `campainha`). `None` fora da sala.
+    let mut na_sala: Option<(crate::campainha::Chave, crate::campainha::Passagem)> = None;
 
     // A ligação em que quem chega entrou, conferida de novo depois de a sessão
     // assinar o barramento ([`assinar_o_barramento`]). `None` fora da sala e
@@ -477,12 +484,25 @@ pub async fn serve(
             // que garante que nenhum caminho (histórico, edição, resposta) dá a
             // quem chega o que se disse numa ligação de que ele não fez parte.
             // Quem recebe não espera: o texto é dele.
-            Toque::Segue { geracao } => match chave_provada {
-                Some(chave) if chave != recepcao.sala().dono => {
+            Toque::Segue { geracao } => {
+                let passagem = chave_provada
+                    .and_then(|chave| recepcao.entrou(chave, geracao).map(|p| (chave, p)));
+                let Some((chave, _)) = passagem else {
+                    return recusar_o_aperto(
+                        &connection,
+                        &mut send,
+                        carimbo,
+                        DisconnectReason::ChamadaEncerrada,
+                        "a ligação acabou enquanto esta pessoa entrava".into(),
+                    )
+                    .await;
+                };
+                na_sala = passagem;
+                if chave != recepcao.sala().dono {
                     match conferir_a_ligacao(&server, recepcao, chave, geracao).await {
                         Ingresso::Segue => ligacao = Some((chave, geracao)),
                         Ingresso::TextoFicou => {
-                            sair_da_sala(&server, chave_provada);
+                            sair_da_sala(&server, na_sala);
                             return recusar_o_aperto(
                                 &connection,
                                 &mut send,
@@ -492,10 +512,11 @@ pub async fn serve(
                             )
                             .await;
                         }
-                        // Sem `sair_da_sala`: a ligação de quem chega já
-                        // acabou, e um lugar que essa pessoa tenha na
-                        // seguinte, por outra conexão, não é desta.
+                        // A passagem desta conexão era da ligação que acabou:
+                        // sair com ela não mexe no lugar que essa pessoa
+                        // tenha na seguinte, por outra conexão.
                         Ingresso::OutraLigacao => {
+                            sair_da_sala(&server, na_sala);
                             return recusar_o_aperto(
                                 &connection,
                                 &mut send,
@@ -507,8 +528,7 @@ pub async fn serve(
                         }
                     }
                 }
-                _ => {}
-            },
+            }
             Toque::Recusa(reason) => {
                 return recusar_o_aperto(
                     &connection,
@@ -521,7 +541,9 @@ pub async fn serve(
             }
             Toque::Fechou => {
                 connection.close(0, b"parou de tocar");
-                bail!("a conexão parou de tocar sem decisão: quem ligava desistiu, ou outra conexão da mesma pessoa tomou o lugar desta");
+                bail!(
+                    "a conexão parou de tocar sem decisão: quem ligava desistiu, ou outra conexão da mesma pessoa tomou o lugar desta"
+                );
             }
         }
     }
@@ -535,7 +557,7 @@ pub async fn serve(
     {
         Ok(Ok(session)) => session,
         Ok(Err(failure)) => {
-            sair_da_sala(&server, chave_provada);
+            sair_da_sala(&server, na_sala);
             return recusar_o_aperto(
                 &connection,
                 &mut send,
@@ -546,7 +568,7 @@ pub async fn serve(
             .await;
         }
         Err(_elapsed) => {
-            sair_da_sala(&server, chave_provada);
+            sair_da_sala(&server, na_sala);
             return recusar_o_aperto(
                 &connection,
                 &mut send,
@@ -621,9 +643,10 @@ pub async fn serve(
     let fim_dos_tuneis = server.tuneis().saiu(session.person, id_da_conexao);
     crate::tuneis::anunciar(&server, fim_dos_tuneis);
 
-    // E a sala pessoal fica sabendo quem saiu: quem recebe saindo desliga a
-    // ligação, e um convidado saindo abre a tolerância dele (ADR 0059).
-    sair_da_sala(&server, chave_provada);
+    // E a sala pessoal fica sabendo que esta conexão saiu: a última conexão de
+    // quem recebe desliga a ligação, e a última de um convidado abre a
+    // tolerância dele (ADR 0059).
+    sair_da_sala(&server, na_sala);
 
     // E os contadores desta conexão saem da soma da subida.
     //
@@ -808,25 +831,33 @@ fn assinar_o_barramento(
     ligacao: Option<(crate::campainha::Chave, u64)>,
 ) -> (tokio::sync::broadcast::Receiver<Event>, bool) {
     let events = server.events.subscribe();
-    let na_ligacao = match (&server.recepcao, ligacao) {
-        (Some(recepcao), Some((chave, geracao))) => recepcao.continua_na_ligacao(chave, geracao),
-        _ => true,
-    };
-    (events, na_ligacao)
+    (events, !perdeu_o_lugar_na_ligacao(server, ligacao))
 }
 
-/// Diz à recepção da sala que `chave` saiu: quem recebe saindo desliga a
-/// ligação, e um convidado abre a tolerância dele. Num servidor que não é sala,
-/// nada.
-fn sair_da_sala(server: &Server, chave: Option<crate::campainha::Chave>) {
-    let (Some(recepcao), Some(chave)) = (&server.recepcao, chave) else {
+/// Se a sessão que entrou na `ligacao` da sala já não tem lugar nela: a
+/// ligação virou, ou a chave saiu dela. Fora da sala, e para quem recebe
+/// (`ligacao` é `None`), nunca.
+fn perdeu_o_lugar_na_ligacao(
+    server: &Server,
+    ligacao: Option<(crate::campainha::Chave, u64)>,
+) -> bool {
+    match (&server.recepcao, ligacao) {
+        (Some(recepcao), Some((chave, geracao))) => !recepcao.continua_na_ligacao(chave, geracao),
+        _ => false,
+    }
+}
+
+/// Devolve à recepção da sala a passagem desta conexão. Só a última conexão
+/// viva de uma pessoa a tira da ligação: quem recebe desliga, e um convidado
+/// abre a tolerância dele. Num servidor que não é sala, nada.
+fn sair_da_sala(
+    server: &Server,
+    na_sala: Option<(crate::campainha::Chave, crate::campainha::Passagem)>,
+) {
+    let (Some(recepcao), Some((chave, passagem))) = (&server.recepcao, na_sala) else {
         return;
     };
-    if chave == recepcao.sala().dono {
-        recepcao.desligar();
-    } else {
-        recepcao.saiu(chave);
-    }
+    recepcao.saiu(chave, passagem);
 }
 
 /// Espera o motivo da recusa sair do fio antes de a conexão morrer.
@@ -1354,7 +1385,7 @@ async fn handshake(
                 return Err(Refusal {
                     reason: DisconnectReason::PonteRecusada,
                     detail: "this server does not accept entries through a friend's bridge".into(),
-                })
+                });
             }
             // Falha fechada, como o resto da porta: o banco que não responde
             // não abre uma exceção que quem hospeda pode ter desligado.
@@ -1362,7 +1393,7 @@ async fn handshake(
                 return Err(Refusal {
                     reason: DisconnectReason::PonteRecusada,
                     detail: format!("could not read the bridge option: {error}"),
-                })
+                });
             }
         }
     }
@@ -6045,6 +6076,27 @@ async fn run_session(
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 };
 
+                // **A ligação da sala virou.** Uma sessão de convidado sem lugar
+                // na ligação nova sai com `ChamadaEncerrada`, pelo braço do
+                // fechamento: sem isto, ela continuaria viva e leria a ligação
+                // seguinte, em que ninguém a atendeu.
+                // Com lugar, nada a fazer.
+                let event = match event {
+                    Event::LigacaoVirou => {
+                        if !perdeu_o_lugar_na_ligacao(server, ligacao) {
+                            continue;
+                        }
+                        tracing::info!(
+                            person = %session.person,
+                            "sala: a ligação virou sem lugar para esta sessão; ela sai"
+                        );
+                        Event::ServidorEncerrando {
+                            reason: DisconnectReason::ChamadaEncerrada,
+                        }
+                    }
+                    outro => outro,
+                };
+
                 // A perda de subida da voz desta pessoa entra no sinal dela. A
                 // sala já a media e só a dizia a quem fala (`translate`,
                 // abaixo, continua a filtrar o relato por destinatário); o
@@ -8504,7 +8556,10 @@ fn translate(
         // atende no laço, que sabe qual conexão ela é (`translate` só sabe a
         // pessoa) e tem o assento local a desfazer quando foi tirada.
         | Event::ChamadaDaConta { .. }
-        | Event::ServidorEncerrando { .. } => None,
+        | Event::ServidorEncerrando { .. }
+        // A virada da ligação: cada sessão a confere no laço, que sabe em que
+        // ligação entrou.
+        | Event::LigacaoVirou => None,
 
         // Unfiltered, like the four announcements above and for the same
         // reason: a room that goes on being drawn until the next handshake is a
@@ -10133,7 +10188,10 @@ mod batida_com_disco_ocupado {
             transcorrido >= Duration::from_millis(400),
             "não houve disputa real no SQLite"
         );
-        assert!(rodadas >= 20, "o executor só rodou {rodadas} vezes durante {transcorrido:?} de escrita: a batida parou a rede");
+        assert!(
+            rodadas >= 20,
+            "o executor só rodou {rodadas} vezes durante {transcorrido:?} de escrita: a batida parou a rede"
+        );
     }
 }
 
@@ -10236,7 +10294,7 @@ mod a_ligacao_que_acaba_enquanto_alguem_entra {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use super::{assinar_o_barramento, conferir_a_ligacao, Ingresso};
+    use super::{assinar_o_barramento, conferir_a_ligacao, perdeu_o_lugar_na_ligacao, Ingresso};
     use crate::campainha::Chave;
     use crate::persistence::Location;
     use crate::recepcao::{Entrada, GeracaoDoAtendimento, Recepcao, Sala};
@@ -10427,5 +10485,54 @@ mod a_ligacao_que_acaba_enquanto_alguem_entra {
         .await
         .expect("o fim da ligação não chegou pelo barramento");
         assert_eq!(fim, DisconnectReason::ChamadaEncerrada);
+    }
+
+    /// **A defesa de fundo da saída por conexão**: uma sessão
+    /// viva que a conta das conexões deu como fora não atravessa para a
+    /// ligação seguinte. A virada chega pelo barramento, sem `ServidorEncerrando`
+    /// (ninguém desligou), e é a sessão sem lugar na ligação nova que sai;
+    /// quem tem lugar nela, e quem recebe, ficam.
+    #[tokio::test]
+    async fn a_cada_virada_sai_so_a_sessao_sem_lugar_na_ligacao_nova() {
+        let (_daemon, server, recepcao) = sala().await;
+        let (toque, bia) = toca(recepcao.chegou(BIA, "bia"));
+        assert!(recepcao.atender(toque));
+        let ligacao_da_bia = bia.ler().expect("a Bia foi atendida");
+        let passagem = recepcao.entrou(BIA, ligacao_da_bia).expect("a Bia entrou");
+        let (mut barramento, na_ligacao) =
+            assinar_o_barramento(&server, Some((BIA, ligacao_da_bia)));
+        assert!(na_ligacao);
+
+        // A conta erra: a Bia sai pela passagem, com a sessão ainda viva.
+        recepcao.saiu(BIA, passagem);
+        let (toque, caio) = toca(recepcao.chegou(CAIO, "caio"));
+        assert!(recepcao.atender(toque));
+        let ligacao_do_caio = caio.ler().expect("o Caio foi atendido");
+        assert_ne!(ligacao_do_caio, ligacao_da_bia);
+
+        let virou = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match barramento.recv().await.unwrap() {
+                    Event::LigacaoVirou => return true,
+                    Event::ServidorEncerrando { .. } => return false,
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .expect("a virada não chegou pelo barramento");
+        assert!(virou, "a virada chegou como um desligar");
+        assert!(
+            perdeu_o_lugar_na_ligacao(&server, Some((BIA, ligacao_da_bia))),
+            "a sessão da Bia seguiria viva na ligação do Caio"
+        );
+        assert!(
+            !perdeu_o_lugar_na_ligacao(&server, Some((CAIO, ligacao_do_caio))),
+            "a sessão do Caio sairia da própria ligação"
+        );
+        assert!(
+            !perdeu_o_lugar_na_ligacao(&server, None),
+            "quem recebe, que atravessa as ligações, sairia"
+        );
     }
 }

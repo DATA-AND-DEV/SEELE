@@ -418,6 +418,16 @@ pub enum Event {
         reason: seele_proto::control::DisconnectReason,
     },
 
+    /// A ligação da sala pessoal começou ou acabou ([`crate::campainha::Virada`]).
+    ///
+    /// Cada sessão de convidado confere se ainda tem lugar na ligação em que
+    /// entrou, e a que não tem sai com `ChamadaEncerrada`. É a defesa de fundo
+    /// da saída por conexão: nenhuma sessão viva atravessa de
+    /// uma ligação para a seguinte, mesmo que a conta das conexões erre.
+    ///
+    /// **Interno, e fora do fio**, como [`Self::ServidorEncerrando`].
+    LigacaoVirou,
+
     // ---- unmaking a room ----
     //
     // Both halves of the bus at once, and they are the first events that are.

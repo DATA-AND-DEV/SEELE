@@ -35,7 +35,9 @@ use seele_proto::codigo::Codigo;
 use seele_proto::control::DisconnectReason;
 use tokio::sync::{broadcast, mpsc, oneshot};
 
-use crate::campainha::{Campainha, Chave, Chegada, Desfecho, IdDoToque, ParouDeTocar, Virada};
+use crate::campainha::{
+    Campainha, Chave, Chegada, Desfecho, IdDoToque, ParouDeTocar, Passagem, Virada,
+};
 use crate::server::{Event, PedidoDaLigacao, WriteRequest};
 
 /// Quantos avisos o canal do app segura antes de o assinante mais lento perder
@@ -407,19 +409,43 @@ impl Recepcao {
         self.anunciar(parados);
     }
 
-    /// Alguém que estava na ligação saiu.
+    /// Uma conexão de `chave` passou do toque e entra na ligação `geracao`.
+    /// Ver [`crate::campainha::Campainha::entrou`]: `None` é a ligação que
+    /// acabou enquanto ela entrava, e ela não entra.
+    #[must_use]
+    pub fn entrou(&self, chave: Chave, geracao: u64) -> Option<Passagem> {
+        self.estado().campainha.entrou(chave, geracao)
+    }
+
+    /// A conexão da `passagem` de `chave` acabou.
     ///
-    /// Se era a última pessoa de fora, a ligação acaba quando a tolerância
-    /// vencer sem ninguém voltar: uma tarefa confere nessa hora.
-    pub fn saiu(self: &Arc<Self>, chave: Chave) {
-        let (vigiar, tolerancia) = {
+    /// Só a última conexão viva de uma pessoa a tira da ligação: outra conexão
+    /// da mesma pessoa que continua (a que voltou numa queda) segura o lugar
+    /// dela. Quem recebe saindo pela última conexão desliga. Um convidado
+    /// saindo abre a tolerância dele, e, se era a última pessoa de fora, a
+    /// ligação acaba quando a tolerância vencer sem ninguém voltar: uma tarefa
+    /// confere nessa hora.
+    pub fn saiu(self: &Arc<Self>, chave: Chave, passagem: Passagem) {
+        let (ultima, vigiar, tolerancia) = {
             let mut estado = self.estado();
-            estado.campainha.saiu(chave, Instant::now());
+            let ultima = estado.campainha.saiu(chave, passagem, Instant::now());
             (
+                ultima,
                 estado.campainha.so_tolerancias(),
                 estado.campainha.tolerancia(),
             )
         };
+        if !ultima {
+            tracing::info!(
+                codigo = %prefixo(&Codigo::da_chave(&chave)),
+                "campainha: saiu uma conexão que não era a última desta pessoa na ligação"
+            );
+            return;
+        }
+        if chave == self.sala.dono {
+            self.desligar();
+            return;
+        }
         tracing::info!(
             codigo = %prefixo(&Codigo::da_chave(&chave)),
             "campainha: saiu da ligação"
@@ -506,6 +532,11 @@ impl Recepcao {
     /// ([`crate::server::Server::garantir_a_ligacao`]): é esse pedido que
     /// garante que ninguém entra antes de o texto anterior sair.
     fn virar(&self, viradas: Vec<Virada>) {
+        if viradas.is_empty() {
+            return;
+        }
+        // As sessões conferem o lugar delas na ligação nova.
+        let _ = self.eventos.send(Event::LigacaoVirou);
         let Some(escrita) = &self.escrita else {
             return;
         };
@@ -698,7 +729,15 @@ mod tests {
 
         let (toque, _decisao) = toca(recepcao.chegou(chave(2), "rafa"));
         assert!(recepcao.atender(toque));
+        assert!(
+            matches!(barramento.try_recv().unwrap(), Event::LigacaoVirou),
+            "o começo da ligação não avisou as sessões"
+        );
         assert_eq!(recepcao.desligar(), vec![chave(2)]);
+        assert!(
+            matches!(barramento.try_recv().unwrap(), Event::LigacaoVirou),
+            "o fim da ligação não avisou as sessões"
+        );
         assert!(
             matches!(
                 barramento.try_recv().unwrap(),

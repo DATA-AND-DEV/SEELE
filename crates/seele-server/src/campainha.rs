@@ -40,6 +40,17 @@
 //!
 //! Cada virada sobe a [`Campainha::geracao`]. É por ela que quem grava sabe se
 //! um pedido é novo ou já foi cumprido.
+//!
+//! # A saída vale por conexão
+//!
+//! A mesma pessoa pode estar na ligação por duas conexões ao mesmo tempo: numa
+//! queda silenciosa, a nova sobe antes de o servidor desmontar a velha. Por
+//! isso cada conexão que entra ganha uma [`Passagem`] ([`Campainha::entrou`]),
+//! e só a saída da **última** passagem viva de uma chave a põe para fora
+//! ([`Campainha::saiu`]): abre a tolerância de quem liga, ou desliga, se é
+//! quem recebe. A conexão velha caindo depois não tira da ligação quem já
+//! voltou pela nova, e a passagem de uma ligação que já acabou não mexe na
+//! seguinte.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -90,6 +101,11 @@ pub enum TipoDeVirada {
 
 /// A chave pública Ed25519 de quem liga, crua.
 pub type Chave = [u8; 32];
+
+/// A passagem de uma conexão pela ligação: o número que a sessão recebe ao
+/// entrar e devolve ao sair. Único na vida da campainha.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Passagem(u64);
 
 /// Um toque, do começo ao fim. Uma chave que liga de novo enquanto toca ganha
 /// um número novo, e o velho deixa de existir.
@@ -208,6 +224,13 @@ pub struct Campainha {
     /// Quem foi atendido nesta ligação. `None`: está dentro, ou entrando.
     /// `Some(quando)`: saiu nesse instante, e ainda pode voltar sem tocar.
     aprovadas: HashMap<Chave, Option<Instant>>,
+    /// As passagens vivas de cada chave de fora, nesta ligação. Apagadas junto
+    /// com as aprovações, no começo e no fim de cada ligação.
+    passagens: HashMap<Chave, HashSet<Passagem>>,
+    /// As passagens vivas de quem recebe. Não são de uma ligação: quem recebe
+    /// está em todas.
+    do_dono: HashSet<Passagem>,
+    proxima_passagem: u64,
     recusas: HashMap<Chave, Instant>,
     tolerancia: Duration,
     /// Se há uma ligação: do primeiro atendido até o fim dela.
@@ -228,6 +251,9 @@ impl Campainha {
             toques: Vec::new(),
             proximo: 0,
             aprovadas: HashMap::new(),
+            passagens: HashMap::new(),
+            do_dono: HashSet::new(),
+            proxima_passagem: 0,
             recusas: HashMap::new(),
             tolerancia: TOLERANCIA_DE_RECONEXAO,
             em_ligacao: false,
@@ -282,6 +308,7 @@ impl Campainha {
             return false;
         }
         self.aprovadas.clear();
+        self.passagens.clear();
         self.terminar();
         true
     }
@@ -386,6 +413,36 @@ impl Campainha {
         }
     }
 
+    /// Uma conexão de `chave` passou do toque e entra na ligação `geracao`.
+    /// Devolve a passagem dela, que a sessão entrega em [`Self::saiu`] quando
+    /// acabar.
+    ///
+    /// `None`: a ligação `geracao` acabou, ou `chave` não tem mais lugar nela.
+    /// A conexão não entra. Quem recebe entra sempre.
+    ///
+    /// Se a última passagem de `chave` saiu entre a aprovação desta conexão e
+    /// esta entrada, `chave` volta para dentro, se couber: é a mesma pessoa,
+    /// por outra conexão.
+    pub fn entrou(&mut self, chave: Chave, geracao: u64) -> Option<Passagem> {
+        if chave == self.dono {
+            let passagem = self.nova_passagem();
+            self.do_dono.insert(passagem);
+            return Some(passagem);
+        }
+        if geracao != self.geracao {
+            return None;
+        }
+        if self.aprovadas.get(&chave).copied()?.is_some() {
+            if self.cheia() {
+                return None;
+            }
+            self.aprovadas.insert(chave, None);
+        }
+        let passagem = self.nova_passagem();
+        self.passagens.entry(chave).or_default().insert(passagem);
+        Some(passagem)
+    }
+
     /// Quem recebe atendeu. `None` se o toque já tinha acabado.
     pub fn atender(&mut self, toque: IdDoToque) -> Option<ParouDeTocar> {
         let atendido = self.tirar(toque)?;
@@ -446,12 +503,27 @@ impl Campainha {
             .collect()
     }
 
-    /// Alguém que estava na ligação saiu. Ele volta sem tocar até
-    /// [`TOLERANCIA_DE_RECONEXAO`] depois de `agora`.
-    pub fn saiu(&mut self, chave: Chave, agora: Instant) {
+    /// A conexão da `passagem` de `chave` saiu. Devolve se era a última
+    /// passagem viva de `chave`: só então quem liga fica fora (volta sem tocar
+    /// até a tolerância depois de `agora`), e quem recebe desliga.
+    ///
+    /// Uma passagem que já não está aqui (de uma ligação que acabou, ou que
+    /// já saiu) não muda nada.
+    pub fn saiu(&mut self, chave: Chave, passagem: Passagem, agora: Instant) -> bool {
+        if chave == self.dono {
+            return self.do_dono.remove(&passagem) && self.do_dono.is_empty();
+        }
+        let Some(vivas) = self.passagens.get_mut(&chave) else {
+            return false;
+        };
+        if !vivas.remove(&passagem) || !vivas.is_empty() {
+            return false;
+        }
+        self.passagens.remove(&chave);
         if let Some(estado) = self.aprovadas.get_mut(&chave) {
             *estado = Some(agora);
         }
+        true
     }
 
     /// Quem recebe desligou. Devolve quem estava dentro, para receber
@@ -466,6 +538,7 @@ impl Campainha {
             .filter_map(|(chave, estado)| estado.is_none().then_some(chave))
             .collect();
         dentro.sort_unstable();
+        self.passagens.clear();
         if self.em_ligacao {
             self.terminar();
         }
@@ -503,6 +576,7 @@ impl Campainha {
     /// Começa uma ligação: as tolerâncias da anterior acabam.
     fn comecar(&mut self) {
         self.aprovadas.clear();
+        self.passagens.clear();
         self.em_ligacao = true;
         self.virar(TipoDeVirada::Comeco);
     }
@@ -518,6 +592,11 @@ impl Campainha {
             geracao: self.geracao,
             tipo,
         });
+    }
+
+    fn nova_passagem(&mut self) -> Passagem {
+        self.proxima_passagem = self.proxima_passagem.wrapping_add(1);
+        Passagem(self.proxima_passagem)
     }
 
     fn novo_id(&mut self) -> IdDoToque {
@@ -548,13 +627,23 @@ mod tests {
         }
     }
 
-    /// Põe `chave` dentro da ligação: tocou e foi atendida.
-    fn atendida(campainha: &mut Campainha, chave: Chave, agora: Instant) {
+    /// Põe `chave` dentro da ligação: tocou, foi atendida, e a conexão
+    /// entrou. Devolve a passagem dela.
+    fn atendida(campainha: &mut Campainha, chave: Chave, agora: Instant) -> Passagem {
         let toque = tocou(campainha.chegou(chave, "alguém", agora));
         assert_eq!(
             campainha.atender(toque).map(|p| p.desfecho),
             Some(Desfecho::Atendida)
         );
+        entrou(campainha, chave)
+    }
+
+    /// Outra conexão de `chave` entra na ligação em curso.
+    fn entrou(campainha: &mut Campainha, chave: Chave) -> Passagem {
+        let geracao = campainha.geracao();
+        campainha
+            .entrou(chave, geracao)
+            .expect("quem tem lugar na ligação não entrou")
     }
 
     #[test]
@@ -750,8 +839,8 @@ mod tests {
     fn quem_foi_atendido_volta_em_um_minuto_sem_tocar() {
         let mut campainha = Campainha::nova(DONO);
         let agora = Instant::now();
-        atendida(&mut campainha, chave(2), agora);
-        campainha.saiu(chave(2), agora);
+        let passagem = atendida(&mut campainha, chave(2), agora);
+        assert!(campainha.saiu(chave(2), passagem, agora));
 
         let volta = agora + TOLERANCIA_DE_RECONEXAO - Duration::from_millis(1);
         assert_eq!(
@@ -759,7 +848,8 @@ mod tests {
             Chegada::Entra,
             "quem caiu e voltou dentro da tolerância tocou de novo"
         );
-        campainha.saiu(chave(2), volta);
+        let passagem = entrou(&mut campainha, chave(2));
+        assert!(campainha.saiu(chave(2), passagem, volta));
         assert!(
             matches!(
                 campainha.chegou(chave(2), "rafa", volta + TOLERANCIA_DE_RECONEXAO),
@@ -916,9 +1006,9 @@ mod tests {
     fn a_ligacao_acaba_quando_a_tolerancia_da_ultima_pessoa_vence() {
         let mut campainha = Campainha::nova(DONO);
         let agora = Instant::now();
-        atendida(&mut campainha, chave(2), agora);
+        let passagem = atendida(&mut campainha, chave(2), agora);
         campainha.tirar_viradas();
-        campainha.saiu(chave(2), agora);
+        campainha.saiu(chave(2), passagem, agora);
         assert!(campainha.so_tolerancias());
 
         assert!(
@@ -939,10 +1029,10 @@ mod tests {
     fn com_alguem_dentro_a_ligacao_nao_vence() {
         let mut campainha = Campainha::nova(DONO);
         let agora = Instant::now();
-        atendida(&mut campainha, chave(2), agora);
+        let passagem = atendida(&mut campainha, chave(2), agora);
         atendida(&mut campainha, chave(3), agora);
         campainha.tirar_viradas();
-        campainha.saiu(chave(2), agora);
+        campainha.saiu(chave(2), passagem, agora);
         assert!(!campainha.so_tolerancias());
         assert!(!campainha.vencer_a_ligacao(agora + TOLERANCIA_DE_RECONEXAO * 2));
         assert!(tipos(&mut campainha).is_empty());
@@ -952,9 +1042,9 @@ mod tests {
     fn quem_volta_dentro_da_tolerancia_continua_na_mesma_ligacao() {
         let mut campainha = Campainha::nova(DONO);
         let agora = Instant::now();
-        atendida(&mut campainha, chave(2), agora);
+        let passagem = atendida(&mut campainha, chave(2), agora);
         campainha.tirar_viradas();
-        campainha.saiu(chave(2), agora);
+        campainha.saiu(chave(2), passagem, agora);
         assert_eq!(
             campainha.chegou(chave(2), "rafa", agora + Duration::from_secs(30)),
             Chegada::Entra
@@ -970,9 +1060,9 @@ mod tests {
     fn atender_alguem_novo_durante_a_tolerancia_comeca_outra_ligacao() {
         let mut campainha = Campainha::nova(DONO);
         let agora = Instant::now();
-        atendida(&mut campainha, chave(2), agora);
+        let passagem = atendida(&mut campainha, chave(2), agora);
         campainha.tirar_viradas();
-        campainha.saiu(chave(2), agora);
+        campainha.saiu(chave(2), passagem, agora);
 
         atendida(&mut campainha, chave(3), agora + Duration::from_secs(5));
         assert_eq!(tipos(&mut campainha), [TipoDeVirada::Comeco]);
@@ -985,8 +1075,123 @@ mod tests {
         let mut campainha = Campainha::nova(DONO);
         campainha.definir_tolerancia(Duration::from_millis(100));
         let agora = Instant::now();
-        atendida(&mut campainha, chave(2), agora);
-        campainha.saiu(chave(2), agora);
+        let passagem = atendida(&mut campainha, chave(2), agora);
+        campainha.saiu(chave(2), passagem, agora);
         assert!(campainha.vencer_a_ligacao(agora + Duration::from_millis(100)));
+    }
+
+    // -----------------------------------------------------------------------
+    // A saída vale por conexão
+    // -----------------------------------------------------------------------
+
+    /// **A conexão velha caindo não tira da ligação quem voltou pela nova**
+    /// (o defeito que faria o texto de uma ligação passar para outra).
+    #[test]
+    fn a_conexao_velha_saindo_nao_tira_quem_voltou_pela_nova() {
+        let mut campainha = Campainha::nova(DONO);
+        let agora = Instant::now();
+        let velha = atendida(&mut campainha, chave(2), agora);
+        let geracao = campainha.geracao();
+        assert_eq!(campainha.chegou(chave(2), "", agora), Chegada::Entra);
+        let nova = entrou(&mut campainha, chave(2));
+
+        assert!(
+            !campainha.saiu(chave(2), velha, agora),
+            "a conexão velha saindo contou como a saída da pessoa"
+        );
+        assert!(
+            !campainha.so_tolerancias(),
+            "a conexão velha saindo abriu a tolerância de quem está dentro"
+        );
+        assert!(
+            !campainha.vencer_a_ligacao(agora + TOLERANCIA_DE_RECONEXAO * 2),
+            "a ligação acabou com quem voltou dentro"
+        );
+        assert_eq!(campainha.geracao(), geracao);
+
+        assert!(
+            campainha.saiu(chave(2), nova, agora),
+            "a última conexão saindo não pôs a pessoa para fora"
+        );
+        assert!(campainha.so_tolerancias());
+        assert!(
+            !campainha.saiu(chave(2), nova, agora),
+            "a mesma passagem saiu duas vezes"
+        );
+    }
+
+    /// A passagem de uma ligação que já acabou não mexe na seguinte, mesmo
+    /// sendo da mesma pessoa.
+    #[test]
+    fn a_passagem_de_uma_ligacao_que_acabou_nao_mexe_na_seguinte() {
+        let mut campainha = Campainha::nova(DONO);
+        let agora = Instant::now();
+        let da_primeira = atendida(&mut campainha, chave(2), agora);
+        campainha.desligar();
+        atendida(&mut campainha, chave(2), agora);
+        assert!(!campainha.saiu(chave(2), da_primeira, agora));
+        assert!(
+            !campainha.so_tolerancias(),
+            "a saída de uma ligação que acabou pôs para fora quem está na seguinte"
+        );
+    }
+
+    /// Quem recebe só desliga quando a última conexão dele sai.
+    #[test]
+    fn quem_recebe_so_desliga_quando_a_ultima_conexao_dele_sai() {
+        let mut campainha = Campainha::nova(DONO);
+        let velha = entrou(&mut campainha, DONO);
+        let nova = entrou(&mut campainha, DONO);
+        assert!(
+            !campainha.saiu(DONO, velha, Instant::now()),
+            "a conexão velha de quem recebe saindo pediu para desligar"
+        );
+        assert!(campainha.saiu(DONO, nova, Instant::now()));
+        assert!(!campainha.saiu(DONO, nova, Instant::now()));
+    }
+
+    /// Só entra quem ainda tem lugar na ligação em que passou do toque.
+    #[test]
+    fn so_ganha_passagem_quem_tem_lugar_na_ligacao() {
+        let mut campainha = Campainha::nova(DONO);
+        let agora = Instant::now();
+        atendida(&mut campainha, chave(2), agora);
+        let geracao = campainha.geracao();
+        assert_eq!(
+            campainha.entrou(chave(3), geracao),
+            None,
+            "quem nunca foi atendido ganhou passagem"
+        );
+        campainha.desligar();
+        assert_eq!(
+            campainha.entrou(chave(2), geracao),
+            None,
+            "quem entrava numa ligação que acabou ganhou passagem"
+        );
+        // Atendida de novo, noutra ligação: a conexão que entrava na velha
+        // continua sem passagem.
+        atendida(&mut campainha, chave(2), agora);
+        assert_eq!(
+            campainha.entrou(chave(2), geracao),
+            None,
+            "a conexão de uma ligação que acabou ganhou passagem na seguinte"
+        );
+        assert!(campainha.entrou(DONO, campainha.geracao()).is_some());
+    }
+
+    /// Se a última passagem saiu entre a aprovação de outra conexão da mesma
+    /// pessoa e a entrada dela, a pessoa volta para dentro.
+    #[test]
+    fn a_conexao_aprovada_que_entra_depois_da_velha_sair_volta_para_dentro() {
+        let mut campainha = Campainha::nova(DONO);
+        let agora = Instant::now();
+        let velha = atendida(&mut campainha, chave(2), agora);
+        assert_eq!(campainha.chegou(chave(2), "", agora), Chegada::Entra);
+        assert!(campainha.saiu(chave(2), velha, agora));
+        let _nova = entrou(&mut campainha, chave(2));
+        assert!(
+            !campainha.so_tolerancias(),
+            "a conexão que entrou ficou contada como fora"
+        );
     }
 }
