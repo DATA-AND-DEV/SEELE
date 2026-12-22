@@ -479,10 +479,8 @@ fn ordenar_os_v6(
         .filter_map(|achado| global(achado).map(|ip| (ip, *achado)))
         .collect();
     let mut ips = globais.iter().map(|(ip, _)| *ip);
-    // Sem temporário declarado o sistema não disse quem é fixo, e vale o de saída.
     let fixo = match saida {
         Some(ip) if !temporario(ip) && ips.clone().any(|outro| outro == ip) => Some(ip),
-        _ if passageiros.temporarios.is_empty() => None,
         _ => ips.find(|ip| !temporario(*ip)),
     };
     // Os outros temporários ficam no fim: a cada anúncio do roteador o Mac tira,
@@ -496,6 +494,22 @@ fn ordenar_os_v6(
     for (lugar, (_, achado)) in lugares.zip(globais) {
         *lugar = achado;
     }
+}
+
+/// O IPv6 global que se dá a quem vai entrar de fora: o mesmo que o convite do
+/// app leva em primeiro lugar. Só quando nenhuma placa tem um é que vale o da
+/// rota padrão, que pode ser de uma VPN.
+#[must_use]
+pub fn endereco_para_convidar_v6() -> Option<std::net::Ipv6Addr> {
+    descobrir_enderecos()
+        .into_iter()
+        .find_map(|achado| match achado.ip {
+            IpAddr::V6(ip) if achado.classe() == interfaces::Origem::Fisica && global_v6(ip) => {
+                Some(ip)
+            }
+            _ => None,
+        })
+        .or_else(endereco_de_saida_v6)
 }
 
 /// O endereço desta máquina **na rede de casa**, sem consultar a rota padrão.
@@ -3064,21 +3078,27 @@ mod testes {
         let ip = |texto: &str| texto.parse::<std::net::Ipv6Addr>().unwrap();
         let velhos = vec![ip("2001:db8::1"), ip("2001:db8::3")];
         let atual = ip("2001:db8::4");
-        let convite = |passageiros: &interfaces::Passageiros| {
+        let convite = |saida, passageiros: &interfaces::Passageiros| {
             let mut achados = achados.to_vec();
-            ordenar_os_v6(&mut achados, Some(atual), passageiros);
+            ordenar_os_v6(&mut achados, Some(saida), passageiros);
             Alcance::decidir_sem_pcp(Escuta::nova(8383, Pilha::Dupla), None, None, &achados, None)
                 .alvos()
                 .to_vec()
         };
-        let marcados = convite(&interfaces::Passageiros {
+        let com_a_marca = interfaces::Passageiros {
             obsoletos: velhos.clone(),
             temporarios: vec![atual],
-        });
-        let sem_a_marca = convite(&interfaces::Passageiros {
-            obsoletos: Vec::new(),
-            temporarios: [velhos, vec![atual]].concat(),
-        });
+        };
+        let marcados = convite(atual, &com_a_marca);
+        // Sair por um obsoleto não muda nada: quem conta é o temporário da vez.
+        assert_eq!(convite(velhos[0], &com_a_marca), marcados);
+        let sem_a_marca = convite(
+            atual,
+            &interfaces::Passageiros {
+                obsoletos: Vec::new(),
+                temporarios: [velhos, vec![atual]].concat(),
+            },
+        );
         assert_eq!(marcados, sem_a_marca);
         for fixo in ["2001:db8::a", "2001:db8::c"] {
             assert!(marcados.contains(&liberado(fixo, 8383)), "{marcados:?}");

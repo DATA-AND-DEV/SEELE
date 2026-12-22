@@ -507,8 +507,8 @@ async fn renovar(mapeamento: Arc<tokio::sync::Mutex<PortMapping>>, liberado: Soc
 /// nada. Ver [`super::Degrau::RedeLocalOuVpn`].
 ///
 /// O primeiro serve: quando a máquina tem vários IPv6 globais na mesma placa —
-/// o permanente e os temporários da RFC 8981 —, a ordem é a que o próprio
-/// sistema deu, que é a ordem em que ele os prefere para sair.
+/// o permanente e os temporários da RFC 8981 —, `super::ordenar_os_v6` já pôs um
+/// permanente à frente, que é o mesmo que o convite leva.
 fn escolher_ipv6_global(candidatos: &[super::interfaces::Achado]) -> Option<Ipv6Addr> {
     candidatos.iter().find_map(|achado| match achado.ip {
         IpAddr::V6(seis)

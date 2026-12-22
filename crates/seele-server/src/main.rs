@@ -148,7 +148,7 @@ async fn main() -> Result<()> {
         // O IPv6 global vem junto e vem primeiro, porque é o único dos dois que
         // funciona **de fora** sem encaminhar porta nenhuma — degrau 2 do
         // ADR 0022. O da LAN continua ali para quem está na mesma rede.
-        let global = global_se_atende(bound, seele_server::alcance::endereco_de_saida_v6());
+        let global = global_se_atende(bound, seele_server::alcance::endereco_para_convidar_v6());
         let linhas = para_a_outra_maquina(bound.port(), lan, global, server.fingerprint());
         if !linhas.is_empty() {
             println!();
