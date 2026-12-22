@@ -417,7 +417,11 @@ fn global_v6(endereco: std::net::Ipv6Addr) -> bool {
 fn descobrir_enderecos() -> Vec<interfaces::Achado> {
     let mut achados = interfaces::descobrir();
     if !achados.is_empty() {
-        priorizar_saida_v6(&mut achados, endereco_de_saida_v6());
+        ordenar_os_v6(
+            &mut achados,
+            endereco_de_saida_v6(),
+            &interfaces::passageiros(),
+        );
         return achados;
     }
     tracing::warn!("sem enumeração de interfaces; caindo no endereço da rota padrão");
@@ -434,24 +438,63 @@ fn descobrir_enderecos() -> Vec<interfaces::Achado> {
         .collect()
 }
 
-// A ordem de enumeração não é a escolha de origem do UDP: no Windows, o
-// temporário pode vir depois de dois IPv6 permanentes e perder a vaga no
-// convite. Promovemos apenas um IPv6 físico já enumerado. Uma rota de VPN
-// nunca inventa um endereço nem substitui a descoberta das interfaces.
-fn priorizar_saida_v6(achados: &mut [interfaces::Achado], saida: Option<std::net::Ipv6Addr>) {
-    let Some(saida) = saida.filter(|ip| global_v6(*ip)) else {
-        return;
+/// Que IPv6 globais desta máquina disputam primeiro as vagas do convite.
+///
+/// A ordem de enumeração não é a escolha de origem do UDP: no Windows, o
+/// temporário pode vir depois de dois IPv6 permanentes e perder a vaga. Por isso
+/// o de saída passa à frente dos outros.
+///
+/// Menos do fixo. O sistema troca o temporário de saída por conta própria, e um
+/// convite dura mais que ele: se o de saída é temporário e há um fixo, o fixo
+/// vem antes. O obsoleto, que o sistema já está abandonando, não vai.
+///
+/// Só mexe em IPv6 físico já enumerado: uma rota de VPN nunca inventa um endereço
+/// nem substitui a descoberta das interfaces.
+fn ordenar_os_v6(
+    achados: &mut Vec<interfaces::Achado>,
+    saida: Option<std::net::Ipv6Addr>,
+    passageiros: &interfaces::Passageiros,
+) {
+    achados.retain(
+        |achado| !matches!(achado.ip, IpAddr::V6(ip) if passageiros.obsoletos.contains(&ip)),
+    );
+    let global = |achado: &interfaces::Achado| match achado.ip {
+        IpAddr::V6(ip) if achado.classe() == interfaces::Origem::Fisica && global_v6(ip) => {
+            Some(ip)
+        }
+        _ => None,
     };
-    let fisico_global_v6 = |achado: &interfaces::Achado| {
-        achado.classe() == interfaces::Origem::Fisica
-            && matches!(achado.ip, IpAddr::V6(ip) if global_v6(ip))
+    // O Mac alterna, em segundos, entre sair pelo temporário da vez e por um já
+    // obsoleto. Os dois casos dão a mesma ordem, senão o convite mudaria sozinho.
+    let saida = match saida {
+        Some(ip) if passageiros.obsoletos.contains(&ip) => achados
+            .iter()
+            .filter_map(global)
+            .find(|ip| passageiros.temporarios.contains(ip)),
+        outra => outra,
     };
-    let primeiro = achados.iter().position(fisico_global_v6);
-    let preferido = achados
+    let temporario = |ip: std::net::Ipv6Addr| passageiros.temporarios.contains(&ip);
+    let mut globais: Vec<_> = achados
         .iter()
-        .position(|achado| fisico_global_v6(achado) && achado.ip == IpAddr::V6(saida));
-    if let (Some(primeiro), Some(preferido)) = (primeiro, preferido) {
-        achados.swap(primeiro, preferido);
+        .filter_map(|achado| global(achado).map(|ip| (ip, *achado)))
+        .collect();
+    let mut ips = globais.iter().map(|(ip, _)| *ip);
+    // Sem temporário declarado o sistema não disse quem é fixo, e vale o de saída.
+    let fixo = match saida {
+        Some(ip) if !temporario(ip) && ips.clone().any(|outro| outro == ip) => Some(ip),
+        _ if passageiros.temporarios.is_empty() => None,
+        _ => ips.find(|ip| !temporario(*ip)),
+    };
+    // Os outros temporários ficam no fim: a cada anúncio do roteador o Mac tira,
+    // por um segundo, a marca dos obsoletos, e eles tomariam a vaga de um fixo.
+    globais.sort_by_key(|(ip, _)| match Some(*ip) {
+        ip if ip == fixo => 0,
+        ip if ip == saida => 1,
+        _ => 2 + u8::from(temporario(*ip)),
+    });
+    let lugares = achados.iter_mut().filter(|achado| global(achado).is_some());
+    for (lugar, (_, achado)) in lugares.zip(globais) {
+        *lugar = achado;
     }
 }
 
@@ -2921,7 +2964,7 @@ mod testes {
         };
         let destino = SocketAddr::new(IpAddr::V6(saida), 8383);
         assert!(!decidir(&achados, None).contains(&destino));
-        priorizar_saida_v6(&mut achados, Some(saida));
+        ordenar_os_v6(&mut achados, Some(saida), &Default::default());
         let alvos = decidir(&achados, None);
         assert!(alvos.contains(&destino));
         assert!(alvos.contains(&refletido));
@@ -2932,6 +2975,114 @@ mod testes {
         let alvos = decidir(&achados, Some(liberada));
         assert!(alvos.contains(&liberada));
         assert!(alvos.contains(&destino));
+    }
+
+    #[test]
+    fn o_convite_leva_o_ipv6_fixo_e_nenhum_obsoleto() {
+        // A lista de um Mac, que troca o de saída por conta própria: ora o
+        // temporário da vez (`::4`), ora um já obsoleto (`::1`).
+        let achados = [
+            na_placa("192.168.0.32"),
+            na_placa("2001:db8::1"),
+            na_placa("2001:db8::4"),
+            na_placa("2001:db8::f"),
+            na_placa("2001:db8::3"),
+        ];
+        let passageiros = interfaces::Passageiros {
+            obsoletos: vec![
+                "2001:db8::1".parse().unwrap(),
+                "2001:db8::3".parse().unwrap(),
+            ],
+            temporarios: vec!["2001:db8::4".parse().unwrap()],
+        };
+        let refletido = "198.51.100.7:40000".parse().unwrap();
+        let mapeada = "198.51.100.7:8383".parse().unwrap();
+        let mut ordens = Vec::new();
+        for saida in [
+            Some("2001:db8::4"),
+            Some("2001:db8::1"),
+            Some("2001:db8::f"),
+            None,
+        ] {
+            let mut achados = achados.to_vec();
+            ordenar_os_v6(
+                &mut achados,
+                saida.map(|ip| ip.parse().unwrap()),
+                &passageiros,
+            );
+            let convite = |mapeada, refletido| {
+                Alcance::decidir_sem_pcp(
+                    Escuta::nova(8383, Pilha::Dupla),
+                    mapeada,
+                    refletido,
+                    &achados,
+                    None,
+                )
+                .alvos()
+                .to_vec()
+            };
+            let folgado = convite(None, None);
+            assert!(
+                folgado.contains(&liberado("2001:db8::f", 8383)),
+                "{saida:?}"
+            );
+            assert!(
+                folgado.contains(&liberado("2001:db8::4", 8383)),
+                "{saida:?}"
+            );
+            assert_eq!(folgado.len(), 3, "um obsoleto foi no convite: {folgado:?}");
+            if saida == Some("2001:db8::1") || saida == Some("2001:db8::4") {
+                ordens.push(folgado.clone());
+            }
+            // Com uma vaga só para IPv6, ela é do fixo.
+            let apertado = convite(Some(mapeada), Some(refletido));
+            assert!(
+                apertado.contains(&liberado("2001:db8::f", 8383)),
+                "{apertado:?}"
+            );
+            assert!(
+                !apertado.contains(&liberado("2001:db8::4", 8383)),
+                "{apertado:?}"
+            );
+        }
+        // O sistema trocou o de saída, e o convite não mudou.
+        assert_eq!(ordens[0], ordens[1]);
+    }
+
+    #[test]
+    fn um_temporario_velho_sem_a_marca_nao_toma_a_vaga_de_um_fixo() {
+        // Medido num Mac: a cada anúncio do roteador, os obsoletos passam um
+        // segundo só como temporários. Há dois fixos, `::a` e `::c`.
+        let achados = [
+            na_placa("192.168.0.32"),
+            na_placa("2001:db8::a"),
+            na_placa("2001:db8::1"),
+            na_placa("2001:db8::c"),
+            na_placa("2001:db8::3"),
+            na_placa("2001:db8::4"),
+        ];
+        let ip = |texto: &str| texto.parse::<std::net::Ipv6Addr>().unwrap();
+        let velhos = vec![ip("2001:db8::1"), ip("2001:db8::3")];
+        let atual = ip("2001:db8::4");
+        let convite = |passageiros: &interfaces::Passageiros| {
+            let mut achados = achados.to_vec();
+            ordenar_os_v6(&mut achados, Some(atual), passageiros);
+            Alcance::decidir_sem_pcp(Escuta::nova(8383, Pilha::Dupla), None, None, &achados, None)
+                .alvos()
+                .to_vec()
+        };
+        let marcados = convite(&interfaces::Passageiros {
+            obsoletos: velhos.clone(),
+            temporarios: vec![atual],
+        });
+        let sem_a_marca = convite(&interfaces::Passageiros {
+            obsoletos: Vec::new(),
+            temporarios: [velhos, vec![atual]].concat(),
+        });
+        assert_eq!(marcados, sem_a_marca);
+        for fixo in ["2001:db8::a", "2001:db8::c"] {
+            assert!(marcados.contains(&liberado(fixo, 8383)), "{marcados:?}");
+        }
     }
 
     #[test]
@@ -2949,7 +3100,11 @@ mod testes {
             Some("fd00::1"),
         ] {
             let mut achados = original.clone();
-            priorizar_saida_v6(&mut achados, saida.map(|ip| ip.parse().unwrap()));
+            ordenar_os_v6(
+                &mut achados,
+                saida.map(|ip| ip.parse().unwrap()),
+                &Default::default(),
+            );
             assert_eq!(achados, original);
         }
     }

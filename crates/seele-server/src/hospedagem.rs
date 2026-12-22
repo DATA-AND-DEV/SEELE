@@ -1852,23 +1852,27 @@ mod tests {
 
         // Sem degrau 4 nenhum: é o servidor de antes desta mudança, e é a régua.
         ambiente.pedir("nao");
+        let mut saidas = vec![crate::alcance::endereco_de_saida_v6()];
         let relogio = std::time::Instant::now();
         let sem = Hospedagem::iniciar(0, Location::Memory, "Casa", None, |_| Ok(()))
             .await
             .expect("subir sem ponto de encontro");
         let sem_encontro = relogio.elapsed();
         let convite_de_antes = sem.convite();
+        saidas.push(crate::alcance::endereco_de_saida_v6());
         let degrau_de_antes = sem.alcance().map(crate::alcance::Alcance::degrau);
         sem.encerrar().await;
 
         // Com um ponto de encontro que não responde nunca.
         ambiente.pedir(BURACO_NEGRO);
+        saidas.push(crate::alcance::endereco_de_saida_v6());
         let relogio = std::time::Instant::now();
         let com = Hospedagem::iniciar(0, Location::Memory, "Casa", None, |_| Ok(()))
             .await
             .expect("hospedar falhou porque o ponto de encontro está fora do ar");
         let com_encontro = relogio.elapsed();
         let convite_de_agora = com.convite();
+        saidas.push(crate::alcance::endereco_de_saida_v6());
         let degrau_de_agora = com.alcance().map(crate::alcance::Alcance::degrau);
         com.encerrar().await;
         // As duas subidas acabaram: a variável e a trava voltam já, e não
@@ -1893,10 +1897,21 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(
-            candidatos(&convite_de_agora),
-            candidatos(&convite_de_antes),
+            candidatos(&convite_de_agora).len(),
+            candidatos(&convite_de_antes).len(),
             "o ponto de encontro fora do ar tirou endereços do convite"
         );
+        // O IPv6 de saída é escolha do sistema, e muda sozinho entre dois
+        // temporários. Se mudou durante as duas subidas, a comparação endereço a
+        // endereço falaria dele, e não do ponto de encontro.
+        saidas.dedup();
+        if saidas.len() == 1 {
+            assert_eq!(
+                candidatos(&convite_de_agora),
+                candidatos(&convite_de_antes),
+                "o ponto de encontro fora do ar trocou endereços do convite"
+            );
+        }
         assert!(
             !convite_de_agora.contains("enc="),
             "o convite levou um bilhete para um ponto de encontro que não respondeu: \

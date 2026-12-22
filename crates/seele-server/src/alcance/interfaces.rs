@@ -176,6 +176,36 @@ pub fn descobrir() -> Vec<Achado> {
         .collect()
 }
 
+/// Os IPv6 que o sistema marca para não durar: os obsoletos (o prazo de
+/// preferência venceu, e só servem a conversas já abertas) e os temporários
+/// ainda em uso (RFC 8981).
+///
+/// Vazio quando o sistema não diz: aí nada se tira nem se reordena. No Windows a
+/// enumeração já deixa os obsoletos de fora.
+#[must_use]
+pub fn passageiros() -> Passageiros {
+    let mut quais = Passageiros::default();
+    for interface in netdev::get_interfaces() {
+        for (rede, marcas) in interface.ipv6.iter().zip(&interface.ipv6_addr_flags) {
+            if marcas.deprecated {
+                quais.obsoletos.push(rede.addr());
+            } else if marcas.temporary {
+                quais.temporarios.push(rede.addr());
+            }
+        }
+    }
+    quais
+}
+
+/// O que [`passageiros`] achou.
+#[derive(Debug, Default)]
+pub struct Passageiros {
+    /// Não vão a convite nenhum.
+    pub obsoletos: Vec<std::net::Ipv6Addr>,
+    /// Vão, depois de um fixo.
+    pub temporarios: Vec<std::net::Ipv6Addr>,
+}
+
 /// A parte de [`descobrir`] que não fala com o sistema.
 ///
 /// Separada para poder ser testada com a máquina do relato encenada em quatro
