@@ -547,7 +547,8 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-item::after {
   content: attr(data-ramal-nome);
   grid-row: 2;
-  max-width: 100%;
+  /* A mesma folga dos dois lados, com as reticências dentro do cartão. */
+  max-width: calc(100% - 16px);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
