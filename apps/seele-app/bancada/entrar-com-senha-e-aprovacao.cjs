@@ -490,16 +490,16 @@ async function metadeDoApp(navegador, pw) {
       await colarNoDialogo(aba, "um.exemplo.br:8383", ["CredentialRejected"]);
       let lido = await esperarAte(aba, (l) => l.senha);
       confere(`${onde}: o diálogo abre para o primeiro servidor («fechado»)`, lido.senhaTitulo === APROVADO.semSegredo.titulo, lido);
-      // Um segundo link chega com o diálogo aberto (o `seele://` que o sistema
+      // Um segundo link, com convite, chega com o diálogo aberto (o que o sistema
       // entrega à janela vai ao mesmo `conectar`).
-      await aba.evaluate(() => { window.__respostas.push("CredentialRejected", "entra"); conectar("seele://outro.exemplo.br:8383?convite=AAAA", "Alex").catch(() => {}); });
+      await aba.evaluate(() => { window.__respostas.push("CredentialRejected", "entra"); conectar("outro.exemplo.br:8383", "Alex", "AAAA").catch(() => {}); });
       lido = await esperarAte(aba, (l) => l.senha && l.senhaTitulo === APROVADO.comSegredo.titulo);
       confere(`${onde}: com o diálogo aberto, o outro servidor troca o começo e não traz aviso`, lido.senha && lido.senhaTitulo === APROVADO.comSegredo.titulo && lido.senhaAviso === null && lido.linhaVermelha === null, lido);
       await aba.fill("#entrada-senha-valor", SENHA);
       await aba.press("#entrada-senha-valor", "Enter");
       lido = await esperarAte(aba, (l) => l.sessao);
       const connects = await aba.evaluate(() => window.__connects);
-      confere(`${onde}: a senha digitada depois da troca vai para o outro servidor`, lido.sessao && connects.length === 3 && String(connects[2].server).includes("outro.exemplo.br:8383") && connects[2].segredo === SENHA, connects);
+      confere(`${onde}: a senha digitada depois da troca vai para o outro servidor`, lido.sessao && connects.length === 3 && connects[2].server === "outro.exemplo.br:8383" && connects[2].segredo === SENHA, connects);
       await confereQueASenhaNaoFica(aba, `${onde} (troca)`);
       await aba.context().close();
     }
