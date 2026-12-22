@@ -35,6 +35,9 @@
 //    a escolha segue a Lia, e não pula para o Rafa, mesmo com ele primeiro na
 //    lista.
 // 8. A própria transmissão sem quadro fora do Mac: a frase sem o Stage Manager.
+// 9. Trinta quadros em 1 s não pedem retrato nenhum além do relógio da sessão
+//    (era um por quadro, e o SEELE ficava lento), para quem assiste e para quem
+//    compartilha; abrir, trocar e fechar a tela continuam redesenhando na hora.
 //
 // Rodar:  node apps/seele-app/bancada/palco-sem-imagem.cjs [--webkit]
 
@@ -345,6 +348,45 @@ const NINGUEM = "Ninguém está compartilhando a tela";
       assert.equal((await oQueSeVe()).falha, null, `o quadro chegou e a frase ficou: ${JSON.stringify(await oQueSeVe())}`);
     });
 
+    await caso("9. assistir ou compartilhar não redesenha a sessão a cada imagem; abrir, trocar e fechar a tela redesenham", async () => {
+      await page.evaluate(() => { fecharImagemDaTela(); telaQuerida = undefined; });
+      await comRetrato("r.minha_transmissao = null; r.tela = { tela: 18, de: 2, e_minha: false, espectadores: 2, parada: null, pedido: null }; r.transmissoes = [{ tela: 18, de: 2, e_minha: false, espectadores: 2, parada: null, assistida: true }];");
+      await abrir(18);
+      await chave(18);
+      // Os retratos pedidos em 1 s, sem e com 30 quadros nesse segundo.
+      const retratosEmUmSegundo = (quadros) => page.evaluate(async (quadros) => {
+        const de = recebidos.length;
+        for (let i = 0; i < 30; i += 1) {
+          if (quadros) emitirDaSessao(1, { ScreenFrame: { screen: 18, key: true, data: quadroChave } });
+          await new Promise((ok) => setTimeout(ok, 33));
+        }
+        return recebidos.slice(de).filter((c) => c.cmd === "snapshot").length;
+      }, quadros);
+      const semQuadros = await retratosEmUmSegundo(false);
+      const conferirOsQuadros = async (quem) => {
+        const antes = await page.evaluate(() => decodificados);
+        const comQuadros = await retratosEmUmSegundo(true);
+        assert.ok(comQuadros <= semQuadros + 2, `${quem}, 30 quadros pediram ${comQuadros} retratos em 1 s, e sem quadro são ${semQuadros}`);
+        assert.ok((await page.evaluate(() => decodificados)) - antes >= 25, `${quem}, os quadros deixaram de chegar ao palco`);
+      };
+      await conferirOsQuadros("assistindo");
+      // Quem compartilha também recebe um quadro por imagem: o espelho da
+      // própria tela chega à janela pelo mesmo evento.
+      await comRetrato("r.tela = null; r.transmissoes = [{ tela: 18, de: 1, e_minha: true, espectadores: 1, parada: null, assistida: false }]; r.minha_transmissao = { tela: 18, de: 1, e_minha: true, espectadores: 1, parada: null, pedido: null };");
+      await abrir(18);
+      await chave(18);
+      await conferirOsQuadros("compartilhando");
+      const pedeRedesenho = (evento) => page.evaluate(async (e) => {
+        while (quadroDaAtualizacao) await new Promise((ok) => setTimeout(ok, 5));
+        emitirDaSessao(1, e);
+        return quadroDaAtualizacao !== 0;
+      }, evento);
+      assert.equal(await pedeRedesenho({ ScreenFrame: { screen: 18, key: true, data: await page.evaluate(() => quadroChave) } }), false, "um quadro pediu o redesenho da sessão");
+      for (const evento of ["ScreenChanged", { ScreenOpened: { screen: 19, width: 1280, height: 720 } }, { ScreenClosed: { screen: 19 } }]) {
+        assert.equal(await pedeRedesenho(evento), true, `${JSON.stringify(evento)} deixou de redesenhar a sessão`);
+      }
+    });
+
     assert.deepEqual(erros, [], `erros na página: ${erros.join(" | ")}`);
   } finally {
     await browser.close();
@@ -354,5 +396,5 @@ const NINGUEM = "Ninguém está compartilhando a tela";
     console.error(`palco sem imagem (${motor}): ${falhas.length} caso(s) falharam: ${falhas.join("; ")}`);
     process.exit(1);
   }
-  console.log(`palco sem imagem (${motor}): a escolha segue a pessoa na troca de tela (nas duas ordens); o palco diz quem compartilha e que a imagem não chegou, sem «ninguém»; a imagem que não vem tem frase em 5 s dos dois lados, e o quadro a apaga.`);
+  console.log(`palco sem imagem (${motor}): a escolha segue a pessoa na troca de tela (nas duas ordens); o palco diz quem compartilha e que a imagem não chegou, sem «ninguém»; a imagem que não vem tem frase em 5 s dos dois lados, e o quadro a apaga; assistir ou compartilhar não redesenha a sessão a cada imagem.`);
 })().catch((e) => { console.error(e); process.exit(1); });

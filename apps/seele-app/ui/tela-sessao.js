@@ -7953,6 +7953,13 @@ listen("seele://event", (evento) => {
     return;
   }
 
+  // **Um quadro da tela de alguém não muda o retrato**: quem o desenha é
+  // `palco-imagem.js`. Redesenhar a sessão a cada um eram 30 retratos por
+  // segundo, e o SEELE ficava lento para quem assiste e para quem compartilha
+  // (o espelho da própria tela chega pelo mesmo evento). Abrir, fechar e trocar
+  // de tela são outros eventos, e continuam redesenhando.
+  if (payload?.ScreenFrame) return;
+
   atualizarNoProximoQuadro();
 });
 
