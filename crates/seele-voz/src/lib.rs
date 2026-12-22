@@ -16,6 +16,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod fala;
 pub mod fontes;
 pub mod gate;
 pub mod jitter;

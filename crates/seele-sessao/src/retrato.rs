@@ -1113,6 +1113,23 @@ pub struct RetratoDaSala {
 }
 
 impl FotoDaSala {
+    /// A marca de quem fala, como esta ponta mediu ([`falas_da_minha_sala`]).
+    ///
+    /// **Manda nos dois sentidos, acende e apaga.** O servidor a amostra uma vez
+    /// por segundo: chegava com até um segundo de atraso, perdia a fala curta, e
+    /// ficava acesa depois de a pessoa calar.
+    pub fn vestir_a_fala(&mut self, falas: &[(u64, bool)]) {
+        let vestir = |pessoa: &mut Person| {
+            if let Some((_, falando)) = falas.iter().find(|(quem, _)| *quem == pessoa.id) {
+                pessoa.speaking = *falando;
+            }
+        };
+        for sala in &mut self.voice_rooms {
+            sala.people.iter_mut().for_each(vestir);
+        }
+        self.presentes.iter_mut().for_each(vestir);
+    }
+
     /// O retrato desta foto. `digitado` é o apelido de quem conectou, lido só
     /// quando o roster ainda não conhece esta pessoa.
     ///
@@ -1161,6 +1178,32 @@ impl FotoDaSala {
             chamada_tirada: self.chamada_tirada,
         }
     }
+}
+
+/// Quem está falando na sala em que estou, medido nesta ponta, pelo número de
+/// cada pessoa.
+///
+/// `eu` é a marca desta pessoa, e `outros` diz, por `ssrc`, se há fala na voz
+/// que chega de cada um. Quem fica de fora continua com o que o servidor disser: as
+/// outras salas, e alguém de quem esta ponta não recebe voz.
+#[must_use]
+pub fn falas_da_minha_sala(
+    room: &Room,
+    eu: Option<bool>,
+    outros: impl Fn(u32) -> Option<bool>,
+) -> Vec<(u64, bool)> {
+    let mut falas = Vec::new();
+    if let Some(sala) = room.current_voice_room {
+        for pessoa in room.roster(sala) {
+            let fala = if room.me == Some(pessoa.id) {
+                eu
+            } else {
+                pessoa.ssrc.and_then(|ssrc| outros(ssrc.get()))
+            };
+            falas.extend(fala.map(|falando| (pessoa.id.0, falando)));
+        }
+    }
+    falas
 }
 
 /// O aviso do `Room` na forma da casca.
@@ -1449,6 +1492,119 @@ impl FotoDaSala {
             }
         }
         self
+    }
+}
+
+#[cfg(test)]
+mod quem_fala {
+    use super::*;
+    use seele_proto::control::{
+        PersonProfile, PersonState, Presence, ServerMessage, VoiceRoomInfo,
+    };
+    use seele_proto::ids::{SessionId, Ssrc};
+
+    /// Somos a 7, na sala 1 com a 3 e a 4; a 5 está na sala 2. O `ssrc` de cada
+    /// um é o número vezes dez, e o servidor diz de todos o mesmo.
+    fn sala(o_servidor_diz: bool) -> Room {
+        let mut room = Room::new();
+        room.apply(&ServerMessage::Session {
+            id: SessionId(1),
+            person: PersonId(7),
+            ssrc: Ssrc(70),
+            server: "Casa".into(),
+            voice_rooms: [1, 2]
+                .map(|id| VoiceRoomInfo {
+                    id: VoiceRoomId(id),
+                    name: format!("SALA-{id}"),
+                    limit: 20,
+                    password_required: false,
+                    channel: None,
+                })
+                .into(),
+            channels: Vec::new(),
+            roles: Vec::new(),
+            permissions: Vec::new(),
+        });
+        for (id, sala) in [(7, 1), (3, 1), (4, 1), (5, 2)] {
+            let profile = PersonProfile {
+                id: PersonId(id),
+                nickname: format!("pessoa {id}"),
+                roles: Vec::new(),
+                material_e2ee: None,
+            };
+            let ssrc = Ssrc(u32::try_from(id * 10).expect("cabe"));
+            room.apply(&ServerMessage::PersonPresent {
+                profile: profile.clone(),
+                ssrc,
+            });
+            room.apply(&ServerMessage::PersonJoined {
+                voice_room: VoiceRoomId(sala),
+                profile,
+                ssrc,
+            });
+            room.apply(&ServerMessage::PersonState(PersonState {
+                person: PersonId(id),
+                muted: false,
+                total_isolation: false,
+                speaking: o_servidor_diz,
+                presence: Presence::Available,
+                signal: 90,
+            }));
+        }
+        room.enter_voice_room(VoiceRoomId(1));
+        room
+    }
+
+    /// Quem está com a marca acesa, nas salas e entre os presentes.
+    fn acesas(room: &Room, eu: Option<bool>, outros: &[(u32, bool)]) -> Vec<u64> {
+        let falas = falas_da_minha_sala(room, eu, |ssrc| {
+            outros
+                .iter()
+                .find(|(quem, _)| *quem == ssrc)
+                .map(|(_, fala)| *fala)
+        });
+        let mut foto = foto_da_sala(room, None, None);
+        foto.vestir_a_fala(&falas);
+        let marcadas = |pessoas: &mut dyn Iterator<Item = &Person>| {
+            let mut ids: Vec<u64> = pessoas.filter(|p| p.speaking).map(|p| p.id).collect();
+            ids.sort_unstable();
+            ids
+        };
+        let nas_salas = marcadas(&mut foto.voice_rooms.iter().flat_map(|sala| &sala.people));
+        assert_eq!(
+            nas_salas,
+            marcadas(&mut foto.presentes.iter()),
+            "a sala e os presentes discordam de quem fala"
+        );
+        nas_salas
+    }
+
+    /// **O que esta ponta mede manda na minha sala, e acende e apaga**: o
+    /// servidor atrasado não segura a marca de quem calou nem esconde a de quem
+    /// começou. A 4, de quem não chega voz, e a 5, que está noutra sala,
+    /// continuam com o que ele disser, mesmo que esta ponta diga outra coisa.
+    #[test]
+    fn a_medida_daqui_manda_na_minha_sala_e_so_nela() {
+        let outra_sala = 50;
+        assert_eq!(
+            acesas(&sala(false), Some(true), &[(30, true), (outra_sala, true)]),
+            [3, 7]
+        );
+        assert_eq!(
+            acesas(
+                &sala(true),
+                Some(false),
+                &[(30, false), (outra_sala, false)]
+            ),
+            [4, 5]
+        );
+    }
+
+    /// Sem áudio nesta ponta, tudo é do servidor.
+    #[test]
+    fn sem_medida_vale_o_servidor() {
+        assert_eq!(acesas(&sala(true), None, &[]), [3, 4, 5, 7]);
+        assert_eq!(acesas(&sala(false), None, &[]), Vec::<u64>::new());
     }
 }
 

@@ -45,6 +45,11 @@
 //! o começo que ouve com essa hora. Um valor que não se lê derruba a abertura,
 //! alto: uma medida sem pulsos não pode passar por uma medida.
 //!
+//! # O que o microfone ouve
+//!
+//! [`ouvir`] troca o tom por um som do teste, no meio da sessão: fala, silêncio,
+//! ruído. É o que mede a marca de quem fala, que um tom parado não mede.
+//!
 //! [`CaptureSink::on_capture`]: crate::rt::CaptureSink::on_capture
 //! [`PlaybackSource::on_playback`]: crate::rt::PlaybackSource::on_playback
 
@@ -336,6 +341,26 @@ pub fn ultima_saida(nome: &str) -> Vec<f32> {
         .unwrap_or_default()
 }
 
+/// O que cada microfone de mentira ouve, por nome. Sem entrada, o tom de sempre.
+static SONS: Mutex<BTreeMap<String, Option<Arc<[f32]>>>> = Mutex::new(BTreeMap::new());
+
+/// **Troca o que o microfone de mentira com este nome ouve**: `som`, a 48 kHz,
+/// do começo e em laço, a partir do próximo bloco (10 ms). Vazio é o silêncio
+/// digital, e `None` é o aparelho que parou de entregar.
+pub fn ouvir(nome: &str, som: Option<&[f32]>) {
+    SONS.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(nome.to_owned(), som.map(Into::into));
+}
+
+/// O que [`ouvir`] pediu para este nome, se algo.
+fn som_pedido(nome: &str) -> Option<Option<Arc<[f32]>>> {
+    SONS.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(nome)
+        .cloned()
+}
+
 /// O id completo de um aparelho de mentira com este nome.
 #[must_use]
 pub fn id(nome: &str) -> String {
@@ -418,17 +443,36 @@ pub(super) fn abrir(nome: &str, ring_ms: u32) -> AudioIo {
             let ancora = Ancora::agora();
             let mut proxima = Instant::now();
             let mut bloco: u64 = 0;
+            let mut som: Option<Arc<[f32]>> = None;
+            let mut tocadas = 0_usize;
             while !parar_na_linha.load(Ordering::Relaxed) {
                 let (com_tom, comeco) = compasso
                     .as_mut()
                     .map_or((true, None), |compasso| compasso.bloco(bloco));
+                let pedido = som_pedido(&nome_na_linha);
+                let parou = matches!(pedido, Some(None));
+                let pedido = pedido.flatten();
+                if pedido.as_ref().map(Arc::as_ptr) != som.as_ref().map(Arc::as_ptr) {
+                    som = pedido;
+                    tocadas = 0;
+                }
                 for amostra in &mut entrada {
-                    *amostra = if com_tom { AMPLITUDE * fase.sin() } else { 0.0 };
+                    *amostra = match &som {
+                        Some(som) => {
+                            let indice = tocadas % som.len().max(1);
+                            tocadas += 1;
+                            som.get(indice).copied().unwrap_or(0.0)
+                        }
+                        None if com_tom => AMPLITUDE * fase.sin(),
+                        None => 0.0,
+                    };
                     fase = (fase + passo) % std::f32::consts::TAU;
                 }
                 let mono = Instant::now();
                 let parede = std::time::SystemTime::now();
-                sink.on_capture::<f32>(&entrada);
+                if !parou {
+                    sink.on_capture::<f32>(&entrada);
+                }
                 if let Some(numero) = comeco {
                     #[allow(
                         clippy::print_stderr,

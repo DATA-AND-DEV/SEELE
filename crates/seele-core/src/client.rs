@@ -262,9 +262,20 @@ pub struct MediaChannel {
     nuvem: Option<crate::nuvem::membro::VozDaNuvem>,
     /// A cifra da voz num servidor cego (ADR 0076).
     cega: crate::midia_cega::MidiaCega,
+    /// O aviso de que a marca de quem fala mudou: ver [`Self::quem_fala_mudou`].
+    quem_fala_mudou: Arc<tokio::sync::Notify>,
 }
 
 impl MediaChannel {
+    /// O aviso de que a marca de quem fala mudou nesta ponta. Quem a mede é o
+    /// laço de voz ([`crate::voice::Voice::quem_fala`]), e quem segura a sessão
+    /// espera aqui para redesenhar: um aviso quando alguém acende ou apaga, e
+    /// nunca um por quadro de áudio.
+    #[must_use]
+    pub fn quem_fala_mudou(&self) -> Arc<tokio::sync::Notify> {
+        Arc::clone(&self.quem_fala_mudou)
+    }
+
     /// A cifra da mídia desta conexão num servidor cego (ADR 0076): quem
     /// segura a sessão lhe dá as chaves e os remetentes.
     #[must_use]
@@ -1086,6 +1097,7 @@ impl Client {
     pub fn media(&self) -> MediaChannel {
         MediaChannel {
             cega: self.midia_cega.clone(),
+            quem_fala_mudou: Arc::default(),
             connection: self.connection.clone(),
             nuvem: self
                 .nuvem

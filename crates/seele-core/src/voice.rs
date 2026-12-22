@@ -18,7 +18,7 @@
 //! thread with a current-thread runtime instead. That is not a workaround: the
 //! real-time path should not be sharing a scheduler with a terminal redraw.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -27,6 +27,7 @@ use anyhow::Result;
 use seele_audio::codec::{tem_lbrr, VoiceDecoder, VoiceEncoder, DEFAULT_BITRATE_BPS};
 use seele_audio::device::{self, AudioIo};
 use seele_audio::drift::DriftTracker;
+use seele_audio::fala::Fala;
 use seele_audio::fontes::TabelaDeFontes;
 use seele_audio::gate::{GateConfig, GateMode, VoiceGate};
 use seele_audio::jitter::{Decision, JitterBuffer, JitterConfig};
@@ -57,6 +58,10 @@ const RING_MS: u32 = 100;
 /// every frame would burn the real-time thread on something nobody can read at
 /// that rate.
 const TELEMETRY_EVERY: Duration = Duration::from_millis(250);
+
+/// Sem quadro do microfone por este tempo, esta pessoa não está falando: o
+/// aparelho saiu no meio da frase, e o portão ficou como estava.
+const SEM_MICROFONE: Duration = Duration::from_millis(250);
 
 /// How the microphone decides to open. `specs/03-audio.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,6 +181,9 @@ struct Controls {
     mode: AtomicU8,
     bitrate: AtomicU32,
     speaking: AtomicBool,
+    /// De cada pessoa cuja voz chega aqui, pelo `ssrc`, se há fala nela agora.
+    /// Ver [`Voice::quem_fala`].
+    quem_fala: Mutex<BTreeMap<u32, bool>>,
     stop: AtomicBool,
     /// Onde o relógio de mídia desta pessoa está.
     ///
@@ -877,6 +885,7 @@ impl Controls {
             mode: AtomicU8::new(VoiceMode::PushToTalk.as_byte()),
             bitrate: AtomicU32::new(DEFAULT_BITRATE_BPS),
             speaking: AtomicBool::new(false),
+            quem_fala: Mutex::default(),
             stop: AtomicBool::new(false),
             relogio_seq: AtomicU32::new(0),
             relogio_carimbo: AtomicU32::new(0),
@@ -1071,6 +1080,7 @@ impl Voice {
                 let Some(io) = aparelho.tirar() else {
                     return;
                 };
+                let (controles, mudou) = (Arc::clone(&thread_controls), media.quem_fala_mudou());
                 runtime.block_on(pipeline(
                     io,
                     media,
@@ -1080,6 +1090,12 @@ impl Voice {
                     thread_aparelhos,
                     thread_escolha,
                 ));
+                // Sem laço, nada sai daqui e esta ponta não ouve mais ninguém.
+                controles.speaking.store(false, Ordering::Relaxed);
+                if let Ok(mut quem_fala) = controles.quem_fala.lock() {
+                    quem_fala.clear();
+                }
+                mudou.notify_one();
                 // O `io` caiu com o `pipeline`, dentro do `block_on`; o guarda
                 // vazio cai depois, no fim desta closure, e desconta.
                 drop(aparelho);
@@ -1540,10 +1556,27 @@ impl Voice {
         self.controls.anel_cheio.load(Ordering::Relaxed)
     }
 
-    /// Whether this person is transmitting right now.
+    /// Se esta pessoa está falando agora: a tecla apertada ou, nos outros modos,
+    /// voz no som que sai ([`seele_audio::fala`]).
     #[must_use]
     pub fn speaking(&self) -> bool {
         self.controls.speaking.load(Ordering::Relaxed)
+    }
+
+    /// De cada pessoa cuja voz chega aqui, pelo `ssrc`, se há fala nela agora
+    /// ([`seele_audio::fala`]).
+    ///
+    /// Acende e apaga junto com o som, enquanto o `speaking` do servidor é uma
+    /// amostra por segundo que conta o silêncio transmitido como fala. Quem não
+    /// está no mapa não mandou voz para cá, e dela só o servidor sabe.
+    /// [`MediaChannel::quem_fala_mudou`] avisa quando isto muda.
+    #[must_use]
+    pub fn quem_fala(&self) -> BTreeMap<u32, bool> {
+        self.controls
+            .quem_fala
+            .lock()
+            .map(|quem_fala| quem_fala.clone())
+            .unwrap_or_default()
     }
 
     /// The latest measurements.
@@ -1727,6 +1760,8 @@ struct Source {
     /// As lacunas e as travadas desta fonte, para o registro da chamada
     /// (`seele_audio::sobressaltos`): vê cada chegada e cada lugar tocado.
     sobressaltos: Sobressaltos,
+    /// A marca de quem fala: ouve cada lugar tocado. Ver [`Voice::quem_fala`].
+    fala: Fala,
 }
 
 impl Source {
@@ -1767,6 +1802,7 @@ impl Source {
             Decision::Comfort | Decision::Starved => (None, false),
         };
         self.sobressaltos.tocou(&decisao, voz);
+        self.fala.passou(amostras.as_deref());
         amostras
     }
 
@@ -2259,6 +2295,11 @@ async fn pipeline(
     let (mut ganho_avisado, mut quadros_com_ganho) = (false, 0_u32);
     // O microfone que entrega zero exato. Ver `SilencioDigital`.
     let mut silencio = SilencioDigital::default();
+    // Se há voz no que sai deste microfone, e quando ele entregou o último quadro.
+    let (mut minha_fala, mut ultimo_quadro) = (Fala::nova(), Instant::now());
+    // O que a tela já sabe de quem fala: esta pessoa, e as outras.
+    let quem_fala_mudou = media.quem_fala_mudou();
+    let mut anunciado = (false, BTreeMap::new());
     let mut datagram = vec![0_u8; seele_proto::MAX_DATAGRAM_LEN];
     let mut mixed = vec![0.0_f32; FRAME_SAMPLES];
     let mut for_device = Vec::new();
@@ -2359,6 +2400,7 @@ async fn pipeline(
                     decoder,
                     recuperados_por_fec: 0,
                     sobressaltos: Sobressaltos::novo(),
+                    fala: Fala::nova(),
                 })
             }) else {
                 continue;
@@ -2455,7 +2497,16 @@ async fn pipeline(
             gate.quadros_a_transmitir(&frame, &mut a_transmitir);
             let open = !a_transmitir.is_empty();
             let speaking = open && !muted;
-            controls.speaking.store(speaking, Ordering::Relaxed);
+            // **A marca desta pessoa é a tecla, e sem tecla é o som que sai**,
+            // depois do ganho, logo abaixo. O portão não serve: sempre aberto ele
+            // não fecha nunca, e na ativação por voz um ventilador o segura aberto
+            // depois da frase. Ver `seele_audio::fala`.
+            let pelo_som = speaking && gate.mode() != GateMode::PushToTalk;
+            if !pelo_som {
+                minha_fala.passou(None);
+                controls.speaking.store(speaking, Ordering::Relaxed);
+            }
+            ultimo_quadro = Instant::now();
 
             // The timestamp counts elapsed samples whether or not anything goes
             // out; the sequence counts only what does. That difference is what
@@ -2477,6 +2528,10 @@ async fn pipeline(
                 // gasta e voz de alguém sendo cortada para dar lugar a um
                 // ventilador. Ver `seele_audio::ganho`.
                 ganho.aplicar(&mut frame);
+                if pelo_som {
+                    let falando = minha_fala.passou(Some(&frame));
+                    controls.speaking.store(falando, Ordering::Relaxed);
+                }
                 // **Uma linha, quando o ganho assenta**, e ela existe porque a
                 // primeira resposta de campo a este recurso foi «não notei muita
                 // diferença» — que pode significar «o microfone já estava bom» ou
@@ -2675,6 +2730,29 @@ async fn pipeline(
                         }
                     }
                 }
+            }
+        }
+
+        // ---- quem fala ----
+        if vencidos > 0 {
+            // Um microfone que saiu no meio da frase não deixa a marca acesa.
+            if ultimo_quadro.elapsed() > SEM_MICROFONE {
+                controls.speaking.store(false, Ordering::Relaxed);
+            }
+            let agora = (
+                controls.speaking.load(Ordering::Relaxed),
+                sources
+                    .iter()
+                    .map(|(de_quem, source)| (de_quem, source.fala.acesa()))
+                    .collect(),
+            );
+            // Um aviso por mudança, e não por quadro: quem espera redesenha.
+            if agora != anunciado {
+                if let Ok(mut quem_fala) = controls.quem_fala.lock() {
+                    quem_fala.clone_from(&agora.1);
+                }
+                anunciado = agora;
+                quem_fala_mudou.notify_one();
             }
         }
 
@@ -4286,7 +4364,7 @@ mod jitter_de_chegada {
     //! [`a_replica_e_o_laco_de_hoje`] confere que cada instrução repetida está
     //! no `pipeline`, com o mesmo texto. Do outro lado, o `seele-ffi` prova que
     //! um jitter de chegada na telemetria chega à tela (`medir_a_volta`).
-    use super::{ler_o_datagrama, CabecalhosRecusados, Sobressaltos, Source, TabelaDeFontes};
+    use super::{ler_o_datagrama, CabecalhosRecusados, Fala, Sobressaltos, Source, TabelaDeFontes};
     use seele_audio::codec::VoiceDecoder;
     use seele_audio::drift::DriftTracker;
     use seele_audio::jitter::{JitterBuffer, JitterConfig};
@@ -4325,6 +4403,7 @@ mod jitter_de_chegada {
                     decoder,
                     recuperados_por_fec: 0,
                     sobressaltos: Sobressaltos::novo(),
+                    fala: Fala::nova(),
                 })
             }) else {
                 continue;
@@ -4644,6 +4723,7 @@ mod fec_no_receptor {
             decoder: VoiceDecoder::new().expect("decoder"),
             recuperados_por_fec: 0,
             sobressaltos: seele_audio::sobressaltos::Sobressaltos::novo(),
+            fala: seele_audio::fala::Fala::nova(),
         }
     }
 

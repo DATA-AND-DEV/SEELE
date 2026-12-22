@@ -1750,10 +1750,26 @@ window.addEventListener("keydown", (evento) => {
  */
 listen("seele://event", (evento) => {
   const payload = evento.payload;
+  // Alguém começou ou parou de falar chega por este aviso, um por mudança.
+  if (payload === "TelemetryChanged") atualizarChamadaNoProximoQuadro();
   if (!payload || typeof payload !== "object" || !payload.NoticeRaised) return;
 
   const aviso = payload.NoticeRaised.notice;
 });
+
+/**
+ * **A marca de quem fala acende junto com a voz**, no quadro seguinte ao aviso,
+ * e não no próximo tique de meio segundo. Uma por quadro, como o
+ * `atualizarNoProximoQuadro` da sessão, e só com a grade na frente.
+ */
+let quadroDaChamada = 0;
+function atualizarChamadaNoProximoQuadro() {
+  if (quadroDaChamada || $("vista-chamada").hidden) return;
+  quadroDaChamada = requestAnimationFrame(() => {
+    quadroDaChamada = 0;
+    atualizarChamada();
+  });
+}
 
 // Quem fala muda a cada instante, e é a coisa viva desta tela. Meio segundo, o
 // mesmo da telemetria da operação, e só com a tela na frente — a operação

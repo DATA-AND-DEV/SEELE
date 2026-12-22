@@ -59,7 +59,7 @@ mod volta;
 /// os dois.
 pub use volta::PAGINA_DO_BURACO;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -69,7 +69,7 @@ use std::time::{Duration, Instant};
 use seele_core::bomba::CodificadorEmUso;
 use seele_core::comandos::{salas, texto, Casca, Pedido};
 use seele_core::enlace::Enlace;
-use seele_core::retrato::{aviso_de, foto_da_sala};
+use seele_core::retrato::{aviso_de, falas_da_minha_sala, foto_da_sala};
 use seele_core::{
     identity, ChannelId, ClientMessageId, FilePinStore, MediaChannel, MessageId, PersonId, Room,
     Signal, SignalBand, Ssrc, SyncInputs, Voice, VoiceRoomId,
@@ -2319,11 +2319,11 @@ impl Shared {
         }
     }
 
-    /// Acende no retrato a marca de quem fala pela nuvem: quem a voz que
-    /// chega diz e, para a própria pessoa, o portão desta máquina (o
-    /// servidor não vê nenhuma das duas falas). Só acende: o `speaking` do
-    /// servidor continua valendo para quem fala pelo caminho de hoje.
-    fn vestir_a_fala_da_nuvem(&self, foto: &mut seele_core::retrato::FotoDaSala, eu_falando: bool) {
+    /// Acende no retrato a marca de quem fala pela nuvem, que o servidor não
+    /// vê. Só acende: o `speaking` do servidor continua valendo para quem fala
+    /// pelo caminho de hoje. O que a voz desta ponta mediu vem por cima
+    /// ([`Connection::snapshot`]).
+    fn vestir_a_fala_da_nuvem(&self, foto: &mut seele_core::retrato::FotoDaSala) {
         if !self.pela_nuvem() {
             return;
         }
@@ -2333,7 +2333,7 @@ impl Shared {
             .map(|g| g.clone())
             .unwrap_or_default();
         let acender = |pessoa: &mut seele_core::retrato::Person| {
-            if (pessoa.is_self && eu_falando) || quem.contains(&seele_core::PersonId(pessoa.id)) {
+            if quem.contains(&seele_core::PersonId(pessoa.id)) {
                 pessoa.speaking = true;
             }
         };
@@ -5415,24 +5415,29 @@ impl Connection {
         let escolhida = self.shared.tela_assistida();
         let pedido = self.shared.pedido_da_tela();
         let parada = self.shared.parada_da_tela();
-        let mut foto = match self.shared.room.lock() {
-            // A pausa entra por cima da foto, e não pelo `Room`: quem pausa é
-            // o teto desta máquina, e o servidor não sabe dela.
-            Ok(room) => foto_da_sala(&room, escolhida, pedido).com_a_parada_da_minha_tela(parada),
+        // A voz desta ponta também, com os cadeados dela.
+        let audio = self.audio_state();
+        let (mut foto, falas) = match self.shared.room.lock() {
+            Ok(room) => (
+                // A pausa entra por cima da foto, e não pelo `Room`: quem pausa
+                // é o teto desta máquina, e o servidor não sabe dela.
+                foto_da_sala(&room, escolhida, pedido).com_a_parada_da_minha_tela(parada),
+                falas_da_minha_sala(&room, audio.available.then_some(audio.speaking), |ssrc| {
+                    audio.quem_fala.get(&ssrc).copied()
+                }),
+            ),
             // Um cadeado envenenado é uma sessão que já não tem estado. A foto
             // vazia é a resposta honesta, e é a mesma que o `Room::new()` de
             // antes dava.
-            Err(_) => foto_da_sala(&Room::new(), None, None),
+            Err(_) => (foto_da_sala(&Room::new(), None, None), Vec::new()),
         };
         // Depois do cadeado do `Room`, com o próprio: o codificador é dado
         // desta máquina, e não do `Room`.
         self.shared.vestir_o_codificador(&mut foto);
-        // A voz desta ponta, lida com o cadeado do `Room` já solto. Pela nuvem
-        // o servidor não vê fala nenhuma, e a marca de quem fala sai daqui:
-        // da voz que chega, e do portão desta máquina.
-        let audio = self.audio_state();
-        self.shared
-            .vestir_a_fala_da_nuvem(&mut foto, audio.speaking);
+        // A marca de quem fala: a do servidor, a da nuvem por cima, que ele não
+        // vê, e por último a da voz desta ponta, que manda na sala em que estou.
+        self.shared.vestir_a_fala_da_nuvem(&mut foto);
+        foto.vestir_a_fala(&falas);
         // A perda que o servidor contou vai na telemetria, e não na parte do
         // `Room`: ela é lida antes de a foto virar o retrato da sala. O apelido
         // e as permissões saem do retrato (`seele_core::retrato`), que é a
@@ -5674,7 +5679,10 @@ impl Connection {
             // estar um passo atrás, entre a voz entrar no lugar e ele mudar.
             abertura: AberturaDoAudio::Aberto,
             mode: voice.mode().into(),
-            speaking: telemetry.local.speaking,
+            // A marca de agora, e não a da telemetria, que é de até 250 ms
+            // atrás.
+            speaking: voice.speaking(),
+            quem_fala: voice.quem_fala(),
             muted: voice.muted(),
             total_isolation: voice.total_isolation(),
             input_level: telemetry.local.input_level,
@@ -5747,6 +5755,8 @@ struct AudioState {
     abertura: AberturaDoAudio,
     mode: VoiceMode,
     speaking: bool,
+    /// Quem fala, pela voz que chega. Ver [`Voice::quem_fala`].
+    quem_fala: BTreeMap<u32, bool>,
     muted: bool,
     total_isolation: bool,
     input_level: f32,
@@ -5778,6 +5788,7 @@ impl AudioState {
             abertura,
             mode: escolhida.modo.into(),
             speaking: false,
+            quem_fala: BTreeMap::new(),
             muted: escolhida.mudo,
             total_isolation: escolhida.isolamento,
             input_level: 0.0,
@@ -7015,6 +7026,8 @@ async fn drive(
 
     let mut sync = Signal::new();
     let mut next_tick = Instant::now() + TICK;
+    // Quem fala, medido aqui: o laço de voz avisa quando a marca muda.
+    let mut quem_fala_mudou = client.media().quem_fala_mudou();
     // O que esta ponta mede da voz que ouve, dito ao servidor uma vez por
     // segundo (protocolo 13): ver `relatar_a_recepcao`.
     let mut relator = seele_core::recepcao::Relator::novo(Instant::now());
@@ -7245,6 +7258,7 @@ async fn drive(
                         // Conexão nova, `ssrc` novo, canal de mídia novo: sem
                         // reabrir, a voz sairia por uma conexão morta.
                         remember_media(&shared, (*media).clone(), sessao.ssrc);
+                        quem_fala_mudou = media.quem_fala_mudou();
                         // `reopen` e não `start_on`, porque os controles
                         // têm que atravessar a reabertura. A lista mora
                         // em `Voice::switch_capture` — mudo,
@@ -7425,6 +7439,10 @@ async fn drive(
                     shared.messages_changed();
                 }
             }
+
+            // Alguém da sala começou ou parou de falar: a tela redesenha agora,
+            // e não na próxima volta do relógio dela.
+            () = quem_fala_mudou.notified() => shared.notify(&Event::TelemetryChanged),
 
             // A voz da sala chegou — ou o prazo venceu, ou o aparelho recusou.
             aberta = porta.chegada() => {

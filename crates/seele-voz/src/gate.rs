@@ -263,6 +263,11 @@ pub struct GateConfig {
     /// quem digitou um número quer aquele número. F01 pede o ajuste manual, e um
     /// ajuste que o produto corrige por cima não é ajuste.
     pub adaptativo: bool,
+    /// Quantos decibéis acima do ruído medido o limiar adaptativo fica.
+    ///
+    /// [`MARGEM_SOBRE_O_RUIDO_DB`] em todo portão de microfone. Só a marca de
+    /// quem fala pede outra: ver [`crate::fala`].
+    pub margem_db: f32,
 }
 
 impl Default for GateConfig {
@@ -275,6 +280,7 @@ impl Default for GateConfig {
             quadros_retidos: QUADROS_RETIDOS,
             // O padrão do produto acompanha o ruído. Ver `Self::adaptativo`.
             adaptativo: true,
+            margem_db: MARGEM_SOBRE_O_RUIDO_DB,
         }
     }
 }
@@ -573,7 +579,7 @@ impl VoiceGate {
         let Some(piso) = self.piso_medido() else {
             return self.config.open_rms;
         };
-        let pedido = piso * rms_de_dbfs(MARGEM_SOBRE_O_RUIDO_DB);
+        let pedido = piso * rms_de_dbfs(self.config.margem_db);
         pedido.clamp(
             self.config.open_rms,
             rms_de_dbfs(*FAIXA_DE_ABERTURA_DBFS.end()),

@@ -97,6 +97,7 @@ Escrever o jitter buffer como módulo **puro e determinístico**, testável sem 
 - **Push-to-talk** era o padrão do desenho original: mais previsível, sem falso positivo. Continua sendo o modo em que a voz nasce e o de quem já usava o produto; o padrão de quem chega passou a ser o microfone sempre aberto (ver «Estado na 1.0», acima).
 - **Ativação por voz** via `webrtc-vad`, com histerese: limiar de abertura mais alto que o de fechamento, e um *hangover* de ~300 ms para não cortar fim de frase.
 - Ambos alimentam o mesmo sinal `falando: bool`, que é anunciado ao servidor para a interface poder destacar quem fala.
+- Na sala em que a pessoa está, a interface não espera esse anúncio, que é de um por segundo: a marca de cada um sai da voz que esta ponta manda e recebe, pelo som, e não pelo pacote (`seele-voz`, módulo `fala`). O anúncio vale para as outras salas e para quem está sem áudio.
 
 Captura de tecla global (PTT com a janela sem foco) é um problema específico por plataforma. **[EM ABERTO]** — no terminal, PTT global exige permissão de acessibilidade no macOS e acesso a `evdev`/portal no Linux/Wayland. Definir se v1 suporta ou exige foco na janela.
 
