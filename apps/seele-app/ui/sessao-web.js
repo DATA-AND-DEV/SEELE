@@ -117,7 +117,9 @@ function fronteiraDaLigacao(w) {
           : w.ligacao_fluxo_acabou(),
       ),
     paraOFio: () => (w.ligacao_para_o_fio() === 0 ? saida() : new Uint8Array(0)),
-    retrato: () => (w.ligacao_retrato() === 0 ? saidaEmJson() : null),
+    /** `falas` é quem fala, medido pela voz da página (`quemFala`, em `voz-web.js`); sem ele vale o que o servidor disse. */
+    retrato: (falas) =>
+      comBytes(falas?.vozes ?? new Uint8Array(0), (p, n) => w.ligacao_retrato(p, n, falas ? 1 + Number(falas.eu) : 0)) === 0 ? saidaEmJson() : null,
     atender(comando, args) {
       const pedido = { comando, args: args ?? {}, agora_s: Math.floor(Date.now() / 1000) };
       const codigo = comJson(pedido, (p, n) => w.ligacao_atender(p, n));
@@ -1186,7 +1188,7 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
       return JSON.parse(new TextDecoder().decode(saida));
     },
     /** O retrato do `.wasm`: a sala, os contados e a telemetria. */
-    retrato: () => ligacao.retrato(),
+    retrato: (falas) => ligacao.retrato(falas),
     /**
      * Se um evento de tela da nuvem (`nuvem-web.js`) chega à página: a nuvem é
      * uma leitura no mesmo filtro dos fluxos (um palco por tela, N14).

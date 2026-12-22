@@ -1164,6 +1164,12 @@ jobs:
       - run: node apps/seele-app/bancada/varias-vozes-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/wasm32-wasip1/release/seele_motor_web.wasm
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # A marca de quem fala acende e apaga com a voz (2.0.8): com o mesmo
+      # `.wasm` e o mesmo servidor, duas páginas na mesma sala, e a marca lida na
+      # tela a cada quadro. O mesmo teste de ordem segura esta.
+      - run: node apps/seele-app/bancada/quem-fala-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # O tempo real da conta (2.0.7): o perfil trocado no painel chega aos dois
       # aparelhos e à terceira pessoa no servidor sem F5, pela espera longa
       # (GET /v1/eventos), com o seele-contas e o servidor de verdade; e a

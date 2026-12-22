@@ -1409,11 +1409,11 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
  * lado (`MEDIDOS_POR_CADA_PONTA`, em `dois_produtores_de_snapshot.rs`).
  */
 function retratoDaSessao(sessao) {
-  const lido = sessao.retrato();
-  if (!lido) throw "NotConnected";
   // A voz da página é da sessão com o foco. As outras não medem nada dela:
   // nem nível, nem fala, nem abertura (E3; fronteiras §5).
   const comAVoz = !focoDaPonte || focoDaPonte === sessao.idDaPonte;
+  const lido = sessao.retrato(comAVoz ? vozDaPonte.atual?.quemFala?.() : null);
+  if (!lido) throw "NotConnected";
   const voz = comAVoz
     ? vozDaSessao
     : { ...vozDaSessao, bitrate: 0, nivel: 0, recusados: 0, falando: false, abertura: "fora_de_sala", falhaLocal: false };
@@ -2523,6 +2523,12 @@ const vozDaPonte = { atual: null, nascendo: null };
 function aoEventoDaVoz(evento) {
   if (evento && evento.tipo === "recepcao") {
     aRecepcaoMediu(evento.medida);
+    return;
+  }
+  // Alguém começou ou parou de falar, eu ou quem se ouve: a tela redesenha agora.
+  if (evento && evento.tipo === "falando") {
+    vozDaSessao.falando = evento.falando;
+    emitirNaPonte("seele://event", "TelemetryChanged");
     return;
   }
   // O microfone que só abriu sem o cancelamento de eco (o motor tentou com ele,

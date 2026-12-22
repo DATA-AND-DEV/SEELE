@@ -31,7 +31,7 @@
 //! | `ligacao_fluxo_acabou()` | 0 | `{"passos": […]}` |
 //! | `ligacao_fluxo_acabou_com(codigo)` | 0 | `{"passos": […]}`: com o `CODIGO_FICOU_PARA_TRAS`, antes a despedida `FellBehind` |
 //! | `ligacao_para_o_fio()` | 0 | os bytes enquadrados (talvez nenhum) |
-//! | `ligacao_retrato()` | 0 | `{"sala": RetratoDaSala, "contados": {…}, "telemetria": {…}, "protocolo": n}` |
+//! | `ligacao_retrato(falas, eu)` | 0 | `{"sala": RetratoDaSala, "contados": {…}, "telemetria": {…}, "protocolo": n}` |
 //! | | 1 | `{"erro": "sem-sessao"}` |
 //! | `ligacao_medir(rtt_micros, jitter_ms, perda)` | 1 se mudou, 0 se não | — |
 //! | `ligacao_semente(semente)` | — | — |
@@ -144,6 +144,7 @@
 //! | `voz_tecla(segurando)` | — | — |
 //! | `voz_capturou(pcm, mudo)` | quantos quadros saem, de 0 a 3 | cada um: o carimbo (u32) e as 960 amostras (f32), em little-endian |
 //! | | `u32::MAX` | `{"erro": …}` |
+//! | `voz_falando()` | 1 se a marca de quem fala daqui está acesa, 0 se não | — |
 //! | `voz_portao_contas()` | 0 | `{"nivel_dbfs", "abertura_dbfs", …}` |
 //! | | 1 | `{"erro": …}` |
 //! | `voz_empacotar(carimbo, opus)` | 0 | o datagrama |
@@ -156,6 +157,7 @@
 //! | | 1 | `{"erro": …}` |
 //! | `voz_esquecer(agora_ms)` | quantas alças | cada alça esquecida, u32 em little-endian |
 //! | `voz_ganhos()` | 0 | `[[alça, ganho], …]`: os volumes escolhidos na sessão, pela alça (Tarefa 2.6) |
+//! | `voz_falas(alcas)` | 0 | quem se ouve falar, num bloco só para o `ligacao_retrato` |
 //!
 //! **A voz que chega pela nuvem** (N7), na instância da página: o quadro já
 //! decifrado, pela fonte opaca que o comando `fonte_da_voz` da sessão deu.
@@ -192,6 +194,7 @@
 //! | | 1 | `{"erro": …}` |
 //! | `voz_tocar_quadro()` | 0 | as 960 amostras da mistura (f32, little-endian) |
 //! | | 1 | `{"erro": …}` |
+//! | `voz_tocar_falando()` | quantas alças | cada fonte em que há voz, u32 em little-endian |
 //! | `voz_tocar_ganho(alca, ganho)` | — | — |
 //! | `voz_tocar_isolado(isolado)` | — | — |
 //! | `voz_tocar_esquecer(alca)` | — | — |
@@ -880,11 +883,28 @@ pub extern "C" fn ligacao_para_o_fio() -> u32 {
 /// `Connection::protocolo_negociado` do desktop): a casca o lê para não
 /// oferecer o que o servidor não conhece — editar mensagem, desbanir e a
 /// lista de banidos são do 13 —, em vez de oferecer e receber `ServidorAntigo`.
+///
+/// **A marca de quem fala é a que a voz desta página mediu**, quando ela está
+/// na sala: o bloco do [`voz_falas`] para os outros, e `eu` para esta pessoa (1
+/// calada, 2 falando). Com `eu` em zero vale o que o servidor disse, de todos.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
 #[no_mangle]
-pub extern "C" fn ligacao_retrato() -> u32 {
+pub unsafe extern "C" fn ligacao_retrato(ptr: *const u8, len: usize, eu: u32) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let falas = unsafe { entrada(ptr, len) };
+    let outros = |ssrc: u32| {
+        falas
+            .chunks_exact(5)
+            .find_map(|fala| fala.strip_prefix(&ssrc.to_le_bytes()))
+            .map(|acesa| acesa == [1])
+    };
+    let eu = (eu > 0).then_some(eu == 2);
     com_a_ligacao(|ligacao| match ligacao.sessao() {
         Some(sessao) => {
-            let (perda, sala) = sessao.foto();
+            let (perda, sala) = sessao.foto(eu, outros);
             match serde_json::to_value(sala) {
                 Ok(sala) => dizer(
                     serde_json::json!({
@@ -2517,6 +2537,12 @@ fn dizer_os_quadros(saem: &[(u32, Vec<f32>)]) -> u32 {
     dizer(saida, u32::try_from(saem.len()).unwrap_or(u32::MAX))
 }
 
+/// Se a marca de quem fala desta pessoa está acesa ([`Envio::falando`]).
+#[no_mangle]
+pub extern "C" fn voz_falando() -> u32 {
+    ENVIO.with(|e| u32::from(e.borrow().as_ref().is_some_and(Envio::falando)))
+}
+
 /// O que o portão decidiu por último, para o medidor.
 #[no_mangle]
 pub extern "C" fn voz_portao_contas() -> u32 {
@@ -2652,6 +2678,34 @@ pub extern "C" fn voz_ganhos() -> u32 {
             .collect()
     });
     dizer(serde_json::json!(por_alca).to_string().into_bytes(), 0)
+}
+
+/// **Quem se ouve falar**: as alças acesas que o worklet disse
+/// ([`voz_tocar_falando`]) viram um bloco que a página não lê e só repassa ao
+/// [`ligacao_retrato`] da sessão, como o de [`voz_ganhos_da_sessao`]. Entra
+/// toda fonte que esta recepção conhece, acesa ou não: de quem não chega voz
+/// vale o que o servidor disser.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn voz_falas(ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let acesas = unsafe { entrada(ptr, len) };
+    let mut bloco = Vec::new();
+    RECEPCAO.with(|r| {
+        if let Some(recepcao) = r.borrow().as_ref() {
+            for (ssrc, alca) in recepcao.fontes() {
+                let acesa = acesas
+                    .chunks_exact(4)
+                    .any(|dita| dita == alca.to_le_bytes());
+                bloco.extend_from_slice(&ssrc.to_le_bytes());
+                bloco.push(u8::from(acesa));
+            }
+        }
+    });
+    dizer(bloco, 0)
 }
 
 /// Um datagrama que chegou em `agora_ms`.
@@ -2866,6 +2920,21 @@ pub extern "C" fn voz_tocar_quadro() -> u32 {
             .flat_map(|amostra| amostra.to_le_bytes())
             .collect();
         dizer(bytes, 0)
+    })
+}
+
+/// As fontes em que há voz no quadro que acabou de sair: quantas são, e a alça
+/// de cada uma na saída.
+#[no_mangle]
+pub extern "C" fn voz_tocar_falando() -> u32 {
+    com_a_reproducao(|reproducao| {
+        let mut alcas = Vec::new();
+        let mut quantas = 0;
+        for alca in reproducao.falando() {
+            alcas.extend_from_slice(&alca.to_le_bytes());
+            quantas += 1;
+        }
+        dizer(alcas, quantas)
     })
 }
 
@@ -3328,6 +3397,76 @@ mod a_tela_ligada_pelo_servidor {
                 .unwrap()
                 .atender(comando, args, &mut pagina, 0);
         });
+    }
+
+    /// **A marca de quem fala, das alças do worklet ao retrato**: a página só
+    /// leva o bloco de uma instância à outra. A 4, de quem não chegou voz,
+    /// continua com o que o servidor disse, e sem o bloco todos continuam.
+    #[test]
+    fn a_marca_de_quem_fala_atravessa_a_fronteira() {
+        use seele_proto::control::{PersonProfile, PersonState, Presence};
+
+        dentro();
+        LIGACAO.with(|l| {
+            let mut ligacao = l.borrow_mut();
+            let room = &mut ligacao.as_mut().unwrap().sessao_mut().unwrap().room;
+            for id in [7, 3, 4] {
+                room.apply(&ServerMessage::PersonJoined {
+                    voice_room: VoiceRoomId(1),
+                    profile: PersonProfile {
+                        id: PersonId(id),
+                        nickname: format!("pessoa {id}"),
+                        roles: Vec::new(),
+                        material_e2ee: None,
+                    },
+                    ssrc: Ssrc(u32::try_from(id * 100).unwrap()),
+                });
+                room.apply(&ServerMessage::PersonState(PersonState {
+                    person: PersonId(id),
+                    muted: false,
+                    total_isolation: false,
+                    speaking: true,
+                    presence: Presence::Available,
+                    signal: 90,
+                }));
+            }
+        });
+        voz_recepcao(700);
+        let mut datagrama = [0_u8; seele_proto::media::HEADER_LEN + 3];
+        seele_proto::media::MediaHeader {
+            ssrc: 300,
+            seq: 1,
+            timestamp: 960,
+        }
+        .encode_datagram(&[1, 2, 3], &mut datagrama)
+        .unwrap();
+        // SAFETY: o ponteiro e o tamanho são os da própria fatia, viva na chamada.
+        let codigo = unsafe { voz_chegou(datagrama.as_ptr(), datagrama.len(), 0.0) };
+        assert_eq!(codigo, 0);
+
+        let acesas = |bloco: &[u8], eu: u32| -> Vec<u64> {
+            // SAFETY: como acima.
+            let codigo = unsafe { ligacao_retrato(bloco.as_ptr(), bloco.len(), eu) };
+            assert_eq!(codigo, 0);
+            let lido: serde_json::Value =
+                serde_json::from_slice(&SAIDA.with(|s| s.borrow().clone())).unwrap();
+            lido["sala"]["voice_rooms"][0]["people"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|pessoa| pessoa["speaking"] == true)
+                .map(|pessoa| pessoa["id"].as_u64().unwrap())
+                .collect()
+        };
+        let bloco = |alcas: &[u8]| {
+            // SAFETY: como acima.
+            assert_eq!(unsafe { voz_falas(alcas.as_ptr(), alcas.len()) }, 0);
+            SAIDA.with(|s| s.borrow().clone())
+        };
+        assert_eq!(acesas(&[], 0), [7, 3, 4]);
+        assert_eq!(acesas(&bloco(&1_u32.to_le_bytes()), 2), [7, 3, 4]);
+        assert_eq!(acesas(&bloco(&[]), 2), [7, 4]);
+        assert_eq!(acesas(&bloco(&1_u32.to_le_bytes()), 1), [3, 4]);
     }
 
     #[test]

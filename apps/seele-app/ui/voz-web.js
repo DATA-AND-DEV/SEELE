@@ -248,7 +248,10 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
     /** O silêncio que a faixa da voz da nuvem leva (o worker troca o conteúdo). */
     silencioDaNuvem: null,
     dentro: false,
+    /** A marca de quem fala desta pessoa. */
     falando: false,
+    /** As alças de quem se ouve falar; `null` até o worklet dizer as desta recepção. */
+    ouvidas: null,
     reproducaoPronta: null,
     /** O teste do microfone (F01), fora ou dentro da sala. */
     testando: false,
@@ -424,12 +427,9 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
       falha("portão", saidaEmTexto());
       return;
     }
-    const falando = quantos > 0;
-    if (falando !== vivo.falando) {
-      vivo.falando = falando;
-      aoAcontecer({ tipo: "falando", falando });
-    }
-    if (!falando) return;
+    // Um quadro que sai pode ser só silêncio ou ruído: se há voz nele, quem diz é o `.wasm`.
+    marcarSeFalo(typeof w.voz_falando === "function" ? w.voz_falando() === 1 : quantos > 0);
+    if (quantos === 0) return;
     const bytes = saida();
     const vista = new DataView(bytes.buffer);
     const passo = 4 + 4 * cfg.quadro;
@@ -438,6 +438,28 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
       const quadro = new Float32Array(bytes.buffer.slice(i * passo + 4, (i + 1) * passo));
       codificar(carimbo, quadro);
     }
+  }
+
+  // ------------------------------------------------------ quem fala
+
+  /** Uma marca mudou, a desta pessoa ou a de alguém que se ouve: dito uma vez por mudança. */
+  const dizerQuemFala = () => aoAcontecer({ tipo: "falando", falando: vivo.falando });
+
+  function marcarSeFalo(falando) {
+    if (falando === vivo.falando) return;
+    vivo.falando = falando;
+    dizerQuemFala();
+  }
+
+  /**
+   * **Quem fala, medido aqui**: `eu` é a marca desta pessoa, e `vozes` a de cada
+   * um que se ouve, num bloco que só a sessão lê. `null` fora da sala, e com o
+   * som da página parado: aí vale o que o servidor disser.
+   */
+  function quemFala() {
+    if (!vivo.dentro || !vivo.ouvidas || vivo.ctx?.state !== "running") return null;
+    comBytes(new Uint8Array(vivo.ouvidas.buffer), (p, n) => w.voz_falas(p, n));
+    return { eu: vivo.falando, vozes: saida() };
   }
 
   // ------------------------------------------------------ o que chega
@@ -750,6 +772,12 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
           falhasDaMisturaVistas = m.falhasDaMistura;
         }
         esquecerCaladas();
+      } else if (m.tipo === "falando") {
+        // O monitor do teste e o som da tela tocam na mesma mistura, e não são gente.
+        const ouvidas = m.alcas.filter((alca) => alca !== ALCA_DO_MONITOR && alca !== ALCA_DA_TELA);
+        const mudou = String(ouvidas) !== String(vivo.ouvidas ?? "");
+        vivo.ouvidas = ouvidas;
+        if (mudou) dizerQuemFala();
       } else if (m.tipo === "contas") {
         const resolver = pedidosDeContas.get(m.pedido);
         pedidosDeContas.delete(m.pedido);
@@ -1220,6 +1248,7 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
     w.voz_envio(numeroDaVoz, performance.timeOrigin + performance.now());
     w.voz_recepcao(numeroDaVoz);
     fecharDecoders();
+    vivo.ouvidas = null;
     geracaoDaRecepcao += 1;
     mandarAReproducao({ tipo: "recomecar" });
     controles.ganhos.clear();
@@ -1237,6 +1266,7 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
     w.voz_reabrir(numeroDaVoz);
     w.voz_recepcao(numeroDaVoz);
     fecharDecoders();
+    vivo.ouvidas = null;
     geracaoDaRecepcao += 1;
     mandarAReproducao({ tipo: "recomecar" });
     controles.ganhos.clear();
@@ -1254,6 +1284,8 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
     vivo.pararDeOuvir = null;
     vivo.transporte = null;
     fecharDecoders();
+    vivo.ouvidas = null;
+    marcarSeFalo(false);
     geracaoDaRecepcao += 1;
     mandarAReproducao({ tipo: "recomecar" });
   }
@@ -1269,6 +1301,7 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
     if (vivo.captura) { vivo.captura.port.onmessage = null; vivo.captura.port.onmessageerror = null; if (typeof vivo.captura.disconnect === "function") vivo.captura.disconnect(); }
     if (vivo.encoder && vivo.encoder.state !== "closed") vivo.encoder.close();
     Object.assign(vivo, { fonte: null, captura: null, encoder: null });
+    marcarSeFalo(false);
   }
 
   /** Fecha o áudio: solta o microfone (`track.stop()`), o codec e o contexto. */
@@ -1395,6 +1428,7 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
     pedirARecepcao,
     /** Quantas vezes esta página estragou a voz que chegou (`contas.tropecosDaEscuta`). */
     tropecosDaEscuta: () => contas.tropecosDaEscuta,
+    quemFala,
     /**
      * A voz num servidor cego (ADR 0076): `{ cifrar(opus) → bytes|null,
      * decifrar(carga) → bytes|null, soltar() }`, ou `null`. Vale até a saída.

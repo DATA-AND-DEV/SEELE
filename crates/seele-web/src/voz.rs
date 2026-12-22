@@ -43,6 +43,7 @@
 use std::collections::BTreeMap;
 
 use seele_proto::media::{MediaError, MediaHeader, HEADER_LEN};
+use seele_voz::fala::Fala;
 use seele_voz::fontes::TabelaDeFontes;
 use seele_voz::gate::{GateConfig, GateMetrics, GateMode, VoiceGate};
 use seele_voz::jitter::{Decision, JitterBuffer, JitterConfig};
@@ -61,6 +62,9 @@ pub struct Envio {
     /// [`Self::reabrir`].
     tecla: bool,
     a_transmitir: Vec<Vec<f32>>,
+    /// Se há voz no que sai do microfone.
+    fala: Fala,
+    falando: bool,
 }
 
 impl Envio {
@@ -99,6 +103,8 @@ impl Envio {
             portao: VoiceGate::new(GateConfig::dos_controles(0, true), GateMode::PushToTalk),
             tecla: false,
             a_transmitir: Vec::new(),
+            fala: Fala::nova(),
+            falando: false,
         }
     }
 
@@ -144,9 +150,14 @@ impl Envio {
     pub fn capturou(&mut self, quadro: &[f32], mudo: bool) -> Vec<(u32, Vec<f32>)> {
         self.portao
             .quadros_a_transmitir(quadro, &mut self.a_transmitir);
-        let falando = !self.a_transmitir.is_empty() && !mudo;
+        let sai = !self.a_transmitir.is_empty() && !mudo;
+        // A marca é a tecla, e sem tecla é o som que sai: sempre aberto o portão
+        // não fecha nunca, e na ativação por voz um ventilador o segura aberto.
+        let pelo_som = sai && self.portao.mode() != GateMode::PushToTalk;
+        let ha_voz = self.fala.passou(pelo_som.then_some(quadro));
+        self.falando = if pelo_som { ha_voz } else { sai };
         let agora = self.relogio.quadro_passou();
-        if !falando {
+        if !sai {
             return Vec::new();
         }
         let quantos = self.a_transmitir.len();
@@ -155,6 +166,12 @@ impl Envio {
             .enumerate()
             .map(|(indice, quadro)| (carimbo_do_quadro(agora, quantos, indice), quadro))
             .collect()
+    }
+
+    /// A marca de quem fala daqui, pelo último quadro do microfone.
+    #[must_use]
+    pub const fn falando(&self) -> bool {
+        self.falando
     }
 
     /// Um quadro de 20 ms passou, saia algo dele ou não. Devolve o carimbo de
@@ -329,6 +346,11 @@ impl Recepcao {
             .collect()
     }
 
+    /// Cada fonte que esta recepção conhece, `(ssrc, alça)`.
+    pub fn fontes(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.tabela.iter().map(|(ssrc, alca)| (ssrc, *alca))
+    }
+
     /// A alça de quem fala com `ssrc`, para quem a liga a uma pessoa (o volume
     /// de cada um).
     #[must_use]
@@ -418,6 +440,8 @@ struct Fonte {
     ultima: f32,
     /// Se o último quadro desta fonte foi som.
     soando: bool,
+    /// Se há voz no que ela toca.
+    fala: Fala,
 }
 
 /// A voz que toca, dentro do `AudioWorklet`: um buffer de jitter por alça e
@@ -593,6 +617,7 @@ impl Reproducao {
                 buffer: JitterBuffer::new(JitterConfig::default()),
                 ultima: 0.0,
                 soando: false,
+                fala: Fala::nova(),
             })
             .buffer
             .push(seq, carimbo, chegada_ms, pcm);
@@ -625,6 +650,7 @@ impl Reproducao {
         for (alca, fonte) in &mut self.fontes {
             match fonte.buffer.tick() {
                 Decision::Play(mut pcm) => {
+                    fonte.fala.passou(Some(&pcm));
                     if !fonte.soando {
                         for (i, amostra) in pcm.iter_mut().take(AMOSTRAS_DO_FADE).enumerate() {
                             *amostra *= rampa(i + 1);
@@ -635,6 +661,7 @@ impl Reproducao {
                     tocados.push((*alca, pcm));
                 }
                 Decision::Conceal | Decision::Silence | Decision::Comfort | Decision::Starved => {
+                    fonte.fala.passou(None);
                     if fonte.soando {
                         fonte.soando = false;
                         self.fades += 1;
@@ -653,6 +680,14 @@ impl Reproducao {
             .collect();
         self.mixer.mix(&emprestados, &mut self.misturado);
         &self.misturado
+    }
+
+    /// As fontes em que há voz agora, pela alça.
+    pub fn falando(&self) -> impl Iterator<Item = u32> + '_ {
+        self.fontes
+            .iter()
+            .filter(|(_, fonte)| fonte.fala.acesa())
+            .map(|(alca, _)| *alca)
     }
 
     /// As contas de cada fonte e da mistura, para quem precisa dizer o que
@@ -1432,6 +1467,86 @@ mod testes {
             } else if tique > 8 {
                 assert_eq!(l, i, "depois do isolamento a voz ficou atrasada");
             }
+        }
+    }
+
+    /// **A marca de quem fala daqui é a tecla, e sem tecla é o som que sai.**
+    /// Sempre aberto, todo quadro sai; na ativação por voz, um ventilador segura
+    /// o portão aberto depois da frase. Nenhum dos dois é fala.
+    #[test]
+    fn a_marca_daqui_e_a_tecla_ou_o_som_que_sai() {
+        let mut envio = Envio::novo(77);
+        let marca = |envio: &mut Envio, quadro: &[f32], mudo| {
+            let saem = envio.capturou(quadro, mudo).len();
+            (saem > 0, envio.falando())
+        };
+        assert_eq!(marca(&mut envio, &FALA, false), (false, false));
+        envio.tecla(true);
+        assert_eq!(marca(&mut envio, &CALADO, false), (true, true));
+        assert_eq!(marca(&mut envio, &FALA, true), (false, false), "no mudo");
+
+        // Oscila 4 dB de um quadro para o outro, como um ventilador grave.
+        let ventilador = |volta: u16| {
+            let nivel = if volta.is_multiple_of(2) {
+                0.005
+            } else {
+                0.008
+            };
+            [nivel; FRAME_SAMPLES]
+        };
+        for modo in [GateMode::Open, GateMode::VoiceActivated] {
+            envio.modo(modo);
+            for volta in 0..50 {
+                marca(&mut envio, &ventilador(volta), false);
+            }
+            assert_eq!(marca(&mut envio, &FALA, false), (true, true), "{modo:?}");
+            let depois: Vec<(bool, bool)> = (0..200)
+                .map(|volta| marca(&mut envio, &ventilador(volta), false))
+                .collect();
+            assert!(
+                depois.iter().all(|(sai, _)| *sai),
+                "{modo:?}: o portão fechou, e a cena não mede nada"
+            );
+            let acesa = depois.iter().filter(|(_, acesa)| *acesa).count();
+            assert!(
+                (1..=20).contains(&acesa),
+                "{modo:?}: a marca ficou acesa por {acesa} quadros de ruído"
+            );
+            assert_eq!(marca(&mut envio, &FALA, true), (false, false), "no mudo");
+        }
+    }
+
+    /// **A marca de quem se ouve segue o som que toca**: a voz da 1 acende e
+    /// apaga em até 400 ms, com o silêncio dela ainda chegando ou não; o
+    /// silêncio da 2, de quem deixa o microfone aberto, não acende.
+    #[test]
+    fn a_marca_de_quem_se_ouve_segue_o_som_que_toca() {
+        let fala = 50..100_u16;
+        for depois_de_calar_ainda_chega in [true, false] {
+            let mut reproducao = Reproducao::nova();
+            let mut acesas = Vec::new();
+            for k in 0..200_u16 {
+                let agora = f64::from(k) * 20.0;
+                let carimbo = u32::from(k) * 960;
+                let da_um = if fala.contains(&k) { FALA } else { CALADO };
+                if k < fala.end || depois_de_calar_ainda_chega {
+                    reproducao.chegou(1, k, carimbo, agora, da_um.to_vec());
+                }
+                reproducao.chegou(2, k, carimbo, agora, CALADO.to_vec());
+                reproducao.quadro();
+                acesas.push(reproducao.falando().collect::<Vec<u32>>());
+            }
+            assert!(
+                acesas.iter().flatten().all(|alca| *alca == 1),
+                "o silêncio da 2 acendeu a marca"
+            );
+            let primeira = acesas.iter().position(|a| !a.is_empty()).unwrap_or(0);
+            let ultima = acesas.iter().rposition(|a| !a.is_empty()).unwrap_or(0);
+            let (inicio, fim) = (usize::from(fala.start), usize::from(fala.end));
+            assert!(
+                (inicio..=inicio + 7).contains(&primeira) && (fim..=fim + 20).contains(&ultima),
+                "a marca foi do quadro {primeira} ao {ultima}, e a voz do {inicio} ao {fim}"
+            );
         }
     }
 

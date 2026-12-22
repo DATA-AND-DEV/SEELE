@@ -118,6 +118,8 @@ class ReproducaoDaVoz extends AudioWorkletProcessor {
     this.blocosComSom = 0;
     this.quadros = 0;
     this.falhasDaMistura = 0;
+    /** As alças com voz, como foram ditas à página; `null` diz as de agora no próximo quadro. */
+    this.falando = null;
     this.port.onmessage = (evento) => this.receber(evento.data);
     this.port.onmessageerror = () => falhaNaPorta(this.port, "reprodução");
 
@@ -173,6 +175,7 @@ class ReproducaoDaVoz extends AudioWorkletProcessor {
         // Uma recepção nova (a reconexão): as alças recomeçam do um, e as velhas
         // não podem tocar no lugar delas.
         e.voz_tocar();
+        this.falando = null;
         break;
       case "contas":
         if (e.voz_tocar_contas() === 0) {
@@ -222,10 +225,27 @@ class ReproducaoDaVoz extends AudioWorkletProcessor {
       return;
     }
     this.bytesDoMisturado.set(new Uint8Array(e.memory.buffer, e.saida_ptr(), e.saida_len()));
+    this.dizerQuemFala();
     this.quadros++;
     if (this.quadros % QUADROS_POR_RELATO === 0) {
       this.port.postMessage({ tipo: "andamento", ...this.andamento() });
     }
+  }
+
+  /**
+   * Quem se ouve falar, dito à página **só quando muda**: a marca de cada um
+   * acende e apaga na hora, sem uma mensagem por quadro. O `.wasm` de uma página
+   * que atualizou pela metade não o sabe, e aí vale o que o servidor disser.
+   */
+  dizerQuemFala() {
+    const e = this.e;
+    if (typeof e.voz_tocar_falando !== "function") return;
+    const quantas = e.voz_tocar_falando();
+    const alcas = new Uint32Array(e.memory.buffer.slice(e.saida_ptr(), e.saida_ptr() + 4 * quantas));
+    const falando = alcas.join();
+    if (falando === this.falando) return;
+    this.falando = falando;
+    this.port.postMessage({ tipo: "falando", alcas });
   }
 
   process(_entradas, saidas) {

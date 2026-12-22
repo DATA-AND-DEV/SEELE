@@ -19,7 +19,8 @@ use seele_proto::control::{decode_da_lista, Lido, ServerMessage};
 use seele_proto::ids::ScreenId;
 use seele_sessao::dobra::{self, Contador, Efeito};
 use seele_sessao::retrato::{
-    assistida_no_retrato, foto_da_sala, LimitesDeTela, RetratoDaSala, TelaLigada,
+    assistida_no_retrato, falas_da_minha_sala, foto_da_sala, LimitesDeTela, RetratoDaSala,
+    TelaLigada,
 };
 use seele_sessao::state::Room;
 use seele_sessao::SessionInfo;
@@ -611,13 +612,20 @@ impl Sessao {
     /// O retrato da sala, com os nomes de campo do `Snapshot`.
     #[must_use]
     pub fn retrato(&self) -> RetratoDaSala {
-        self.foto().1
+        self.foto(None, |_| None).1
     }
 
     /// O retrato e a perda que o servidor contou (`UplinkLoss`), que o
     /// `Snapshot` leva na telemetria e não no retrato da sala.
+    ///
+    /// `eu` e `outros` são a fala que a voz da página mediu, como em
+    /// [`falas_da_minha_sala`].
     #[must_use]
-    pub fn foto(&self) -> (Option<f32>, RetratoDaSala) {
+    pub fn foto(
+        &self,
+        eu: Option<bool>,
+        outros: impl Fn(u32) -> Option<bool>,
+    ) -> (Option<f32>, RetratoDaSala) {
         // A assistida é a escolhida, ou — sem escolha — a que o servidor ligou
         // nesta volta: a mesma conta da FFI (`assistida_no_retrato`).
         let escolhida = match self.escolha {
@@ -626,7 +634,8 @@ impl Sessao {
             EscolhaDeTela::NinguemEscolheu => None,
         };
         let assistida = assistida_no_retrato(escolhida, self.tela_ligada.agora(self.voltas));
-        let foto = foto_da_sala(&self.room, assistida, self.pedido);
+        let mut foto = foto_da_sala(&self.room, assistida, self.pedido);
+        foto.vestir_a_fala(&falas_da_minha_sala(&self.room, eu, outros));
         let perda = foto.loss_fraction;
         (perda, foto.retrato(|| self.apelido.clone()))
     }

@@ -6873,7 +6873,7 @@ fn o_numero_da_mesa_de_texto_e_o_do_protocolo() {
     // O navegador: o `.wasm` o diz no retrato da ligação, e a ponte o repassa.
     let fronteira = without_comments(&read("../../crates/seele-web/src/fronteira.rs"));
     assert!(
-        body_of(&fronteira, "pub extern \"C\" fn ligacao_retrato(")
+        body_of(&fronteira, "pub unsafe extern \"C\" fn ligacao_retrato(")
             .contains("\"protocolo\": ligacao.carimbo()"),
         "o `ligacao_retrato` do seele-web não diz o protocolo negociado"
     );
