@@ -332,6 +332,36 @@ const TEMA_CLARO = {
     assert.notEqual(daSala.papel.lugares[1].cor, daSala.profundo.lugares[1].cor,
       `os nomes da sala aberta têm a mesma cor sob o papel e o profundo (${daSala.papel.lugares[1].cor}): não acompanham o tema`);
 
+    // **O servidor aberto na coluna da esquerda, nos dois temas do SEELE.** A
+    // sigla fica sobre a placa (`::before`), e o nome (`::after`), sobre a cor
+    // da ação. No Escuro da 2.0.8, os dois tinham trocado de cor entre si, e
+    // nenhum se lia.
+    const daColuna = await page.evaluate(async () => {
+      const raiz = document.documentElement;
+      // Sem tema de servidor: aqui valem só as cores do SEELE.
+      temaDosMods.clear();
+      escreverOTemaDaSessao();
+      const antes = raiz.dataset.tema;
+      const rgb = (s) => { const n = (s.match(/[\d.]+/g) || []).map(Number); return s.startsWith("color(srgb") ? n.map((v) => v * 255) : n; };
+      const lum = (c) => c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+        .reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const razao = (a, b) => { const [x, y] = [lum(rgb(a)), lum(rgb(b))].sort((m, n) => n - m); return Number(((x + 0.05) / (y + 0.05)).toFixed(2)); };
+      const medidas = [];
+      for (const tema of ["escuro", "claro"]) {
+        raiz.dataset.tema = tema;
+        await new Promise((ok) => setTimeout(ok, 400)); // as transições de cor
+        const botao = document.querySelector(".ramal-servidores .trilha-atual");
+        if (!botao) return null;
+        const [b, placa, nome] = [getComputedStyle(botao), getComputedStyle(botao, "::before"), getComputedStyle(botao, "::after")];
+        medidas.push({ tema, oQue: "a sigla", razao: razao(b.color, placa.backgroundColor) });
+        medidas.push({ tema, oQue: "o nome", razao: razao(nome.color, b.backgroundColor) });
+      }
+      if (antes === undefined) delete raiz.dataset.tema; else raiz.dataset.tema = antes;
+      return medidas;
+    });
+    assert.ok(daColuna, "o servidor aberto não está na coluna da esquerda");
+    for (const m of daColuna) assert.ok(m.razao >= 4.5, `no ${m.tema}, ${m.oQue} do servidor aberto sai a ${m.razao}:1`);
+
     console.log(
       "tema claro legível:",
       medido.lugares.map((l) => `${l.seletor} ${l.razao}:1`).join(" · "),

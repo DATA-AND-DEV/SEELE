@@ -556,7 +556,10 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   font-weight: 500;
   color: var(--seele-ramal-trilho-texto);
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-atual::after { color: var(--seele-ramal-placa-texto); }
+/* O servidor aberto: a sigla fica sobre a placa, e o nome e a marca sobre a
+   cor da ação. No Escuro, a placa é escura e a ação é clara. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-item.trilha-atual:not([hidden]) { color: var(--seele-ramal-placa-texto); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-atual::after { color: var(--seele-ramal-acao-texto); }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores :is(.trilha-marca-aqui, .trilha-marca-noar) {
   position: static;
   grid-row: 3;
@@ -568,7 +571,7 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
   background: transparent;
   transform: none;
 }
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-atual .trilha-marca-aqui { color: inherit; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-atual .trilha-marca-aqui { color: var(--seele-ramal-acao-texto); }
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"] .ramal-servidores .trilha-marca-voz {
   top: 13px;
   left: 1px;
