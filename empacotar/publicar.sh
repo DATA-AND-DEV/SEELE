@@ -1562,6 +1562,8 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/entrada-sem-pisca.cjs
     uma_bancada node apps/seele-app/bancada/entrada-sem-pisca.cjs --webkit
     uma_bancada node apps/seele-app/bancada/camera.cjs
+    uma_bancada node apps/seele-app/bancada/avisos-da-chamada.cjs
+    uma_bancada node apps/seele-app/bancada/avisos-da-chamada.cjs --webkit
     uma_bancada node apps/seele-app/bancada/transmissao-que-cai.cjs
     uma_bancada node apps/seele-app/bancada/previas-de-tela.cjs
     uma_bancada node apps/seele-app/bancada/gravacao-de-tela-negada.cjs

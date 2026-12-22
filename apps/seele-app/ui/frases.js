@@ -2858,6 +2858,9 @@ const FRASES_DO_PALCO_SEM_IMAGEM = Object.freeze({
     : "A imagem ainda não apareceu. Se a janela estiver minimizada, abra a janela de novo ou escolha outra."),
 });
 
+/** O X de um aviso que se pode fechar (`escreverOAviso`, em `base.js`). */
+const FECHAR_AVISO = "Fechar aviso";
+
 const FRASES_DA_CAMERA = Object.freeze({
   // O rótulo do controle, em palavras, para quem não vê o ícone.
   ligar: "Ligar a câmera",

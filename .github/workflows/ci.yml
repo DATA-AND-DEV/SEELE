@@ -818,6 +818,12 @@ jobs:
       - run: node apps/seele-app/bancada/camera.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      - run: node apps/seele-app/bancada/avisos-da-chamada.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/avisos-da-chamada.cjs --webkit
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/transmissao-que-cai.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5

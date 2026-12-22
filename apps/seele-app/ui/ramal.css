@@ -2708,8 +2708,21 @@ body:has(#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([hidden]
 /* Os avisos do operador não somem com ele: «Você ficou para trás;
    reconectando…», a sala cheia ou recusada, a câmera e a tela que falharam.
    Quando há um, o pé da coluna mostra só ele (sem perfil, sem botões). */
-#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) .paineis > .painel-canais .operador:has(> :is(#sessao-ficou-para-tras, #sala-estado, #camera-estado, #tela-estado):not([hidden]):not(:empty)) { display: flex; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) .paineis > .painel-canais .operador:has(> :is(#sessao-ficou-para-tras, #sala-estado, #camera-estado, #tela-estado):not([hidden]):not(:empty)) {
+  display: flex;
+  /* Acima do cartão da chamada, que é fixo no pé da coluna e os cobria. */
+  margin-bottom: var(--ramal-reserva-voz, 126px);
+}
 #tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) .paineis > .painel-canais .operador > :not(#sessao-ficou-para-tras, #sala-estado, #camera-estado, #tela-estado) { display: none; }
+/* Na cor de aviso da chamada aberta, e com o texto na largura da coluna. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) .paineis > .painel-canais .operador > #camera-estado:is([data-estado="desligada"], [data-estado="parada"]),
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) .paineis > .painel-canais .operador > #tela-estado { color: var(--nucleo-perigo, var(--seele-laranja-claro)); }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) .paineis > .painel-canais .operador > :is(#camera-estado, #tela-estado).aviso-que-fecha { padding: 0 32px 0 0; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]) .paineis > .painel-canais .operador > :is(#camera-estado, #tela-estado) > .aviso-xis { top: -8px; right: -8px; }
+/* Com a chamada aberta, a câmera e a tela falam embaixo dela, uma vez só: o pé
+   da coluna fica para os outros dois avisos. */
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]):has(#vista-chamada:not([hidden]) #chamada-camera-estado) .paineis > .painel-canais .operador > :is(#camera-estado, #tela-estado) { display: none; }
+#tela-sessao#tela-sessao#tela-sessao[data-moldura="ramal"]:not([data-vista="ligacao"]):has(#vista-chamada:not([hidden]) #chamada-camera-estado) .paineis > .painel-canais .operador:not(:has(> :is(#sessao-ficou-para-tras, #sala-estado):not([hidden]):not(:empty))) { display: none; }
 /* Os controles da bandeja ficam no cartão; as frases dela ficam: a
    câmera negada, parada ou no ar e a tela que caiu, por extenso, embaixo da
    chamada aberta, como antes (`composicao-0174.js`). Sem frase, a bandeja não

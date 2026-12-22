@@ -477,6 +477,62 @@ function porOTexto(nodo, texto) {
   if (nodo.textContent !== texto) nodo.textContent = texto;
 }
 
+// ------------------------------------------------ os avisos que se fecham
+
+/** Quanto fica na tela o aviso de uma tentativa que falhou. */
+const PRAZO_DO_AVISO_MS = 10_000;
+
+/**
+ * Escreve um aviso numa linha do operador ou da bandeja da chamada. Com
+ * `fechar`, ele ganha o X; sem, é um estado em andamento, que sai com o estado.
+ */
+function escreverOAviso(onde, frase, fechar = null) {
+  let texto = onde.querySelector(":scope > .aviso-frase");
+  if (!texto) {
+    texto = document.createElement("span");
+    texto.className = "aviso-frase";
+    const xis = document.createElement("button");
+    xis.type = "button";
+    xis.className = "aviso-xis";
+    xis.setAttribute("aria-label", FECHAR_AVISO);
+    xis.title = FECHAR_AVISO;
+    xis.append(glifo("xis", ""));
+    xis.addEventListener("click", () => onde.fecharOAviso?.());
+    onde.replaceChildren(texto, xis);
+  }
+  onde.fecharOAviso = fechar;
+  porOEscondido(onde.querySelector(":scope > .aviso-xis"), !fechar);
+  onde.classList.toggle("aviso-que-fecha", Boolean(fechar));
+  porOEscondido(onde, !frase);
+  porOTexto(texto, frase);
+}
+
+/** Se alguém está lendo o aviso: o mouse em cima, ou o foco dentro. */
+function avisoEmUso(onde) {
+  if (!onde || onde.hidden) return false;
+  if (onde.contains(document.activeElement)) return true;
+  // Num toque, o `:hover` fica preso depois de o dedo sair.
+  return matchMedia("(hover: hover)").matches && onde.matches(":hover");
+}
+
+/**
+ * Conta o prazo de um aviso e chama `vencer` no fim. O tempo não anda enquanto
+ * um dos `lugares` dele está em uso. Devolve como parar a conta.
+ */
+function contarOPrazoDoAviso(lugares, vencer) {
+  let resta = PRAZO_DO_AVISO_MS;
+  let antes = performance.now();
+  const relogio = setInterval(() => {
+    const agora = performance.now();
+    if (!lugares().some(avisoEmUso)) resta -= agora - antes;
+    antes = agora;
+    if (resta > 0) return;
+    clearInterval(relogio);
+    vencer();
+  }, 200);
+  return () => clearInterval(relogio);
+}
+
 /** `nodo.title = titulo`, só quando muda. */
 function porOTitulo(nodo, titulo) {
   if (nodo.title !== titulo) nodo.title = titulo;

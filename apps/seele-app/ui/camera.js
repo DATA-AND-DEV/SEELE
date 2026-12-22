@@ -152,7 +152,8 @@ function palavrasDaTransmissao(tela) {
  *
  * `estado`: `desligada`, `pedindo` (a permissão), `ligando` (o servidor ainda
  * não deu nome), `no-ar`, `parada` (pelo sinal; volta sozinha). `frase` é o
- * que o controle escreve ao lado dele, e fica até o próximo gesto.
+ * que o controle escreve ao lado dele; com a câmera desligada ela é um aviso,
+ * que se fecha (`aviso`).
  */
 const cameraDaJanela = {
   estado: "desligada",
@@ -176,6 +177,16 @@ const cameraDaJanela = {
   vez: 0,
   /** Um retrato já mostrou esta câmera como a transmissão desta pessoa. */
   noRetrato: false,
+  /**
+   * O que a frase é, com a câmera desligada: `falhou` (a tentativa não abriu;
+   * some sozinha no prazo), `caiu` (a transmissão parou no meio; fica até a
+   * pessoa fechar, porque ninguém a está vendo), ou `null`.
+   */
+  aviso: null,
+  /** A sessão e a sala do aviso: ele não vai junto para outra sala. */
+  sessaoDoAviso: null,
+  salaDoAviso: null,
+  pararOPrazo: null,
 };
 
 /** Se a câmera desta janela está pedida, abrindo, no ar ou parada pelo sinal. */
@@ -194,10 +205,46 @@ function ehAMinhaCamera(tela) {
   return cameraLigada() && cameraDaJanela.tela === tela;
 }
 
-function escreverEstadoDaCamera(estado, frase = "") {
+function escreverEstadoDaCamera(estado, frase = "", aviso = "falhou", sessao = vistaDaJanela.sessao) {
+  cameraDaJanela.pararOPrazo?.();
+  cameraDaJanela.pararOPrazo = null;
   cameraDaJanela.estado = estado;
   cameraDaJanela.frase = frase;
+  cameraDaJanela.aviso = estado === "desligada" && frase ? aviso : null;
+  cameraDaJanela.sessaoDoAviso = cameraDaJanela.aviso ? sessao : null;
+  cameraDaJanela.salaDoAviso = cameraDaJanela.aviso && sessao === vistaDaJanela.sessao ? desenharACamera.sala?.id ?? null : null;
+  if (cameraDaJanela.aviso === "falhou") {
+    cameraDaJanela.pararOPrazo = contarOPrazoDoAviso(lugaresDoAvisoDaCamera, tirarOAvisoDaCamera);
+  }
   desenharACamera();
+}
+
+/** Onde a frase da câmera aparece: ao lado do operador e na bandeja da chamada. */
+function lugaresDoAvisoDaCamera() {
+  return [$("camera-estado"), $("chamada-camera-estado")];
+}
+
+/** Tira o aviso da câmera. Um estado em andamento não é aviso, e fica. */
+function tirarOAvisoDaCamera() {
+  if (cameraDaJanela.aviso) escreverEstadoDaCamera("desligada");
+}
+
+/** O X do aviso: ele sai, e o foco volta ao controle da câmera. */
+function fecharOAvisoDaCamera() {
+  const tinhaOFoco = lugaresDoAvisoDaCamera().some((onde) => onde?.contains(document.activeElement));
+  tirarOAvisoDaCamera();
+  if (tinhaOFoco) $("operador-camera")?.focus();
+}
+
+/** Com um retrato novo: o aviso sai com a saída da sala, e não entra em outra. */
+function levarOAvisoDaCamera(sala) {
+  if (!cameraDaJanela.aviso) return;
+  const daqui = cameraDaJanela.sessaoDoAviso === vistaDaJanela.sessao;
+  // Num servidor que se está só lendo, não estar em sala não diz nada; estar
+  // em uma diz que a de antes ficou para trás.
+  if (!daqui && !sala) return;
+  if (daqui && sala && (cameraDaJanela.salaDoAviso ??= sala.id) === sala.id) return;
+  tirarOAvisoDaCamera();
 }
 
 /** Solta a câmera, o codificador e a prévia. Não fala com o servidor. */
@@ -224,13 +271,13 @@ function soltarACamera() {
 
 /**
  * Desliga: a câmera solta, o servidor fica sabendo, e a frase — se há uma —
- * fica escrita ao lado do controle.
+ * fica escrita ao lado do controle. Uma câmera que estava indo e parou `caiu`.
  */
-async function desligarACamera(frase = "") {
+async function desligarACamera(frase = "", aviso = "caiu") {
   const estava = cameraLigada() && cameraDaJanela.estado !== "pedindo";
   const carimbo = cameraDaJanela.carimbo;
   soltarACamera();
-  escreverEstadoDaCamera("desligada", frase);
+  escreverEstadoDaCamera("desligada", frase, aviso, carimbo?.sessao);
   if (!estava) return;
   try {
     await naFilaDeTela(() => invoke("parar_de_compartilhar", carimbo ? { carimbo } : undefined));
@@ -309,7 +356,7 @@ async function ligarACamera() {
   // o que põe a câmera no ar. Sem ele no prazo, ela é desligada e dita.
   cameraDaJanela.prazo = setTimeout(() => {
     if (cameraDaJanela.midia === midia && cameraDaJanela.estado === "ligando") {
-      desligarACamera(FRASES_DA_CAMERA.semConfirmacao).catch(() => {});
+      desligarACamera(FRASES_DA_CAMERA.semConfirmacao, "falhou").catch(() => {});
     }
   }, PRAZO_DA_CAMERA_MS);
   if (noLugarDaTela) anunciar(FRASES_DA_CAMERA.noLugarDaTela);
@@ -625,7 +672,9 @@ function eventoDaCamera(carga) {
     if (source !== "camera") return;
     const frase = fraseDaQuedaDaTransmissao("camera", reason);
     if (ehAMinhaCamera(screen)) desligarACamera(frase).catch(() => {});
-    else if (!cameraLigada() && cameraDaJanela.frase === FRASES_DA_CAMERA.encerrada) escreverEstadoDaCamera("desligada", frase);
+    else if (!cameraLigada() && cameraDaJanela.frase === FRASES_DA_CAMERA.encerrada) {
+      escreverEstadoDaCamera("desligada", frase, "caiu", cameraDaJanela.sessaoDoAviso);
+    }
   }
 }
 
@@ -642,13 +691,16 @@ function acompanharCameraNaSala() {
     } else eventoDaCamera(evento);
   }).catch((falha) => console.warn("eventos da câmera:", falha));
   aoMudaremAsSessoes.push(() => {
+    // Saiu da sala do aviso olhando outro servidor.
+    if (cameraDaJanela.aviso && variasSessoes() &&
+        !sessoesNaTela.some((s) => s.carimbo?.sessao === cameraDaJanela.sessaoDoAviso && s.na_sala_de_voz)) tirarOAvisoDaCamera();
     const c = cameraDaJanela.carimbo;
     if (!c || !variasSessoes() || (!cameraEmOutraVista() && !$("tela-sessao").hidden)) return;
     const sala = sessoesNaTela.find((s) => s.carimbo?.sessao === c.sessao);
     if (sala?.carimbo.geracao === c.geracao && sala.foco_de_voz && sala.na_sala_de_voz && !sala.encerrada &&
         (!cameraDaJanela.noRetrato || sala.tela_em_curso === cameraDaJanela.tela)) return;
     soltarACamera();
-    escreverEstadoDaCamera("desligada", FRASES_DA_CAMERA.encerrada);
+    escreverEstadoDaCamera("desligada", FRASES_DA_CAMERA.encerrada, "caiu", c.sessao);
   });
 }
 
@@ -672,6 +724,7 @@ function desenharACamera(voice_room = undefined, minha = undefined) {
   if (doRetrato) {
     desenharACamera.sala = voice_room;
     desenharACamera.minha = minha ?? null;
+    levarOAvisoDaCamera(voice_room);
   }
   voice_room = desenharACamera.sala ?? null;
   minha = desenharACamera.minha ?? null;
@@ -729,11 +782,10 @@ function desenharACamera(voice_room = undefined, minha = undefined) {
 
   // Nos dois lugares em que o controle aparece: ao lado do operador, e na
   // bandeja da chamada, onde a coluna do operador sai de cena.
-  for (const onde of [estado, $("chamada-camera-estado")]) {
+  for (const onde of lugaresDoAvisoDaCamera()) {
     if (!onde) continue;
-    porOEscondido(onde, !dentro || !cameraDaJanela.frase);
     porODado(onde, "estado", cameraDaJanela.estado);
-    porOTexto(onde, onde.hidden ? "" : cameraDaJanela.frase);
+    escreverOAviso(onde, dentro ? cameraDaJanela.frase : "", cameraDaJanela.aviso ? fecharOAvisoDaCamera : null);
   }
 
   desenharAPreviaDaCamera();
@@ -769,6 +821,13 @@ function desenharAPreviaDaCamera() {
     }
   }
 }
+
+// «Nenhuma câmera encontrada» deixa de ser verdade quando uma é ligada.
+navigator.mediaDevices?.addEventListener?.("devicechange", async () => {
+  if (cameraDaJanela.frase !== FRASES_DA_CAMERA.semCamera) return;
+  const aparelhos = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+  if (cameraDaJanela.frase === FRASES_DA_CAMERA.semCamera && aparelhos.some((a) => a.kind === "videoinput")) tirarOAvisoDaCamera();
+});
 
 $("operador-camera")?.addEventListener("click", () => {
   const acao = cameraLigada() ? desligarACamera() : ligarACamera();

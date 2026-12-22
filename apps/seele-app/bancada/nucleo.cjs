@@ -546,6 +546,10 @@ for (const acento of ACENTOS_DO_TEXTO) TEMAS[`acento ${acento}`] = { ...TEMAS.ho
     // canal, do produto, que o modal adormece.
     await page.focus('#botao-buscar');
     // A portaria acesa **antes** do modal, a 1400; a 900, depois dele.
+    // A partir daqui é a bancada que diz quem está à porta: a pergunta que o app
+    // refaz a cada 5 s, respondida «ninguém» pela ponte simulada, apagava a
+    // faixa no meio da medida.
+    await page.evaluate(() => { atualizarPorta = async () => {}; });
     await page.evaluate(() => avisarQueBatem(1));
     await abrirModal();
     const focoNaAbertura = await page.evaluate(() => Boolean(document.activeElement?.closest('[data-superficie="alto"]')));

@@ -471,6 +471,32 @@
   background: var(--seele-negro-painel);
 }
 .chamada-camera-estado:is([data-estado="desligada"], [data-estado="parada"]) { color: var(--seele-laranja-claro); }
+/* **O aviso que se fecha** (a câmera que não abriu, a transmissão que caiu):
+   o X no canto, fora do fluxo, para a linha ter a mesma altura com ele e sem. */
+.aviso-que-fecha.aviso-que-fecha { position: relative; padding-right: 40px; min-height: 36px; box-sizing: border-box; }
+.aviso-frase { overflow-wrap: anywhere; }
+.aviso-xis {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.aviso-xis[hidden] { display: none; }
+.aviso-xis:hover { background: var(--seele-controle-hover); }
+.aviso-xis:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.aviso-xis svg { width: 16px; height: 16px; }
 /* Com a frase à vista a bandeja alarga até onde a frase precisa, em vez de a
    frase quebrar em cinco linhas na largura dos seis comandos: na janela mínima
    (720×480) cada linha a mais é uma linha de bandeja por cima dos cartões. */

@@ -1413,7 +1413,9 @@ function desenharAQuedaDaTela(voice_room, minha) {
   const noRetrato = desenharAQuedaDaTela.minha ?? null;
   const sessao = sessaoDaVistaDaTela();
   const queda = quedasDaTela.get(sessao);
-  if (queda && voice_room !== undefined && (!dentro || (noRetrato && noRetrato.tela !== queda.tela))) {
+  // A sala da queda é a do primeiro retrato depois dela: noutra, a frase não entra.
+  if (queda && voice_room !== undefined && (!dentro || (queda.sala ??= voice_room.id) !== voice_room.id ||
+      (noRetrato && noRetrato.tela !== queda.tela))) {
     quedasDaTela.delete(sessao);
   }
   // **A pausa pelo sinal, na mesma linha.** O teto parou o vídeo para a voz
@@ -1426,12 +1428,27 @@ function desenharAQuedaDaTela(voice_room, minha) {
   // controle da câmera, como a queda dela.
   const daCamera = noRetrato && typeof ehAMinhaCamera === "function" && ehAMinhaCamera(noRetrato.tela);
   const pausa = dentro && noRetrato && !daCamera ? fraseDaPausaDaMinhaTela(noRetrato) : "";
-  const frase = quedasDaTela.get(sessao)?.frase || pausa;
+  const caiu = quedasDaTela.get(sessao)?.frase;
   for (const onde of [$("tela-estado"), $("chamada-tela-estado")]) {
-    if (!onde) continue;
-    porOEscondido(onde, !frase);
-    porOTexto(onde, frase);
+    if (onde) escreverOAviso(onde, caiu || pausa, caiu ? fecharAQuedaDaTela : null);
   }
+}
+
+/** O X da queda: ela sai, e o foco volta ao COMPARTILHAR. Sozinha ela não some. */
+function fecharAQuedaDaTela() {
+  const tinhaOFoco = [$("tela-estado"), $("chamada-tela-estado")].some((onde) => onde?.contains(document.activeElement));
+  esquecerAQuedaDaTela();
+  if (tinhaOFoco) $("operador-vista")?.focus();
+}
+
+// Saiu da sala da queda olhando outro servidor: ela não espera a volta.
+if (typeof aoMudaremAsSessoes !== "undefined") {
+  aoMudaremAsSessoes.push(() => {
+    if (!variasSessoes()) return;
+    for (const sessao of [...quedasDaTela.keys()]) {
+      if (!sessoesNaTela.some((s) => s.carimbo?.sessao === sessao && s.na_sala_de_voz)) quedasDaTela.delete(sessao);
+    }
+  });
 }
 
 listen("seele://event", (evento) => {
