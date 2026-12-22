@@ -7,13 +7,10 @@ gráfico e o servidor, que roda no terminal.
 |---|---|
 | **Windows** | `SEELE_<versão>_x64-instalador.exe` |
 | **macOS (Apple Silicon)** | `SEELE_<versão>_aarch64.dmg` |
+| **Linux (Debian e Ubuntu, 64 bits)** | `SEELE_<versão>_amd64.deb` |
 
-**Linux e Mac Intel ainda não têm pacote**, e esta linha existe para dizer isso
-em vez de deixar descobrir. Quem procurava um `.deb` ou um `.dmg` universal
-nesta página estava procurando um arquivo que nunca foi construído — a tabela
-os prometia desde a v0.11.0.
-
-Quem está nesses dois sistemas compila do código, e o README diz como.
+**O Mac Intel ainda não tem pacote.** Nele, compila-se do código, e o README diz
+como. **No Linux, o SEELE não compartilha a tela.**
 
 Dentro de cada um vão dois programas: **`SEELE`**, o cliente gráfico, que tem um
 botão **HOSPEDAR AQUI** e com o qual você nunca precisa abrir um terminal; e

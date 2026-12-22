@@ -62,9 +62,9 @@ enxergar o protocolo direto.
 
 | | |
 |---|---|
-| Cliente publicado | macOS (Apple Silicon, arm64) e Windows (x64) |
-| Servidor `seeled` | roda em macOS, Windows e Linux. O pacote pronto sai para macOS arm64 e Windows x64; no Linux, compila-se do código |
-| Cliente no Linux | compila do código e **não captura tela**. A decisão é de 22/08/2026 e está em `crates/seele-video/src/captura/mod.rs`: o portal XDG pediria `ashpd` e `pipewire`, e o binário deixaria de ser autocontido |
+| Cliente publicado | macOS (Apple Silicon, arm64), Windows (x64) e Linux (Debian e Ubuntu, x86_64) |
+| Servidor `seeled` | roda em macOS, Windows e Linux. O pacote pronto sai para macOS arm64, Windows x64 e Linux x86_64 |
+| Cliente no Linux | tem pacote `.deb` e **não captura tela**. A decisão é de 22/08/2026 e está em `crates/seele-video/src/captura/mod.rs`: o portal XDG pediria `ashpd` e `pipewire`, e o binário deixaria de ser autocontido |
 | Navegador | entra em servidores por `seele.sh`, sem hospedar (ADR 0057) |
 
 ---
@@ -173,20 +173,15 @@ servidor) está fora de escopo por decisão.
 ### Um arquivo, tudo dentro
 
 Na aba **Releases**, um instalador por sistema: `.dmg` no macOS (Apple
-Silicon) e `.exe` no Windows. Cada um traz as duas coisas — o app gráfico e o
+Silicon), `.exe` no Windows e `.deb` no Debian e no Ubuntu (64 bits). Cada um traz as duas coisas — o app gráfico e o
 `seeled` —, então quem instala não precisa decidir nada antes de entender a
-diferença. Linux e Mac Intel ainda não têm pacote: neles se compila do código,
-como está mais abaixo.
+diferença. O Mac Intel ainda não tem pacote: nele se compila do código, como
+está mais abaixo.
 
-**Nada é assinado.** No macOS o sistema vai dizer que *não consegue verificar
-se o app contém malware*, e o botão que ele oferece é "Mover para o Lixo". Não
-é detecção de nada: é a ausência de notarização, que exige conta paga da Apple.
-A saída é uma linha, `xattr -dr com.apple.quarantine /Applications/SEELE.app`,
-ou, depois da primeira tentativa de abrir, **Ajustes do Sistema** →
-**Privacidade e Segurança** → **Abrir Mesmo Assim** (*Open Anyway*), o caminho
-do macOS 15, que tirou o atalho do botão direito. No Windows o SmartScreen
-avisa e o caminho é **Mais informações** → **Executar assim mesmo**. As notas
-de release explicam cada caso.
+**No macOS, o app é assinado e notarizado pela Apple** desde a 2.0.7. **No
+Windows, o instalador ainda não tem a assinatura que a Microsoft reconhece:** o
+SmartScreen avisa, e o caminho é **Mais informações** → **Executar assim
+mesmo**.
 
 ### Só o servidor, numa linha
 
@@ -196,9 +191,8 @@ de release explicam cada caso.
 curl -fsSL https://raw.githubusercontent.com/DATA-AND-DEV/SEELE/main/install.sh | sh
 ```
 
-No Linux o mesmo script roda, lê a lista de somas do release, não acha pacote
-do servidor para o sistema e diz como compilar: os releases só publicam o
-`seeled` para macOS arm64 e Windows x64.
+No Linux o mesmo script instala o `seeled` para x86_64. Noutra arquitetura, ele
+diz como compilar.
 
 **Windows**, num PowerShell:
 
