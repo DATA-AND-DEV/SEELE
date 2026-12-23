@@ -146,7 +146,10 @@ const lerAMoldura = (page, id) => page.evaluate((id) => {
   const foto = document.querySelector(`.perfil-cartao[data-pessoa="${id}"] .perfil-cartao-foto`);
   const estilo = foto ? getComputedStyle(foto) : null;
   const violeta = estilo?.getPropertyValue('--seele-violeta').trim().toUpperCase();
-  return { efeito: foto?.dataset.efeito ?? null, animacao: estilo?.animationName ?? null, anel: estilo?.boxShadow ?? '', violeta };
+  // O anel da foto não se mexe (2.0.9): quem anima são as camadas em volta, por
+  // opacidade e giro. `box-shadow` animado repintava a foto a cada quadro.
+  const camadas = foto ? ['::before', '::after'].map((c) => getComputedStyle(foto, c).animationName).filter((n) => n !== 'none') : null;
+  return { efeito: foto?.dataset.efeito ?? null, animacao: estilo?.animationName ?? null, camadas, anel: estilo?.boxShadow ?? '', violeta };
 }, id);
 
 async function conferirAPrisma(browser, porta, largura) {
@@ -168,14 +171,16 @@ async function conferirAPrisma(browser, porta, largura) {
     assert.equal(molduras.rafa.efeito, 'prisma', `${onde}: a Rafa, da turma, sem a Prisma`);
     assert.equal(molduras.lia.efeito, 'aurora', `${onde}: a Prisma da Lia (Premium sem turma) não virou Aurora`);
     if (reduzido) {
-      assert.equal(molduras.rafa.animacao, 'none', `${onde}: a Prisma anima com o movimento reduzido`);
+      assert.deepEqual([molduras.rafa.animacao, molduras.rafa.camadas], ['none', []], `${onde}: a Prisma anima com o movimento reduzido`);
       // Mesmo no movimento reduzido, o traço de 4px usa o violeta do tema ativo.
       const tons = { '#593A78': '89, 58, 120', '#E5C7FA': '229, 199, 250', '#B4A7FF': '180, 167, 255' };
       const rgb = tons[molduras.rafa.violeta];
       assert.ok(rgb, `${onde}: violeta desconhecido: ${molduras.rafa.violeta}`);
       assert.ok(molduras.rafa.anel.includes(`rgb(${rgb}) 0px 0px 0px 4px`), `${onde}: parada, a Prisma perdeu o anel violeta: ${molduras.rafa.anel}`);
     } else {
-      assert.equal(molduras.rafa.animacao, 'perfil-prisma', `${onde}: a Prisma não anima`);
+      assert.deepEqual(molduras.rafa.camadas, ['perfil-giro', 'perfil-giro'], `${onde}: a Prisma não anima`);
+      assert.deepEqual(molduras.lia.camadas, ['perfil-camada'], `${onde}: a Aurora não anima`);
+      assert.deepEqual([molduras.rafa.animacao, molduras.lia.animacao], ['none', 'none'], `${onde}: a foto voltou a se repintar a cada quadro`);
     }
 
     // A pílula «Prisma»: Premium sem turma, escondida; com o selo da turma, à vista.

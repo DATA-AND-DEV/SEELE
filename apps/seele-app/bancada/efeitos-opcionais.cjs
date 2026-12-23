@@ -460,13 +460,14 @@ async function rodar(motor, browser, porta) {
         seloNoCartao: cartao.querySelector('.selo-pastilha')?.dataset.selo ?? null,
         efeito: foto?.dataset.efeito ?? null,
         animacao: foto ? getComputedStyle(foto).animationName : null,
+        camadas: foto ? ['::before', '::after'].map((c) => getComputedStyle(foto, c).animationName).filter((n) => n !== 'none') : null,
       };
       cartao.remove();
       return r;
     }));
     const antes = await lerPerfis();
     assert.deepEqual(antes.map((p) => [p.seloNaLista, p.efeito]), [['premium_beta', 'pulso'], ['premium', 'aurora'], ['beta', 'prisma']], `${motor}: o padrão dos perfis`);
-    assert.ok(antes.every((p) => p.animacao && p.animacao !== 'none'), `${motor}: uma moldura não anima por padrão`);
+    assert.ok(antes.every((p) => p.camadas?.length && p.animacao === 'none'), `${motor}: uma moldura não anima por padrão`);
     // Um cartão que já está na tela: o redesenho dos perfis o reveste pela
     // moldura (sem selo passado), e a Prisma tem de continuar.
     await page.evaluate(() => { const c = montarCartaoDoPerfil(3); c.id = 'cartao-que-fica'; document.body.append(c); });
@@ -480,7 +481,7 @@ async function rodar(motor, browser, porta) {
     assert.equal(depois[0].seloNaLista, 'premium_beta', `${motor}: o próprio selo sumiu da lista`);
     assert.deepEqual(depois.slice(1).map((p) => [p.seloNaLista, p.seloNoCartao]), [[null, null], [null, null]], `${motor}: o selo dos outros ficou`);
     assert.equal(depois[2].efeito, 'prisma', `${motor}: com os selos escondidos, a Prisma virou ${depois[2].efeito}`);
-    assert.ok(depois.every((p) => p.animacao === 'none'), `${motor}: a moldura continua animando: ${JSON.stringify(depois)}`);
+    assert.ok(depois.every((p) => p.animacao === 'none' && p.camadas.length === 0), `${motor}: a moldura continua animando: ${JSON.stringify(depois)}`);
     assert.ok(depois.every((p) => p.efeito), `${motor}: o anel parado sumiu`);
     await capturar(page, 'perfis-sem-selo-e-moldura-parada', motor);
     assert.deepEqual(erros, []);

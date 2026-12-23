@@ -11,7 +11,10 @@
 //    de estilo por segundo (só no Chromium, que os conta);
 // 2. a coluna acompanha o que muda no outro servidor: mensagem não lida, queda,
 //    volta, troca de vista, voz, nome e servidor hospedado, uma mudança por vez;
-// 3. o cabeçalho e o palco da chamada escrevem o que muda, uma vez cada.
+// 3. o cabeçalho e o palco da chamada escrevem o que muda, uma vez cada;
+// 4. a moldura do perfil anima só por opacidade e giro, que não repintam a
+//    foto, e o anel não some no começo do ciclo: a regra do avatar da chamada é
+//    mais específica do que a da moldura.
 //
 // Rodar:  PLAYWRIGHT=<node_modules/playwright> node apps/seele-app/bancada/sala-parada.cjs [--webkit]
 
@@ -136,6 +139,23 @@ function ponte({ tabela, snapshot, sessoes }) {
     });
     assert.equal(escrito.antes[0], "Casa do Lago");
     assert.deepEqual(escrito.depois, ["Casa Nova", "Casa Nova", "Servidor · Servidor ainda não confirmado", "Conexão perdida"]);
+
+    // ---- 4. a moldura do perfil na chamada
+    for (const efeito of ["aurora", "brilho", "pulso", "prisma"]) {
+      const moldura = await pagina.evaluate((efeito) => {
+        const foto = document.querySelector("#chamada-grade .chamada-avatar");
+        foto.dataset.molduraDoPerfil = "1";
+        foto.dataset.efeito = efeito;
+        const animam = document.getAnimations().filter((a) => a.effect?.target === foto);
+        for (const a of animam) { a.pause(); a.currentTime = 0; }
+        const propriedades = animam.flatMap((a) => a.effect.getKeyframes().flatMap(Object.keys))
+          .filter((k) => !["offset", "computedOffset", "easing", "composite"].includes(k));
+        return { anel: getComputedStyle(foto).boxShadow, quantas: animam.length, propriedades: [...new Set(propriedades)] };
+      }, efeito);
+      assert.ok(moldura.quantas > 0, `${efeito}: a moldura não anima na chamada`);
+      assert.ok(moldura.propriedades.every((p) => ["opacity", "transform"].includes(p)), `${efeito}: a moldura repinta a foto: ${moldura.propriedades}`);
+      assert.match(moldura.anel, /0px 0px 0px 4px/, `${efeito}: o anel some no começo do ciclo: ${moldura.anel}`);
+    }
     assert.deepEqual(erros, []);
     console.log(`sala-parada (${noWebkit ? "webkit" : "chromium"}): ${parada.mudancas.length} mudanças em 5 s${cdp ? `, ${porSegundo} recálculos de estilo por segundo` : ""}; a coluna e a chamada acompanham o que muda`);
   } finally {

@@ -9,81 +9,118 @@
    de um véu de leitura; a imagem nunca dita o tamanho de nada. */
 
 /* ------------------------------------------------------ a moldura do efeito
-   Um anel na cor da pessoa em volta da foto. `box-shadow`, e não um pseudo-
-   elemento: a foto é o fundo do próprio quadrado, e um `::before` atrás dele
-   ficaria por cima da foto. Com o movimento reduzido, o anel fica, parado. */
+   Um anel na cor da pessoa em volta da foto, animado só com opacidade e giro
+   (2.0.9): mudar `box-shadow` a cada quadro repintava a foto na taxa do
+   monitor.
+
+   A foto guarda o anel parado. O `::after` é uma segunda camada, também parada,
+   com o desenho do meio do ciclo, que aparece e some por opacidade. Na Prisma
+   redonda (2.0.3, só da turma beta: quem não tem o selo conferido vê a Aurora,
+   `vestirMolduraDoPerfil`), o `::after` é um anel com as cores em volta,
+   girando, e o `::before` é o brilho, girando junto.
+
+   Com o movimento reduzido, ou sem moldura animada, o anel fica, parado. */
+
 [data-moldura-do-perfil][data-efeito] {
   --perfil-cor: var(--seele-laranja-nerv);
   box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px var(--perfil-cor);
 }
-[data-moldura-do-perfil][data-efeito="aurora"] { animation: perfil-aurora 6s ease-in-out infinite; }
-[data-moldura-do-perfil][data-efeito="brilho"] { animation: perfil-brilho 2.4s ease-in-out infinite; }
-[data-moldura-do-perfil][data-efeito="pulso"] { animation: perfil-pulso 1.8s ease-in-out infinite; }
-/* **A Prisma** (2.0.3), só da turma beta: o anel não é a cor da pessoa, é o
-   violeta da turma passando a fósforo e a osso, com o brilho dando a volta.
-   Também é `box-shadow` (as fotos da chamada já usam o `::after`). Quem não
-   tem o selo da turma conferido nunca chega aqui: `vestirMolduraDoPerfil` a
-   troca pela Aurora. Parada, fica o anel violeta. */
 [data-moldura-do-perfil][data-efeito="prisma"] {
   box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px var(--seele-violeta),
     0 0 12px 2px color-mix(in srgb, var(--seele-violeta) 45%, transparent);
-  animation: perfil-prisma 5s linear infinite;
 }
 
-@keyframes perfil-aurora {
-  0%, 100% {
-    box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px var(--perfil-cor),
-      0 0 14px 2px color-mix(in srgb, var(--perfil-cor) 45%, transparent);
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-sem-moldura-animada]) :where([data-moldura-do-perfil][data-efeito]) { position: relative; }
+  :root:not([data-sem-moldura-animada]) [data-moldura-do-perfil][data-efeito]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
   }
-  50% {
+
+  /* O `!important` do anel parado é a força que a animação tinha: na chamada, a
+     regra do avatar é mais específica e o apagava no começo de cada ciclo. */
+  :root:not([data-sem-moldura-animada]) [data-moldura-do-perfil]:is([data-efeito="brilho"], [data-efeito="pulso"]) {
+    box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px var(--perfil-cor) !important;
+  }
+  /* Aurora, brilho e pulso: o começo do ciclo parado na foto, o meio no ::after. */
+  :root:not([data-sem-moldura-animada]) [data-moldura-do-perfil][data-efeito="aurora"] {
+    box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px var(--perfil-cor),
+      0 0 14px 2px color-mix(in srgb, var(--perfil-cor) 45%, transparent) !important;
+  }
+  :root:not([data-sem-moldura-animada]) [data-moldura-do-perfil][data-efeito="aurora"]::after {
     box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px color-mix(in srgb, var(--perfil-cor) 55%, var(--seele-fosforo)),
       0 0 18px 4px color-mix(in srgb, color-mix(in srgb, var(--perfil-cor) 55%, var(--seele-padrao-azul)) 50%, transparent);
+    animation: perfil-camada 6s ease-in-out infinite;
   }
-}
-@keyframes perfil-prisma {
-  0%, 100% {
-    box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px var(--seele-violeta),
-      0px -4px 12px 1px color-mix(in srgb, var(--seele-violeta) 55%, transparent),
-      0px 4px 12px 1px color-mix(in srgb, var(--seele-fosforo) 40%, transparent);
-  }
-  25% {
-    box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px color-mix(in srgb, var(--seele-violeta) 60%, var(--seele-fosforo)),
-      4px 0px 12px 1px color-mix(in srgb, var(--seele-fosforo) 55%, transparent),
-      -4px 0px 12px 1px color-mix(in srgb, var(--seele-osso) 40%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px color-mix(in srgb, var(--seele-fosforo) 50%, var(--seele-osso)),
-      0px 4px 12px 1px color-mix(in srgb, var(--seele-osso) 55%, transparent),
-      0px -4px 12px 1px color-mix(in srgb, var(--seele-violeta) 40%, transparent);
-  }
-  75% {
-    box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px color-mix(in srgb, var(--seele-osso) 40%, var(--seele-violeta)),
-      -4px 0px 12px 1px color-mix(in srgb, var(--seele-violeta) 55%, transparent),
-      4px 0px 12px 1px color-mix(in srgb, var(--seele-fosforo) 40%, transparent);
-  }
-}
-@keyframes perfil-brilho {
-  0%, 100% { box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px var(--perfil-cor); }
-  50% {
+  :root:not([data-sem-moldura-animada]) [data-moldura-do-perfil][data-efeito="brilho"]::after {
     box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px color-mix(in srgb, var(--perfil-cor) 60%, var(--seele-osso)),
       0 0 16px 3px color-mix(in srgb, var(--perfil-cor) 70%, transparent);
+    animation: perfil-camada 2.4s ease-in-out infinite;
   }
-}
-@keyframes perfil-pulso {
-  0%, 100% { box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px var(--perfil-cor), 0 0 0 4px transparent; }
-  50% {
+  :root:not([data-sem-moldura-animada]) [data-moldura-do-perfil][data-efeito="pulso"]::after {
     box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px var(--perfil-cor),
       0 0 0 9px color-mix(in srgb, var(--perfil-cor) 30%, transparent);
+    animation: perfil-camada 1.8s ease-in-out infinite;
+  }
+
+  /* Prisma em foto quadrada: duas cores que se alternam. */
+  :root:not([data-sem-moldura-animada]) [data-moldura-do-perfil][data-efeito="prisma"] {
+    box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px var(--seele-violeta),
+      0 -4px 12px 1px color-mix(in srgb, var(--seele-violeta) 55%, transparent),
+      0 4px 12px 1px color-mix(in srgb, var(--seele-fosforo) 40%, transparent) !important;
+  }
+  :root:not([data-sem-moldura-animada]) [data-moldura-do-perfil][data-efeito="prisma"]::after {
+    box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px color-mix(in srgb, var(--seele-fosforo) 50%, var(--seele-osso)),
+      0 4px 12px 1px color-mix(in srgb, var(--seele-osso) 55%, transparent),
+      0 -4px 12px 1px color-mix(in srgb, var(--seele-violeta) 40%, transparent);
+    animation: perfil-camada 5s ease-in-out infinite;
+  }
+
+  /* Prisma em foto redonda (chamada, lista de perfis, resumo): o anel gira. */
+  :root:not([data-sem-moldura-animada]) :is(.chamada-avatar, .perfis-avatar, .perfil-resumo .perfil-cartao-foto)[data-moldura-do-perfil][data-efeito="prisma"]::after {
+    inset: -4px;
+    border-radius: 50%;
+    padding: 2px;
+    box-shadow: none;
+    opacity: 1;
+    background: conic-gradient(var(--seele-violeta), color-mix(in srgb, var(--seele-violeta) 60%, var(--seele-fosforo)),
+      color-mix(in srgb, var(--seele-fosforo) 50%, var(--seele-osso)), color-mix(in srgb, var(--seele-osso) 40%, var(--seele-violeta)), var(--seele-violeta));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    animation: perfil-giro 5s linear infinite;
+  }
+  /* O brilho em volta gira com ele. Fora: a chamada sem retrato, que usa o
+     ::before para as iniciais. */
+  :root:not([data-sem-moldura-animada]) :is(.chamada-avatar[data-com-retrato], .perfis-avatar, .perfil-resumo .perfil-cartao-foto)[data-moldura-do-perfil][data-efeito="prisma"] {
+    box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px var(--seele-violeta) !important;
+  }
+  :root:not([data-sem-moldura-animada]) :is(.chamada-avatar[data-com-retrato], .perfis-avatar, .perfil-resumo .perfil-cartao-foto)[data-moldura-do-perfil][data-efeito="prisma"]::before {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
+    pointer-events: none;
+    box-shadow: 0 -4px 12px -3px color-mix(in srgb, var(--seele-violeta) 55%, transparent),
+      0 4px 12px -3px color-mix(in srgb, var(--seele-fosforo) 40%, transparent);
+    animation: perfil-giro 5s linear infinite;
   }
 }
+
+@keyframes perfil-camada { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+@keyframes perfil-giro { to { transform: rotate(1turn); } }
+
 /* Quem vê desligou a moldura animada (2.0.6, CONFIGURAÇÕES › APARÊNCIA,
    `aplicarEfeitosDosOutros`): o anel fica, parado, como no movimento reduzido. */
 :root[data-sem-moldura-animada] [data-moldura-do-perfil][data-efeito] { animation: none !important; }
-@media (prefers-reduced-motion: reduce) {
-  [data-moldura-do-perfil][data-efeito] { animation: none !important; }
-}
 /* Fora da vista, nada compõe quadros. */
-[hidden] [data-moldura-do-perfil][data-efeito] { animation: none; }
+[hidden] [data-moldura-do-perfil][data-efeito],
+[hidden] [data-moldura-do-perfil][data-efeito]::before,
+[hidden] [data-moldura-do-perfil][data-efeito]::after { animation: none !important; }
 
 /* ----------------------------------------------------------------- o cartão */
 .perfil-cartao {
