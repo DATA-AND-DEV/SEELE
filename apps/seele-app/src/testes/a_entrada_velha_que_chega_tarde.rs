@@ -1,4 +1,5 @@
 use super::{connect, send_message, Session};
+use seele_core::tofu::PinStore as _;
 use seele_server::persistence::Location;
 use seele_server::{Daemon, ServerConfig};
 use std::net::SocketAddr;
@@ -24,10 +25,58 @@ fn casa() -> &'static std::path::Path {
 /// escreveriam ao mesmo tempo. **E os do módulo vizinho que usa esta casa**
 /// (`o_apelido_grande_demais_no_hello`, lote C55 da F5): a `SEELE_HOME` é
 /// do processo, e uma segunda casa a trocaria por baixo destes testes.
+///
+/// **E cada um começa sem conhecer servidor nenhum.** Os servidores daqui sobem
+/// em porta sorteada, com chave nova, e o sistema repete portas: o de um teste
+/// caía na porta de outro, já fechado, com a chave dele ainda guardada, e o
+/// `connect` o recusava com `PinChanged`, como deve. A bateria reprovava de vez
+/// em quando, cada vez num teste (19/12 e 23/12/2026).
 pub(super) fn vez() -> std::sync::MutexGuard<'static, ()> {
     static VEZ: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    VEZ.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    let vez = VEZ
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let casa = casa();
+    // As duas listas que lembram um servidor pelo endereço, e a cópia de
+    // recuperação de cada uma, de onde a apagada voltaria.
+    for arquivo in [
+        "pins",
+        "pins.recuperacao",
+        "conhecidos",
+        "conhecidos.recuperacao",
+    ] {
+        match std::fs::remove_file(casa.join(arquivo)) {
+            Err(erro) if erro.kind() != std::io::ErrorKind::NotFound => {
+                panic!("a lista `{arquivo}` do teste anterior não saiu: {erro}")
+            }
+            _ => {}
+        }
+    }
+    vez
+}
+
+/// O servidor que um teste conheceu não é conhecido do seguinte. Ver [`vez`].
+#[test]
+fn um_teste_nao_herda_os_servidores_do_outro() {
+    let (endereco, chave) = ("127.0.0.1:49152", "ab".repeat(32));
+    let pinos = || seele_core::FilePinStore::open(casa().join("pins")).expect("os pinos");
+    let visitados = || {
+        seele_ffi::conhecidos::Conhecidos::abrir(casa().join("conhecidos")).expect("os visitados")
+    };
+    {
+        let _vez = vez();
+        pinos().pin(endereco, chave.clone());
+        let mut lista = visitados();
+        lista.registrar(endereco, "Volta", None).expect("visitar");
+        lista
+            .anotar_caminhos(endereco, &[], None, Some(&chave))
+            .expect("anotar a chave");
+        assert_eq!(pinos().pinned(endereco), Some(chave));
+        assert!(visitados().buscar(endereco).is_some());
+    }
+    let _vez = vez();
+    assert_eq!(pinos().pinned(endereco), None);
+    assert!(visitados().buscar(endereco).is_none());
 }
 
 /// O runtime de um teste deste módulo: uma thread só, a do teste, para o
