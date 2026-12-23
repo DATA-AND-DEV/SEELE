@@ -283,8 +283,20 @@ function fraseDaImagemQueNaoVeio(tela) {
   }
   const dela = (Array.isArray(retrato?.transmissoes) ? retrato.transmissoes : [])
     .find((transmissao) => transmissao.tela === tela);
-  const nome = dela ? nomeDeQuem(retrato, dela.de) : "Alguém";
-  return FRASES_DO_PALCO_SEM_IMAGEM.esperando(nome);
+  return fraseDeQuemEspera(tela, dela ? nomeDeQuem(retrato, dela.de) : "Alguém");
+}
+
+/**
+ * Por que a tela aberta está sem imagem, como o núcleo disse
+ * (`ScreenWithoutPicture`): `{ tela, motivo }`, ou `null`. É da abertura, e sai
+ * com ela.
+ */
+let semImagemPorque = null;
+
+/** A frase de quem espera a imagem de `nome`: o motivo, se já se sabe. */
+function fraseDeQuemEspera(tela, nome) {
+  const frase = semImagemPorque?.tela === tela && FRASES_DO_PALCO_SEM_IMAGEM.porque[semImagemPorque.motivo];
+  return (frase || FRASES_DO_PALCO_SEM_IMAGEM.esperando)(nome);
 }
 
 /** Desenha um quadro decodificado e o solta. */
@@ -600,6 +612,7 @@ function fecharImagemDaTela() {
   }
   decodificador = null;
   telaEmCurso = null;
+  semImagemPorque = null;
   esperandoChave = true;
   medidasDaTela = null;
   deuCerto();
@@ -1149,6 +1162,13 @@ listen("seele://event", (evento) => {
   } else if (carga.ScreenFrame) {
     const { screen, key, data } = carga.ScreenFrame;
     quadroDaTela(screen, key, data);
+  } else if (carga.ScreenWithoutPicture) {
+    const { screen, reason } = carga.ScreenWithoutPicture;
+    if (screen !== telaEmCurso || avisoSemImagem === null) return;
+    // Sem esperar o resto do prazo: o motivo já se sabe.
+    semImagemPorque = { tela: screen, motivo: reason };
+    desarmarOAvisoSemImagem();
+    naoDeuParaMostrar(fraseDaImagemQueNaoVeio(screen));
   } else if (carga.ScreenClosed) {
     if (carga.ScreenClosed.screen === telaEmCurso) fecharImagemDaTela();
   } else if (carga.ScreenUnreadable) {
@@ -1227,7 +1247,7 @@ function fraseDoPalcoSemImagem(snapshot, celular) {
   const escolhida = typeof telaQuerida === "number"
     ? alheias.find((transmissao) => transmissao.tela === telaQuerida)
     : undefined;
-  if (escolhida) return FRASES_DO_PALCO_SEM_IMAGEM.esperando(nome(escolhida));
+  if (escolhida) return fraseDeQuemEspera(escolhida.tela, nome(escolhida));
   if (telaQuerida === null) {
     if (celular) return FRASES_DO_CELULAR.voz.escolherTela;
     return alheias.length === 1
@@ -1235,7 +1255,7 @@ function fraseDoPalcoSemImagem(snapshot, celular) {
       : FRASES_DO_PALCO_SEM_IMAGEM.varias(alheias.length);
   }
   return alheias.length === 1
-    ? FRASES_DO_PALCO_SEM_IMAGEM.esperando(nome(alheias[0]))
+    ? fraseDeQuemEspera(alheias[0].tela, nome(alheias[0]))
     : FRASES_DO_PALCO_SEM_IMAGEM.varias(alheias.length);
 }
 

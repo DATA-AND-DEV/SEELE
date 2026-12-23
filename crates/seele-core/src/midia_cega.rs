@@ -30,7 +30,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
-use seele_proto::cifra_de_midia::{Carga, ChaveDaEpoca, Cifrador, Decifrador};
+use seele_proto::cifra_de_midia::{Carga, ChaveDaEpoca, Cifrador, Decifrador, ErroDeCifra};
 
 /// De onde sai uma mídia desta ponta: cada uma tem o seu remetente.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -74,8 +74,24 @@ pub enum Entrada {
     Claro,
     /// Decifrado: vai ao decodificador.
     Decifrado(Vec<u8>),
-    /// Não abriu, ou repetido: não vai a lugar nenhum.
-    Largar,
+    /// Não abriu: não vai a lugar nenhum, e isto é por quê.
+    Largar(NaoAbriu),
+}
+
+/// Por que uma carga que chegou não abriu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NaoAbriu {
+    /// Esta ponta não tem a chave do grupo.
+    SemChave,
+    /// Ela foi cifrada com uma chave que esta ponta não tem: mais nova, ou
+    /// velha demais.
+    OutraChave,
+    /// A chave é a certa, e a conferência não fecha: o que quem mandou conferiu
+    /// não foi o que chegou. É a tela de uma versão antiga numa placa NVIDIA
+    /// (22/12/2026), que só quem compartilha conserta.
+    NaoConfere,
+    /// Já tinha chegado.
+    Repetida,
 }
 
 #[derive(Default)]
@@ -172,14 +188,19 @@ impl MidiaCega {
     #[must_use]
     pub fn decifrar(&self, carga: Carga, quadro: &[u8]) -> Entrada {
         let Ok(mut estado) = self.0.lock() else {
-            return Entrada::Largar;
+            return Entrada::Largar(NaoAbriu::SemChave);
         };
         if !estado.ligada {
             return Entrada::Claro;
         }
         match estado.decifrador.decifrar_cego(carga, quadro) {
             Ok((_, claro)) => Entrada::Decifrado(claro),
-            Err(_) => Entrada::Largar,
+            Err(erro) => Entrada::Largar(match erro {
+                _ if estado.atual.is_none() => NaoAbriu::SemChave,
+                ErroDeCifra::EpocaDesconhecida => NaoAbriu::OutraChave,
+                ErroDeCifra::Repetido => NaoAbriu::Repetida,
+                _ => NaoAbriu::NaoConfere,
+            }),
         }
     }
 
@@ -248,7 +269,7 @@ impl MidiaCega {
                 fora.extend_from_slice(&claro);
                 Some(fora)
             }
-            Entrada::Largar => None,
+            Entrada::Largar(_) => None,
         }
     }
 }

@@ -3092,6 +3092,44 @@ fn the_person_sharing_is_told_when_the_signal_pauses_their_screen() {
     );
 }
 
+/// **Cada motivo de uma tela sem imagem tem a sua frase, e o palco a escuta.**
+/// Um nome sem frase voltaria a ser «a imagem ainda não chegou» para sempre, e
+/// uma frase sem nome seria uma causa que a janela inventou.
+#[test]
+fn todo_motivo_de_tela_sem_imagem_tem_frase_e_o_palco_a_diz() {
+    let frases = without_comments(&read("ui/frases.js"));
+    let porque = frases
+        .split("const FRASES_DO_PALCO_SEM_IMAGEM = Object.freeze({")
+        .nth(1)
+        .and_then(|resto| resto.split("  porque: Object.freeze({").nth(1))
+        .and_then(|resto| resto.split("  }),").next())
+        .expect("`FRASES_DO_PALCO_SEM_IMAGEM.porque` saiu do frases.js");
+    let escritas: BTreeSet<&str> = porque
+        .lines()
+        .filter_map(|linha| linha.trim().split_once(": (nome) =>"))
+        .map(|(motivo, _)| motivo)
+        .collect();
+    assert_eq!(
+        escritas,
+        seele_ffi::motivos_de_tela_sem_imagem()
+            .into_iter()
+            .collect(),
+        "as frases e `seele_ffi::motivos_de_tela_sem_imagem` não dizem os mesmos motivos"
+    );
+    assert!(
+        without_comments(&read("ui/palco-imagem.js")).contains("carga.ScreenWithoutPicture"),
+        "o `palco-imagem.js` não ouve `ScreenWithoutPicture`"
+    );
+    // A página diz os mesmos nomes, medidos no fluxo dela.
+    let pagina = without_comments(&read("ui/sessao-web.js"));
+    for motivo in seele_ffi::motivos_de_tela_sem_imagem() {
+        assert!(
+            pagina.contains(&format!("\"{motivo}\"")),
+            "a página não sabe dizer `{motivo}`"
+        );
+    }
+}
+
 #[test]
 fn every_reason_a_screen_share_can_fall_for_has_a_sentence_and_somebody_says_it() {
     // The twin of the guard above for the transmission that **falls** instead
@@ -16394,13 +16432,20 @@ fn a_imagem_que_nao_vem_tem_frase_dos_dois_lados() {
         "retrato?.minha_transmissao?.tela === tela",
         "dataset.plataforma === \"macos\"",
         "FRASES_DO_PALCO_SEM_IMAGEM.minhaSemImagem(noMac)",
-        "FRASES_DO_PALCO_SEM_IMAGEM.esperando(nome)",
+        "return fraseDeQuemEspera(tela,",
     ] {
         assert!(
             frase.contains(trecho),
             "a frase da imagem que não veio perdeu «{trecho}»:\n{frase}"
         );
     }
+    // Quem espera a tela de outra pessoa lê o motivo que o núcleo disse, e a
+    // frase aprovada enquanto não há motivo.
+    let espera = corpo_da_funcao(&palco, "function fraseDeQuemEspera");
+    assert!(
+        espera.contains("(frase || FRASES_DO_PALCO_SEM_IMAGEM.esperando)(nome)"),
+        "quem espera a imagem perdeu a frase de sem motivo:\n{espera}"
+    );
     let frases = without_comments(&read("ui/frases.js"));
     for texto in [
         "Se a janela estiver minimizada ou na lateral do Stage Manager",

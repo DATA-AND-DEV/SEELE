@@ -2856,6 +2856,16 @@ const FRASES_DA_TELA_NA_GRADE = Object.freeze({
  */
 const FRASES_DO_PALCO_SEM_IMAGEM = Object.freeze({
   esperando: (nome) => `${nome} está compartilhando a tela. A imagem ainda não chegou.`,
+  // O motivo, quando o aplicativo o sabe (`ScreenWithoutPicture`): os nomes são
+  // os de `seele_ffi::motivos_de_tela_sem_imagem`.
+  porque: Object.freeze({
+    NadaChegou: (nome) => `${nome} está compartilhando a tela, mas nenhuma imagem chegou até aqui. ` +
+      `Peça para ${nome} parar e compartilhar de novo.`,
+    SemChave: (nome) => `A imagem de ${nome} chega trancada, e a chave do grupo ainda não está neste aparelho. ` +
+      "Ela chega assim que alguém que tem a chave estiver conectado.",
+    NaoAbre: (nome) => `A imagem de ${nome} chega, mas não abre neste aparelho. ` +
+      `Peça para ${nome} atualizar o SEELE e compartilhar de novo.`,
+  }),
   semVer: (nome) => `${nome} está compartilhando a tela.`,
   varias: (n) => `${n} pessoas estão compartilhando a tela.`,
   minhaSemImagem: (noMac) => (noMac

@@ -6348,6 +6348,27 @@ pub fn motivos_de_queda_da_tela() -> Vec<&'static str> {
         .collect()
 }
 
+/// O nome estável de por que uma tela alheia está sem imagem.
+///
+/// Exaustivo de propósito, como [`nome_da_queda`].
+const fn nome_do_sem_imagem(motivo: seele_core::SemImagem) -> &'static str {
+    match motivo {
+        seele_core::SemImagem::NadaChegou => "NadaChegou",
+        seele_core::SemImagem::SemChave => "SemChave",
+        seele_core::SemImagem::NaoAbre => "NaoAbre",
+    }
+}
+
+/// Os nomes que podem chegar a uma casca em [`Event::ScreenWithoutPicture`],
+/// para o guarda de cobertura de frase dela. Como [`motivos_de_queda_da_tela`].
+#[must_use]
+pub fn motivos_de_tela_sem_imagem() -> Vec<&'static str> {
+    seele_core::SemImagem::TODOS
+        .into_iter()
+        .map(nome_do_sem_imagem)
+        .collect()
+}
+
 /// O evento que diz à casca que a transmissão desta pessoa caiu.
 fn evento_da_queda(
     tela: seele_core::ScreenId,
@@ -7110,6 +7131,18 @@ async fn drive(
                     }
                     seele_core::enlace::Aviso::TelaIlegivel { motivo } => {
                         shared.notify(&Event::ScreenUnreadable { reason: motivo });
+                    }
+                    seele_core::enlace::Aviso::TelaSemImagem {
+                        tela,
+                        leitura,
+                        motivo,
+                    } => {
+                        if shared.som_da_leitura_vale(tela, leitura) {
+                            shared.notify(&Event::ScreenWithoutPicture {
+                                screen: tela.0,
+                                reason: nome_do_sem_imagem(motivo),
+                            });
+                        }
                     }
                     seele_core::enlace::Aviso::PelaNuvem(ligada) => {
                         shared.gravar_pela_nuvem(ligada);

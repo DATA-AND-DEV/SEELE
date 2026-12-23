@@ -1338,6 +1338,19 @@ pub enum Event {
         /// O quadro em Annex-B, em base64.
         data: String,
     },
+    /// **Uma transmissão alheia abriu há uns segundos e nenhuma imagem dela
+    /// apareceu**, com o motivo que esta ponta sabe. No máximo uma vez por
+    /// abertura.
+    ///
+    /// O palco dizia «ainda não chegou» para sempre, também de uma imagem que
+    /// chegava e não abria (servidor cego, 22/12/2026).
+    ScreenWithoutPicture {
+        /// Qual transmissão.
+        screen: u32,
+        /// O nome estável do motivo, dos de
+        /// [`crate::motivos_de_tela_sem_imagem`]. A frase é da casca.
+        reason: &'static str,
+    },
     /// A transmissão que estava chegando acabou.
     ScreenClosed {
         /// Qual transmissão.

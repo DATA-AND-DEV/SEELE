@@ -226,6 +226,8 @@ function criarOCegoDaSessao({ sessao, envelope = null, chave: identidade = null,
   let cego = null;
   let carregando = null;
   let aberto = false;
+  /** Se a chave do grupo está aqui. */
+  let comAChave = false;
   let ativo = Boolean(esperado);
   let fechado = false;
   let bombeando = false;
@@ -342,6 +344,7 @@ function criarOCegoDaSessao({ sessao, envelope = null, chave: identidade = null,
 
   /** O espelho do chaveiro no retrato (`Room::chaves_do_chaveiro`). */
   function espelhar(estado, criouAPrimeira) {
+    comAChave = Boolean(estado.tem_a_chave);
     atender("cego_chaves", {
       tem_a_chave: Boolean(estado.tem_a_chave),
       epoca: estado.epoca ?? 0,
@@ -432,6 +435,8 @@ function criarOCegoDaSessao({ sessao, envelope = null, chave: identidade = null,
     ativo: () => ativo,
     /** Se o chaveiro já abriu. */
     aberto: () => aberto,
+    /** Se a chave do grupo está aqui, como o chaveiro disse por último. */
+    temAChave: () => comAChave,
     /** Cada mensagem dobrada da sessão: as cegas à fila, e as de mensagem às trancadas. */
     aoDobrar(mensagem) {
       if (fechado || !mensagem) return;

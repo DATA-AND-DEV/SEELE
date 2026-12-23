@@ -170,6 +170,27 @@ impl MotivoDeQueda {
     ];
 }
 
+/// Por que uma transmissão alheia está aberta e nenhuma imagem dela apareceu.
+///
+/// Enumerado pelo mesmo motivo de [`MotivoDeQueda`]: a frase é da casca. Antes
+/// dele o quadro que não abria era largado calado, e o palco dizia «ainda não
+/// chegou» de uma imagem que chegava trinta vezes por segundo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum SemImagem {
+    /// Nenhum quadro chegou até esta ponta.
+    NadaChegou,
+    /// Os quadros chegam, e esta ponta não tem a chave deles (servidor cego).
+    SemChave,
+    /// Os quadros chegam, com a chave certa, e não abrem: quem compartilha está
+    /// numa versão que cifra diferente do que o caminho entrega.
+    NaoAbre,
+}
+
+impl SemImagem {
+    /// Todos, para quem prende uma lista de nomes a este enum.
+    pub const TODOS: [Self; 3] = [Self::NadaChegou, Self::SemChave, Self::NaoAbre];
+}
+
 /// O teto de banda do vídeo neste instante.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Teto {

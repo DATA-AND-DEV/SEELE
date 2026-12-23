@@ -246,6 +246,9 @@ function fronteiraDaLigacao(w) {
   };
 }
 
+/** Quanto uma tela aberta espera a primeira imagem: o `ESPERA_PELA_IMAGEM` do desktop. */
+const ESPERA_PELA_IMAGEM_MS = 4_000;
+
 /**
  * As funções do sinal (`POST /sinal/1`) no `.wasm`: a página não monta nem lê
  * linha do protocolo do ponto (`seele_web::sinal_chama`, `sinal_resposta`).
@@ -288,7 +291,7 @@ function criarOFiltroDasLeituras(registrar = (texto) => console.debug(texto)) {
         vigente.set(evento.ScreenOpened.screen, alca);
         return true;
       }
-      for (const nome of ["ScreenFrame", "ScreenClosed"]) {
+      for (const nome of ["ScreenFrame", "ScreenClosed", "ScreenWithoutPicture"]) {
         const corpo = evento[nome];
         if (!corpo) continue;
         const atual = vigente.get(corpo.screen);
@@ -993,12 +996,30 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
     const alca = ligacao.fluxoNovo();
     const leitor = fluxo.getReader();
     let anexo = null;
+    // Quem espera uma imagem que não aparece lê o motivo, como no desktop
+    // (`avisar_que_nao_ha_imagem`, em `enlace.rs`).
+    let semImagem = null;
+    const quadros = { abertos: 0, largados: 0 };
+    const contarATela = (veio, passou) => {
+      if (veio?.ScreenFrame) quadros[passou ? "abertos" : "largados"] += 1;
+      if (!veio?.ScreenOpened) return;
+      const screen = veio.ScreenOpened.screen;
+      semImagem = setTimeout(() => {
+        if (quadros.abertos > 0) return;
+        const reason = quadros.largados === 0 ? "NadaChegou" : sessao.cego?.temAChave() ? "NaoAbre" : "SemChave";
+        console.warn(`sessão: a tela ${screen} abriu e está sem imagem: ${reason}, ${quadros.largados} quadros largados`);
+        const evento = { ScreenWithoutPicture: { screen, reason } };
+        if (leituras.vale(alca, evento)) emitir(evento);
+      }, ESPERA_PELA_IMAGEM_MS);
+    };
     const seguir = (passos, pedaco) => {
       for (const passo of passos) {
         if (passo.evento !== undefined) {
           // Num servidor cego (ADR 0076), a imagem decifrada; a que não abre
           // não chega ao palco.
-          if (sessao.cego?.ativo()) passo.evento = telaCegaAoLer(sessao.cego, passo.evento);
+          const veio = passo.evento;
+          if (sessao.cego?.ativo()) passo.evento = telaCegaAoLer(sessao.cego, veio);
+          contarATela(veio, passo.evento !== null);
           if (passo.evento === null) continue;
           // Só chega à página o que vem da leitura vigente da tela.
           if (leituras.vale(alca, passo.evento)) emitir(passo.evento);
@@ -1028,6 +1049,7 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
     } catch {
       // O fluxo caiu, ou quem o lia o cancelou: o que faltava é dito abaixo.
     }
+    clearTimeout(semImagem);
     if (!acabou) seguir(ligacao.fluxoAcabou(alca), null);
   }
 

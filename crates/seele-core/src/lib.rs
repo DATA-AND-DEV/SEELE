@@ -176,7 +176,8 @@ pub use state::{
 };
 pub use tela::{
     menor_resolucao, resolucao_estimada_para, Envio, ErroDeTela, MotivoDeDescarte, MotivoDeParada,
-    MotivoDeQueda, PernaQueAperta, QuadroRecebido, Recepcao, Teto, TetoDeVideo, Transmissao,
+    MotivoDeQueda, PernaQueAperta, QuadroRecebido, Recepcao, SemImagem, Teto, TetoDeVideo,
+    Transmissao,
 };
 pub use tofu::{MemoryPinStore, PinDecision, PinStore, Verdict};
 /// A tela: o trait, quem o cumpre nesta máquina, e o que se escolhe.

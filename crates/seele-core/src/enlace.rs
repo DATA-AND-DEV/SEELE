@@ -37,6 +37,7 @@
 //! caminho de áudio realmente recomeça.
 
 use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -425,6 +426,16 @@ pub enum Aviso {
         /// Por quê, enumerado. O detalhe do sistema ficou no `seele.log`.
         motivo: crate::tela::MotivoDeQueda,
     },
+    /// **Uma tela alheia está aberta há um tempo e nenhuma imagem dela
+    /// apareceu**, com o motivo que esta ponta sabe. Uma vez por leitura.
+    TelaSemImagem {
+        /// Qual transmissão.
+        tela: ScreenId,
+        /// Qual leitura dela, como em [`Self::TelaAbriu`].
+        leitura: u64,
+        /// Por quê.
+        motivo: crate::tela::SemImagem,
+    },
     /// **A transmissão desta pessoa está pausada**: o teto parou o vídeo, o
     /// fluxo fechou, e ela volta sozinha.
     ///
@@ -589,6 +600,16 @@ impl std::fmt::Debug for Aviso {
                 .debug_struct("TelaCaiu")
                 .field("tela", tela)
                 .field("origem", origem)
+                .field("motivo", motivo)
+                .finish(),
+            Self::TelaSemImagem {
+                tela,
+                leitura,
+                motivo,
+            } => f
+                .debug_struct("TelaSemImagem")
+                .field("tela", tela)
+                .field("leitura", leitura)
                 .field("motivo", motivo)
                 .finish(),
             Self::TelaParou {
@@ -7741,10 +7762,18 @@ async fn ler_a_tela_alheia(
             // fim do laço, um `return`, ou o `abort` da troca de par e da queda
             // (`TarefasDePar`), que solta a tarefa parada no `await` e nunca
             // chegava à linha do fim.
+            let contas = Arc::new(ContasDaTela::default());
             let _fim = FimDaLeitura {
                 avisos: avisos.clone(),
                 tela,
                 leitura,
+                contas: Arc::clone(&contas),
+                sem_imagem: tokio::spawn(avisar_que_nao_ha_imagem(
+                    avisos.clone(),
+                    Arc::clone(&contas),
+                    tela,
+                    leitura,
+                )),
             };
 
             loop {
@@ -7769,10 +7798,17 @@ async fn ler_a_tela_alheia(
                         } else {
                             seele_proto::cifra_de_midia::Carga::Video
                         };
+                        let imagem = quadro.tipo != crate::tela::TipoDeQuadro::Som;
                         match cega.decifrar(carga, &quadro.bytes) {
-                            crate::midia_cega::Entrada::Claro => {}
-                            crate::midia_cega::Entrada::Decifrado(claro) => quadro.bytes = claro,
-                            crate::midia_cega::Entrada::Largar => continue,
+                            crate::midia_cega::Entrada::Claro => contas.abriu(imagem),
+                            crate::midia_cega::Entrada::Decifrado(claro) => {
+                                contas.abriu(imagem);
+                                quadro.bytes = claro;
+                            }
+                            crate::midia_cega::Entrada::Largar(motivo) => {
+                                contas.largou(imagem, motivo);
+                                continue;
+                            }
                         }
                         // **O som não atravessa a ponte.** Ele vai para a
                         // mistura, aqui em Rust, e nunca para a casca: a janela
@@ -7958,16 +7994,112 @@ fn nova_leitura_de_tela() -> u64 {
     PROXIMA.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Quanto uma tela alheia aberta espera a primeira imagem antes de
+/// [`Aviso::TelaSemImagem`]. Abaixo dos cinco segundos em que a casca escreve a
+/// frase (`SEM_IMAGEM_MS`, em `palco-imagem.js`), para o motivo já estar lá.
+const ESPERA_PELA_IMAGEM: Duration = Duration::from_secs(4);
+
+/// Os quadros de imagem que uma leitura recebeu, e o que foi feito deles. O som
+/// da tela não conta: ele não põe imagem no palco.
+#[derive(Debug, Default)]
+struct ContasDaTela {
+    abertos: AtomicU64,
+    sem_chave: AtomicU64,
+    outra_chave: AtomicU64,
+    nao_conferem: AtomicU64,
+    repetidos: AtomicU64,
+}
+
+impl ContasDaTela {
+    fn abriu(&self, imagem: bool) {
+        if imagem {
+            self.abertos.fetch_add(1, Relaxed);
+        }
+    }
+
+    fn largou(&self, imagem: bool, motivo: crate::midia_cega::NaoAbriu) {
+        use crate::midia_cega::NaoAbriu;
+        let conta = match motivo {
+            NaoAbriu::SemChave => &self.sem_chave,
+            NaoAbriu::OutraChave => &self.outra_chave,
+            NaoAbriu::NaoConfere => &self.nao_conferem,
+            NaoAbriu::Repetida => &self.repetidos,
+        };
+        if imagem {
+            conta.fetch_add(1, Relaxed);
+        }
+    }
+
+    /// Por que não há imagem, ou `None` se já houve alguma.
+    fn sem_imagem(&self) -> Option<crate::tela::SemImagem> {
+        use crate::tela::SemImagem;
+        if self.abertos.load(Relaxed) > 0 {
+            return None;
+        }
+        let trancados = self.sem_chave.load(Relaxed) + self.outra_chave.load(Relaxed);
+        let tortos = self.nao_conferem.load(Relaxed);
+        Some(match (trancados, tortos) {
+            (0, 0) => SemImagem::NadaChegou,
+            _ if trancados >= tortos => SemImagem::SemChave,
+            _ => SemImagem::NaoAbre,
+        })
+    }
+}
+
+impl std::fmt::Display for ContasDaTela {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [abertos, sem_chave, outra_chave, nao_conferem, repetidos] = [
+            &self.abertos,
+            &self.sem_chave,
+            &self.outra_chave,
+            &self.nao_conferem,
+            &self.repetidos,
+        ]
+        .map(|conta| conta.load(Relaxed));
+        write!(
+            f,
+            "recebidos={} abertos={abertos} sem_chave={sem_chave} outra_chave={outra_chave} \
+             nao_conferem={nao_conferem} repetidos={repetidos}",
+            abertos + sem_chave + outra_chave + nao_conferem + repetidos
+        )
+    }
+}
+
+/// Diz, uma vez, que uma tela alheia está aberta e sem imagem. Ver
+/// [`Aviso::TelaSemImagem`].
+async fn avisar_que_nao_ha_imagem(
+    avisos: mpsc::UnboundedSender<Aviso>,
+    contas: Arc<ContasDaTela>,
+    tela: ScreenId,
+    leitura: u64,
+) {
+    tokio::time::sleep(ESPERA_PELA_IMAGEM).await;
+    let Some(motivo) = contas.sem_imagem() else {
+        return;
+    };
+    tracing::warn!(%tela, ?motivo, %contas, "uma tela alheia abriu e está sem imagem");
+    let _ = avisos.send(Aviso::TelaSemImagem {
+        tela,
+        leitura,
+        motivo,
+    });
+}
+
 /// Manda o [`Aviso::TelaFechou`] de uma leitura quando ela é solta — também
 /// quando a tarefa é abortada, que é o caminho em que o fim não saía.
 struct FimDaLeitura {
     avisos: mpsc::UnboundedSender<Aviso>,
     tela: ScreenId,
     leitura: u64,
+    contas: Arc<ContasDaTela>,
+    /// O relógio de [`avisar_que_nao_ha_imagem`], que acaba com a leitura.
+    sem_imagem: tokio::task::JoinHandle<()>,
 }
 
 impl Drop for FimDaLeitura {
     fn drop(&mut self) {
+        self.sem_imagem.abort();
+        tracing::info!(tela = %self.tela, contas = %self.contas, "a leitura de uma tela alheia acabou");
         let _ = self.avisos.send(Aviso::TelaFechou {
             tela: self.tela,
             leitura: self.leitura,

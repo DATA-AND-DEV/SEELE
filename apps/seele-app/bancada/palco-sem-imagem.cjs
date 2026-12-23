@@ -387,6 +387,26 @@ const NINGUEM = "Ninguém está compartilhando a tela";
       }
     });
 
+    await caso("10. o motivo que o núcleo sabe vira a frase, some com a imagem e não passa para outra tela", async () => {
+      const frases = { NadaChegou: /nenhuma imagem chegou até aqui/, SemChave: /a chave do grupo ainda não está neste aparelho/, NaoAbre: /Peça para Lia atualizar o SEELE/ };
+      let tela = 30;
+      for (const [motivo, frase] of Object.entries(frases)) {
+        tela += 1;
+        await page.evaluate(() => { fecharImagemDaTela(); telaQuerida = undefined; });
+        await comRetrato(`r.minha_transmissao = null; r.tela = null; r.transmissoes = [{ tela: ${tela}, de: 2, e_minha: false, espectadores: 2, parada: null, assistida: true }];`);
+        await abrir(tela);
+        await emitir({ ScreenWithoutPicture: { screen: tela + 100, reason: motivo } });
+        assert.equal((await oQueSeVe()).falha, null, `o motivo de outra tela entrou nesta: ${JSON.stringify(await oQueSeVe())}`);
+        await emitir({ ScreenWithoutPicture: { screen: tela, reason: motivo } });
+        await redesenhar();
+        const dito = await oQueSeVe();
+        assert.match(String(dito.falha), frase, `${motivo} não virou frase: ${JSON.stringify(dito)}`);
+        assert.equal(dito.quem, dito.falha, `o palco diz duas coisas: ${JSON.stringify(dito)}`);
+        await chave(tela);
+        assert.equal((await oQueSeVe()).falha, null, `a imagem chegou e a frase ficou: ${JSON.stringify(await oQueSeVe())}`);
+      }
+    });
+
     assert.deepEqual(erros, [], `erros na página: ${erros.join(" | ")}`);
   } finally {
     await browser.close();
