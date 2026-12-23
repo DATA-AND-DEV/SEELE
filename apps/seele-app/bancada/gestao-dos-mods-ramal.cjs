@@ -111,6 +111,9 @@ function preparar({ semNada }) {
     conjunto_exigido_agora: () => conjunto,
     pacotes_no_cache: () => [],
     aceites_de_mods: () => [],
+    // O aceite tem bancada própria (`mod-so-com-aceite.cjs`): sem ele, o MOD para
+    // e a tela de configuração, que é dele, fecha junto.
+    conferir_aceite_dos_mods: () => ({ aceito: true, conjunto }),
     maquinas_aceitas: () => [],
     servidor_hospedado: () => null,
     instalar_mod_do_catalogo: ({ id, versao: v }) => new Promise((ok, falha) => {
