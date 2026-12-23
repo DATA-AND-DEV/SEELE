@@ -7,7 +7,9 @@
 // 1. A moderação quer levá-la: a faixa pergunta, com o nome da sala, e nada
 //    entra sozinho.
 // 2. «Agora não» cala a pergunta por cinco minutos, para qualquer sala: quem
-//    insiste, ou alterna de sala, não a reabre. Depois disso ela volta.
+//    insiste, ou alterna de sala, não a reabre. O pedido feito nesse meio-tempo
+//    não aparece quando o silêncio vence, nem ao trocar de servidor e voltar; um
+//    pedido novo aparece, mesmo para a mesma sala.
 // 3. «Entrar» entra naquela sala, pelo caminho de sempre.
 // 4. O computador dormiu na chamada: a frase diz, com «Entrar de novo»; e
 //    dispensar a faixa não a traz de volta a cada quadro.
@@ -74,7 +76,8 @@ const sessao = (id, nome) => ({
       return faixa.hidden ? null : [$("aviso-outro-aparelho-texto"), $("aviso-outro-aparelho-voltar"), $("aviso-outro-aparelho-fechar")].map((e) => e.textContent);
     }, [fora, noSala]);
     const entradas = () => page.evaluate(() => recebidos.filter((r) => r.cmd === "enter_voice_room").map((r) => r.args.voiceRoom));
-    const convite = (voice_room) => ({ voice_room, motivo: "Moderacao" });
+    let vez = 0;
+    const convite = (voice_room) => ({ voice_room, motivo: "Moderacao", vez: (vez += 1) });
     const PERGUNTA = ["A moderação quer levar você para a sala Reunião.", "Entrar", "Agora não"];
 
     assert.equal(await com(undefined), null, "sem nada a dizer, a faixa apareceu");
@@ -85,17 +88,22 @@ const sessao = (id, nome) => ({
 
     await page.click("#aviso-outro-aparelho-fechar");
     for (const uma of [2, 1, 2, 1, 1, 2]) assert.equal(await com(convite(uma)), null, `o «Agora não» não calou o pedido para a sala ${uma}`);
+    const calado = convite(1);
+    assert.equal(await com(calado), null);
     await page.evaluate(() => { const antes = Date.now.bind(Date); Date.now = () => antes() + 5 * 60_000 + 1; });
-    assert.deepEqual(await com(convite(2)) ?? await com(convite(1)), ["A moderação quer levar você para a sala Recepção.", "Entrar", "Agora não"], "depois de cinco minutos, a moderação não consegue mais pedir");
+    assert.equal(await com(calado), null, "o pedido feito no silêncio apareceu quando ele venceu");
+    await page.evaluate(async () => { await verSessao(3); await verSessao(1); });
+    assert.equal(await com(calado), null, "trocar de servidor e voltar trouxe a pergunta dispensada");
+    assert.deepEqual(await com(convite(2)), PERGUNTA, "depois de cinco minutos, a moderação não consegue mais pedir para a mesma sala");
     feitos.push("2");
 
     await page.click("#aviso-outro-aparelho-voltar");
     await page.waitForFunction(() => recebidos.some((r) => r.cmd === "enter_voice_room"));
-    assert.deepEqual(await entradas(), [1]);
+    assert.deepEqual(await entradas(), [2]);
     feitos.push("3");
 
     assert.equal(await com(null), null);
-    const dormiu = { voice_room: 2, motivo: "Dormiu" };
+    const dormiu = { voice_room: 2, motivo: "Dormiu", vez: (vez += 1) };
     assert.deepEqual(await com(dormiu), ["Você saiu da chamada porque o computador dormiu.", "Entrar de novo", "dispensar"]);
     await page.click("#aviso-outro-aparelho-fechar");
     for (let vez = 0; vez < 3; vez += 1) assert.equal(await com(dormiu), null, "a faixa dispensada voltou");

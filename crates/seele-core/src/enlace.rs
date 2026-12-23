@@ -5778,7 +5778,6 @@ impl Motor {
                 if let Err(erro) = restabelecer(
                     &mut cliente,
                     self.voice_room.zip(numero),
-                    resgatada,
                     self.linha,
                     self.muted,
                     self.isolamento,
@@ -9549,7 +9548,6 @@ async fn voltar_pelo_ponto(
 async fn restabelecer(
     cliente: &mut Client,
     voice_room: Option<(VoiceRoomId, u64)>,
-    resgatada: Option<VoiceRoomId>,
     linha: Option<ChannelId>,
     muted: bool,
     isolamento: bool,
@@ -9569,9 +9567,12 @@ async fn restabelecer(
         // de antes dele — o resgatado. Ver `crate::assento`.
         cliente.enter_voice_room(voice_room, None).await?;
         cliente.send_ping_de_entrada(numero).await?;
-    } else if resgatada.is_some() {
-        // A pessoa saiu da sala durante a queda, e o servidor, que não soube,
-        // a sentou de novo. A saída que ela pediu vale.
+    } else {
+        // A pessoa saiu da sala durante a queda, ou dormiu nela, e o servidor,
+        // que não soube, pode tê-la sentado de novo. **Sempre**, e não só com o
+        // assento resgatado: o que esta ponta lembra dele já foi esvaziado
+        // quando a saída veio antes da queda. Sem cadeira, a saída não faz nada
+        // lá, nem é anunciada.
         cliente.leave_voice_room().await?;
     }
     if let Some(linha) = linha {

@@ -403,9 +403,11 @@ impl Sessao {
             });
             self.room.enter_voice_room(sala);
         } else {
-            if self.room.current_voice_room.is_some() {
-                saida.push(ClientMessage::LeaveVoiceRoom);
-            }
+            // **Sempre**, e não só com o assento no retrato: quem saiu da sala no
+            // meio da queda, ou dormiu nela, já não o tem aqui, e o servidor que
+            // guardou a cadeira a devolveu a esta conexão. Sem cadeira, a saída
+            // não faz nada lá, nem é anunciada.
+            saida.push(ClientMessage::LeaveVoiceRoom);
             self.room.leave_voice_room();
         }
         if let Some(canal) = canal {

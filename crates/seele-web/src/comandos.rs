@@ -3124,14 +3124,14 @@ mod tests {
         let mover = do_servidor(&ServerMessage::MovedToVoiceRoom {
             voice_room: VoiceRoomId(2),
         });
-        for _ in 0..2 {
+        for vez in 1..=2 {
             let _ = ligacao.chegou(&mover);
             assert_eq!(escritos(&mut ligacao), vec![ClientMessage::LeaveVoiceRoom]);
             let sala = ligacao.sessao().unwrap().room();
             assert_eq!(sala.current_voice_room, None);
             assert_eq!(
                 serde_json::to_value(sala.fora_da_chamada).unwrap(),
-                json!({ "voice_room": 2, "motivo": "Moderacao" })
+                json!({ "voice_room": 2, "motivo": "Moderacao", "vez": vez })
             );
         }
 
@@ -3172,17 +3172,22 @@ mod tests {
                 ..Escolhas::default()
             },
         );
+        let mandou = escritos(&mut ligacao);
         assert!(
-            !escritos(&mut ligacao)
+            !mandou
                 .iter()
                 .any(|mensagem| matches!(mensagem, ClientMessage::EnterVoiceRoom { .. })),
             "a volta de quem dormiu refez a sala"
+        );
+        assert!(
+            mandou.contains(&ClientMessage::LeaveVoiceRoom),
+            "o servidor não soube que ela saiu, e os outros a veem na sala: {mandou:?}"
         );
         let sala = ligacao.sessao().unwrap().room();
         assert_eq!(sala.current_voice_room, None);
         assert_eq!(
             serde_json::to_value(sala.fora_da_chamada).unwrap(),
-            json!({ "voice_room": 2, "motivo": "Dormiu" })
+            json!({ "voice_room": 2, "motivo": "Dormiu", "vez": 1 })
         );
     }
 

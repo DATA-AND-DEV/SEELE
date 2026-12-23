@@ -1038,13 +1038,17 @@ fn a_voice_room_que_a_volta_refaz_segue_o_que_o_servidor_disse() {
 /// chamada e aberta no dia seguinte abria o microfone de novo). O relógio pula
 /// uma noite entre duas voltas do laço, com a conexão caída, e a volta refaz a
 /// conexão sem a sala. Uma queda curta segue refazendo.
+///
+/// **E o servidor ouve a saída**, mesmo com a de antes perdida na conexão morta:
+/// ele guarda a cadeira de quem cai por cinco minutos, e a devolve na volta. Sem
+/// a saída, os outros continuavam vendo na sala quem leu que saiu.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_volta_de_quem_dormiu_na_chamada_nao_refaz_a_sala() {
-    let (endereco, impressao, _hellos) = servidor_que_conta_os_hellos();
     for (pulo, sala) in [
         (Duration::from_secs(4 * 60), Some(VoiceRoomId(5))),
         (Duration::from_secs(9 * 3600), None),
     ] {
+        let (endereco, impressao, _hellos, mut ouviu) = servidor_que_anota(Duration::ZERO);
         let (mut motor, _) = motor_que_volta_a(endereco, &impressao, true);
         let (avisos, mut avisos_rx) = mpsc::unbounded_channel();
         motor.avisos = avisos;
@@ -1068,6 +1072,23 @@ async fn a_volta_de_quem_dormiu_na_chamada_nao_refaz_a_sala() {
         );
         assert_eq!(dormiu, i32::from(sala.is_none()));
         assert_eq!(motor.voice_room, sala);
+        let dita = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match ouviu.recv().await {
+                    Some(ClientMessage::EnterVoiceRoom { voice_room, .. }) => {
+                        break Some(voice_room)
+                    }
+                    Some(ClientMessage::LeaveVoiceRoom) | None => break None,
+                    Some(_) => {}
+                }
+            }
+        })
+        .await
+        .expect("o servidor não ouviu entrada nem saída");
+        assert_eq!(
+            dita, sala,
+            "o servidor ficou com a pessoa onde ela não está"
+        );
     }
 }
 
@@ -1949,6 +1970,20 @@ fn servidor_que_conta_os_hellos() -> (SocketAddr, String, Arc<std::sync::atomic:
 fn servidor_que_conta_os_hellos_depois_de(
     atraso: Duration,
 ) -> (SocketAddr, String, Arc<std::sync::atomic::AtomicU32>) {
+    let (endereco, impressao, hellos, _ouviu) = servidor_que_anota(atraso);
+    (endereco, impressao, hellos)
+}
+
+/// O mesmo, com tudo o que cada conexão disser depois do `Session`.
+fn servidor_que_anota(
+    atraso: Duration,
+) -> (
+    SocketAddr,
+    String,
+    Arc<std::sync::atomic::AtomicU32>,
+    mpsc::UnboundedReceiver<ClientMessage>,
+) {
+    let (ouve, ouviu) = mpsc::unbounded_channel();
     let certificado = crate::transporte::CertificadoDtls::efemero().expect("certificado");
     let impressao = crate::client::hex(&certificado.impressao());
     let socket = std::net::UdpSocket::bind("127.0.0.1:0").expect("socket");
@@ -2007,10 +2042,16 @@ fn servidor_que_conta_os_hellos_depois_de(
                 },
             )
             .await;
-            de_pe.push((conexao, envio, recebe));
+            let ouve = ouve.clone();
+            let anota = tokio::spawn(async move {
+                while let Ok(dita) = crate::frame::read::<ClientMessage>(&mut recebe).await {
+                    let _ = ouve.send(dita);
+                }
+            });
+            de_pe.push((conexao, envio, anota));
         }
     });
-    (endereco, impressao, hellos)
+    (endereco, impressao, hellos, ouviu)
 }
 
 /// Um motor que volta pela bateria a `endereco`, com a chave de quem atende

@@ -31,7 +31,10 @@
 // 6. **VOLTAR PARA CÁ** entra sem perguntar de novo, e o app sai;
 // 7. **o aparelho dormiu na chamada** (o relógio da página pula seis minutos): a
 //    página volta ao servidor e não à sala, a faixa diz por quê, e ENTRAR DE
-//    NOVO entra. Um pulo de quatro minutos não tira ninguém.
+//    NOVO entra. Um pulo de quatro minutos não tira ninguém;
+// 8. **e o servidor também sabe**: com um aparelho só, ele guarda a cadeira de
+//    quem cai por cinco minutos e a devolve na volta. A página sai dela, e o
+//    app que chega depois não encontra a conta na chamada.
 //
 // `--reverter` serve o `camada-outro-aparelho.js` com a pergunta que sempre
 // diz «entrar» (só na cópia servida): o caso 3 tem de reprovar.
@@ -379,6 +382,23 @@ async function capturar(aba, nome) {
       return { ...l, pronto: l.sentado && !l.faixa };
     }, SALA);
     confere("7", R.acordou.sentado && !R.acordou.faixa, `o ENTRAR DE NOVO não entrou: ${JSON.stringify(R.acordou)}`);
+
+    // ------------------------------------------------- 8. e o servidor também sabe
+    app.ordem("fim");
+    app.processo.kill();
+    await new Promise((r) => setTimeout(r, 1000));
+    await pular(6);
+    R.sozinho = await esperarNaPagina(aba, (sala) => {
+      const l = lerAPagina(sala);
+      return { ...l, pronto: l.faixa && !l.sentado };
+    }, SALA, 15_000);
+    confere("8", R.sozinho.faixa && !R.sozinho.sentado, `a página não saiu da sala ao dormir: ${JSON.stringify(R.sozinho)}`);
+    await new Promise((r) => setTimeout(r, 1500));
+    app = subirOApp(S.endereco, S.impressao);
+    await app.esperar((a) => a.ultimo, 15_000);
+    await new Promise((r) => setTimeout(r, 2000));
+    R.depoisDoSono = app.ultimo;
+    confere("8", app.ultimo && (app.ultimo.chamada_noutro_aparelho ?? null) === null, `a página diz que saiu, e o servidor a tem na sala: ${JSON.stringify(app.ultimo)}`);
     R.console = doConsole.filter((l) => l.startsWith("pageerror"));
     R.navegador = `${motorDoNavegador} ${navegador.version()}`;
   } catch (falha) {

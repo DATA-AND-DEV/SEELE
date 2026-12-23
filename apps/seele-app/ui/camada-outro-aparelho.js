@@ -17,7 +17,7 @@
 //   aparelho.» com VOLTAR PARA CÁ (`desenharChamadaTirada`), que entra de novo
 //   por aqui sem perguntar outra vez.
 //
-// A mesma faixa diz o terceiro, `fora_da_chamada` (`{ voice_room, motivo }`): a
+// A mesma faixa diz o terceiro, `fora_da_chamada` (`{ voice_room, motivo, vez }`): a
 // pessoa está fora de uma sala por algo que não fez, e o microfone só abre se
 // ela entrar. `Moderacao`: a moderação quis levá-la, e ela não estava em
 // nenhuma. `Dormiu`: o aparelho dormiu com ela na chamada.
@@ -45,10 +45,11 @@ let focoAntesDoOutroAparelho = null;
 let soltarOutroAparelhoDoVoltar = null;
 
 /**
- * O que a pessoa dispensou na faixa: ela some até haver outra coisa a dizer
- * (outra sala, ou depois de voltar e ser tirada outra vez).
+ * O que a pessoa dispensou na faixa de cada sessão (servidor): ela some até
+ * haver outra coisa a dizer (outro pedido, ou depois de voltar e ser tirada
+ * outra vez).
  */
-let faixaDispensada = null;
+const faixasDispensadas = new Map();
 
 /**
  * Quanto um «Agora não» vale para os pedidos da moderação, sejam para que sala
@@ -148,10 +149,10 @@ function oQueAFaixaDiz(snapshot) {
   if (!fora) return null;
   const sala = fora.voice_room;
   if (fora.motivo === "Dormiu") {
-    return { chave: `dormiu ${sala}`, sala, saiu: true, texto: f.dormiu(PONTE_NO_LUGAR_DO_TAURI), entrar: f.entrarDeNovo, fechar: f.dispensar };
+    return { chave: `dormiu ${sala} ${fora.vez}`, sala, saiu: true, texto: f.dormiu(PONTE_NO_LUGAR_DO_TAURI), entrar: f.entrarDeNovo, fechar: f.dispensar };
   }
   const nome = snapshot.voice_rooms?.find((uma) => uma.id === sala)?.name;
-  return { chave: `moderacao ${sala}`, sala, convite: true, texto: f.moderacao(nome), entrar: f.entrar, fechar: f.agoraNao };
+  return { chave: `moderacao ${sala} ${fora.vez}`, sala, convite: true, texto: f.moderacao(nome), entrar: f.entrar, fechar: f.agoraNao };
 }
 
 /**
@@ -164,7 +165,11 @@ function oQueAFaixaDiz(snapshot) {
  */
 function desenharChamadaTirada(snapshot) {
   const diz = oQueAFaixaDiz(snapshot);
-  if (diz === null) faixaDispensada = null;
+  const daqui = vistaDaJanela.sessao;
+  if (diz === null) faixasDispensadas.delete(daqui);
+  // Um pedido feito no silêncio do «Agora não» não aparece quando ele vence: só
+  // um feito depois.
+  if (diz?.convite && Date.now() < (convitesCalados.get(daqui) ?? 0)) faixasDispensadas.set(daqui, diz.chave);
   // **A grade fecha no instante da saída**, como na saída pedida (o SAIR DA
   // SALA de `tela-chamada.js`): fora da sala ela diria «Esta sala está vazia»
   // de uma sala em que a conta está, pelo outro aparelho, e mostraria os
@@ -176,8 +181,7 @@ function desenharChamadaTirada(snapshot) {
   }
   faixaAnterior = diz?.chave ?? null;
   const sentado = (snapshot?.voice_rooms ?? []).some((sala) => sala.occupied_by_us);
-  const calada = diz?.convite && Date.now() < (convitesCalados.get(vistaDaJanela.sessao) ?? 0);
-  const mostrar = diz !== null && !sentado && !calada && faixaDispensada !== diz.chave;
+  const mostrar = diz !== null && !sentado && faixasDispensadas.get(daqui) !== diz.chave;
   porOEscondido($("aviso-outro-aparelho"), !mostrar);
   if (!mostrar) return;
   porOTexto($("aviso-outro-aparelho-texto"), diz.texto);
@@ -187,7 +191,6 @@ function desenharChamadaTirada(snapshot) {
 
 /** A faixa é da sala daquela sessão: a próxima a redesenha do estado dela. */
 function esquecerAChamadaTirada() {
-  faixaDispensada = null;
   faixaAnterior = null;
   chamadaJaConfirmada = null;
   $("aviso-outro-aparelho").hidden = true;
@@ -226,7 +229,7 @@ $("aviso-outro-aparelho-voltar").addEventListener("click", () => {
 });
 $("aviso-outro-aparelho-fechar").addEventListener("click", () => {
   const diz = oQueAFaixaDiz(desenhado);
-  faixaDispensada = diz?.chave ?? null;
+  if (diz) faixasDispensadas.set(vistaDaJanela.sessao, diz.chave);
   if (diz?.convite) convitesCalados.set(vistaDaJanela.sessao, Date.now() + SILENCIO_DO_CONVITE_MS);
   $("aviso-outro-aparelho").hidden = true;
 });

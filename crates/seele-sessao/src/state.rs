@@ -358,6 +358,9 @@ pub struct ForaDaChamada {
     pub voice_room: VoiceRoomId,
     /// O que houve.
     pub motivo: MotivoDeFora,
+    /// Um número por vez que aconteceu: é o que separa um pedido novo da
+    /// moderação do que a pessoa já dispensou, mesmo sendo para a mesma sala.
+    pub vez: u32,
 }
 
 /// O motivo de uma [`ForaDaChamada`].
@@ -607,6 +610,8 @@ pub struct Room {
     /// e oferecer a entrada. Sai quando este aparelho entra numa sala, e quando
     /// a sala some.
     pub fora_da_chamada: Option<ForaDaChamada>,
+    /// Quantas vezes [`Self::fora_da_chamada`] foi escrito.
+    vezes_de_fora: u32,
     /// O último pedido de quadro-chave recebido, para quem está compartilhando.
     ///
     /// Uma vaga só, e não uma fila: §3.3 conta o que um quadro-chave custa —
@@ -1073,11 +1078,18 @@ impl Room {
     pub fn dormiu(&mut self) {
         if let Some(voice_room) = self.current_voice_room {
             self.leave_voice_room();
-            self.fora_da_chamada = Some(ForaDaChamada {
-                voice_room,
-                motivo: MotivoDeFora::Dormiu,
-            });
+            self.ficar_de_fora(voice_room, MotivoDeFora::Dormiu);
         }
+    }
+
+    /// A pessoa está fora desta sala sem ter pedido, e a casca vai dizer.
+    fn ficar_de_fora(&mut self, voice_room: VoiceRoomId, motivo: MotivoDeFora) {
+        self.vezes_de_fora = self.vezes_de_fora.wrapping_add(1);
+        self.fora_da_chamada = Some(ForaDaChamada {
+            voice_room,
+            motivo,
+            vez: self.vezes_de_fora,
+        });
     }
 
     /// Esquece o aviso «Você entrou na chamada em outro aparelho.», porque a
@@ -1548,10 +1560,7 @@ impl Room {
         // enlace segue para a sala que a reconexão refaz.
         let antes = self.current_voice_room;
         if let Some(voice_room) = crate::assento::levada_de_fora(antes, message) {
-            self.fora_da_chamada = Some(ForaDaChamada {
-                voice_room,
-                motivo: MotivoDeFora::Moderacao,
-            });
+            self.ficar_de_fora(voice_room, MotivoDeFora::Moderacao);
         }
         if self.entradas.ouvir(&mut self.current_voice_room, message) {
             self.reassentar_me(antes);
@@ -4170,8 +4179,8 @@ mod tests {
     // ---- moved by somebody else's hand ----
 
     /// **Mover não põe numa sala quem não está em nenhuma**, e a casca fica com
-    /// o que perguntar. Repetido, é a mesma pergunta; e o aviso de que a pessoa
-    /// foi movida, que não foi, não sai.
+    /// o que perguntar. Cada pedido tem o seu número, para ela saber de um novo;
+    /// e o aviso de que a pessoa foi movida, que não foi, não sai.
     #[test]
     fn mover_quem_esta_fora_de_sala_vira_uma_pergunta() {
         let mut room = room();
@@ -4179,17 +4188,18 @@ mod tests {
         let mover = |sala| ServerMessage::MovedToVoiceRoom {
             voice_room: VoiceRoomId(sala),
         };
-        let pergunta = |sala| {
+        let pergunta = |sala, vez| {
             Some(ForaDaChamada {
                 voice_room: VoiceRoomId(sala),
                 motivo: MotivoDeFora::Moderacao,
+                vez,
             })
         };
-        for _ in 0..3 {
+        for vez in 1..=3 {
             let changed = room.apply(&mover(2));
             assert!(changed.roster, "nothing told the shell to redraw");
             assert_eq!(room.current_voice_room, None, "o microfone abriria sozinho");
-            assert_eq!(room.fora_da_chamada, pergunta(2));
+            assert_eq!(room.fora_da_chamada, pergunta(2, vez));
             let changed = room.apply(&ServerMessage::Alert {
                 severity: AlertSeverity::Info,
                 reason: AlertReason::MovedByOperator,
@@ -4198,12 +4208,15 @@ mod tests {
             assert!(!changed.notice && room.notice.is_none());
         }
         room.apply(&mover(3));
-        assert_eq!(room.fora_da_chamada, pergunta(3));
+        assert_eq!(room.fora_da_chamada, pergunta(3, 4));
         room.enter_voice_room(VoiceRoomId(3));
         assert_eq!(
             room.fora_da_chamada, None,
             "a pergunta ficou depois da resposta"
         );
+        room.leave_voice_room();
+        room.apply(&mover(3));
+        assert_eq!(room.fora_da_chamada, pergunta(3, 5));
     }
 
     /// Quem o computador tirou da chamada ao dormir lê por quê depois da volta,
