@@ -1914,16 +1914,22 @@ fn entrar_de_novo_no_mesmo_servidor_volta_para_a_sessao_aberta() {
     runtime().block_on(async {
         let app = app();
         let session = app.state::<Session>();
-        // A no loopback do IPv6: `localhost` chega a ele por outro texto.
+        // A no loopback a que `localhost` leva nesta máquina, para se chegar a ele
+        // por outro texto. É o do IPv4 ou o do IPv6: o app tenta o primeiro que o
+        // sistema dá, e a ordem já mudou no mesmo Mac de um dia para o outro.
+        let loopback = std::net::ToSocketAddrs::to_socket_addrs(&("localhost", 0))
+            .expect("`localhost` não resolve nesta máquina")
+            .next()
+            .expect("`localhost` sem endereço nenhum");
         let servidor_a = Arc::new(
             Daemon::bind(ServerConfig {
                 name: "A".into(),
-                listen: SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)),
+                listen: loopback,
                 database: Location::Memory,
                 ..ServerConfig::default()
             })
             .await
-            .expect("o servidor A não subiu no [::1]"),
+            .expect("o servidor A não subiu no loopback"),
         );
         let a = servidor_a.local_addr().expect("o endereço de A");
         let servindo = Arc::clone(&servidor_a);
@@ -1950,8 +1956,8 @@ fn entrar_de_novo_no_mesmo_servidor_volta_para_a_sessao_aberta() {
             ("o 2º clique no cartão", a.to_string()),
             ("o código do servidor", format!("#{codigo_de_a}")),
         ];
-        // Outro texto para o mesmo endereço (`[::1]`): nem a lista nem o código
-        // o reconhecem antes de discar, e só o aperto de mão diz quem é.
+        // Outro texto para o mesmo endereço: nem a lista nem o código o
+        // reconhecem antes de discar, e só o aperto de mão diz quem é.
         caminhos.push((
             "outro endereço do mesmo servidor",
             format!("localhost:{}", a.port()),
