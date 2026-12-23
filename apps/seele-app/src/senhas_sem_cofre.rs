@@ -16,6 +16,10 @@ pub(crate) async fn esquecer(_: &str, _: &str) -> bool {
     false
 }
 
+pub(crate) async fn esquecer_com_o_servidor(_: &str, _: &str) {}
+
+pub(crate) async fn terminar_de_esquecer(_: String) {}
+
 pub(crate) async fn esquecer_as_desta_pessoa(_: &str) -> bool {
     true
 }

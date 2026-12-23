@@ -14718,7 +14718,7 @@ async fn esquecer(app: AppHandle, alvo: String) -> Result<(), String> {
         chave
     };
     if let Some(chave) = chave {
-        senhas::esquecer(&config_dir(&app), &chave).await;
+        senhas::esquecer_com_o_servidor(&config_dir(&app), &chave).await;
     }
     Ok(())
 }
@@ -17089,6 +17089,9 @@ fn main() {
                 app.handle().clone(),
                 sala::Subida::da_producao(app.handle()),
             ));
+            // A senha de um servidor já tirado da lista, que o cofre não
+            // confirmou apagar da outra vez (`senhas.rs`).
+            tauri::async_runtime::spawn(senhas::terminar_de_esquecer(config_dir(app.handle())));
             // CONTA (plano alcance e conta, C3): com sessão aberta, as listas
             // da conta somam às deste PC ao abrir, em segundo plano.
             tauri::async_runtime::spawn(conta::sincronizar_ao_abrir(app.handle().clone()));

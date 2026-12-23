@@ -166,6 +166,48 @@ fn esquecer_as_desta_pessoa_em(loja: &Arc<CredentialStore>, home: &str) -> bool 
     todas
 }
 
+/// Os servidores tirados da lista cuja senha o cofre não confirmou apagar: a
+/// chave de cada um, uma por linha, e nunca a senha. A abertura seguinte tenta
+/// de novo ([`terminar_de_esquecer`]).
+fn a_apagar(home: &str) -> std::path::PathBuf {
+    std::path::Path::new(home).join("senhas-a-apagar")
+}
+
+fn ler_a_apagar(home: &str) -> Vec<String> {
+    let texto = std::fs::read_to_string(a_apagar(home)).unwrap_or_default();
+    texto.lines().map(str::to_owned).collect()
+}
+
+/// Regrava a lista; vazia, o arquivo some.
+fn gravar_a_apagar(home: &str, chaves: &[String]) {
+    let caminho = a_apagar(home);
+    let gravou = if chaves.is_empty() {
+        match std::fs::remove_file(&caminho) {
+            Err(erro) if erro.kind() != std::io::ErrorKind::NotFound => Err(erro),
+            _ => Ok(()),
+        }
+    } else {
+        std::fs::write(&caminho, chaves.join("\n"))
+    };
+    if let Err(erro) = gravou {
+        tracing::warn!(%erro, "a lista de senhas por apagar não foi gravada");
+    }
+}
+
+fn esquecer_com_o_servidor_em(loja: &Arc<CredentialStore>, home: &str, servidor: &str) {
+    let servidor = servidor.to_ascii_lowercase();
+    // Anotada antes: o cofre pode ficar esperando a pessoa, e o app fechar.
+    let mut chaves = ler_a_apagar(home);
+    if !chaves.contains(&servidor) {
+        chaves.push(servidor.clone());
+        gravar_a_apagar(home, &chaves);
+    }
+    if esquecer_em(loja, home, &servidor) {
+        chaves.retain(|chave| *chave != servidor);
+        gravar_a_apagar(home, &chaves);
+    }
+}
+
 /// Uma conversa com o cofre, fora da linha da janela e com prazo.
 async fn com_o_cofre<T: Send + 'static>(
     fazer: impl FnOnce(&Arc<CredentialStore>) -> T + Send + 'static,
@@ -192,6 +234,12 @@ pub(crate) async fn assentar(home: &str, servidor: &str, senha: Zeroizing<String
     let (home, servidor) = (home.to_owned(), servidor.to_owned());
     com_o_cofre(move |loja| {
         if lembrar {
+            // Voltou a este servidor e quis guardar: não há mais o que apagar.
+            let mut chaves = ler_a_apagar(&home);
+            if chaves.iter().any(|c| c.eq_ignore_ascii_case(&servidor)) {
+                chaves.retain(|c| !c.eq_ignore_ascii_case(&servidor));
+                gravar_a_apagar(&home, &chaves);
+            }
             guardar_em(loja, &home, &servidor, &senha);
         } else {
             esquecer_em(loja, &home, &servidor);
@@ -215,6 +263,27 @@ pub(crate) async fn esquecer(home: &str, servidor: &str) -> bool {
     com_o_cofre(move |loja| esquecer_em(loja, &home, &servidor))
         .await
         .unwrap_or(false)
+}
+
+/// Como [`esquecer`], de um servidor tirado da lista: ele já não está à vista
+/// para a pessoa tentar de novo, e então quem tenta é a abertura seguinte.
+pub(crate) async fn esquecer_com_o_servidor(home: &str, servidor: &str) {
+    let (home, servidor) = (home.to_owned(), servidor.to_owned());
+    com_o_cofre(move |loja| esquecer_com_o_servidor_em(loja, &home, &servidor)).await;
+}
+
+/// Tenta de novo o que ficou por apagar, uma vez por abertura do app.
+pub(crate) async fn terminar_de_esquecer(home: String) {
+    // Sem nada pendente, o cofre nem é aberto.
+    if ler_a_apagar(&home).is_empty() {
+        return;
+    }
+    com_o_cofre(move |loja| {
+        for servidor in ler_a_apagar(&home) {
+            esquecer_com_o_servidor_em(loja, &home, &servidor);
+        }
+    })
+    .await;
 }
 
 /// Todas as desta pessoa, quando ela sai da conta ou deixa de ser a deste PC.
@@ -241,6 +310,37 @@ mod testes {
 
     fn loja() -> Arc<CredentialStore> {
         keyring_core::mock::Store::new().expect("cofre de teste")
+    }
+
+    #[test]
+    fn a_que_o_cofre_nao_apagou_sai_na_abertura_seguinte() {
+        let loja = loja();
+        let pasta = tempfile::tempdir().unwrap();
+        let casa = pasta.path().to_str().unwrap();
+        std::fs::write(pasta.path().join("identity.key"), [3_u8; 32]).unwrap();
+        let servidor = "ef".repeat(32);
+        assert!(guardar_em(&loja, casa, &servidor, "a que fica"));
+
+        // O cofre falha uma vez, ao apagar.
+        let presa = entrada(&loja, casa, &servidor).unwrap();
+        presa
+            .as_any()
+            .downcast_ref::<keyring_core::mock::Cred>()
+            .expect("credencial de mentira")
+            .set_error(keyring_core::Error::Invalid(
+                "cofre".into(),
+                "fechado".into(),
+            ));
+        esquecer_com_o_servidor_em(&loja, casa, &servidor);
+        assert!(ha_em(&loja, casa, &servidor), "o ensaio não falhou");
+        assert_eq!(ler_a_apagar(casa), std::slice::from_ref(&servidor));
+        let texto = std::fs::read_to_string(a_apagar(casa)).unwrap();
+        assert!(!texto.contains("a que fica"), "a senha foi ao arquivo");
+
+        // A abertura seguinte apaga, e o arquivo some.
+        esquecer_com_o_servidor_em(&loja, casa, &servidor);
+        assert!(!ha_em(&loja, casa, &servidor));
+        assert!(!a_apagar(casa).exists());
     }
 
     #[test]

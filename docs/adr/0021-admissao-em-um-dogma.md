@@ -52,6 +52,7 @@ Num servidor com senha e sem a aprovação do dono, a porta não reconhece quem 
 - **Só é guardada depois de o servidor aceitar.** Recusada, é apagada na hora e o diálogo abre com o motivo; ela não é tentada de novo.
 - **A frase para quem já entrou e não tem senha guardada** é «Este servidor está pedindo senha.»: vale para a porta que mudou e para quem não quis guardá-la, porque o app não sabe qual dos dois foi.
 - **O cofre é que confirma.** A tela só diz «Senha esquecida» quando ele confirma, e abrir o menu não lê o segredo.
+- **Tirado o servidor da lista e com o cofre sem responder,** a chave do servidor, e não a senha, fica num arquivo, e a abertura seguinte do app tenta apagar de novo.
 - **Não vai ao arquivo de chaves antigas** que a página guarda ao entrar na conta.
 - **Some** também quando a pessoa remove o servidor da lista, entra com a caixa desmarcada, escolhe «Esquecer a senha guardada» no menu do servidor, sai da conta ou troca de identidade.
 - **O servidor que lembra quem entrou pela senha** (2.1.0) convive com isto: a senha guardada vai, ele a aceita e renova a lembrança.
