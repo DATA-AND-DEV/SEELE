@@ -36,7 +36,7 @@ module.exports = async ({ aba, id, confere, esperar, captura }) => {
   confere("aceite", !lido.roda && !lido.pergunta, `depois do não: ${JSON.stringify(lido)}`);
 
   // Na entrada seguinte ela pergunta, e o sim faz o MOD subir ali mesmo.
-  await aba.evaluate(() => { conjuntoJaPerguntado = ""; return carregarMods(); });
+  await aba.evaluate(() => { modsRecusadosNaSessao = false; return carregarMods(); });
   await esperar(aba, () => ({ pronto: !$("mods-aceite").hidden }));
   await aba.click("#mods-aceitar");
   const subiu = await esperar(aba, (mid) => ({ pronto: modsCarregados.get(mid)?.estado === ESTADOS_DE_MOD.ativa, fase: estadoDosMods.get(mid) ?? null }), id, 20_000);

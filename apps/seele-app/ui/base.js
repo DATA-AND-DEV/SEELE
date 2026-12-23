@@ -5095,8 +5095,11 @@ let identidadeDoConjuntoExigido = "";
  */
 let conjuntoJaBuscado = "";
 
-/** A lista sem aceite por que esta sessão já perguntou: uma pergunta, e não uma por volta. */
-let conjuntoJaPerguntado = "";
+/**
+ * A pessoa disse não aos MODs desta sessão, e nada mais abre sozinho nela: um
+ * servidor que alternasse duas listas perguntaria sem parar.
+ */
+let modsRecusadosNaSessao = false;
 
 /** Encerra o que estiver de pé e pergunta pela lista que ninguém aceitou aqui. */
 function pararOsModsSemAceite(mods, instalados, conjunto, alvo) {
@@ -5105,12 +5108,12 @@ function pararOsModsSemAceite(mods, instalados, conjunto, alvo) {
     modsCarregados.delete(id);
   }
   for (const m of mods) anotarEstadoDoMod(m.id, "sem-aceite");
-  const chave = `${alvo} ${conjunto}`;
-  if (!alvo || !conjunto || conjuntoJaPerguntado === chave || typeof perguntarPelosModsNaSessao !== "function") return;
-  conjuntoJaPerguntado = chave;
-  // A lista de depois da entrada só traz o nome, a versão e o conteúdo; o que
-  // cada um alcança sai do pacote daqui, quando é o mesmo.
-  perguntarPelosModsNaSessao(alvo, mods.map((m) => ({ ...instalados.find((i) => i.id === m.id && i.hash === m.hash), ...m })), conjunto);
+  if (!alvo || !conjunto || modsRecusadosNaSessao || typeof perguntarPelosModsNaSessao !== "function") return;
+  // Do servidor, só o nome, a versão e o conteúdo. O que cada um alcança sai do
+  // pacote daqui, quando é o mesmo: o que ele dissesse a mais não vale.
+  perguntarPelosModsNaSessao(alvo, mods.map(({ id, version, hash }) => (
+    { ...instalados.find((i) => i.id === id && i.hash === hash), id, version, hash }
+  )), conjunto);
 }
 
 /**
@@ -5461,7 +5464,7 @@ function encerrarOAmbienteDosMods(motivo = "sessao") {
   // Entrar de novo é uma decisão nova, e é o gesto que pede «tente outra vez»:
   // uma busca que falhou não fica falhada para sempre.
   conjuntoJaBuscado = "";
-  conjuntoJaPerguntado = "";
+  modsRecusadosNaSessao = false;
   globalThis.dispatchEvent(new CustomEvent("seele-mods-estado"));
   // Passo 2 do §5: cancelar o que estava em curso e recusar o que chegar tarde.
   // O `clear` é o que garante o segundo — uma resposta que chegue depois não

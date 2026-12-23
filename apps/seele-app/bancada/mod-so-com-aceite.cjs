@@ -39,7 +39,7 @@ const BIA = { id: "b/dois", version: "1.0.0", hash: "h2" };
           event: { listen: async () => () => {}, emit: async () => {} },
           window: { getCurrentWindow: () => ({ onCloseRequested() {}, isMaximized: async () => false }) },
         };
-      }, { tabela: respostas({ snapshot: null, amigos: [], contatos_da_agenda: [], microfones: [], saidas: [] }), instalados: [ANA, BIA].map((m) => ({ ...m, client: "c.js", api: 8, repo: "https://exemplo.invalid", reach: [] })) });
+      }, { tabela: respostas({ snapshot: null, amigos: [], contatos_da_agenda: [], microfones: [], saidas: [] }), instalados: [ANA, BIA].map((m) => ({ ...m, client: "c.js", api: 8, repo: "https://exemplo.invalid", reach: ["tudo do pacote"] })) });
       await pagina.goto(`http://127.0.0.1:${servidor.address().port}`);
       await pagina.waitForFunction(() => !conferindoMods);
       await pagina.evaluate(() => {
@@ -57,7 +57,7 @@ const BIA = { id: "b/dois", version: "1.0.0", hash: "h2" };
         geracao += 1;
         await pagina.evaluate(async ({ alvo, mods, geracao }) => {
           window.montados = []; window.encerrados = []; modsCarregados.clear(); estadoDosMods.clear();
-          conjuntoJaPerguntado = ""; window.lista = mods; alvoDoServer = alvo;
+          modsRecusadosNaSessao = false; window.lista = mods; alvoDoServer = alvo;
           entrarNaGeracao(geracao);
           await carregarMods();
         }, { alvo, mods, geracao });
@@ -77,6 +77,26 @@ const BIA = { id: "b/dois", version: "1.0.0", hash: "h2" };
       await volta(); await volta();
       igual((await ler()).pergunta, false, "recusada, a pergunta não volta a cada quatro segundos");
       igual((await ler()).montados, [], "e nada roda");
+      // Alternar listas não reabre a pergunta depois do não.
+      for (const lista of [[ANA, BIA], [ANA], [BIA]]) {
+        await pagina.evaluate((mods) => { window.lista = mods; }, lista);
+        await volta();
+        igual((await ler()).pergunta, false, "depois do não, outra lista não abre outra pergunta");
+      }
+
+      // O alcance é o do pacote daqui, e não o que o servidor escreve.
+      await entrar("quatro.exemplo:8383", [{ ...ANA, reach: ["nada demais"], tema: false }]);
+      igual(await pagina.locator("#mods-aceite .mods-etiqueta").allTextContents(), ["tudo do pacote"], "a pergunta mostra o alcance do pacote");
+      await pagina.click("#mods-recusar");
+
+      // Com outra pergunta aberta, a desta lista espera a vez, e não some.
+      await pagina.evaluate(() => { aceitePendente = { alvo: "outra", mods: [], conjunto: "x", credencial: null }; });
+      await entrar("cinco.exemplo:8383", [ANA]);
+      igual((await ler()).pergunta, false, "não toma o lugar de outra pergunta");
+      await pagina.evaluate(() => fecharAceiteDeMods());
+      await volta();
+      igual((await ler()).pergunta, true, "e aparece quando a outra fecha");
+      await pagina.click("#mods-recusar");
 
       await entrar("um.exemplo:8383", [ANA]);
       await pagina.click("#mods-aceitar");

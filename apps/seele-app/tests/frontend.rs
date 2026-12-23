@@ -12885,6 +12885,10 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         // para o sim não voltar à entrada. Do objeto só sai a marca.
         ("camada-mods.js", "if (aceitePendente) return;"),
         ("camada-mods.js", "pergunta.naSessao = true;"),
+        (
+            "camada-mods.js",
+            "if (aceitePendente?.naSessao) modsRecusadosNaSessao = true;",
+        ),
         ("camada-mods.js", "const naSessao = pergunta.naSessao === true;"),
         (
             "camada-mods.js",

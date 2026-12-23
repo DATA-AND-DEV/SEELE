@@ -285,6 +285,7 @@ function fecharAceiteDeMods() {
   // uma cópia da pergunta (`pergunta`) enquanto o catálogo responde, e soltar
   // só `aceitePendente` deixava a credencial alcançável por ela pelo tempo que
   // o catálogo travasse.
+  if (aceitePendente?.naSessao) modsRecusadosNaSessao = true;
   if (aceitePendente) aceitePendente.credencial = null;
   aceitePendente = null;
   if (focoAntesDoAceite && document.contains(focoAntesDoAceite)) {
@@ -428,6 +429,7 @@ async function aceitarOsMods() {
   fecharAceiteDeMods();
   // Já dentro do servidor não há a que voltar: os MODs aceitos sobem agora.
   if (naSessao) {
+    modsRecusadosNaSessao = false;
     await carregarMods();
     return;
   }
