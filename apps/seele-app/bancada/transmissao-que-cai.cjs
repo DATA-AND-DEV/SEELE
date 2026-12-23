@@ -177,7 +177,7 @@ const retratoCom = (server, tela, extra = {}) => retrato({
     });
     await ir(1);
     const QUEDAS = await frases();
-    assert.deepEqual(Object.keys(QUEDAS).sort(), ["Captura", "Codificador", "Fluxo", "desconhecida"],
+    assert.deepEqual(Object.keys(QUEDAS).sort(), ["Captura", "Codificador", "Fluxo", "SemResposta", "desconhecida"],
       `o dicionário de quedas não é o que esta bancada mede: ${Object.keys(QUEDAS)}`);
 
     await caso("1. no ar: o botão diz Parar de compartilhar, e não há frase", async () => {
@@ -210,12 +210,15 @@ const retratoCom = (server, tela, extra = {}) => retrato({
     });
 
     await caso("3. cada motivo tem a frase dele, e o que a janela não conhece não inventa a causa", async () => {
-      for (const [motivo, frase] of [["Captura", QUEDAS.Captura], ["Fluxo", QUEDAS.Fluxo], ["Codificador", QUEDAS.Codificador], ["MotivoDoFuturo", QUEDAS.desconhecida]]) {
+      for (const [motivo, frase] of [["Captura", QUEDAS.Captura], ["Fluxo", QUEDAS.Fluxo], ["Codificador", QUEDAS.Codificador], ["SemResposta", QUEDAS.SemResposta], ["MotivoDoFuturo", QUEDAS.desconhecida]]) {
         await emitir(1, { ScreenShareFell: { screen: 5, source: "window", reason: motivo } });
         assert.equal((await oQueSeVe()).frase, frase, `a queda por \`${motivo}\` não disse a frase dela`);
       }
       const ditas = new Set([QUEDAS.Captura, QUEDAS.Fluxo, QUEDAS.Codificador, QUEDAS.desconhecida]);
       assert.equal(ditas.size, 4, "dois motivos dizem a mesma frase");
+      // 2.0.9: aqui a tela nem começou, e a frase não pode dizer que ela parou.
+      assert.ok(!ditas.has(QUEDAS.SemResposta), "o pedido sem resposta diz a frase de uma queda");
+      assert.match(QUEDAS.SemResposta, /não começou a ser compartilhada/, `a frase não diz que a tela não começou: ${QUEDAS.SemResposta}`);
       for (const frase of ditas) {
         // Desde a reescrita dos textos (6b423e85) a queda se diz «PAROU», a mesma
         // palavra em todo o app; o que a separa de uma parada, que volta sozinha,

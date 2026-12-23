@@ -53,7 +53,9 @@ const {servir,respostas,retrato}=require('./telas.cjs');
   // 180px antigos eram a gaveta da casca anterior, que o Ramal tirou. A coluna
   // tem de ter a largura que a divisória anuncia (aria-valuenow): se o CSS a
   // espremer abaixo disso, ou abaixo do mínimo, a bancada reprova.
-  const MINIMO_DOS_CANAIS=width<600?176:216;
+  // Em janela grande, 240px desde 1280 × 760 e 288px desde 1920 × 1000 (2.0.9).
+  const altura=page.viewportSize().height,cabe=(l,a)=>width>=l&&altura>=a;
+  const MINIMO_DOS_CANAIS=width<600?176:cabe(1920,1000)?288:cabe(1280,760)?240:216;
   const coluna=await page.locator('#painel-canais').evaluate(el=>{const r=el.getBoundingClientRect(),d=document.querySelector('[data-divisoria="canais"]');return {left:Math.round(r.left),right:Math.round(r.right),width:Math.round(r.width),janela:innerWidth,divisoria:d&&{min:Number(d.getAttribute('aria-valuemin')),valor:Number(d.getAttribute('aria-valuenow'))}}});
   assert.equal(coluna.divisoria?.min,MINIMO_DOS_CANAIS,`${width}: a divisória dos canais sumiu ou mudou o mínimo; atualize a bancada junto: ${JSON.stringify(coluna)}`);
   assert.ok(coluna.left>=0&&coluna.right<=coluna.janela&&coluna.width>=MINIMO_DOS_CANAIS&&coluna.width===coluna.divisoria.valor,`${width}: a coluna de canais sai da janela ou encolheu demais: ${JSON.stringify(coluna)}`);

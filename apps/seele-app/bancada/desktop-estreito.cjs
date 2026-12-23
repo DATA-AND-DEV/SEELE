@@ -40,11 +40,12 @@ const engines = require('./playwright.cjs');
      // A coluna do Ramal, os canais e a voz cabem juntos sem abas.
      const onde=`${engine} ${view} ${width}`;
      const nav=await inspect('.ramal-coluna');
+     // 2.0.9: a janela tem 760 de altura, e desde 1280 × 760 a coluna tem 240px.
      const canais=await inspect('.painel-canais');
      const voz=await inspect('.ramal-voz');
      assert.equal(await page.locator('.sessao-navegacao, .linha-canais, .ramal-trilha-conversa').count(),0,onde);
      assert.ok(nav.visible&&nav.left===0&&nav.top<=voz.top&&nav.bottom===main.bottom,onde+': coluna '+JSON.stringify(nav));
-     assert.ok(canais.visible&&canais.left===nav.right&&canais.right===main.left&&canais.width===(width<600?176:216),onde+': canais '+JSON.stringify(canais));
+     assert.ok(canais.visible&&canais.left===nav.right&&canais.right===main.left&&canais.width===(width<600?176:width>=1280?240:216),onde+': canais '+JSON.stringify(canais));
      assert.ok(voz.visible&&voz.left===nav.right&&voz.bottom<=canais.top,onde+': voz '+JSON.stringify(voz));
      assert.ok(await page.locator('.ramal-servidores').isVisible(),onde+': troca de servidor');
      const botoes=await page.locator('.ramal-inicio, .ramal-coluna #trilha-adicionar, .ramal-trilha-pe > button:visible').evaluateAll(ns=>ns.map(b=>{
