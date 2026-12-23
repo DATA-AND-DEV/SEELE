@@ -90,7 +90,7 @@
     opacity: 1;
     background: conic-gradient(var(--seele-violeta), color-mix(in srgb, var(--seele-violeta) 60%, var(--seele-fosforo)),
       color-mix(in srgb, var(--seele-fosforo) 50%, var(--seele-osso)), color-mix(in srgb, var(--seele-osso) 40%, var(--seele-violeta)), var(--seele-violeta));
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask: linear-gradient(var(--seele-osso) 0 0) content-box, linear-gradient(var(--seele-osso) 0 0);
     -webkit-mask-composite: xor;
     mask-composite: exclude;
     animation: perfil-giro 5s linear infinite;

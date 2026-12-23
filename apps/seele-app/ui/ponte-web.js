@@ -222,6 +222,10 @@ const RECUSAS_NOMEADAS = new Map([
   // servidor desta máquina, e o navegador não hospeda.
   ["preparar_copia", RECUSA_HOSPEDAR],
   ["procurar_atualizacao", RECUSA_ATUALIZAR],
+  ["procurar_atualizacao_ao_abrir", RECUSA_ATUALIZAR],
+  ["novidade_ao_abrir", RECUSA_ATUALIZAR],
+  ["fechar_aviso_de_atualizacao", RECUSA_ATUALIZAR],
+  ["ver_o_que_mudou", RECUSA_ATUALIZAR],
   ["reabrir_o_app", RECUSA_GRAVACAO_DE_TELA],
   ["redefinir_permissao_de_tela", RECUSA_GRAVACAO_DE_TELA],
   ["refazer_permissao_de_tela", RECUSA_GRAVACAO_DE_TELA],
