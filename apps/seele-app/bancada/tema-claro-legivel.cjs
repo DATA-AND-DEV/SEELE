@@ -362,32 +362,42 @@ const TEMA_CLARO = {
     assert.ok(daColuna, "o servidor aberto não está na coluna da esquerda");
     for (const m of daColuna) assert.ok(m.razao >= 4.5, `no ${m.tema}, ${m.oQue} do servidor aberto sai a ${m.razao}:1`);
 
-    // **O erro da entrada** (2.0.9): no Claro saía a 2,64:1.
-    const doErro = await page.evaluate(() => {
+    // **O andamento e o erro da entrada** (2.0.9): no Claro saíam a 1,62:1 e a
+    // 2,64:1. E todo outro texto à vista nela, com os dois escritos.
+    const daEntrada = await page.evaluate(() => {
       const rgba = (c) => { const n = (c.match(/[\d.]+/g) || []).map(Number); return c.startsWith("color(srgb") ? n.map((v, i) => (i < 3 ? v * 255 : v)) : n; };
       const lum = (c) => rgba(c).slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
         .reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
       const opaco = (c) => { const n = rgba(c); return n.length < 4 || n[3] >= 0.99; };
-      const raiz = document.documentElement, antes = raiz.dataset.tema, erro = document.getElementById("boot-erro");
+      const raiz = document.documentElement, antes = raiz.dataset.tema;
+      const avisos = [["boot-etapa", "Conectando…"], ["boot-erro", "Não foi possível conectar."]].map(([id, texto]) => {
+        const no = document.getElementById(id), era = [no.hidden, no.textContent];
+        no.hidden = false;
+        no.textContent = texto;
+        return [no, era];
+      });
       const telas = [...document.querySelectorAll("section.tela")].map((tela) => [tela, tela.hidden]);
       for (const [tela] of telas) tela.hidden = tela.id !== "tela-boot";
-      erro.hidden = false;
-      erro.textContent = "Não foi possível conectar.";
       const medidas = [];
       for (const tema of ["claro", "escuro"]) {
         raiz.dataset.tema = tema;
-        let fundo = erro;
-        while (fundo && !opaco(getComputedStyle(fundo).backgroundColor)) fundo = fundo.parentElement;
-        const [x, y] = [lum(getComputedStyle(erro).color), lum(getComputedStyle(fundo ?? raiz).backgroundColor)].sort((m, n) => n - m);
-        medidas.push({ tema, aVista: erro.checkVisibility(), razao: Number(((x + 0.05) / (y + 0.05)).toFixed(2)) });
+        for (const no of document.querySelectorAll("#tela-boot *")) {
+          const estilo = getComputedStyle(no);
+          if (!no.checkVisibility() || parseFloat(estilo.opacity) < 1 || estilo.clipPath === "inset(50%)"
+            || ![...no.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+          let fundo = no;
+          while (fundo && !opaco(getComputedStyle(fundo).backgroundColor)) fundo = fundo.parentElement;
+          const [x, y] = [lum(estilo.color), lum(getComputedStyle(fundo ?? raiz).backgroundColor)].sort((m, n) => n - m);
+          medidas.push({ tema, oQue: no.id || String(no.className) || no.tagName, texto: no.textContent.trim().slice(0, 30), razao: Number(((x + 0.05) / (y + 0.05)).toFixed(2)) });
+        }
       }
-      erro.hidden = true;
-      erro.textContent = "";
+      for (const [no, [escondido, texto]] of avisos) { no.hidden = escondido; no.textContent = texto; }
       for (const [tela, escondida] of telas) tela.hidden = escondida;
       if (antes === undefined) delete raiz.dataset.tema; else raiz.dataset.tema = antes;
       return medidas;
     });
-    for (const m of doErro) assert.ok(m.aVista && m.razao >= 4.5, `no ${m.tema}, o erro da entrada sai a ${m.razao}:1, à vista: ${m.aVista}`);
+    for (const id of ["boot-etapa", "boot-erro"]) assert.equal(daEntrada.filter((m) => m.oQue === id).length, 2, `${id} não foi medido nos dois temas`);
+    assert.deepEqual(daEntrada.filter((m) => m.razao < 4.5), [], "texto da entrada abaixo de 4,5:1");
 
     console.log(
       "tema claro legível:",

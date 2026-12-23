@@ -716,8 +716,13 @@ const AGUARDANDO_TELA: &[&str] = &[
 fn no_command_is_registered_and_never_called() {
     // The other direction. A command nobody calls is either dead weight or a
     // feature that was wired on one side only — and the second is the one worth
-    // catching.
-    let called = invoked_commands(&scripts());
+    // catching. O script que a janela do computador põe antes dos da página
+    // também chama (`preferencias-da-pagina.js`, 2.0.9).
+    let called = invoked_commands(&format!(
+        "{}\n{}",
+        scripts(),
+        read("src/preferencias-da-pagina.js")
+    ));
     let registered = registered_commands(&read("src/main.rs"));
 
     let unused: Vec<&String> = registered

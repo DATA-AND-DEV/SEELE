@@ -1361,3 +1361,21 @@
 }
 :where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) :is( #mods-aceite, #refazer-tela, #travessia, #sair-da-espera, #outro-aparelho, #maquina-aceite, #entrada-senha, #tela-auth ) h2 { font-size: max(12px, calc(24px * var(--cel-escala))); }
 :where(:root[data-casca="celular"]) body:has(#tela-sessao[data-moldura="ramal"]) #moderar .moderar-titulo { font-size: max(12px, calc(24px * var(--cel-escala))); }
+@media (min-width: 1280px) and (min-height: 760px) {
+  :where(:root[data-casca="celular"]) body:has(.ramal-coluna) :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada .ramal-voltar { font-size: max(12px, calc(14px * var(--cel-escala))); }
+}
+@media (min-width: 1280px) and (min-height: 760px) {
+  :where(:root[data-casca="celular"]) body:has(.ramal-coluna) :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada :is(#painel-chamada-sala-nome, #painel-chamada-servidor) { font-size: max(12px, calc(13px * var(--cel-escala))); }
+}
+@media (min-width: 1280px) and (min-height: 760px) {
+  :where(:root[data-casca="celular"]) body:has(.ramal-coluna) :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada #painel-chamada-controles > #operador-trocar-tela:not([hidden]) { font-size: max(12px, calc(13px * var(--cel-escala))); }
+}
+@media (min-width: 1920px) and (min-height: 1000px) {
+  :where(:root[data-casca="celular"]) body:has(.ramal-coluna) :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada .ramal-voltar { font-size: max(12px, calc(16px * var(--cel-escala))); }
+}
+@media (min-width: 1920px) and (min-height: 1000px) {
+  :where(:root[data-casca="celular"]) body:has(.ramal-coluna) :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada :is(#painel-chamada-sala-nome, #painel-chamada-servidor) { font-size: max(12px, calc(15px * var(--cel-escala))); }
+}
+@media (min-width: 1920px) and (min-height: 1000px) {
+  :where(:root[data-casca="celular"]) body:has(.ramal-coluna) :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada #painel-chamada-controles > #operador-trocar-tela:not([hidden]) { font-size: max(12px, calc(15px * var(--cel-escala))); }
+}

@@ -166,8 +166,16 @@ mod tests {
         }
         let lidas = ler(casa.path());
         for (chave, valor) in ESCOLHAS {
-            let como_json = |texto: &str| serde_json::from_str::<serde_json::Value>(texto).ok();
-            assert_eq!(como_json(&lidas[chave]), como_json(valor), "{chave}");
+            // O disco pode trocar a ordem dos campos; «sim» não é JSON e vale o texto.
+            let como_json = |texto: &str| {
+                serde_json::from_str::<serde_json::Value>(texto)
+                    .unwrap_or_else(|_| serde_json::Value::from(texto))
+            };
+            assert_eq!(
+                lidas.get(chave).map(|lida| como_json(lida)),
+                Some(como_json(valor)),
+                "{chave}"
+            );
         }
         guardar(casa.path(), DESENVOLVEDOR, None).unwrap();
         let sem_uma = ler(casa.path());
@@ -216,13 +224,15 @@ mod tests {
     }
 
     #[test]
-    fn arquivo_estragado_nao_impede_a_janela_nem_a_proxima_gravacao() {
+    fn arquivo_estragado_nao_impede_a_janela_e_nao_e_escrito_por_cima() {
         let casa = tempfile::tempdir().unwrap();
-        std::fs::write(casa.path().join(ARQUIVO), b"{isto nao e json").unwrap();
+        let arquivo = casa.path().join(ARQUIVO);
+        std::fs::write(&arquivo, b"{isto nao e json").unwrap();
         assert!(ler(casa.path()).is_empty());
         assert!(script(casa.path()).contains("\"seele.alertas.v1\":null"));
-        guardar(casa.path(), MICROFONE, Some("sim")).unwrap();
-        assert_eq!(ler(casa.path())[MICROFONE], "sim");
+        // A regra de todo arquivo local: o que não se lê fica preservado.
+        assert!(guardar(casa.path(), MICROFONE, Some("sim")).is_err());
+        assert_eq!(std::fs::read(&arquivo).unwrap(), b"{isto nao e json");
     }
 
     #[test]
