@@ -16,17 +16,17 @@ module.exports = async function roteiro(ctx) {
   const chave = (c) => dialogo.locator(`[data-chave-do-mod="${c}"]`).first();
 
   // 1. A superfície monta: a entrada na navegação, visível para quem administra.
-  const entrada = await esperar(aba, () => {
-    const item = [...document.querySelectorAll("#lista-mods-navegacao > *")].find((n) => /Aparência do servidor/.test(n.textContent));
-    return { pronto: Boolean(item) && window.__visivel(item) };
-  }, null, 15_000);
-  confere("estilo", entrada.pronto, "a entrada «Aparência do servidor» não montou na navegação");
+  //    Desde o ramal (18/12), um MOD de ajuste abre pelos Mods do servidor.
+  const abrir = `[data-mod-da-acao="seele/estilo"][data-acao-de-mod="abrir-aparencia"]`;
+  await aba.evaluate(() => CASCA.modaisDoServidor.mods());
+  const entrada = await esperar(aba, (qual) => ({ pronto: [...document.querySelectorAll(qual)].some(window.__visivel) }), abrir, 15_000);
+  confere("estilo", entrada.pronto, "o «Configurar» não apareceu nos Mods do servidor");
   await ctx.captura("1-entrada-na-navegacao");
   const antes = await acento(aba);
 
   // 2. O gesto: abrir. O diálogo largo (980 px) é a tela das Configurações: as
   //    abas do MOD sobem para a coluna de 220 px, e a marca de traços não volta.
-  await aba.locator("#lista-mods-navegacao").getByText("Aparência do servidor").first().click();
+  await aba.locator(abrir).locator("visible=true").first().click();
   await dialogo.waitFor({ state: "visible", timeout: 15_000 });
   await chave("gravar").waitFor({ state: "visible", timeout: 15_000 });
   const montado = await aba.evaluate(() => {
@@ -77,7 +77,7 @@ module.exports = async function roteiro(ctx) {
   await ctx.captura("4-publicado");
 
   // 5. A saída do produto fecha o diálogo; a janela segue com o tema do servidor.
-  await dialogo.locator(".superficie-de-mod-sair").click();
+  await aba.locator(".ramal-mods-voltar").click();
   const fechou = await esperar(aba, () => ({ pronto: ![...document.querySelectorAll(".dialogo-de-mod")].some(window.__visivel) }), null, 5_000);
   confere("estilo", fechou.pronto, "o diálogo não fechou pela saída do produto");
   confere("estilo", (await acento(aba)) === "#c9a227", "o tema do servidor saiu da janela ao fechar o diálogo");

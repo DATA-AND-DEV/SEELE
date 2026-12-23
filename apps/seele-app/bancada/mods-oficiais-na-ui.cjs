@@ -304,6 +304,11 @@ if (require.main === module) {
       };
       await roteiro(ctx);
 
+      // Sair do servidor encerra o motor do MOD, e não só a tela dele.
+      await aba.evaluate((mid) => { window.__motor = modsCarregados.get(mid); return ejetar(); }, id);
+      const parou = await esperar(aba, () => ({ pronto: modsCarregados.size === 0 && window.__motor?.estado !== ESTADOS_DE_MOD.ativa, estado: window.__motor?.estado ?? null, dePe: modsCarregados.size }), null, 10_000);
+      confere(curto, parou.pronto === true, `o MOD continuou de pé depois de sair do servidor: ${JSON.stringify(parou)}`);
+
       // O console: nenhum erro do produto nem do MOD.
       // Um defeito do produto, intermitente (depende de o retrato chegar com o MOD ainda
       // subindo): `modsQueOuvemATela` (ui/base.js) lê `instancia.api` de uma entrada nula.

@@ -14,7 +14,7 @@ license.workspace = true
 # O mesmo `rquickjs` que a metade de servidor usa, e **só o motor**: os bindings
 # de disco, rede e persistência dela ficam lá. A diretriz de 18/09 é explícita —
 # «reaproveitar a experiência com limites, não os poderes da metade de servidor».
-rquickjs = "0.12.2"
+rquickjs = "0.15.0"
 # O pedido de temporizador que o prelúdio escreve, e o `console` do MOD. As
 # mesmas versões do `seele-app`, de onde este código saiu.
 serde = { version = "1", features = ["derive"] }
@@ -25,7 +25,7 @@ serde_json = "1.0.151"
 # servidor o build continua o mesmo: com o resolvedor 2, a feature de um alvo não
 # vaza para os outros.
 [target.'cfg(target_family = "wasm")'.dependencies]
-rquickjs = { version = "0.12.2", features = ["allocator"] }
+rquickjs = { version = "0.15.0", features = ["allocator"] }
 
 # **Os bindings do QuickJS gerados no build, só no celular.** O `rquickjs-sys`
 # traz os prontos para o desktop e o `wasm`, e nenhum para o Android e o iOS
@@ -35,7 +35,7 @@ rquickjs = { version = "0.12.2", features = ["allocator"] }
 # do NDK (`LIBCLANG_PATH`, ver `apps/seele-app/celular/LEIA-ME.md`). Nos outros
 # alvos nada muda: com o resolvedor 2, a feature de um alvo não vaza.
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
-rquickjs = { version = "0.12.2", features = ["bindgen"] }
+rquickjs = { version = "0.15.0", features = ["bindgen"] }
 
 [lints]
 workspace = true

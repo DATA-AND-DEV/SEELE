@@ -16,15 +16,15 @@ module.exports = async function roteiro(ctx) {
   const chave = (c) => aba.locator(`${DLG} [data-chave-do-mod="${c}"]`).first();
 
   // 1. A superfície monta: a entrada na navegação.
-  const entrada = await esperar(aba, () => {
-    const item = [...document.querySelectorAll("#lista-mods-navegacao > *")].find((n) => /Multiplayer/.test(n.textContent));
-    return { pronto: Boolean(item) && window.__visivel(item) };
-  }, null, 15_000);
-  confere("multiplayer", entrada.pronto, "a entrada «Multiplayer» não montou na navegação");
+  //    Desde o ramal (18/12), um MOD de ajuste abre pelos Mods do servidor.
+  const abrir = `[data-mod-da-acao="seele/multiplayer"][data-acao-de-mod="abrir-multiplayer"]`;
+  await aba.evaluate(() => CASCA.modaisDoServidor.mods());
+  const entrada = await esperar(aba, (qual) => ({ pronto: [...document.querySelectorAll(qual)].some(window.__visivel) }), abrir, 15_000);
+  confere("multiplayer", entrada.pronto, "o «Configurar» não apareceu nos Mods do servidor");
   await ctx.captura("1-entrada-na-navegacao");
 
   // 2. O gesto: abrir. O seletor oferece a receita do Minecraft.
-  await aba.locator("#lista-mods-navegacao").getByText("Multiplayer").first().click();
+  await aba.locator(abrir).locator("visible=true").first().click();
   await aba.locator(DLG).waitFor({ state: "visible", timeout: 15_000 });
   await chave("criar:minecraft").waitFor({ state: "visible", timeout: 15_000 });
   await ctx.captura("2-seletor");
@@ -61,7 +61,7 @@ module.exports = async function roteiro(ctx) {
   await ctx.captura("4-aba-mods");
 
   // 5. A saída do produto fecha o diálogo (com a pergunta do produto, se sujo).
-  await aba.locator(`${DLG} .superficie-de-mod-sair`).click();
+  await aba.locator(".ramal-mods-voltar").click();
   // Escolher a variante deixou a configuração por salvar: o produto pergunta
   // antes de fechar («Fechar sem salvar?»), e a bancada descarta.
   const confirmar = aba.locator("#moderar-confirmar");

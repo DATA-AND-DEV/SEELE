@@ -1,8 +1,8 @@
 //! O wasi-sdk do motor de MODs do celular, baixado e conferido.
 //!
 //! O motor (o QuickJS do `rquickjs`) é C, e no `wasm32-wasip1` o `build.rs` do
-//! `rquickjs-sys` 0.12.2 baixa o wasi-sdk com `curl` e o descompacta **sem
-//! conferir nada** (`rquickjs-sys-0.12.2/build.rs:13-85`). O `cargo deny` não vê
+//! `rquickjs-sys` 0.15.0 baixa o wasi-sdk com `curl` e o descompacta **sem
+//! conferir nada** (`rquickjs-sys-0.15.0/build.rs:13-85`). O `cargo deny` não vê
 //! o que um `build.rs` baixa. Com a variável `WASI_SDK` apontando para um SDK
 //! já instalado, ele não baixa (`:88-91`). Este módulo é quem baixa, confere e
 //! dá o caminho.
@@ -13,7 +13,7 @@ use std::process::{Command, ExitCode};
 
 use sha2::{Digest, Sha256};
 
-/// A versão que o `rquickjs-sys` 0.12.2 espera (`build.rs:10-11`).
+/// A versão que o `rquickjs-sys` 0.15.0 espera (`build.rs:10-11`).
 const VERSAO: &str = "24.0";
 /// A etiqueta do release em `github.com/WebAssembly/wasi-sdk`.
 const ETIQUETA: &str = "wasi-sdk-24";

@@ -1123,6 +1123,7 @@ fn recolher_pedidos_de_relogio(
 /// termine, ou a parada da instância.
 fn escoar_jobs(
     runtime: &Runtime,
+    contexto: &Context,
     interrupcao: &Arc<Interrupcao>,
     manda: &Sender<ParaOFora>,
     fila: &Arc<Fila>,
@@ -1130,13 +1131,18 @@ fn escoar_jobs(
     rejeicoes: &std::cell::RefCell<RejeicoesDaVolta>,
 ) {
     while runtime.is_job_pending() && !interrupcao.revogada() {
-        if let Err(excecao) = runtime.execute_pending_job() {
+        if let Err(falha) = contexto.with(|ctx| ctx.drain_jobs()) {
             avisar(manda, fila, ParaOFora::Interrompido);
             if let Some(teto) = interrupcao.tirar_teto() {
                 // A exceção da parada é lida do contexto da microtarefa, pelo
                 // onde: a primeira linha da pilha diz em que ponto do MOD o
                 // laço estava.
-                let lancado = excecao.0.with(|ctx| o_que_o_mod_lancou(&ctx));
+                let lancado = contexto.with(|ctx| {
+                    if let Ok(lancado) = falha.into_value(&ctx) {
+                        ctx.throw(lancado);
+                    }
+                    o_que_o_mod_lancou(&ctx)
+                });
                 linha_de_console(
                     balde,
                     manda,
@@ -1586,7 +1592,7 @@ pub struct Motor {
 ///
 /// **No `wasm32-wasip1`, o `RustAllocator`.** Com o alocador padrão do
 /// quickjs-ng, o `js__malloc_usable_size` devolve 0 nesse alvo
-/// (`rquickjs-sys-0.12.2/quickjs/cutils.h:601-612`), e o teto de memória nunca é
+/// (`rquickjs-sys-0.15.0/quickjs/cutils.h:878-889`), e o teto de memória nunca é
 /// atingido: um MOD alocou 128 MiB com o teto de 8 MiB. O guarda roda dentro do
 /// `.wasm` (`xtask/web/motor.mjs`, pelo `cargo xtask web`), porque no nativo o
 /// alocador padrão já responde o tamanho dos blocos.
@@ -1998,6 +2004,7 @@ impl Motor {
     fn fim_da_volta(&mut self) {
         escoar_jobs(
             &self.runtime,
+            &self.contexto,
             &self.interrupcao,
             &self.manda,
             &self.fila,

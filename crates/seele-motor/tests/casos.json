@@ -123,10 +123,22 @@
       ]
     },
     {
-      "de": "a memória para no teto de 8 MiB",
-      "fonte": "const a = []; let n = 0; try { for (; n < 64; n++) a.push(new Array(262144).fill(n)); } catch (e) {} a.length = 0; seele.postar(JSON.stringify(n < 4 ? 'parou no teto' : 'passou do teto com ' + n));",
+      "de": "a memória para no teto de 8 MiB, sem que o MOD possa pegar o erro, e o MOD segue de pé na volta seguinte",
+      "fonte": "const a = []; let n = 0; setTimeout(() => { a.length = 0; seele.postar(JSON.stringify(n < 4 ? 'parou no teto' : 'passou do teto com ' + n)); }, 5); try { for (; n < 64; n++) a.push(new Array(262144).fill(n)); } catch (e) { n = 99; }",
+      "passos": [{ "esperar_ms": 60 }],
       "esperado": [
+        { "tipo": "falhou", "corpo": "o MOD lançou" },
+        { "tipo": "console", "nivel": "error", "texto_contem": "o MOD lançou: InternalError: out of memory" },
         { "tipo": "mensagem", "corpo": "\"parou no teto\"" },
+        { "tipo": "parou" }
+      ]
+    },
+    {
+      "de": "uma fila de microtarefas que se repõe sozinha é cortada pelo prazo, e a linha diz o teto",
+      "fonte": "function f() { Promise.resolve().then(f); } f();",
+      "esperado": [
+        { "tipo": "interrompido" },
+        { "tipo": "console", "nivel": "error", "texto_contem": "passou do prazo de 500 ms" },
         { "tipo": "parou" }
       ]
     },

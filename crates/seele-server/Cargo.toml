@@ -55,7 +55,7 @@ netdev = { version = "0.46.1", default-features = false, features = ["gateway"] 
 # em C, então construir este crate passa a exigir um compilador de C. Existe nos
 # três alvos — Xcode CLT, MSVC nos runners de Windows, `cc` no Linux — e é a
 # primeira vez que o Rust sozinho não basta.
-rquickjs = "0.12.2"
+rquickjs = "0.15.0"
 # A rede que um MOD alcança (ADR 0045, bloco `world`). `blocking`, porque quem
 # chama é a thread dos MODs, que de propósito não é do Tokio.
 #
