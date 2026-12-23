@@ -132,6 +132,7 @@
      `#tela-sessao`, que `ramal.js` põe no app. A última folha do desktop, antes
      do texto gerado do celular, que tem os gêmeos dela, e de `acessibilidade.css`. -->
 <link rel="stylesheet" href="ramal.css">
+<link rel="stylesheet" href="aviso-de-versao.css">
 <link rel="stylesheet" href="celular-texto.css">
 <link rel="stylesheet" href="celular-base.css">
 <link rel="stylesheet" href="celular-sessao.css">
@@ -5512,9 +5513,10 @@
         <!-- --------------------------------------------------- ATUALIZAÇÃO -->
         <!--
           O botão de atualizar do ADR 0026, e o desenho dele é a decisão daquele
-          ADR posta na tela: **quem decide é a pessoa**. Não há consulta ao
-          abrir, não há aviso que aparece sozinho, e não há instalação
-          silenciosa. Quem quiser saber aperta.
+          ADR posta na tela: **quem decide é a pessoa**. Desde a 2.0.9 o app
+          pergunta ao abrir e avisa (`aviso-de-versao.js`), e isso se desliga no
+          alto desta seção; não há instalação silenciosa: baixar e instalar
+          continuam sendo um aperto.
 
           ---- não há campo de «versão instalada» ----
 
@@ -7476,6 +7478,8 @@
 <script src="composicao-0174.js"></script>
 <!-- A moldura do Ramal (2.0.7, desktop): a última, porque muda de lugar peças que os arquivos acima montam. -->
 <script src="ramal.js"></script>
+<!-- O aviso de versão nova (2.0.9, desktop): mora na moldura que ramal.js acabou de montar. -->
+<script src="aviso-de-versao.js"></script>
 <!--
   **A entrada pode aparecer** (o pisca da interface antiga, 21/12). A entrada
   nasce aqui na composição antiga, e `composicao-0174.js` e `ramal.js` a

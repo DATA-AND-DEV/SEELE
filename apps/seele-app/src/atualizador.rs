@@ -199,11 +199,342 @@ pub(crate) fn registrar_a_escolha(
     }
 }
 
+// ------------------------------------------- a consulta de ao abrir (2.0.9)
+
+/// O que o aviso de ao abrir lembra, ao lado das preferências.
+pub(crate) const ARQUIVO_DO_AVISO: &str = "aviso-de-atualizacao.json";
+
+/// Ao abrir, só com mais de seis horas desde a última resposta: quem abre e
+/// fecha dez vezes pergunta uma. Com o app aberto, uma vez por dia.
+const ESPERA_AO_ABRIR: u64 = 6 * 60 * 60;
+const ESPERA_ABERTO: u64 = 24 * 60 * 60;
+
+/// Onde as versões são publicadas. O endereço de uma versão é montado daqui.
+const PAGINA_DAS_VERSOES: &str = "https://github.com/DATA-AND-DEV/SEELE-RELEASES/releases/tag/v";
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Aviso {
+    /// Quando o endereço respondeu pela última vez, em segundos desde 1970.
+    consultado_em: u64,
+    /// A versão mais nova que ele disse, ou nada: em dia.
+    versao: Option<String>,
+    /// A versão cujo aviso a pessoa fechou.
+    fechado: Option<String>,
+}
+
+/// Quem está perguntando pela novidade.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Momento {
+    /// Só o que já se sabe, sem sair da máquina: a entrada aparece com o aviso.
+    Conhecida,
+    /// O app acabou de abrir.
+    AoAbrir,
+    /// O app está aberto há um tempo.
+    Aberto,
+}
+
+/// A versão nova já conhecida, para o aviso da entrada e a marca dos Ajustes.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct Novidade {
+    pub(crate) versao: String,
+    pub(crate) instalada: String,
+    /// A pessoa já fechou o aviso desta versão: só a marca aparece.
+    pub(crate) aviso_fechado: bool,
+}
+
+/// Os números de uma versão: `(maior, menor, correção, beta)`. A definitiva tem
+/// `beta` no máximo, porque vem depois das betas dela. Fora destas duas formas,
+/// `1.2.3` e `1.2.3-beta.4`, nada.
+fn numeros(versao: &str) -> Option<(u32, u32, u32, u32)> {
+    let numero = |texto: &str| {
+        (!texto.is_empty() && texto.len() <= 6 && texto.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| texto.parse::<u32>().ok())
+            .flatten()
+    };
+    let (base, beta) = match versao.split_once("-beta.") {
+        Some((base, beta)) => (base, numero(beta)?),
+        None => (versao, u32::MAX),
+    };
+    let mut partes = base.split('.');
+    let lida = (
+        numero(partes.next()?)?,
+        numero(partes.next()?)?,
+        numero(partes.next()?)?,
+        beta,
+    );
+    partes.next().is_none().then_some(lida)
+}
+
+/// Se é uma versão publicada por nós: a forma certa, e não o `0.0.0` de um app
+/// compilado do código.
+#[must_use]
+pub(crate) fn versao_oficial(versao: &str) -> bool {
+    numeros(versao).is_some_and(|(maior, menor, correcao, _)| (maior, menor, correcao) != (0, 0, 0))
+}
+
+fn aviso_valido(bytes: &[u8]) -> bool {
+    serde_json::from_slice::<Aviso>(bytes).is_ok()
+}
+
+fn ler_o_aviso(config: &Path) -> Aviso {
+    seele_ffi::arquivo_local::ler(&config.join(ARQUIVO_DO_AVISO), aviso_valido)
+        .ok()
+        .flatten()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn gravar_o_aviso(config: &Path, aviso: &Aviso) -> std::io::Result<()> {
+    std::fs::create_dir_all(config)?;
+    seele_ffi::arquivo_local::gravar(
+        &config.join(ARQUIVO_DO_AVISO),
+        &serde_json::to_vec(aviso)?,
+        aviso_valido,
+    )
+}
+
+/// Se já é hora de perguntar de novo. Um relógio que voltou no tempo não
+/// segura a consulta para sempre: a resposta «do futuro» não conta.
+#[must_use]
+pub(crate) fn hora_de_consultar(config: &Path, agora: u64, momento: Momento) -> bool {
+    let espera = match momento {
+        Momento::Conhecida => return false,
+        Momento::AoAbrir => ESPERA_AO_ABRIR,
+        Momento::Aberto => ESPERA_ABERTO,
+    };
+    agora
+        .checked_sub(ler_o_aviso(config).consultado_em)
+        .is_none_or(|passou| passou >= espera)
+}
+
+/// A oferta de quem recebe beta, das respostas dos dois canais: a versão mais
+/// nova. Sem beta, com o canal dele fora do ar ou sem versão para este sistema,
+/// vale o estável como veio, inclusive a falha dele.
+pub(crate) fn a_mais_nova<T, E>(
+    estavel: Result<Option<T>, E>,
+    beta: Option<T>,
+    versao: impl Fn(&T) -> &str,
+) -> Result<Option<T>, E> {
+    match (estavel, beta) {
+        (Ok(Some(estavel)), Some(beta)) => Ok(Some(
+            if numeros(versao(&beta)) > numeros(versao(&estavel)) {
+                beta
+            } else {
+                estavel
+            },
+        )),
+        (_, Some(beta)) => Ok(Some(beta)),
+        (estavel, None) => estavel,
+    }
+}
+
+/// Guarda a resposta de uma consulta: a versão nova, ou nenhuma. Uma versão que
+/// não tem a forma das nossas conta como nenhuma.
+///
+/// **É também o freio de uma versão retirada**: quando o endereço deixa de
+/// oferecê-la, a resposta seguinte a apaga daqui, e o aviso e a marca saem.
+///
+/// # Errors
+///
+/// O erro do sistema ao gravar.
+pub(crate) fn guardar_a_consulta(
+    config: &Path,
+    agora: u64,
+    versao: Option<&str>,
+) -> std::io::Result<()> {
+    let mut aviso = ler_o_aviso(config);
+    aviso.consultado_em = agora;
+    aviso.versao = versao.filter(|v| versao_oficial(v)).map(str::to_owned);
+    gravar_o_aviso(config, &aviso)
+}
+
+/// A novidade que a última consulta deixou, se ainda for mais nova que a
+/// `instalada`: depois de atualizar, ela some sem perguntar nada.
+#[must_use]
+pub(crate) fn novidade(config: &Path, instalada: &str) -> Option<Novidade> {
+    let aviso = ler_o_aviso(config);
+    let versao = aviso.versao.filter(|v| versao_oficial(v))?;
+    (numeros(&versao)? > numeros(instalada)?).then(|| Novidade {
+        aviso_fechado: aviso.fechado.as_deref() == Some(versao.as_str()),
+        instalada: instalada.to_owned(),
+        versao,
+    })
+}
+
+/// Guarda que a pessoa fechou o aviso de `versao`: ele não volta para ela, e a
+/// marca nos Ajustes continua.
+///
+/// # Errors
+///
+/// O erro do sistema ao gravar.
+pub(crate) fn fechar_o_aviso(config: &Path, versao: &str) -> std::io::Result<()> {
+    let mut aviso = ler_o_aviso(config);
+    aviso.fechado = Some(versao.to_owned());
+    gravar_o_aviso(config, &aviso)
+}
+
+/// A página pública de uma versão, montada aqui e só com o número conferido.
+#[must_use]
+pub(crate) fn pagina_da_versao(versao: &str) -> Option<String> {
+    versao_oficial(versao).then(|| format!("{PAGINA_DAS_VERSOES}{versao}"))
+}
+
 #[cfg(test)]
 mod testes {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
+
+    #[test]
+    fn so_uma_versao_na_forma_das_nossas_vale() {
+        for boa in ["2.0.9", "2.1.0", "2.1.0-beta.1", "10.0.0"] {
+            assert!(versao_oficial(boa), "{boa}");
+        }
+        for ruim in [
+            "0.0.0",
+            "0.0.0-beta.1",
+            "",
+            "2.1",
+            "2.1.0.0",
+            "v2.1.0",
+            "2.1.0-rc.1",
+            "2.1.0-beta.",
+            "2.1.0/../../x",
+            "2.1.0 ",
+            "2.1.0?x=1",
+            "+2.1.0",
+            "2.1.9999999",
+        ] {
+            assert!(!versao_oficial(ruim), "aceitou {ruim:?}");
+            assert_eq!(pagina_da_versao(ruim), None);
+        }
+        assert_eq!(
+            pagina_da_versao("2.1.0").as_deref(),
+            Some("https://github.com/DATA-AND-DEV/SEELE-RELEASES/releases/tag/v2.1.0")
+        );
+        // A definitiva vem depois das betas dela, e a dez depois da nove.
+        assert!(numeros("2.1.0") > numeros("2.1.0-beta.9"));
+        assert!(numeros("2.10.0") > numeros("2.9.9"));
+    }
+
+    #[test]
+    fn ao_abrir_pergunta_depois_de_seis_horas_e_aberto_uma_vez_por_dia() {
+        let casa = tempfile::tempdir().unwrap();
+        let config = casa.path();
+        use Momento::{Aberto, AoAbrir, Conhecida};
+        const HORA: u64 = 60 * 60;
+        let agora = 1_800_000_000;
+        assert!(hora_de_consultar(config, agora, AoAbrir), "a primeira vez");
+        assert!(!hora_de_consultar(config, agora, Conhecida));
+        guardar_a_consulta(config, agora, None).unwrap();
+        assert!(!hora_de_consultar(config, agora + 6 * HORA - 1, AoAbrir));
+        assert!(hora_de_consultar(config, agora + 6 * HORA, AoAbrir));
+        assert!(!hora_de_consultar(config, agora + 24 * HORA - 1, Aberto));
+        assert!(hora_de_consultar(config, agora + 24 * HORA, Aberto));
+        assert!(
+            hora_de_consultar(config, agora - 1, AoAbrir),
+            "relógio atrasado"
+        );
+    }
+
+    #[test]
+    fn a_novidade_fica_entre_as_consultas_e_some_ao_atualizar() {
+        let casa = tempfile::tempdir().unwrap();
+        let config = casa.path();
+        assert_eq!(novidade(config, "2.0.9"), None);
+        guardar_a_consulta(config, 1, Some("2.1.0")).unwrap();
+        let achada = novidade(config, "2.0.9").unwrap();
+        assert_eq!(
+            (achada.versao.as_str(), achada.aviso_fechado),
+            ("2.1.0", false)
+        );
+        // Atualizado, nada; e o app de antes da versão achada não volta a avisar.
+        assert_eq!(novidade(config, "2.1.0"), None);
+        assert_eq!(novidade(config, "2.2.0"), None);
+        assert_eq!(novidade(config, "0.0.0-dev"), None);
+        // Em dia, ou com resposta torta, a marca sai.
+        for resposta in [None, Some("<html>"), Some("0.0.0")] {
+            guardar_a_consulta(config, 2, Some("2.1.0")).unwrap();
+            guardar_a_consulta(config, 3, resposta).unwrap();
+            assert_eq!(novidade(config, "2.0.9"), None, "{resposta:?}");
+        }
+    }
+
+    #[test]
+    fn quem_recebe_beta_fica_com_a_mais_nova_dos_dois_canais() {
+        type Resposta = Result<Option<&'static str>, &'static str>;
+        let escolher = |estavel: Resposta, beta| a_mais_nova(estavel, beta, |v| v);
+        assert_eq!(
+            escolher(Ok(Some("2.1.0")), Some("2.1.0-beta.3")),
+            Ok(Some("2.1.0"))
+        );
+        assert_eq!(
+            escolher(Ok(Some("2.0.9")), Some("2.1.0-beta.1")),
+            Ok(Some("2.1.0-beta.1"))
+        );
+        // Em dia no estável, com uma beta no ar; e o estável fora do ar.
+        assert_eq!(
+            escolher(Ok(None), Some("2.1.0-beta.1")),
+            Ok(Some("2.1.0-beta.1"))
+        );
+        assert_eq!(
+            escolher(Err("sem rede"), Some("2.1.0-beta.1")),
+            Ok(Some("2.1.0-beta.1"))
+        );
+        // Sem beta no ar (o endereço responde 404): o estável, como veio.
+        assert_eq!(escolher(Ok(Some("2.1.0")), None), Ok(Some("2.1.0")));
+        assert_eq!(escolher(Ok(None), None), Ok(None));
+        assert_eq!(escolher(Err("sem rede"), None), Err("sem rede"));
+    }
+
+    #[test]
+    fn uma_versao_retirada_deixa_de_ser_anunciada() {
+        let casa = tempfile::tempdir().unwrap();
+        let config = casa.path();
+        guardar_a_consulta(config, 1, Some("2.1.0")).unwrap();
+        assert!(novidade(config, "2.0.9").is_some());
+        // O endereço voltou a apontar para a que já está instalada.
+        guardar_a_consulta(config, 2, None).unwrap();
+        assert_eq!(novidade(config, "2.0.9"), None);
+        // Ou para uma intermediária: anuncia-se ela, e não a retirada.
+        guardar_a_consulta(config, 3, Some("2.1.0")).unwrap();
+        guardar_a_consulta(config, 4, Some("2.0.10")).unwrap();
+        assert_eq!(novidade(config, "2.0.9").unwrap().versao, "2.0.10");
+    }
+
+    /// O `latest.json` cresce, e a 2.0.9 vai lê-lo por muito tempo: um campo
+    /// que ela não conhece, no topo ou num pacote, não pode calar o aviso.
+    #[test]
+    fn um_campo_desconhecido_no_manifesto_nao_cala_o_aviso() {
+        let manifesto = serde_json::json!({
+            "version": "2.1.0", "notes": "x", "pub_date": "2027-01-10T12:00:00Z",
+            "versions": [{ "version": "2.1.0", "unit": { "server": "3.0" }, "novo": [1] }],
+            "sistema_minimo": { "macos": "12" }, "retirada": false,
+            "platforms": { "darwin-aarch64": {
+                "url": "https://exemplo.invalid/x.tar.gz", "signature": "x", "tamanho": 12, "outro": null
+            } }
+        });
+        let lido: tauri_plugin_updater::RemoteRelease = serde_json::from_value(manifesto).unwrap();
+        assert_eq!(lido.version.to_string(), "2.1.0");
+        assert!(lido.download_url("darwin-aarch64").is_ok());
+    }
+
+    #[test]
+    fn o_aviso_fechado_vale_so_para_aquela_versao() {
+        let casa = tempfile::tempdir().unwrap();
+        let config = casa.path().join("ainda-nao-existe");
+        guardar_a_consulta(&config, 1, Some("2.1.0")).unwrap();
+        fechar_o_aviso(&config, "2.1.0").unwrap();
+        // Outra consulta com a mesma versão não o traz de volta.
+        guardar_a_consulta(&config, 2, Some("2.1.0")).unwrap();
+        assert!(novidade(&config, "2.0.9").unwrap().aviso_fechado);
+        guardar_a_consulta(&config, 3, Some("2.1.1")).unwrap();
+        assert!(!novidade(&config, "2.0.9").unwrap().aviso_fechado);
+        // Adiar é outra escolha, de outra tela.
+        assert!(!foi_adiada(&config, "2.1.0"));
+    }
 
     fn linha(texto: &str) -> Linha {
         Linha::nova(texto).unwrap()

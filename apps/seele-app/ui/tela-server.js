@@ -1719,6 +1719,8 @@ function desenharAndamentoDoDownload(andamento) {
 function desenharAchado(nova) {
   const achado = $("atualizacao-achado");
   atualizacaoAchada = nova ?? null;
+  // Um botão principal por vez: com a versão achada, é o de instalar.
+  $("atualizacao-procurar").className = nova ? "botao-secundario" : "botao";
   if (!nova) {
     achado.hidden = true;
     $("atualizacao-estado").textContent = "Você está na versão mais recente.";

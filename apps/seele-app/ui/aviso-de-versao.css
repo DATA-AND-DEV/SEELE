@@ -1,0 +1,101 @@
+/* SEELE — o aviso de versão nova (2.0.9): o aviso da entrada, a marca dos
+   Ajustes e o ajuste. Quem monta é `aviso-de-versao.js`, só no app do
+   computador, dentro da moldura do Ramal; as cores são as dela. */
+
+#tela-boot#tela-boot .aviso-versao {
+  position: relative;
+  /* A coluna da entrada ordena os filhos, e o título dela é o -2: o aviso fica
+     acima, porque não é um servidor. */
+  order: -3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 20px;
+  /* À direita, o lugar do ✕, que fica no canto para não cair sozinho na linha
+     de baixo. */
+  padding: 14px 56px 14px 16px;
+  border: 1px solid var(--seele-ramal-borda);
+  border-radius: 14px;
+  background: var(--seele-ramal-painel);
+  color: var(--seele-ramal-texto);
+  font-family: var(--seele-ui);
+}
+#tela-boot#tela-boot .aviso-versao[hidden] { display: none; }
+#tela-boot#tela-boot .aviso-versao-texto { flex: 1 1 280px; min-width: 0; }
+#tela-boot#tela-boot .aviso-versao-titulo {
+  margin: 0;
+  font-family: var(--seele-display);
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 25px;
+}
+#tela-boot#tela-boot .aviso-versao-linha {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--seele-ramal-secundario);
+}
+#tela-boot#tela-boot .aviso-versao button {
+  min-height: 36px;
+  margin: 0;
+  padding: 6px 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-family: var(--seele-ui);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 18px;
+  cursor: pointer;
+}
+#tela-boot#tela-boot .aviso-versao .aviso-versao-atualizar { background: var(--seele-ramal-acao); color: var(--seele-ramal-acao-texto); }
+#tela-boot#tela-boot .aviso-versao .aviso-versao-mudou { border-color: var(--seele-ramal-borda); background: transparent; color: inherit; }
+#tela-boot#tela-boot .aviso-versao .aviso-versao-fechar {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 36px;
+  padding: 0;
+  background: transparent;
+  color: var(--seele-ramal-secundario);
+}
+#tela-boot#tela-boot .aviso-versao button:focus-visible { outline: 2px solid var(--seele-ramal-foco); outline-offset: 2px; }
+
+/* A marca em Ajustes: fica até atualizar. */
+:is(#botao-server, #trilha-configuracoes)[data-versao-nova] { position: relative; }
+:is(#botao-server, #trilha-configuracoes)[data-versao-nova]::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 22px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--seele-ramal-trilho);
+  border-radius: 50%;
+  background: var(--seele-ramal-acao);
+}
+#secao-atualizacao .aviso-versao-selo {
+  margin-left: 8px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--seele-ramal-acao);
+  color: var(--seele-ramal-acao-texto);
+  font-family: var(--seele-ui);
+  font-weight: 700;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+#painel-atualizacao .aviso-versao-ajuste { display: grid; gap: 4px; margin: 0; }
+#painel-atualizacao .aviso-versao-ajuste[hidden] { display: none; }
+#painel-atualizacao .aviso-versao-ajuste label { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+#painel-atualizacao .aviso-versao-ajuste p {
+  margin: 0 0 0 26px;
+  max-width: 60ch;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--seele-ramal-secundario);
+}
+#painel-atualizacao .aviso-versao-ajuste p.erro { color: var(--seele-ramal-sair); }

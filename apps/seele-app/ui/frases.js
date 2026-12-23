@@ -6527,6 +6527,24 @@ const FRASES_DO_OUTRO_APARELHO = Object.freeze({
  * o computador diga o que vê. Na sala, o verbo é o do nome acessível que
  * `vestirASalaComoItem` escreve («Entrar na sala…», «Voltar à chamada…»).
  */
+/** O aviso de versão nova (2.0.9): na entrada, nos Ajustes e no ajuste dele. */
+const FRASES_DO_AVISO_DE_VERSAO = Object.freeze({
+  titulo: (versao) => `Há uma versão nova: SEELE ${versao}`,
+  linha: "Nada é baixado sem você pedir.",
+  atualizar: "Atualizar",
+  verOQueMudou: "Ver o que mudou",
+  fechar: "Fechar este aviso",
+  marca: "Ajustes, há versão nova",
+  selo: "Nova",
+  ajuste: "Procurar atualizações ao abrir",
+  oQueVai: "O SEELE pergunta ao GitHub qual é a versão mais nova. Não envia sua conta, servidores ou conversas.",
+  // Quem recebe as versões beta: a procura também pergunta ao serviço de
+  // contas o selo da turma, com a sessão da conta e nada mais.
+  oQueVaiNaBeta: "O SEELE pergunta ao GitHub qual é a versão mais nova. Como você é da turma beta, também consulta a conta do SEELE, para saber a versão da turma. Não envia servidores ou conversas.",
+  naoGuardou: "Não foi possível guardar esta escolha.",
+  naoAbriu: "Não foi possível abrir o navegador.",
+});
+
 const FRASES_DO_RAMAL = Object.freeze({
   remover: Object.freeze({
     cancelar: "Cancelar",

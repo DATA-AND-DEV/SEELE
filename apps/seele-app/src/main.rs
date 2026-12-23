@@ -15767,12 +15767,13 @@ fn busca_limpar(session: State<'_, Session>) {
 // ------------------------------------------------------------- atualização
 //
 // Duas metades, e a divisão é a decisão: `procurar_atualizacao` só olha, e
-// `instalar_atualizacao` só instala o que já foi olhado. Nada aqui roda sozinho.
+// `instalar_atualizacao` só instala o que já foi olhado.
 //
-// **Não há consulta automática ao abrir.** Num produto cujo argumento é que o
-// servidor é seu, um app que fala com o github.com a cada arranque sem ninguém
-// pedir contradiz o argumento — e o que o parceiro pediu foi um *botão*, não uma
-// vigilância. Quem quiser saber aperta; quem não apertar nunca sai daqui.
+// **O app pergunta ao abrir, e só pergunta** (2.0.9; emenda ao ADR 0026, que
+// dizia «nenhuma consulta automática»): sem isso, quem não abre a configuração
+// não fica sabendo que há versão nova. A pergunta é a mesma do botão, para o
+// mesmo endereço, e a pessoa pode desligá-la. Baixar e instalar continuam
+// pedindo o aperto dela: nada disso roda sozinho.
 //
 // ADR 0026 registra as duas assinaturas em jogo e por que são duas.
 
@@ -15943,58 +15944,197 @@ async fn procurar_atualizacao(
     app: AppHandle,
     session: State<'_, Session>,
 ) -> Result<Option<VersaoNova>, FalhaAoAtualizar> {
-    use tauri_plugin_updater::UpdaterExt;
+    let achada = consultar_a_versao_nova(&app, &session.abertura, None).await?;
+    let resposta = achada.as_ref().map(|nova| {
+        let fronteira = fronteira_da_oferta(nova);
+        VersaoNova {
+            versao: nova.version.clone(),
+            instalada: nova.current_version.clone(),
+            notas: nova.body.clone(),
+            pede_aviso: fronteira.pede_aviso(),
+            fronteira,
+            adiada: atualizador::foi_adiada(std::path::Path::new(&config_dir(&app)), &nova.version),
+        }
+    });
+    // Em dia, o que estava guardado de uma consulta anterior morre aqui: se
+    // ainda estivesse lá, um «instalar» seguinte instalaria uma versão que
+    // esta consulta acabou de dizer que não é a de agora.
+    if let Ok(mut slot) = session.atualizacao.lock() {
+        *slot = achada;
+    }
+    Ok(resposta)
+}
 
-    atualizacao_permitida(&session.abertura)?;
-    if !tem_chave_de_atualizacao(&app) {
+/// Quanto a consulta de ao abrir espera. A do botão não tem prazo: ali a
+/// pessoa está olhando.
+const PRAZO_DA_CONSULTA_AO_ABRIR: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// **A consulta de ao abrir** (2.0.9; emenda ao ADR 0026): a mesma do botão,
+/// sem ninguém apertar, e no máximo na frequência de
+/// [`atualizador::hora_de_consultar`]. Só pergunta; não baixa nem instala.
+///
+/// Devolve a versão nova já conhecida, desta consulta ou da anterior. Sem rede,
+/// com a resposta torta ou passado o prazo, vale o que já se sabia, e nenhuma
+/// falha aparece: quem quiser o motivo aperta o botão, que diz. Com o ajuste
+/// desligado, nada sai desta máquina e nada é mostrado.
+///
+/// **Não toca na oferta guardada** (`Session::atualizacao`): rodando no meio de
+/// um «Atualizar», ela tiraria de baixo a versão que a pessoa escolheu.
+/// Instalar passa sempre pela consulta do botão.
+#[tauri::command]
+async fn novidade_ao_abrir(
+    app: AppHandle,
+    session: State<'_, Session>,
+    momento: atualizador::Momento,
+) -> Result<Option<atualizador::Novidade>, ()> {
+    let instalada = app.package_info().version.to_string();
+    // Um app compilado do código se apresenta como `0.0.0`, e toda versão
+    // publicada seria mais nova que ele. E sem conseguir ler as preferências
+    // não se sabe se a pessoa desligou: aí não se pergunta.
+    if !atualizador::versao_oficial(&instalada)
+        || atualizacao_permitida(&session.abertura).is_err()
+        || !preferencias(&app).is_some_and(|p| p.procurar_atualizacao_ao_abrir())
+    {
+        return Ok(None);
+    }
+    let config = std::path::PathBuf::from(config_dir(&app));
+    let agora = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    if atualizador::hora_de_consultar(&config, agora, momento) {
+        let prazo = Some(PRAZO_DA_CONSULTA_AO_ABRIR);
+        match consultar_a_versao_nova(&app, &session.abertura, prazo).await {
+            Ok(achada) => {
+                let versao = achada.map(|nova| nova.version);
+                if let Err(erro) =
+                    atualizador::guardar_a_consulta(&config, agora, versao.as_deref())
+                {
+                    tracing::warn!(%erro, "a consulta de versão não foi guardada");
+                }
+            }
+            Err(falha) => {
+                tracing::debug!(?falha, "a consulta de versão ao abrir não deu resposta");
+            }
+        }
+    }
+    Ok(atualizador::novidade(&config, &instalada))
+}
+
+/// A pessoa fechou o aviso desta versão: ele não volta para ela.
+#[tauri::command]
+fn fechar_aviso_de_atualizacao(app: AppHandle, versao: String) -> Result<(), String> {
+    if !atualizador::versao_oficial(&versao) {
+        return Err("versao".to_owned());
+    }
+    atualizador::fechar_o_aviso(std::path::Path::new(&config_dir(&app)), &versao).map_err(|erro| {
+        tracing::warn!(%erro, "o aviso fechado não foi guardado");
+        "disco".to_owned()
+    })
+}
+
+/// «Ver o que mudou»: a página pública daquela versão, no navegador. O
+/// endereço é montado aqui, e só com o número conferido: o `latest.json` não é
+/// assinado, e nenhum endereço nem texto dele vira um lugar para abrir.
+#[tauri::command]
+fn ver_o_que_mudou(versao: String) -> Result<(), String> {
+    let pagina = atualizador::pagina_da_versao(&versao).ok_or_else(|| "versao".to_owned())?;
+    abrir_no_navegador(pagina)
+}
+
+/// O ajuste «Procurar atualizações ao abrir», como a tela o mostra.
+#[derive(Debug, serde::Serialize)]
+struct AjusteDeProcurar {
+    ligado: bool,
+    /// Quem recebe as versões beta também consulta a conta do SEELE a cada
+    /// procura, e a frase do ajuste diz isso.
+    canal_beta: bool,
+}
+
+/// «Procurar atualizações ao abrir» (Ajustes). Sem `procurar`, só responde;
+/// com ele, guarda e responde.
+#[tauri::command]
+fn procurar_atualizacao_ao_abrir(
+    app: AppHandle,
+    procurar: Option<bool>,
+) -> Result<AjusteDeProcurar, String> {
+    let mut guardadas = preferencias(&app).ok_or_else(|| "disco".to_owned())?;
+    if let Some(procurar) = procurar {
+        guardadas
+            .set_procurar_atualizacao_ao_abrir(procurar)
+            .map_err(|erro| {
+                tracing::warn!(erro = %format!("{erro:#}"), "procurar ao abrir não foi guardado");
+                "disco".to_owned()
+            })?;
+    }
+    Ok(AjusteDeProcurar {
+        ligado: guardadas.procurar_atualizacao_ao_abrir(),
+        canal_beta: guardadas.canal_beta(),
+    })
+}
+
+/// A pergunta ao release, para o botão e para o aviso de ao abrir. Só devolve:
+/// guardar a oferta é de quem a pediu.
+async fn consultar_a_versao_nova(
+    app: &AppHandle,
+    abertura: &Abertura,
+    prazo: Option<std::time::Duration>,
+) -> Result<Option<tauri_plugin_updater::Update>, FalhaAoAtualizar> {
+    atualizacao_permitida(abertura)?;
+    if !tem_chave_de_atualizacao(app) {
         return Err(FalhaAoAtualizar::NaoConfigurado);
     }
 
     // O canal beta (2.0.3): só com a escolha «Receber as versões beta» **e** o
-    // selo da turma conferido agora. Sem o selo, o estável, mesmo com a
+    // selo da turma conferido agora. Sem o selo, só o estável, mesmo com a
     // escolha ligada: quem saiu da turma não segue recebendo beta.
-    let canal_beta = preferencias(&app).is_some_and(|p| p.canal_beta())
-        && premium::sou_da_turma(&app.state::<conta::ContaDoApp>(), &config_dir(&app)).await;
-    let atualizador = if canal_beta {
-        let endereco =
-            tauri::Url::parse(premium::CANAL_BETA).map_err(|_| FalhaAoAtualizar::NaoConfigurado)?;
-        app.updater_builder()
-            .endpoints(vec![endereco])
-            .and_then(tauri_plugin_updater::UpdaterBuilder::build)
-    } else {
-        app.updater()
+    //
+    // **Quem recebe beta pergunta aos dois** (2.0.9), e fica com a mais nova. O
+    // endereço do canal só existe enquanto há uma beta no ar; sozinho, ele
+    // deixava a turma sem saber das versões de todo mundo. O beta que não
+    // responde a tempo não atrasa nem cala o estável.
+    let beta = async {
+        if !preferencias(app).is_some_and(|p| p.canal_beta())
+            || !premium::sou_da_turma(&app.state::<conta::ContaDoApp>(), &config_dir(app)).await
+        {
+            return None;
+        }
+        let endereco = tauri::Url::parse(premium::CANAL_BETA).ok()?;
+        perguntar_ao_release(app, Some(endereco), prazo)
+            .await
+            .inspect_err(|falha| tracing::debug!(?falha, "o canal beta não deu resposta"))
+            .ok()
+            .flatten()
+    };
+    let (estavel, beta) = tokio::join!(
+        perguntar_ao_release(app, None, prazo),
+        tokio::time::timeout(PRAZO_DA_CONSULTA_AO_ABRIR, beta),
+    );
+    atualizador::a_mais_nova(estavel, beta.ok().flatten(), |nova| nova.version.as_str())
+}
+
+/// Uma pergunta a um endereço: o de sempre, do `tauri.conf.json`, ou o dado.
+async fn perguntar_ao_release(
+    app: &AppHandle,
+    endereco: Option<tauri::Url>,
+    prazo: Option<std::time::Duration>,
+) -> Result<Option<tauri_plugin_updater::Update>, FalhaAoAtualizar> {
+    use tauri_plugin_updater::UpdaterExt;
+
+    let mut construtor = app.updater_builder();
+    if let Some(prazo) = prazo {
+        construtor = construtor.timeout(prazo);
     }
-    .map_err(|erro| classificar_atualizacao(&erro))?;
-    let achado = atualizador
+    if let Some(endereco) = endereco {
+        construtor = construtor
+            .endpoints(vec![endereco])
+            .map_err(|erro| classificar_atualizacao(&erro))?;
+    }
+    construtor
+        .build()
+        .map_err(|erro| classificar_atualizacao(&erro))?
         .check()
         .await
-        .map_err(|erro| classificar_atualizacao(&erro))?;
-
-    let Some(nova) = achado else {
-        // Em dia. O que estava guardado de uma consulta anterior morre aqui: se
-        // ainda estivesse lá, um «instalar» seguinte instalaria uma versão que
-        // esta consulta acabou de dizer que não é a de agora.
-        if let Ok(mut slot) = session.atualizacao.lock() {
-            *slot = None;
-        }
-        return Ok(None);
-    };
-
-    let fronteira = fronteira_da_oferta(&nova);
-    let resposta = VersaoNova {
-        versao: nova.version.clone(),
-        instalada: nova.current_version.clone(),
-        notas: nova.body.clone(),
-        pede_aviso: fronteira.pede_aviso(),
-        fronteira,
-        adiada: atualizador::foi_adiada(std::path::Path::new(&config_dir(&app)), &nova.version),
-    };
-
-    if let Ok(mut slot) = session.atualizacao.lock() {
-        *slot = Some(nova);
-    }
-
-    Ok(Some(resposta))
+        .map_err(|erro| classificar_atualizacao(&erro))
 }
 
 /// Baixa, confere a assinatura, instala e reabre o app.
@@ -17048,6 +17188,10 @@ fn main() {
             busca_andar,
             busca_limpar,
             procurar_atualizacao,
+            novidade_ao_abrir,
+            fechar_aviso_de_atualizacao,
+            ver_o_que_mudou,
+            procurar_atualizacao_ao_abrir,
             instalar_atualizacao,
             escolher_atualizacao,
             atualizacao_que_nao_pegou,

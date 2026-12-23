@@ -798,6 +798,12 @@ jobs:
       - run: node apps/seele-app/bancada/sala-parada.cjs --webkit
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      - run: node apps/seele-app/bancada/aviso-de-versao.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/aviso-de-versao.cjs --webkit
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/modais-do-ramal.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5

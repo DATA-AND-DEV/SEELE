@@ -97,6 +97,8 @@ const NOTIFICACOES_DO_SISTEMA: &str = "notificacoes_do_sistema";
 const MOSTRAR_SELO: &str = "mostrar_selo";
 /// Se o atualizador procura no canal beta (2.0.3, só da turma). `sim` ou `nao`.
 const CANAL_BETA: &str = "canal_beta";
+/// Se o app pergunta sozinho, ao abrir, se há versão nova (2.0.9). `sim` ou `nao`.
+const PROCURAR_AO_ABRIR: &str = "procurar_atualizacao_ao_abrir";
 /// Os efeitos dos outros que esta pessoa vê (2.0.6): ver [`EfeitosDosOutros`].
 const EFEITOS_DOS_OUTROS: &str = "efeitos_dos_outros";
 
@@ -274,6 +276,9 @@ pub struct Preferences {
     /// «Receber as versões beta» (2.0.3): `None` é «não escolhido», que é não
     /// receber. Ver [`Preferences::canal_beta`].
     canal_beta: Option<bool>,
+    /// «Procurar atualizações ao abrir» (2.0.9): `None` é «não escolhido», que
+    /// é procurar. Ver [`Preferences::procurar_atualizacao_ao_abrir`].
+    procurar_atualizacao_ao_abrir: Option<bool>,
     /// Os efeitos dos outros (2.0.6). `None` é «nunca escolhido»: tudo
     /// automático, e nada vai à conta daqui.
     efeitos_dos_outros: Option<EfeitosDosOutros>,
@@ -312,6 +317,7 @@ impl Preferences {
             notificacoes_do_sistema: None,
             mostrar_selo: None,
             canal_beta: None,
+            procurar_atualizacao_ao_abrir: None,
             efeitos_dos_outros: None,
         };
         if let Some(bytes) = crate::arquivo_local::ler(&settings.path, arquivo_valido)? {
@@ -410,6 +416,13 @@ impl Preferences {
                     }
                     CANAL_BETA => {
                         settings.canal_beta = match value.as_deref() {
+                            Some("sim") => Some(true),
+                            Some("nao") => Some(false),
+                            _ => None,
+                        }
+                    }
+                    PROCURAR_AO_ABRIR => {
+                        settings.procurar_atualizacao_ao_abrir = match value.as_deref() {
                             Some("sim") => Some(true),
                             Some("nao") => Some(false),
                             _ => None,
@@ -949,6 +962,25 @@ impl Preferences {
         self.write()
     }
 
+    /// **«Procurar atualizações ao abrir»** (2.0.9; emenda ao ADR 0026). **Quem
+    /// nunca escolheu procura**: sem isso, quem não abre a configuração não
+    /// fica sabendo que há versão nova. Só pergunta; baixar e instalar
+    /// continuam pedindo o aperto da pessoa.
+    #[must_use]
+    pub fn procurar_atualizacao_ao_abrir(&self) -> bool {
+        self.procurar_atualizacao_ao_abrir.unwrap_or(true)
+    }
+
+    /// Escreve a escolha de procurar ao abrir.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o arquivo não puder ser escrito.
+    pub fn set_procurar_atualizacao_ao_abrir(&mut self, procurar: bool) -> Result<()> {
+        self.procurar_atualizacao_ao_abrir = Some(procurar);
+        self.write()
+    }
+
     /// **Os efeitos dos outros que esta pessoa vê** (CONFIGURAÇÕES ›
     /// APARÊNCIA). `None`: nunca escolheu (tudo automático).
     #[must_use]
@@ -1003,6 +1035,9 @@ impl Preferences {
         let canal_beta = self
             .canal_beta
             .map(|sim| if sim { "sim" } else { "nao" }.to_owned());
+        let procurar_ao_abrir = self
+            .procurar_atualizacao_ao_abrir
+            .map(|sim| if sim { "sim" } else { "nao" }.to_owned());
         let efeitos = self.efeitos_dos_outros.map(|e| e.escrever());
         for (name, value) in [
             (CAPTURE, &self.capture),
@@ -1022,6 +1057,7 @@ impl Preferences {
             (NOTIFICACOES_DO_SISTEMA, &notificacoes),
             (MOSTRAR_SELO, &selo),
             (CANAL_BETA, &canal_beta),
+            (PROCURAR_AO_ABRIR, &procurar_ao_abrir),
             (EFEITOS_DOS_OUTROS, &efeitos),
         ] {
             let Some(value) = value else {
@@ -1684,6 +1720,27 @@ mod tests {
             p.set_canal_beta(false).expect("desligar");
         }
         assert!(!Preferences::open(caminho).expect("reabrir").canal_beta());
+    }
+
+    /// Procurar ao abrir (2.0.9): quem nunca escolheu procura, a escolha
+    /// atravessa o processo, e escrevê-la não mexe no canal beta.
+    #[test]
+    fn procurar_ao_abrir_comeca_ligado_e_atravessa_o_processo() {
+        let caminho = scratch("procurar-ao-abrir");
+        {
+            let mut p = Preferences::open(caminho.clone()).expect("abrir");
+            assert!(p.procurar_atualizacao_ao_abrir());
+            p.set_canal_beta(true).expect("canal");
+            p.set_procurar_atualizacao_ao_abrir(false)
+                .expect("desligar");
+        }
+        let mut p = Preferences::open(caminho.clone()).expect("reabrir");
+        assert!(!p.procurar_atualizacao_ao_abrir(), "o desligado voltou");
+        assert!(p.canal_beta(), "desligar a procura apagou o canal beta");
+        p.set_procurar_atualizacao_ao_abrir(true).expect("ligar");
+        assert!(Preferences::open(caminho)
+            .expect("reabrir")
+            .procurar_atualizacao_ao_abrir());
     }
 
     #[test]

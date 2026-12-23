@@ -88,3 +88,28 @@ isso não pensa nele como uma das causas possíveis. Quem lê não sabe, e assum
 
 O teste que conta as variantes é o que obriga a próxima a vir acompanhada de
 frase e de motivo, em vez de chegar calada e dividir a redação de outra.
+
+---
+
+## Emenda de 22/12/2026: o app pergunta ao abrir, e só pergunta
+
+**O que muda.** Este ADR dizia «nenhuma consulta automática ao abrir». Desde a 2.0.9 o app pergunta sozinho se há versão nova e avisa na tela inicial e nos Ajustes.
+
+**Por quê.** Quem não abre a configuração não ficava sabendo. Uma versão com conserto de segurança chegava só a quem procurasse.
+
+**O que não muda.** Quem decide é a pessoa. O aviso não baixa, não instala e não interrompe: «Atualizar» leva à mesma seção de sempre, com o mesmo botão e o mesmo aviso do que vai cair. A conferência da assinatura do pacote é a mesma, contra a chave que está dentro do app.
+
+**O que o GitHub passa a ver.** O endereço de internet do computador e a hora de cada consulta, e que o pedido é do SEELE. Não vão conta, servidores, conversas, a versão instalada nem o sistema. Quem recebe as versões beta também pergunta ao serviço de contas o selo da turma, com a sessão da conta. O ajuste «Procurar atualizações ao abrir», ligado de fábrica, diz isso e desliga.
+
+**As regras, com teste em `src/atualizador.rs`, `tests/frontend.rs` e `bancada/aviso-de-versao.cjs`:**
+
+- **Frequência:** ao abrir, só se a última resposta tem mais de seis horas; com o app aberto, uma vez por dia. A data fica num arquivo ao lado das preferências. Entre as consultas, vale o que já se sabia.
+- **Prazo de dez segundos,** e silêncio em qualquer falha. Quem quer o motivo aperta o botão, que diz.
+- **Só em versão publicada:** um app compilado do código (`0.0.0`) não pergunta.
+- **A consulta automática não toca na oferta que a pessoa escolheu:** ela não guarda o pacote, só o número. Instalar passa sempre pela consulta do botão.
+- **Nada do manifesto vira endereço.** O `latest.json` não é assinado; a página de «Ver o que mudou» é montada no app, com o número conferido.
+- **Quem recebe beta pergunta aos dois canais** e fica com a versão mais nova. O endereço do canal beta só existe enquanto há uma beta no ar.
+- **Freio:** uma versão retirada deixa de ser anunciada na consulta seguinte.
+- **Um campo desconhecido no manifesto é ignorado.** Esta versão vai lê-lo por muito tempo.
+
+**Custo de reverter:** baixo. O ajuste desliga em cada máquina, e tirar o aviso de uma versão não mexe no botão.

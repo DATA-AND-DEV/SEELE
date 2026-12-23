@@ -6327,72 +6327,72 @@ fn the_download_bar_is_left_unmeasured_when_the_package_carries_no_total() {
 }
 
 #[test]
-fn the_update_is_only_ever_asked_for_by_a_press() {
-    // ADR 0026: "nenhuma consulta automática ao abrir". In a product whose whole
-    // argument is that the server is yours, an app that talks to github.com on
-    // every launch contradicts the argument — and what was asked for was a
-    // *button*.
+fn the_update_is_only_ever_installed_by_a_press() {
+    // ADR 0026, amended in 2.0.9. It used to read "nenhuma consulta automática
+    // ao abrir", and this test held that. The app now asks on its own, because
+    // somebody who never opens the settings never learned there was a new
+    // version. What did not change is the half that matters: asking downloads
+    // nothing, and installing is always somebody's press.
     //
-    // The tempting change is small and invisible: one call from the half-second
-    // tick this screen already runs, or one from `abrirServer`, and the app
-    // quietly phones home whenever anybody opens the settings. So the check is
-    // that the search is reachable from exactly two places — where it is
-    // declared, and where a click is bound to it — and from nowhere else.
-    let file = read("ui/tela-server.js");
-
-    let mut places = Vec::new();
-    for chunk in top_level_chunks(&file) {
-        if !chunk.contains("procurarAtualizacao") && !chunk.contains("procurar_atualizacao") {
-            continue;
-        }
-        let head = chunk.lines().next().unwrap_or_default().trim().to_owned();
-        places.push(head.clone());
+    // So: one file asks by itself, through one command, and that file can
+    // neither install nor hand out an address.
+    let scripts = scripts();
+    let aviso = without_comments(&read("ui/aviso-de-versao.js"));
+    assert_eq!(
+        without_comments(&scripts)
+            .matches("invoke(\"novidade_ao_abrir\"")
+            .count(),
+        1,
+        "the automatic question is asked from more than one place"
+    );
+    assert!(aviso.contains("invoke(\"novidade_ao_abrir\""));
+    for proibido in [
+        "instalar_atualizacao",
+        "instalarAtualizacao(",
+        "abrir_no_navegador",
+        "http",
+    ] {
         assert!(
-            head.starts_with("async function procurarAtualizacao")
-                || chunk.contains("addEventListener(\"click\""),
-            "something other than a press reaches the update check: {head}"
+            !aviso.contains(proibido),
+            "the notice reaches `{proibido}`: it only tells, and the settings install"
         );
     }
-    assert_eq!(
-        places.len(),
-        2,
-        "the update check is reachable from {} places; there are two — the \
-         declaration and the click: {places:?}",
-        places.len()
-    );
+
+    // In the settings, the button's search and the install stay behind a press.
+    let file = read("ui/tela-server.js");
+    for (declaracao, chamada) in [
+        ("async function procurarAtualizacao", "procurarAtualizacao"),
+        ("async function instalarAtualizacao", "instalarAtualizacao("),
+    ] {
+        for chunk in top_level_chunks(&file) {
+            if !chunk.contains(chamada) {
+                continue;
+            }
+            let head = chunk.lines().next().unwrap_or_default().trim().to_owned();
+            assert!(
+                head.starts_with(declaracao)
+                    || head.starts_with("async function responderTravessia")
+                    || chunk.contains("addEventListener(\"click\""),
+                "something other than a press reaches `{chamada}`: {head}"
+            );
+        }
+    }
 
     // And the tick that keeps the input meter alive must not have grown a second
     // job. It runs twice a second for as long as this screen is open.
-    let tick = body_of(&scripts(), "async function atualizarServer");
+    let tick = body_of(&scripts, "async function atualizarServer");
     assert!(
-        !tick.contains("procurar"),
+        !tick.contains("procurar") && !tick.contains("novidade"),
         "the half-second loop of the settings screen asks whether there is a new \
          version, which is an automatic check wearing a meter's clothes:\n{tick}"
     );
+
+    // The address of the notes is built in Rust from a checked number: the
+    // manifest is not signed, and nothing in it becomes a place to open.
+    let main = read("src/main.rs");
+    let ver = &main[main.find("fn ver_o_que_mudou").expect("ver_o_que_mudou")..];
+    assert!(ver[..ver.find("\n}").expect("fim")].contains("atualizador::pagina_da_versao(&versao)"));
 }
-
-// ---------------------------------------------------------------------------
-// Moderation — the four verbs of `specs/04-servidor-seele.md`.
-// ---------------------------------------------------------------------------
-
-/// The four commands that act on a person or on what they said.
-const VERBOS_DE_MODERACAO: &[&str] = &[
-    "expulsar_pessoa",
-    "banir_pessoa",
-    "remover_mensagem",
-    "mover_pessoa",
-    // Destroying a room goes through the same machine, and belongs on the same
-    // list. It is the most consequential of the six — a kick lasts a session, a
-    // ban is undone by whoever holds the server's file, and this ends what other
-    // people wrote with nothing anywhere that brings it back.
-    "apagar_voice_room",
-    "apagar_linha",
-    // The mesa de texto of 1.0 (protocol 13). Unbanning *is* undone — by
-    // banning again — and it still goes through the same machine: it puts back
-    // inside the server somebody that another person put out, and whoever
-    // presses has to read that with the name in it before it leaves.
-    "desbanir_pessoa",
-];
 
 #[test]
 fn no_moderation_act_reaches_the_server_without_a_sentence_that_says_what_it_costs() {

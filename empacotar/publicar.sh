@@ -1555,6 +1555,8 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/preferencias-no-arquivo.cjs --webkit
     uma_bancada node apps/seele-app/bancada/sala-parada.cjs
     uma_bancada node apps/seele-app/bancada/sala-parada.cjs --webkit
+    uma_bancada node apps/seele-app/bancada/aviso-de-versao.cjs
+    uma_bancada node apps/seele-app/bancada/aviso-de-versao.cjs --webkit
     uma_bancada node apps/seele-app/bancada/modais-do-ramal.cjs
     # A moldura na página larga, e o celular e o app sem mudança (2.0.7).
     uma_bancada node apps/seele-app/bancada/moldura-so-na-larga.cjs
