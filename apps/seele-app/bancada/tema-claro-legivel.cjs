@@ -362,6 +362,33 @@ const TEMA_CLARO = {
     assert.ok(daColuna, "o servidor aberto não está na coluna da esquerda");
     for (const m of daColuna) assert.ok(m.razao >= 4.5, `no ${m.tema}, ${m.oQue} do servidor aberto sai a ${m.razao}:1`);
 
+    // **O erro da entrada** (2.0.9): no Claro saía a 2,64:1.
+    const doErro = await page.evaluate(() => {
+      const rgba = (c) => { const n = (c.match(/[\d.]+/g) || []).map(Number); return c.startsWith("color(srgb") ? n.map((v, i) => (i < 3 ? v * 255 : v)) : n; };
+      const lum = (c) => rgba(c).slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+        .reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const opaco = (c) => { const n = rgba(c); return n.length < 4 || n[3] >= 0.99; };
+      const raiz = document.documentElement, antes = raiz.dataset.tema, erro = document.getElementById("boot-erro");
+      const telas = [...document.querySelectorAll("section.tela")].map((tela) => [tela, tela.hidden]);
+      for (const [tela] of telas) tela.hidden = tela.id !== "tela-boot";
+      erro.hidden = false;
+      erro.textContent = "Não foi possível conectar.";
+      const medidas = [];
+      for (const tema of ["claro", "escuro"]) {
+        raiz.dataset.tema = tema;
+        let fundo = erro;
+        while (fundo && !opaco(getComputedStyle(fundo).backgroundColor)) fundo = fundo.parentElement;
+        const [x, y] = [lum(getComputedStyle(erro).color), lum(getComputedStyle(fundo ?? raiz).backgroundColor)].sort((m, n) => n - m);
+        medidas.push({ tema, aVista: erro.checkVisibility(), razao: Number(((x + 0.05) / (y + 0.05)).toFixed(2)) });
+      }
+      erro.hidden = true;
+      erro.textContent = "";
+      for (const [tela, escondida] of telas) tela.hidden = escondida;
+      if (antes === undefined) delete raiz.dataset.tema; else raiz.dataset.tema = antes;
+      return medidas;
+    });
+    for (const m of doErro) assert.ok(m.aVista && m.razao >= 4.5, `no ${m.tema}, o erro da entrada sai a ${m.razao}:1, à vista: ${m.aVista}`);
+
     console.log(
       "tema claro legível:",
       medido.lugares.map((l) => `${l.seletor} ${l.razao}:1`).join(" · "),

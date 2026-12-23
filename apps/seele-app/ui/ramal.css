@@ -5041,6 +5041,11 @@ body:has(#tela-sessao[data-moldura="ramal"]) #moderar :is(#moderar-banir, #moder
   outline-color: var(--seele-ramal-trilho-texto);
 }
 
+/* O erro da entrada (2.0.9): o vermelho de alerta do desktop é cor do Escuro, e
+   sobre o creme do Claro caía para 2,64:1. A cor de saída do Ramal tem
+   contraste nos dois temas. */
+#tela-boot#tela-boot[data-moldura="ramal"] #boot-erro { color: var(--seele-ramal-sair); }
+
 /* ==== Controles da chamada maiores (2.0.9) ====
    O cartão cresce com a janela, em dois degraus. Abaixo de 1280 x 760 nada
    muda. A coluna dos canais acompanha em `ramal.js` (240 e 288 px).
