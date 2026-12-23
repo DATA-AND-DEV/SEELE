@@ -2205,7 +2205,10 @@
       // controles de 40 px numa fileira. Abaixo de 600 px (só com zoom; a
       // janela tem 720 no mínimo) a coluna volta a 176, para a conversa manter
       // os 200 px dela, e os controles do cartão passam a duas fileiras.
-      const canais = largura < 600 ? 176 : 216;
+      // Desde a 2.0.9 o cartão cresce em janela grande (`ramal.css`, «Controles
+      // da chamada maiores»), e a coluna cresce junto com ele.
+      const cabe = (w, h) => window.matchMedia(`(min-width: ${w}px) and (min-height: ${h}px)`).matches;
+      const canais = largura < 600 ? 176 : cabe(1920, 1000) ? 288 : cabe(1280, 760) ? 240 : 216;
       const lateral = medir("lateral", largura <= 900 ? 94 : 108, 94,
         Math.min(216, largura - (dupla ? 860 : 560), largura - extra - leitura - canais));
       medir("canais", canais, canais, Math.max(canais, Math.min(460, largura - extra - lateral - leitura)));

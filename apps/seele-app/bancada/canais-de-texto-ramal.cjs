@@ -53,7 +53,8 @@ async function conferir(navegador, servidor, largura, altura, tema) {
     // fala passa para baixo do autor, alinhada ao retrato (seção 9 de ramal.css).
     // Com os canais de 216 px (2.0.7, o cartão da chamada com cinco controles
     // de 40 px) a lista chega a 580 px na janela de 960, e não mais na de 920.
-    assert.equal(grade.coluna, 216);
+    // Desde a 2.0.9 a coluna cresce com a janela (`divisorias-do-ramal.cjs`).
+    assert.equal(grade.coluna, largura >= 1280 && altura >= 760 ? 240 : 216);
     if (largura <= 960) {
       assert.ok(grade.lista <= 580 && grade.autor >= 108 && grade.abaixo, JSON.stringify(grade));
       assert.deepEqual(grade.intervalos.slice(0, 2), [8, 8]);

@@ -216,8 +216,9 @@ async function ensaiar(navegador, servidor) {
 /**
  * **A coluna dos canais guardada abaixo do mínimo** (2.0.7): a coluna passou de
  * 176 para 216 px, com mínimo de 216 (o cartão da chamada leva os cinco
- * controles de 40 px numa fileira). Quem guardou 160 ou 176 px em
- * `seele.ramal.divisorias.v1` abre com 216, sem nada passando da janela, e o
+ * controles de 40 px numa fileira), e desde a 2.0.9 o mínimo cresce com a
+ * janela: nesta, de 1440 × 900, é 240. Quem guardou 160 ou 176 px em
+ * `seele.ramal.divisorias.v1` abre com 240, sem nada passando da janela, e o
  * cartão com os cinco controles inteiros.
  */
 async function aMedidaAntiga(navegador, servidor, guardada) {
@@ -260,8 +261,8 @@ async function aMedidaAntiga(navegador, servidor, guardada) {
       };
     });
     const onde = `guardada ${guardada}: ${JSON.stringify(m)}`;
-    assert.equal(m.coluna, 216, onde);
-    assert.deepEqual(m.divisoria, [216, 216], onde);
+    assert.equal(m.coluna, 240, onde);
+    assert.deepEqual(m.divisoria, [240, 240], onde);
     assert.equal(m.botoes.length, 5, onde);
     assert.ok(m.botoes.every(([, w, h, topo]) => w >= 40 && h >= 40 && topo === m.botoes[0][3]), onde);
     assert.match(m.botoes.at(-1)[0], /sair$/, onde);
@@ -270,6 +271,98 @@ async function aMedidaAntiga(navegador, servidor, guardada) {
     assert.deepEqual(erros, []);
   } finally {
     await contexto.close();
+  }
+}
+
+/** O cartão da chamada e a coluna dos canais, como estão na tela agora. */
+async function oCartao(pagina) {
+  await assentar(pagina);
+  return pagina.evaluate(async () => {
+    const caixa = (no) => no.getBoundingClientRect();
+    const cartao = caixa(document.querySelector("#painel-chamada")), coluna = caixa(document.querySelector(".painel-canais"));
+    const botoes = [...document.querySelectorAll("#painel-chamada-controles > button")].filter((no) => no.checkVisibility()).map(caixa);
+    // A lista rolada até o fim: o último canal inteiro acima do cartão, e o
+    // meio dele recebendo o clique.
+    const ultimo = [...document.querySelectorAll("#lista-linhas button[data-linha]")].at(-1);
+    ultimo.scrollIntoView({ block: "end" });
+    await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    const u = caixa(ultimo), alvo = document.elementFromPoint(u.left + u.width / 2, u.top + u.height / 2);
+    const d = document.querySelector('[data-divisoria="canais"]');
+    return {
+      coluna: Math.round(coluna.width), minimo: Number(d.getAttribute("aria-valuemin")),
+      botoes: botoes.map((b) => [Math.round(b.width), Math.round(b.height)]),
+      umaFileira: new Set(botoes.map((b) => Math.round(b.top))).size === 1,
+      dentro: cartao.left >= coluna.left && cartao.right <= coluna.right + 0.5
+        && botoes.every((b) => b.left >= cartao.left && b.right <= cartao.right && b.bottom <= cartao.bottom),
+      canalLivre: u.bottom <= cartao.top + 0.5 && ultimo.contains(alvo),
+      estouro: document.documentElement.scrollWidth > innerWidth,
+    };
+  });
+}
+
+/**
+ * **O cartão da chamada cresce com a janela** (2.0.9): a coluna mínima e os
+ * botões em três tamanhos, trocados ao redimensionar, dos dois lados de cada
+ * limite e nos dois sentidos. A lista de canais, com sessenta, nunca fica
+ * debaixo do cartão. A largura que a pessoa arrastou vale enquanto couber no
+ * mínimo da janela, e volta inteira com ela. Na casca do celular as medidas do
+ * cartão não existem, nem numa tela grande.
+ */
+async function osDegraus(navegador, servidor) {
+  const { pagina, contexto, erros } = await abrir(navegador, servidor, { largura: 2560, altura: 1440 });
+  const janela = async (width, height) => {
+    await pagina.setViewportSize({ width, height });
+    return oCartao(pagina);
+  };
+  const conferir = (m, coluna, minimo, botao, onde) => {
+    const dado = `${onde}: ${JSON.stringify(m)}`;
+    assert.equal(m.coluna, coluna, dado);
+    assert.equal(m.minimo, minimo, dado);
+    assert.equal(m.botoes.length, 5, dado);
+    assert.ok(m.botoes.every(([w, h]) => w >= botao && w <= botao + 2 && h === botao), dado);
+    assert.ok(m.umaFileira && m.dentro && m.canalLivre && !m.estouro, dado);
+  };
+  const DEGRAUS = [
+    [2560, 1440, 288, 52], [1920, 1000, 288, 52], [1920, 999, 240, 44], [1919, 1000, 240, 44], [1440, 900, 240, 44],
+    [1280, 760, 240, 44], [1280, 759, 216, 40], [1279, 760, 216, 40], [1024, 768, 216, 40], [720, 480, 216, 40],
+  ];
+  try {
+    // A pessoa já está na sala 1, com a chamada recolhida no cartão.
+    await pagina.locator("#painel-chamada:not([hidden])").waitFor();
+    await pagina.evaluate(async () => {
+      const canal = mesa.retrato.channels[1];
+      for (let i = 0; i < 60; i++) mesa.retrato.channels.push({ ...canal, id: 500 + i, name: "canal " + i, open: false });
+      await atualizar();
+    });
+    for (const [w, h, coluna, botao] of [...DEGRAUS, ...DEGRAUS.toReversed()]) {
+      conferir(await janela(w, h), coluna, coluna, botao, `${w} × ${h}`);
+    }
+    // Arrastada para mais larga que todos os mínimos: fica, em toda janela.
+    await arrastar(pagina, "canais", 40);
+    for (const [w, h, minimo, botao] of DEGRAUS.filter(([w]) => w >= 1279)) {
+      conferir(await janela(w, h), 328, minimo, botao, `arrastada a 328, ${w} × ${h}`);
+    }
+    // Arrastada entre dois mínimos: a janela grande a alarga, e a pequena devolve.
+    await janela(1279, 760);
+    await arrastar(pagina, "canais", 230 - 328);
+    for (const [w, h, coluna, minimo, botao] of [[1279, 760, 230, 216, 40], [1440, 900, 240, 240, 44], [2560, 1440, 288, 288, 52], [1279, 760, 230, 216, 40]]) {
+      conferir(await janela(w, h), coluna, minimo, botao, `arrastada a 230, ${w} × ${h}`);
+    }
+    assert.deepEqual(erros, []);
+  } finally {
+    await contexto.close();
+  }
+  for (const [largura, altura] of [[390, 844], [1280, 800], [2560, 1440]]) {
+    const celular = await abrir(navegador, servidor, { largura, altura, celular: true });
+    try {
+      const m = await celular.pagina.evaluate(() => ({
+        casca: document.documentElement.dataset.casca, divisorias: document.querySelectorAll(".ramal-divisoria").length,
+        medidas: ["largura", "coluna", "botao", "icone"].map((n) => getComputedStyle(document.documentElement).getPropertyValue("--chamada-" + n)),
+      }));
+      assert.deepEqual(m, { casca: "celular", divisorias: 0, medidas: ["", "", "", ""] }, `celular ${largura} × ${altura}`);
+    } finally {
+      await celular.contexto.close();
+    }
   }
 }
 
@@ -282,8 +375,10 @@ async function aMedidaAntiga(navegador, servidor, guardada) {
       try {
         await ensaiar(navegador, servidor);
         console.log(nome, "· retratos, entrada e saída da voz, divisórias, teclado e preferências OK");
+        await osDegraus(navegador, servidor);
+        console.log(nome, "· os três tamanhos do cartão, redimensionando, com a coluna arrastada e no celular OK");
         for (const guardada of [160, 176]) await aMedidaAntiga(navegador, servidor, guardada);
-        console.log(nome, "· a coluna dos canais guardada com 160 e 176 px abre com 216 OK");
+        console.log(nome, "· a coluna dos canais guardada com 160 e 176 px abre com 240 OK");
       } finally {
         await navegador.close();
       }

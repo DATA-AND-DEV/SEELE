@@ -5040,3 +5040,51 @@ body:has(#tela-sessao[data-moldura="ramal"]) #moderar :is(#moderar-banir, #moder
 #tela-boot#tela-boot[data-moldura="ramal"] .ramal-inicio-coluna > button:focus-visible {
   outline-color: var(--seele-ramal-trilho-texto);
 }
+
+/* ==== Controles da chamada maiores (2.0.9) ====
+   O cartão cresce com a janela, em dois degraus. Abaixo de 1280 x 760 nada
+   muda. A coluna dos canais acompanha em `ramal.js` (240 e 288 px).
+   O celular fica fora pelo `:not([data-casca="celular"])`. */
+@media (min-width: 1280px) and (min-height: 760px) {
+  :root:not([data-casca="celular"]) {
+    --chamada-largura: 232px; --chamada-coluna: 240px; --chamada-botao: 44px; --chamada-icone: 22px;
+    --chamada-letra: 13px; --chamada-linha: 17px; --chamada-titulo: 14px; --chamada-titulo-linha: 19px;
+    --chamada-respiro: 8px 5px 5px; --chamada-ponto-topo: 10px; --chamada-ponto-lado: 6px;
+  }
+}
+@media (min-width: 1920px) and (min-height: 1000px) {
+  :root:not([data-casca="celular"]) {
+    --chamada-largura: 280px; --chamada-coluna: 288px; --chamada-botao: 52px; --chamada-icone: 26px;
+    --chamada-letra: 15px; --chamada-linha: 20px; --chamada-titulo: 16px; --chamada-titulo-linha: 22px;
+    --chamada-respiro: 10px 9px 9px; --chamada-ponto-topo: 14px; --chamada-ponto-lado: 10px;
+  }
+}
+@media (min-width: 1280px) and (min-height: 760px) {
+  :root:not([data-casca="celular"]) :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada:not([hidden]) {
+    width: min(var(--chamada-largura), calc(var(--ramal-coluna-canais, var(--chamada-coluna)) - 8px));
+    gap: 6px;
+    padding: var(--chamada-respiro);
+    border-radius: 14px;
+  }
+  :root:not([data-casca="celular"]) :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada #painel-chamada-qualidade { top: var(--chamada-ponto-topo); left: var(--chamada-ponto-lado); }
+  :root:not([data-casca="celular"]) :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada .ramal-voltar {
+    padding-left: 22px;
+    font-size: var(--chamada-titulo);
+    line-height: var(--chamada-titulo-linha);
+  }
+  :root:not([data-casca="celular"]) :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada :is(#painel-chamada-sala-nome, #painel-chamada-servidor) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--chamada-letra);
+    line-height: var(--chamada-linha);
+  }
+  :root:not([data-casca="celular"]) :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada #painel-chamada-controles > button:not([hidden]) {
+    min-width: var(--chamada-botao);
+    min-height: var(--chamada-botao);
+    height: var(--chamada-botao);
+  }
+  :root:not([data-casca="celular"]) :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada #painel-chamada-controles svg { width: var(--chamada-icone); height: var(--chamada-icone); }
+  :root:not([data-casca="celular"]) :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada #painel-chamada-controles > #operador-trocar-tela:not([hidden]) { font-size: var(--chamada-letra); }
+}
