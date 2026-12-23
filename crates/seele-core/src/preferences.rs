@@ -1545,28 +1545,36 @@ mod tests {
     #[test]
     fn a_subida_da_maquina_guarda_a_maior_e_ignora_o_instante_ruim() {
         // Abaixo de `TETO_DA_SEMENTE_BPS`, para o teto não esconder a regra.
+        // Instante e rede ditos: a rede da máquina pode mudar entre duas linhas.
+        let (agora, rede) = (1_800_000_000_i64, "rede-da-bancada");
         let caminho = scratch("caminho-da-maquina");
         let mut p = Preferences::open(caminho.clone()).expect("abrir");
-        assert_eq!(p.caminho_da_maquina(), None, "nada medido ainda");
+        assert_eq!(
+            p.caminho_da_maquina_em(agora, rede),
+            None,
+            "nada medido ainda"
+        );
 
-        p.anotar_caminho_da_maquina(4_000_000).expect("primeira");
-        assert_eq!(p.caminho_da_maquina(), Some(4_000_000));
+        p.anotar_caminho_da_maquina_em(4_000_000, agora, rede)
+            .expect("primeira");
+        assert_eq!(p.caminho_da_maquina_em(agora, rede), Some(4_000_000));
 
-        p.anotar_caminho_da_maquina(1_000_000)
+        p.anotar_caminho_da_maquina_em(1_000_000, agora, rede)
             .expect("um instante ruim");
         assert_eq!(
-            p.caminho_da_maquina(),
+            p.caminho_da_maquina_em(agora, rede),
             Some(4_000_000),
             "uma janela ruim não encolhe o que a máquina já provou carregar"
         );
 
-        p.anotar_caminho_da_maquina(6_000_000).expect("cano maior");
-        assert_eq!(p.caminho_da_maquina(), Some(6_000_000));
+        p.anotar_caminho_da_maquina_em(6_000_000, agora, rede)
+            .expect("cano maior");
+        assert_eq!(p.caminho_da_maquina_em(agora, rede), Some(6_000_000));
 
         assert_eq!(
             Preferences::open(caminho)
                 .expect("reabrir")
-                .caminho_da_maquina(),
+                .caminho_da_maquina_em(agora, rede),
             Some(6_000_000),
             "e atravessa o fechamento da janela"
         );
@@ -1849,8 +1857,13 @@ mod tests {
     fn zero_nao_e_medida_e_nao_apaga_a_que_havia() {
         let caminho = scratch("caminho-zero");
         let mut p = Preferences::open(caminho).expect("abrir");
-        p.anotar_caminho_da_maquina(8_000_000).expect("medir");
-        p.anotar_caminho_da_maquina(0).expect("sessão sem tela");
-        assert_eq!(p.caminho_da_maquina(), Some(8_000_000));
+        // Instante e rede ditos: a rede da máquina pode mudar entre duas linhas,
+        // e aí a medida deixa de valer, que é o certo e não é o que se prova aqui.
+        let (agora, rede) = (1_800_000_000_i64, "rede-da-bancada");
+        p.anotar_caminho_da_maquina_em(8_000_000, agora, rede)
+            .expect("medir");
+        p.anotar_caminho_da_maquina_em(0, agora, rede)
+            .expect("sessão sem tela");
+        assert_eq!(p.caminho_da_maquina_em(agora, rede), Some(8_000_000));
     }
 }
