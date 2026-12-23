@@ -1977,6 +1977,8 @@ function irParaOServidorNativo(alvo, apelido, token, nome, linkColado = null, li
   if (audio) avisarDoMicrofoneDaLigacao(audio);
   // Numa ligação, o nome de quem é chamado vai junto: é dele que saem o
   // CHAMANDO e as frases de quem liga (tarefa 28 da F7).
+  // O que vem de um link é convite, e não a senha que o diálogo ia lembrar.
+  lembrarASenha = null;
   return conectar(alvo, apelido || undefined, token, linkColado ?? null, ligar ? { nome } : null, pelaJanela)
     .catch((falha) => console.warn("conectar:", falha))
     .finally(() => {

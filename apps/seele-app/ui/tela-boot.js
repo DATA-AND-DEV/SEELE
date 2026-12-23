@@ -1470,6 +1470,7 @@ async function cumprirAAbertura() {
       // servidor recusar por falar outra versão, é ele que leva o SEELE dela
       // já ao servidor (`entrarPelaRecusa`). Sem ele, a outra versão abria na
       // tela de entrada, e a pessoa teria de colar um link que nunca colou.
+      lembrarASenha = null;
       await conectar(convite.alvo, null, convite.token ?? null, pedido.entrar);
     } catch (falha) {
       const erro = $("boot-erro");
