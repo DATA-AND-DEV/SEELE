@@ -26,6 +26,15 @@ async function semResposta(){
   tx.comecar(media(),{},{camera});tx.aoDobrar({ScreenShareStarted:{person:1,screen:10}});
   if(relogios.size)vencer();assert.equal(tx.noAr,true,'a transmissão respondida caiu no prazo');tx.parar();
   assert.equal(relogios.size,0,'sobrou prazo depois de parar');
+  // O servidor recusa por permissão: a captura solta na hora, sem segunda frase.
+  const recusada=media(),falas=eventos.length;tx.comecar(recusada,{},{camera});
+  tx.aoDobrar({Alert:{severity:'Warning',reason:'RateLimited',operator_text:null}});assert.equal(tx.noAr,true,'outro aviso derrubou o pedido');
+  tx.aoDobrar({Alert:{severity:'Warning',reason:'PermissionDenied',operator_text:null}});
+  assert.ok(recusada.getTracks().every(t=>t.readyState==='ended'),'recusada, a captura ficou acesa');
+  assert.equal(relogios.size,0,'recusada, o prazo ainda diria «não respondeu»');assert.equal(tx.noAr,false);
+  assert.equal(pedidos.at(-1),'parar_de_compartilhar');assert.equal(eventos.length,falas,'a recusa ganhou uma segunda frase');
+  tx.comecar(media(),{},{camera});tx.aoDobrar({ScreenShareStarted:{person:1,screen:11}});
+  tx.aoDobrar({Alert:{severity:'Warning',reason:'PermissionDenied',operator_text:null}});assert.equal(tx.noAr,true,'a recusa de outro pedido derrubou a tela no ar');tx.parar();
  }
 }
 (async()=>{
@@ -39,5 +48,5 @@ async function semResposta(){
  second.getVideoTracks()[0].ended();assert.equal(tx.noAr,false);assert.ok(second.getTracks().every(t=>t.readyState==='ended'));
  tx.parar();assert.equal(tx.noAr,false);
  await semResposta();
- console.log('ciclo captura: recusa libera faixas, fim do áudio, fim atrasado, abertura atrasada, fim do vídeo, parada repetida e servidor sem resposta OK');
+ console.log('ciclo captura: recusa libera faixas, fim do áudio, fim atrasado, abertura atrasada, fim do vídeo, parada repetida, servidor sem resposta e pedido recusado OK');
 })().catch(e=>{console.error(e);process.exitCode=1;});

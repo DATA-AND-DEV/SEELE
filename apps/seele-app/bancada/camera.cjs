@@ -564,6 +564,21 @@ async function recusadaPeloNucleo(navegador, servidor) {
   await contexto.close();
 }
 
+/** O servidor que recusa por permissão: a câmera apaga na hora, e só a frase da recusa fica. */
+async function recusadaPorPermissao(navegador, servidor) {
+  const { pagina, contexto, erros } = await abrir(navegador, servidor);
+  await pagina.evaluate(() => { banca.mudo = true; });
+  await clicar(pagina);
+  await pagina.waitForFunction(() => document.getElementById("operador-camera").dataset.estado === "ligando");
+  await pagina.evaluate(() => banca.emitir({ NoticeRaised: { notice: { severity: "Warning", reason: "PermissionDenied", operator_text: null } } }));
+  await pagina.waitForFunction(() => document.getElementById("operador-camera").dataset.estado === "desligada", null, { timeout: 2_000 });
+  assert.equal((await previa(pagina)).temMidia, false, "recusada, a câmera ficou acesa");
+  assert.doesNotMatch((await estado(pagina)).texto, /não confirmou|não respondeu/, "a recusa ganhou uma segunda frase");
+  assert.equal((await chamadasDe(pagina, "parar_de_compartilhar")).length, 1);
+  assert.deepEqual(erros, []);
+  await contexto.close();
+}
+
 /**
  * O retrato atrasado não apaga a câmera que acabou de abrir, e o retrato que a
  * viu e deixou de ver a apaga, com a frase.
@@ -737,6 +752,7 @@ async function principal() {
     await rodar("a câmera no ar, 1280×800", () => aCameraNoAr(chromium, servidor, [1280, 800]));
     await rodar("a câmera no ar, 720×480", () => aCameraNoAr(chromium, servidor, [720, 480]));
     await rodar("a câmera no lugar da tela", () => noLugarDaTela(chromium, servidor));
+    await rodar("recusada por permissão", () => recusadaPorPermissao(chromium, servidor));
     await rodar("negada, sem câmera, ocupada, sem codificador, sem captura", () => semACamera(chromium, servidor, "chromium", [
       ["negada", { semCamera: "NotAllowedError" }, /^O sistema bloqueou a câmera para o SEELE\./, true],
       ["sem-camera", { semCamera: "NotFoundError" }, /^Nenhuma câmera encontrada\./, true],

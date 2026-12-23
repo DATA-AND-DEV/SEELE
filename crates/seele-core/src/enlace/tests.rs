@@ -2775,6 +2775,32 @@ async fn o_pedido_de_tela_que_nao_comeca_e_dito_e_nao_comeca_depois() {
     }
 }
 
+/// **O pedido recusado não fica guardado**: a tela que a mesma conta abre por
+/// outro aparelho não põe a captura deste no ar. E a recusa não ganha uma
+/// segunda frase daqui.
+#[tokio::test]
+async fn o_pedido_de_tela_recusado_nao_espera_o_nome_de_outra() {
+    let mut motor = motor_de_teste();
+    let (avisos, mut ouvidos) = mpsc::unbounded_channel();
+    motor.avisos = avisos;
+    let (_entrada, quadros) = crate::de_fora::canal_de_fora_da_tela(640, 360);
+    motor.tela_pedida = Some((
+        Box::new(PedidoDeTela::DeFora(quadros)),
+        crate::video::LimitesDeTela::default(),
+    ));
+    motor.prazo_da_tela = Some(Instant::now());
+    motor.o_servidor_recusou().await;
+    assert!(motor.prazo_da_tela.is_none(), "o prazo ainda venceria");
+    motor.nascer_a_tela(ScreenId(9), |_, _, _, _, _| {
+        panic!("a tela de outro aparelho pôs a captura deste no ar")
+    });
+    assert!(motor.tela_viva.is_none());
+    assert!(
+        ouvidos.try_recv().is_err(),
+        "a recusa ganhou uma segunda frase"
+    );
+}
+
 /// **Uma transmissão que cai acaba de verdade, e o motor diz por quê.**
 ///
 /// O defeito: quando a tarefa que escoa acabava com erro — o codificador

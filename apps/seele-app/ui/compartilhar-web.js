@@ -325,7 +325,12 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir, nuvem = () => 
     if (chave && chave.screen === viva.tela && viva.fluxo) viva.fluxo.chave = true;
     if (chave && chave.screen === viva.tela && viva.pelaNuvem) viva.pelaNuvem.pedirChave();
     const parou = mensagem.ScreenShareStopped;
-    if (parou && parou.screen === viva.tela) fechar({ avisar: false });
+    if (parou && parou.screen === viva.tela) return fechar({ avisar: false });
+    // A recusa por permissão é a resposta deste pedido: a captura solta agora, e
+    // a frase é a do próprio aviso, que a casca já diz (a câmera, em
+    // `camera.js`). Ela não traz o nome do pedido; se era de outro, a parada
+    // desfaz este nas duas pontas.
+    if (mensagem.Alert?.reason === "PermissionDenied" && viva.tela === null) parar();
   }
 
   /**

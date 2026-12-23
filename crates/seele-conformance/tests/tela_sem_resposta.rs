@@ -29,7 +29,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use seele_ffi::types::ScreenKind;
+use seele_ffi::types::{NoticeReason, ScreenKind};
 use seele_ffi::{ConnectConfig, Connection, Event, EventListener, LimitesDeTela};
 use seele_proto::ids::{SessionId, VoiceRoomId};
 use seele_server::persistence::Location;
@@ -56,7 +56,10 @@ impl EventListener for Olhos {
     fn on_event(&self, event: Event) {
         if matches!(
             event,
-            Event::ScreenOpened { .. } | Event::ScreenFrame { .. } | Event::ScreenShareFell { .. }
+            Event::ScreenOpened { .. }
+                | Event::ScreenFrame { .. }
+                | Event::ScreenShareFell { .. }
+                | Event::NoticeRaised { .. }
         ) {
             self.0.lock().unwrap().push((Instant::now(), event));
         }
@@ -198,12 +201,7 @@ impl Pessoa {
     }
 }
 
-/// **Quem aperta sabe, e a voz continua.** O servidor ignora calado o pedido;
-/// quando ele volta a responder, apertar de novo põe a tela no ar.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn o_pedido_de_tela_sem_resposta_e_dito_a_quem_apertou() {
-    let _vaga = vaga::minha();
-    let casa = tempfile::tempdir().unwrap();
+async fn subir_o_servidor() -> Arc<Daemon> {
     let daemon = Arc::new(
         Daemon::bind(ServerConfig {
             name: "Casa".into(),
@@ -216,11 +214,57 @@ async fn o_pedido_de_tela_sem_resposta_e_dito_a_quem_apertou() {
         .await
         .expect("subir"),
     );
-    let endereco = daemon.local_addr().unwrap().to_string();
     let atendendo = Arc::clone(&daemon);
     tokio::spawn(async move {
         let _ = atendendo.run().await;
     });
+    daemon
+}
+
+/// **A recusa por permissão é a resposta, e a única.** Quem apertou não lê, cinco
+/// segundos depois, que o servidor não respondeu; e o pedido recusado não fica
+/// guardado: a tela que a mesma conta abre por outro aparelho não põe a captura
+/// deste no ar.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_pedido_recusado_por_permissao_acaba_na_recusa() {
+    let _vaga = vaga::minha();
+    let casa = tempfile::tempdir().unwrap();
+    let endereco = subir_o_servidor().await.local_addr().unwrap().to_string();
+    // Fora de uma sala, o servidor recusa o pedido como falta de permissão.
+    let pc = entrar(&endereco, casa.path(), "ana", DONO).await;
+    let apertou = pc.compartilhar();
+    let recusado = |evento: &Event| matches!(evento, Event::NoticeRaised { notice } if notice.reason == NoticeReason::PermissionDenied);
+    assert!(
+        ate(PRAZO, || pc.olhos.conta(apertou, recusado) == 1).await,
+        "o servidor não recusou o pedido de fora da sala"
+    );
+    pc.sentar().await;
+
+    let celular = entrar(&endereco, casa.path(), "ana-no-celular", DONO).await;
+    celular.sentar().await;
+    let nele = celular.compartilhar();
+    assert_eq!(celular.desfecho(nele).await, "a tela começou");
+    // Até o prazo de antes ter vencido com folga.
+    tokio::time::sleep(Duration::from_secs(7).saturating_sub(apertou.elapsed())).await;
+    assert!(
+        !pc.olhos.abriu(apertou),
+        "a tela do celular pôs no ar a captura que o servidor tinha recusado ao computador"
+    );
+    assert!(
+        pc.olhos.queda(apertou).is_none(),
+        "depois da recusa, quem apertou leu {:?}",
+        pc.olhos.queda(apertou)
+    );
+}
+
+/// **Quem aperta sabe, e a voz continua.** O servidor ignora calado o pedido;
+/// quando ele volta a responder, apertar de novo põe a tela no ar.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_pedido_de_tela_sem_resposta_e_dito_a_quem_apertou() {
+    let _vaga = vaga::minha();
+    let casa = tempfile::tempdir().unwrap();
+    let daemon = subir_o_servidor().await;
+    let endereco = daemon.local_addr().unwrap().to_string();
     let ana = entrar(&endereco, casa.path(), "ana", DONO).await;
     ana.sentar().await;
 

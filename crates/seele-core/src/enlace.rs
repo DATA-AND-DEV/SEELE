@@ -5386,6 +5386,15 @@ impl Motor {
                         // repassá-la: é aqui que a transmissão ganha nome e a
                         // bomba nasce.
                         self.a_tela_ouviu(&mensagem);
+                        if matches!(
+                            mensagem,
+                            ServerMessage::Alert {
+                                reason: seele_proto::control::AlertReason::PermissionDenied,
+                                ..
+                            }
+                        ) {
+                            self.o_servidor_recusou().await;
+                        }
                         self.o_tunel_ouviu(&mensagem);
                         // A máquina **consome** o que é dela: o pedido vira
                         // aviso próprio (ou recusa, sem tela), e a resposta de
@@ -6687,15 +6696,6 @@ impl Motor {
             }
             ServerMessage::ScreenShareStarted { person, screen, .. } => {
                 self.talvez_ligar_a_bomba(person, screen);
-            }
-            // A recusa do servidor é uma resposta, e a casca a diz pelo aviso.
-            // Ela não diz de que pedido é, então o de tela continua guardado: se
-            // a recusa era de outro, o nome ainda vem.
-            ServerMessage::Alert {
-                reason: seele_proto::control::AlertReason::PermissionDenied,
-                ..
-            } if self.prazo_da_tela.take().is_some() => {
-                tracing::warn!("o servidor recusou um pedido enquanto a tela esperava o nome dela");
             }
             ServerMessage::ScreenShareStopped { screen, .. } => {
                 if self.e_a_minha_tela(screen) {
@@ -8146,6 +8146,30 @@ impl Motor {
              entrou nele por outra conexão depois desta"
         );
         self.a_tela_nao_comecou(crate::tela::MotivoDeQueda::SemResposta);
+    }
+
+    /// O servidor recusou um pedido por falta de permissão enquanto o de tela
+    /// esperava o nome: é a resposta dele. **O pedido é desfeito nas duas
+    /// pontas**, e sem aviso daqui: a frase é a da própria recusa, que a casca
+    /// já diz.
+    ///
+    /// Guardado, o pedido recusado esperaria um nome para sempre, e a tela que
+    /// a mesma conta abrisse por outro aparelho poria a captura deste no ar.
+    ///
+    /// A recusa não diz de que pedido é. Se era de outro, a parada fecha a tela
+    /// que o servidor já tenha aberto.
+    async fn o_servidor_recusou(&mut self) {
+        if self.prazo_da_tela.take().is_none() {
+            return;
+        }
+        self.tela_pedida = None;
+        if let Some(cliente) = self.cliente.as_mut() {
+            let _ = cliente.stop_screen_share().await;
+        }
+        tracing::warn!(
+            "o servidor recusou um pedido por falta de permissão enquanto a tela esperava o nome \
+             dela; a tela não começou, e nada saiu desta máquina"
+        );
     }
 
     /// O pedido de tela que ainda esperava o nome acaba aqui, **e quem apertou

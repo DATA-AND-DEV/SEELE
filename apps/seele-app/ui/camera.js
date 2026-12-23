@@ -677,6 +677,10 @@ function eventoDaCamera(carga) {
     else if (!cameraLigada() && cameraDaJanela.frase === FRASES_DA_CAMERA.encerrada) {
       escreverEstadoDaCamera("desligada", frase, "caiu", cameraDaJanela.sessaoDoAviso);
     }
+  } else if (carga.NoticeRaised?.notice?.reason === "PermissionDenied" && cameraDaJanela.estado === "ligando") {
+    // O servidor recusou: a câmera apaga agora, e não no prazo, e a frase é a
+    // do próprio aviso, que a janela já diz.
+    desligarACamera().catch(() => {});
   }
 }
 
