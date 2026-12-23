@@ -22,6 +22,7 @@ class BuildPages(unittest.TestCase):
         self.bin.mkdir()
         self.env = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin")
         self.env.pop("CARGO_TARGET_DIR", None)
+        self.env["SEELE_EM_CONSTRUCAO"] = "nao"
         self.tool("uname", 'case "$1" in -s) echo Linux;; -m) echo x86_64;; esac')
         for nome in ("rustup", "rustc", "cc"):
             self.tool(nome, 'echo "' + nome + ' $*" >> ferramentas.log')
@@ -50,6 +51,21 @@ esac''')
     def run_build(self):
         return subprocess.run(["/bin/sh", "empacotar/cloudflare-web.sh"], cwd=self.root,
                               env=self.env, text=True, capture_output=True)
+
+    def test_em_construcao_publica_so_a_pagina_simples(self):
+        shutil.copytree(SCRIPT.with_name("em-construcao"), self.root / "empacotar/em-construcao")
+        velho = self.root / "target/pacote-web"
+        velho.mkdir(parents=True)
+        (velho / "seele_web.wasm").write_text("de antes")
+        del self.env["SEELE_EM_CONSTRUCAO"]
+        r = self.run_build()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted(p.name for p in velho.iterdir()),
+                         ["404.html", "_headers", "em-construcao.css", "index.html"])
+        pagina = (velho / "index.html").read_text(encoding="utf-8")
+        self.assertIn("Software em construção", pagina)
+        self.assertIn('href="https://get.seele.sh/"', pagina)
+        self.assertFalse((self.root / "ferramentas.log").exists())
 
     def test_ordem_locked_e_saida(self):
         r = self.run_build()

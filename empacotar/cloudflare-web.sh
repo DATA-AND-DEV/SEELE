@@ -4,6 +4,18 @@ set -eu
 raiz=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 cd "$raiz"
 falhar() { echo "cloudflare-web: $*" >&2; exit 1; }
+# O seele.sh em construção: a origem publica só `empacotar/em-construcao/`, e nada
+# se compila. Para a página do app voltar, troque «sim» por «nao» aqui.
+if [ "${SEELE_EM_CONSTRUCAO:-sim}" = sim ]; then
+  saida=target/pacote-web
+  [ ! -L target ] && [ ! -L "$saida" ] || falhar 'target não pode ser um atalho'
+  rm -rf "$saida"
+  mkdir -p "$saida"
+  cp empacotar/em-construcao/index.html empacotar/em-construcao/em-construcao.css empacotar/em-construcao/_headers "$saida/"
+  cp empacotar/em-construcao/index.html "$saida/404.html"
+  echo 'cloudflare-web: página «em construção» em target/pacote-web (sem publicação)'
+  exit 0
+fi
 [ "$(uname -s)/$(uname -m)" = Linux/x86_64 ] || falhar 'este bootstrap exige Linux x86_64 (Pages v3)'
 for ferramenta in curl tar gzip sha256sum cc; do
   command -v "$ferramenta" >/dev/null 2>&1 || falhar "falta $ferramenta na imagem de build"

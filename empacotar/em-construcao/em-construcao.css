@@ -1,0 +1,7 @@
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: #E8E7F1; color: #241F3A; font-family: "Gill Sans", "Gill Sans MT", system-ui, sans-serif; text-align: center; }
+h1 { margin: 0 0 20px; font: 400 clamp(34px, 7vw, 64px)/1.1 Baskerville, "Libre Baskerville", Georgia, serif; letter-spacing: -.02em; }
+p { margin: 0; font-size: 20px; }
+a { display: inline-block; padding: 12px 4px; color: #293DA1; text-underline-offset: 4px; }
+a:focus-visible { outline: 3px solid #293DA1; outline-offset: 2px; }
