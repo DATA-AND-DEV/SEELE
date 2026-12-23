@@ -61,10 +61,11 @@
       0 0 16px 3px color-mix(in srgb, var(--perfil-cor) 70%, transparent);
     animation: perfil-camada 2.4s ease-in-out infinite;
   }
+  /* O halo é só o halo: o anel fica na foto e não muda de tamanho. */
   :root:not([data-sem-moldura-animada]) [data-moldura-do-perfil][data-efeito="pulso"]::after {
-    box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px var(--perfil-cor),
-      0 0 0 9px color-mix(in srgb, var(--perfil-cor) 30%, transparent);
-    animation: perfil-camada 1.8s ease-in-out infinite;
+    inset: -4px;
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--perfil-cor) 30%, transparent);
+    animation: perfil-halo 1.8s ease-in-out infinite;
   }
 
   /* Prisma em foto quadrada: duas cores que se alternam. */
@@ -112,6 +113,7 @@
 }
 
 @keyframes perfil-camada { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+@keyframes perfil-halo { 0%, 100% { opacity: 0; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1); } }
 @keyframes perfil-giro { to { transform: rotate(1turn); } }
 
 /* Quem vê desligou a moldura animada (2.0.6, CONFIGURAÇÕES › APARÊNCIA,
