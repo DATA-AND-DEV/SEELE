@@ -1379,3 +1379,10 @@
 @media (min-width: 1920px) and (min-height: 1000px) {
   :where(:root[data-casca="celular"]) body:has(.ramal-coluna) :is(#tela-boot, #tela-sessao)[data-moldura="ramal"] #painel-chamada#painel-chamada #painel-chamada-controles > #operador-trocar-tela:not([hidden]) { font-size: max(12px, calc(15px * var(--cel-escala))); }
 }
+
+/* aviso-de-versao.css */
+:where(:root[data-casca="celular"]) #tela-boot#tela-boot .aviso-versao-titulo { font-size: max(12px, calc(18px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-boot#tela-boot .aviso-versao-linha { font-size: max(12px, calc(13px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #tela-boot#tela-boot .aviso-versao button { font-size: max(12px, calc(14px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #secao-atualizacao .aviso-versao-selo { font-size: max(12px, calc(11px * var(--cel-escala))); }
+:where(:root[data-casca="celular"]) #painel-atualizacao .aviso-versao-ajuste p { font-size: max(12px, calc(13px * var(--cel-escala))); }

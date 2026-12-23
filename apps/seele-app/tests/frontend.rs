@@ -6394,6 +6394,29 @@ fn the_update_is_only_ever_installed_by_a_press() {
     assert!(ver[..ver.find("\n}").expect("fim")].contains("atualizador::pagina_da_versao(&versao)"));
 }
 
+// ---------------------------------------------------------------------------
+// Moderation — the four verbs of `specs/04-servidor-seele.md`.
+// ---------------------------------------------------------------------------
+
+/// The four commands that act on a person or on what they said.
+const VERBOS_DE_MODERACAO: &[&str] = &[
+    "expulsar_pessoa",
+    "banir_pessoa",
+    "remover_mensagem",
+    "mover_pessoa",
+    // Destroying a room goes through the same machine, and belongs on the same
+    // list. It is the most consequential of the six — a kick lasts a session, a
+    // ban is undone by whoever holds the server's file, and this ends what other
+    // people wrote with nothing anywhere that brings it back.
+    "apagar_voice_room",
+    "apagar_linha",
+    // The mesa de texto of 1.0 (protocol 13). Unbanning *is* undone — by
+    // banning again — and it still goes through the same machine: it puts back
+    // inside the server somebody that another person put out, and whoever
+    // presses has to read that with the name in it before it leaves.
+    "desbanir_pessoa",
+];
+
 #[test]
 fn no_moderation_act_reaches_the_server_without_a_sentence_that_says_what_it_costs() {
     // The rule this whole layer exists for. Kicking and banning are
