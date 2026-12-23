@@ -21187,13 +21187,15 @@ fn fora_de_sala_a_tela_nao_diz_sem_audio_e_a_frase_de_quando_nao_abriu_sai_do_es
              conversa por escrito lê que falta áudio, e não falta nada:\n{fora}"
         );
     }
-    let nao_abriu = entrada_da_abertura(&dicionario, "nao_abriu_no_prazo");
-    assert!(
-        nao_abriu.contains(FRASE),
-        "a frase de quando o áudio não abriu a tempo sumiu de `frases.js`, ou foi \
-         reescrita: ela diz que o texto funciona e o que fazer, e sem ela a sala \
-         fica muda sem explicação:\n{nao_abriu}"
-    );
+    for estado in ["nao_abriu_no_prazo", "sem_aparelho"] {
+        let nao_abriu = entrada_da_abertura(&dicionario, estado);
+        assert!(
+            nao_abriu.contains(FRASE),
+            "a frase de quando o áudio não abriu (`{estado}`) sumiu de `frases.js`, ou \
+             foi reescrita: ela diz que o texto funciona e o que fazer, e sem ela a \
+             sala fica muda sem explicação:\n{nao_abriu}"
+        );
+    }
 
     // Desenhada a partir do estado, e chamada a cada quadro.
     let scripts = scripts();

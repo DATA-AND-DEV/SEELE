@@ -1927,9 +1927,8 @@ function conferirAVozDaSessao(sessao) {
         entrarNaVoz(false);
         return;
       }
-      // **A saída não abriu, e a tela diz** (o `nao_abriu_no_prazo` tem a
-      // frase; o `sem_aparelho` não tem nenhuma, e num celular não há console
-      // para ler o porquê).
+      // **A saída não abriu, e a tela diz**: num celular não há console para
+      // ler o porquê.
       vozDaSessao.dentro = false;
       mudarAAbertura("nao_abriu_no_prazo");
     },

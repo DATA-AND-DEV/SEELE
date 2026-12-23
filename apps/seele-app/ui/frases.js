@@ -485,10 +485,14 @@ const ABERTURA_DO_AUDIO = {
     medidor: null,
     frase: null,
   },
+  // **O aparelho não abriu, ou se perdeu na página.** Ao entrar na sala a
+  // abertura é uma só, e logo depois de o computador acordar o microfone USB
+  // pode ainda não ter voltado. Sem a faixa, a sala ficava muda e a tela dizia
+  // só «Sem áudio» no rodapé (relato de 23/12/2026).
   sem_aparelho: {
     rodape: "Sem áudio",
     medidor: "— sem áudio nesta sala",
-    frase: null,
+    frase: "O áudio não abriu. O canal de texto continua funcionando; para tentar a voz, saia da sala e entre de novo.",
   },
   nao_abriu_no_prazo: {
     rodape: "Sem áudio",
