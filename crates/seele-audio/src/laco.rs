@@ -64,6 +64,8 @@ const FOLGA_MS: u32 = 500;
 /// [`Self::abrir`]. Soltá-la para a captura.
 pub struct CapturaDaSaida {
     _fluxo: cpal::Stream,
+    /// Segue a troca da saída padrão, quando foi ela a pedida.
+    _vigia: Option<crate::device::VigiaDoPadrao>,
     /// As amostras esperando quem as leia.
     ///
     /// **Dentro da captura, e não devolvida ao lado dela.** A primeira versão
@@ -285,9 +287,15 @@ impl CapturaDaSaida {
         })?;
 
         let reamostrador = construir_reamostrador(taxa_do_dispositivo)?;
+        let do_padrao = saida
+            .id()
+            .ok()
+            .filter(|_| dispositivo.is_none())
+            .map(|id| (Side::Output, id.to_string()));
 
         Ok(Self {
             _fluxo: fluxo,
+            _vigia: crate::device::VigiaDoPadrao::de(do_padrao, &contadores),
             amostras: std::sync::Mutex::new(consumidor),
             reamostrador,
             contadores,

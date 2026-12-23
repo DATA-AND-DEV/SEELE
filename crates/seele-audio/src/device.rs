@@ -17,7 +17,9 @@
 //! which preference to give up depends on it being right.
 
 use std::num::NonZeroU16;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
+use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use rtrb::{Consumer, Producer};
@@ -363,6 +365,9 @@ pub struct AudioIo {
     /// Held to keep the streams alive. Dropping them stops audio.
     _vivos: Vivos,
 
+    /// Segue a troca do aparelho padrão, nos lados em que foi ele o pedido.
+    _vigia: Option<VigiaDoPadrao>,
+
     /// Captured mono samples, at [`AudioIo::capture_rate_hz`].
     pub captured: Consumer<f32>,
     /// Mono samples to play, at [`AudioIo::playback_rate_hz`].
@@ -556,14 +561,15 @@ fn resolve(
     side: Side,
 ) -> Result<cpal::Device, DeviceError> {
     let Some(wanted) = wanted else {
-        return match side {
-            Side::Input => host
-                .default_input_device()
-                .ok_or(DeviceError::NoInputDevice),
-            Side::Output => host
-                .default_output_device()
-                .ok_or(DeviceError::NoOutputDevice),
-        };
+        let padrao = padrao_de(host, side).ok_or(match side {
+            Side::Input => DeviceError::NoInputDevice,
+            Side::Output => DeviceError::NoOutputDevice,
+        })?;
+        return Ok(if cfg!(windows) {
+            pelo_identificador(host, padrao)
+        } else {
+            padrao
+        });
     };
     wanted
         .parse::<cpal::DeviceId>()
@@ -577,6 +583,100 @@ fn resolve(
                 id: wanted.to_owned(),
             },
         })
+}
+
+/// O aparelho padrão de um lado, agora.
+fn padrao_de(host: &cpal::Host, side: Side) -> Option<cpal::Device> {
+    match side {
+        Side::Input => host.default_input_device(),
+        Side::Output => host.default_output_device(),
+    }
+}
+
+/// **O padrão do Windows, aberto pelo identificador dele**, como se a pessoa o
+/// tivesse escolhido na lista.
+///
+/// Aberto como «o padrão», o `cpal` 0.18 passa por uma linha de trabalho do
+/// próprio Windows, que ele mesmo estraga quando um aparelho some ou muda: dali em
+/// diante o Windows recusa toda abertura do padrão («Não é possível alterar o modo
+/// de thread depois de o mesmo estar definido», −2147417850), e a voz fica sem
+/// microfone até o aplicativo reiniciar. Relato de 22/12/2026, 10 s de recusas em
+/// série; é o `cpal` 1402. Pelo identificador, a abertura não passa por lá.
+///
+/// Em troca, o Windows deixa de levar o som sozinho para o padrão novo. Quem abre
+/// põe uma [`VigiaDoPadrao`].
+fn pelo_identificador(host: &cpal::Host, padrao: cpal::Device) -> cpal::Device {
+    padrao
+        .id()
+        .ok()
+        .and_then(|id| host.device_by_id(&id))
+        .unwrap_or(padrao)
+}
+
+/// De quanto em quanto tempo a [`VigiaDoPadrao`] olha.
+const ENTRE_OLHADAS_NO_PADRAO: Duration = Duration::from_millis(500);
+
+/// **Avisa quando o aparelho padrão do Windows muda**, para quem pediu «o padrão»
+/// e o tem aberto pelo identificador ([`pelo_identificador`]).
+///
+/// O aviso é o mesmo que o `cpal` daria ([`FalhaDeAparelho::Trocado`]), nos
+/// contadores do fluxo, e quem reabre é o ciclo de sempre. Um aviso só: quem
+/// reabre ganha outra vigia. Larga a linha dela ao cair.
+pub(crate) struct VigiaDoPadrao {
+    _parar: Sender<()>,
+}
+
+impl VigiaDoPadrao {
+    /// Vigia os lados pedidos sem aparelho escolhido. `None` fora do Windows, onde
+    /// o padrão é aberto como padrão, e quando não há lado a vigiar.
+    pub(crate) fn de(
+        lados: impl IntoIterator<Item = (Side, String)>,
+        contadores: &Arc<StreamCounters>,
+    ) -> Option<Self> {
+        let abertos: Vec<_> = lados.into_iter().collect();
+        if !cfg!(windows) || abertos.is_empty() {
+            return None;
+        }
+        let (parar, quando_parar) = std::sync::mpsc::channel();
+        let contadores = Arc::clone(contadores);
+        let subiu = std::thread::Builder::new()
+            .name("seele-padrao".into())
+            .spawn(move || {
+                let host = cpal::default_host();
+                let agora = |lado| Some(padrao_de(&host, lado)?.id().ok()?.to_string());
+                if trocou(&abertos, agora, &quando_parar, ENTRE_OLHADAS_NO_PADRAO) {
+                    contadores.record_stream_error(FalhaDeAparelho::Trocado);
+                }
+            });
+        match subiu {
+            Ok(_) => Some(Self { _parar: parar }),
+            Err(erro) => {
+                tracing::warn!(%erro, "a troca do aparelho padrão não será seguida sozinha");
+                None
+            }
+        }
+    }
+}
+
+/// Olha o padrão de cada lado até um deles não ser mais o que abriu, e diz que
+/// sim; ou até quem o abriu largar, e diz que não.
+///
+/// Sem padrão nenhum não é troca: o aparelho que sumiu já derruba o fluxo dele.
+fn trocou(
+    abertos: &[(Side, String)],
+    agora: impl Fn(Side) -> Option<String>,
+    parar: &Receiver<()>,
+    entre: Duration,
+) -> bool {
+    while parar.recv_timeout(entre) == Err(RecvTimeoutError::Timeout) {
+        if abertos
+            .iter()
+            .any(|(lado, aberto)| agora(*lado).is_some_and(|agora| agora != *aberto))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Opens the default input and output devices and starts both streams.
@@ -839,11 +939,28 @@ pub fn open(wanted: Wanted<'_>, ring_ms: u32) -> Result<AudioIo, DeviceError> {
         source,
     })?;
 
+    let do_padrao = [
+        (Side::Input, wanted.capture, capture.as_ref().map(|a| &a.id)),
+        (
+            Side::Output,
+            wanted.playback,
+            playback.as_ref().map(|a| &a.id),
+        ),
+    ];
+    let vigia = VigiaDoPadrao::de(
+        do_padrao
+            .into_iter()
+            .filter(|(_, pedido, _)| pedido.is_none())
+            .filter_map(|(lado, _, aberto)| Some((lado, aberto?.clone()))),
+        &counters,
+    );
+
     Ok(AudioIo {
         _vivos: Vivos::Cpal {
             _input: input,
             _output: output,
         },
+        _vigia: vigia,
         captured,
         to_device,
         counters,
@@ -1002,6 +1119,43 @@ fn fluxo_do_toque<T: RawSample + cpal::SizedSample>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **A troca do padrão é seguida com o aparelho aberto pelo identificador**
+    /// (cpal 1402). Um instante sem padrão nenhum não é troca.
+    #[test]
+    fn a_vigia_avisa_quando_o_padrao_deixa_de_ser_o_que_abriu() {
+        let abertos = [
+            (Side::Input, "microfone".to_owned()),
+            (Side::Output, "fone".to_owned()),
+        ];
+        let olhadas = std::cell::Cell::new(0);
+        let agora = |lado| match lado {
+            Side::Input => Some("microfone".to_owned()),
+            Side::Output => {
+                olhadas.set(olhadas.get() + 1);
+                match olhadas.get() {
+                    1 | 3 => Some("fone".to_owned()),
+                    2 => None,
+                    _ => Some("caixa de som".to_owned()),
+                }
+            }
+        };
+        let (_parar, quando_parar) = std::sync::mpsc::channel();
+        let instante = Duration::from_millis(1);
+        assert!(trocou(&abertos, agora, &quando_parar, instante));
+        assert_eq!(olhadas.get(), 4, "avisou antes de o padrão mudar");
+    }
+
+    /// Largar o aparelho acaba com a vigia na hora, sem esperar a próxima olhada.
+    #[test]
+    fn a_vigia_acaba_com_quem_a_abriu() {
+        let (parar, quando_parar) = std::sync::mpsc::channel();
+        drop(parar);
+        let abertos = [(Side::Input, "microfone".to_owned())];
+        let outro = |_| Some("outro".to_owned());
+        let muito = Duration::from_secs(600);
+        assert!(!trocou(&abertos, outro, &quando_parar, muito));
+    }
 
     /// O que o cpal manda pelo retorno de erro, e o que o produto faz com isso.
     ///

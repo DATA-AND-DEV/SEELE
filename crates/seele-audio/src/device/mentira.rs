@@ -500,6 +500,7 @@ pub(super) fn abrir(nome: &str, ring_ms: u32) -> AudioIo {
         .ok();
 
     AudioIo {
+        _vigia: None,
         _vivos: Vivos::Mentira {
             _linha: Linha {
                 parar,
