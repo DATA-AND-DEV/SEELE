@@ -67,6 +67,7 @@ mod icone;
 mod imagens_dos_amigos;
 mod ligar;
 mod maquina;
+mod medida_da_caixa;
 mod mods;
 mod nomes_dos_servidores;
 mod notificacao;
@@ -12246,13 +12247,18 @@ fn volumes_locais(
 /// A caixa de compartilhar já está à vista enquanto isto corre.
 #[tauri::command]
 async fn fontes_de_tela(
+    app: AppHandle,
     session: State<'_, Session>,
     carimbo: sessoes::CarimboDaJanela,
 ) -> Result<Vec<seele_ffi::FonteDeTela>, ConnectionError> {
     let conexao = session.conexao(carimbo)?;
-    tauri::async_runtime::spawn_blocking(move || conexao.fontes_de_tela())
+    medida_da_caixa::abriu(&app);
+    let pediu = std::time::Instant::now();
+    let fontes = tauri::async_runtime::spawn_blocking(move || conexao.fontes_de_tela())
         .await
-        .map_err(|_| ConnectionError::ScreenShareUnavailable)?
+        .map_err(|_| ConnectionError::ScreenShareUnavailable)?;
+    medida_da_caixa::listou(fontes.as_ref().map_or(0, Vec::len), pediu.elapsed());
+    fontes
 }
 
 /// **A prévia de uma fonte**, pedida pela caixa quando o cartão dela aparece,
@@ -12270,6 +12276,7 @@ async fn previa_de_tela(
     nome: String,
 ) -> Result<Option<String>, ConnectionError> {
     let conexao = session.conexao(carimbo)?;
+    let pediu = std::time::Instant::now();
     let previa = tauri::async_runtime::spawn_blocking(move || {
         conexao
             .previa_de_tela(id, &nome)
@@ -12278,6 +12285,7 @@ async fn previa_de_tela(
     .await
     .ok()
     .flatten();
+    medida_da_caixa::previa(pediu.elapsed());
     Ok(previa)
 }
 
