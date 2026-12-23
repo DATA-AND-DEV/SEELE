@@ -205,6 +205,10 @@ struct Session {
     /// vez: ver [`recusa_de_carga_dita`]. Esvaziada a cada sessão que fecha
     /// ([`Session::revogar`]).
     recusas_de_carga: RecusasDeCarga,
+    /// **Os MODs que a pessoa aceitou no servidor desta geração**, `(id, hash)`:
+    /// só o código deles é entregue ([`ler_codigo_do_mod`]). Posto por
+    /// [`conferir_aceite_dos_mods`]; o de outra geração não vale.
+    mods_aceitos: Mutex<Option<ModsAceitos>>,
     /// **O teto de vazão de cada MOD no `seele.log`**: as linhas que o produto
     /// escreve em nome de um MOD — a frase da janela, a mídia recusada, a
     /// servida e o som servido — passam pelo balde dele. Ver
@@ -1159,6 +1163,9 @@ fn muda_a_sala_da_tecla_global(event: &Event) -> bool {
 #[path = "testes/os_eventos_que_avisam_a_tecla_global.rs"]
 #[cfg(test)]
 mod os_eventos_que_avisam_a_tecla_global;
+#[path = "testes/um_mod_so_roda_com_o_aceite_daqui.rs"]
+#[cfg(test)]
+mod um_mod_so_roda_com_o_aceite_daqui;
 
 #[path = "testes/o_motivo_da_trilha.rs"]
 #[cfg(test)]
@@ -8973,6 +8980,9 @@ fn dominios_de_gif() -> Vec<String> {
 /// [`FalhaNoMod`] quando o pacote não está no disco, quando os bytes não são os
 /// que o nome da pasta promete, ou quando o manifesto não declara metade de
 /// cliente.
+///
+/// E [`FalhaNoMod::Recusado`] com `sem-aceite` quando a pessoa não aceitou este
+/// conteúdo no servidor desta sessão ([`conferir_aceite_dos_mods`]).
 #[tauri::command]
 fn codigo_do_mod(
     app: AppHandle,
@@ -9003,6 +9013,17 @@ fn ler_codigo_do_mod(
     // depois de a sessão dele ter acabado — a corrida que o roteiro da E2 chama
     // de «montagem atrasada».
     session.recusar_se_morta(geracao)?;
+    // **Só o que a pessoa aceitou neste servidor.** O pacote estar no disco diz
+    // que ela o quis em algum lugar, e não aqui.
+    if !session
+        .mods_aceitos
+        .lock()
+        .is_ok_and(|aceitos| foi_aceito(aceitos.as_ref(), geracao, id, hash))
+    {
+        return Err(FalhaNoMod::Recusado {
+            motivo: "sem-aceite".to_owned(),
+        });
+    }
     let pacote = seele_ffi::mods::ler_por_hash(&config_dir(app), hash)
         .map_err(|motivo| FalhaNoMod::Recusado { motivo })?;
     // **O hash tem de ser deste MOD.** Sem isto, uma janela que pedisse o
@@ -10344,6 +10365,78 @@ async fn escolher_o_tema_do_servidor(
 #[tauri::command]
 fn aceite_de_mods(app: AppHandle, alvo: String) -> Option<String> {
     seele_ffi::mods::aceite_de(&config_dir(&app), &alvo)
+}
+
+/// O conjunto aceito de uma geração.
+#[derive(Debug)]
+struct ModsAceitos {
+    geracao: u64,
+    mods: std::collections::HashSet<(String, String)>,
+}
+
+/// Se este conteúdo é de um MOD aceito na sessão desta geração.
+fn foi_aceito(aceitos: Option<&ModsAceitos>, geracao: u64, id: &str, hash: &str) -> bool {
+    aceitos.is_some_and(|aceitos| {
+        aceitos.geracao == geracao && aceitos.mods.contains(&(id.to_owned(), hash.to_owned()))
+    })
+}
+
+/// O que [`conferir_aceite_dos_mods`] responde.
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+struct ConferenciaDoAceite {
+    /// Se a lista é a que a pessoa aceitou neste servidor.
+    aceito: bool,
+    /// A identidade dela, calculada aqui: é a que a pergunta grava.
+    conjunto: String,
+}
+
+/// **Confere a lista que o servidor mandou depois da entrada** contra o sim que
+/// a pessoa deu a ele.
+///
+/// Quem pede o aceite no aperto de mão é o servidor, e um que não pede não pode
+/// ganhar com isso: sem o sim, nenhum código de MOD sai daqui. Uma lista vazia
+/// não pede sim nenhum.
+///
+/// # Errors
+///
+/// [`FalhaNoMod`] quando a sessão já acabou.
+#[tauri::command]
+fn conferir_aceite_dos_mods(
+    app: AppHandle,
+    session: State<'_, Session>,
+    geracao: u64,
+    mods: Vec<seele_ffi::mods::ModDaLista>,
+) -> Result<ConferenciaDoAceite, FalhaNoMod> {
+    session.recusar_se_morta(geracao)?;
+    let alvo = session
+        .endereco_da_sessao
+        .lock()
+        .ok()
+        .and_then(|alvo| alvo.clone());
+    let (resposta, aceitos) = conferir_a_lista(&config_dir(&app), alvo.as_deref(), geracao, mods);
+    if let Ok(mut guardados) = session.mods_aceitos.lock() {
+        *guardados = aceitos;
+    }
+    Ok(resposta)
+}
+
+/// O corpo de [`conferir_aceite_dos_mods`], sem a janela.
+fn conferir_a_lista(
+    config: &str,
+    alvo: Option<&str>,
+    geracao: u64,
+    mods: Vec<seele_ffi::mods::ModDaLista>,
+) -> (ConferenciaDoAceite, Option<ModsAceitos>) {
+    let conjunto = seele_ffi::mods::identidade_da_lista(&mods);
+    let aceito = mods.is_empty()
+        || alvo
+            .and_then(|alvo| seele_ffi::mods::aceite_de(config, alvo))
+            .is_some_and(|sim| sim == conjunto);
+    let aceitos = aceito.then(|| ModsAceitos {
+        geracao,
+        mods: mods.into_iter().map(|m| (m.id, m.hash)).collect(),
+    });
+    (ConferenciaDoAceite { aceito, conjunto }, aceitos)
 }
 
 /// Guarda o sim que a pessoa deu à lista de MODs deste servidor.
@@ -17146,6 +17239,7 @@ fn main() {
             ocupacao_do_deposito,
             remover_versao,
             catalogo_de_mods,
+            conferir_aceite_dos_mods,
             instalar_mod_do_catalogo,
             disconnect,
             antes_de_hospedar,

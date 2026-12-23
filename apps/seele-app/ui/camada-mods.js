@@ -132,7 +132,9 @@ function linhaDeMod(mod, indice) {
       alcances.append(elemento("span", "mods-etiqueta", alcance));
     }
   } else {
-    alcances.append(elemento("span", "mods-etiqueta mods-etiqueta-vazia", "nada declarado"));
+    // Sem a lista, e não com ela vazia: o servidor não disse, e o pacote não
+    // está aqui para dizer.
+    alcances.append(elemento("span", "mods-etiqueta mods-etiqueta-vazia", mod.reach === undefined ? "não informado pelo servidor" : "nada declarado"));
   }
   corpo.append(alcances);
 
@@ -249,6 +251,24 @@ async function abrirAceiteDeMods(alvo, mods, conjunto, credencial) {
   // O foco vai para **recusar**, e não para aceitar. Um Enter distraído numa
   // pergunta sobre rodar código de terceiro não pode ser um sim.
   $("mods-recusar").focus();
+}
+
+/**
+ * **A mesma pergunta, já dentro do servidor**: ele lista MODs que esta pessoa
+ * não aceitou ali. Aceitos, eles sobem; recusados, nada roda, e a sessão segue.
+ */
+function perguntarPelosModsNaSessao(alvo, mods, conjunto) {
+  // Uma pergunta da entrada em curso é de outra tentativa, e não perde a vez.
+  if (aceitePendente) return;
+  const abrindo = abrirAceiteDeMods(alvo, mods, conjunto, null);
+  const pergunta = aceitePendente;
+  pergunta.naSessao = true;
+  abrindo.then(() => {
+    if (aceitePendente === pergunta) $("mods-aceitar").textContent = mods.length === 1 ? "Aceitar 1 mod" : `Aceitar ${mods.length} mods`;
+  }).catch((falha) => {
+    registrarNoAnfitriao("aceite-de-mods", `o aceite dos mods de ${alvo}, já na sessão, não abriu: ${motivoEmTexto(falha)}`, "aviso");
+    if (aceitePendente === pergunta) fecharAceiteDeMods();
+  });
 }
 
 /**
@@ -404,7 +424,13 @@ async function aceitarOsMods() {
   // daqui em diante ela existe só como argumento desta volta, e some com ela,
   // entre a pessoa ou não.
   const credencial = aceitePendente?.credencial ?? null;
+  const naSessao = pergunta.naSessao === true;
   fecharAceiteDeMods();
+  // Já dentro do servidor não há a que voltar: os MODs aceitos sobem agora.
+  if (naSessao) {
+    await carregarMods();
+    return;
+  }
   // A mesma porta de sempre. O aceite já está em disco, então esta tentativa
   // passa pelo ponto que recusou a anterior.
   await conectar(alvo, null, credencial);
@@ -949,6 +975,7 @@ const FASES_DO_MOD = {
   obtendo: "Procurando no catálogo…",
   "nao-obtive": "Não deu para baixar. Reconecte para tentar de novo.",
   "sem-pacote": "Este servidor precisa deste mod, e ele não está instalado.",
+  "sem-aceite": "Parado: você ainda não aceitou este mod neste servidor.",
   "outra-versao": "A versão instalada é diferente da que o servidor pede.",
   descarregado: "Desativado: o servidor não precisa mais dele.",
   // O servidor o exige, e ele não roda neste lugar: o detalhe diz onde roda.

@@ -311,7 +311,7 @@ if (require.main === module) {
       defeito(curto, dasInstancias.length === 0, `o desenho do retrato estoura em \`modsQueOuvemATela\` com um MOD ainda subindo (\`instancia.api\` de uma entrada nula em modsCarregados, ui/base.js:3677; ${dasInstancias.length}x): ${dasInstancias[0]?.slice(0, 120)}`);
       // O ponto de encontro de verdade (`rendzvous.seele.sh`) não responde à origem
       // `localhost` da bancada: entrar na sala de voz o chama, e o CORS recusa.
-      const ruins = doConsole.filter((l) => !dasInstancias.includes(l)).filter((l) => !/Failed to load resource|favicon|net::ERR|permissions policy|sem janela do Tauri|RecusaDaPonte|rendzvous\.seele\.sh\/.*CORS policy/i.test(l) &&
+      const ruins = doConsole.filter((l) => !dasInstancias.includes(l)).filter((l) => !/Failed to load resource|favicon|net::ERR|permissions policy|sem janela do Tauri|RecusaDaPonte|rendzvous\.seele\.sh\/.*(CORS policy|access control checks)|^error: Origin http:\/\/localhost:\d+ is not allowed by Access-Control-Allow-Origin/i.test(l) &&
         // O `screenshot` do Playwright no WebKit injeta uma folha que a CSP da origem recusa: linha 0 do documento, e sem `--capturas` ela não aparece: não é do produto.
         !/Refused to apply a stylesheet.* @ \S*(index|executor-de-mod)\.html:0$/.test(l));
       confere(curto, ruins.length === 0, `erros no console: ${JSON.stringify(ruins.slice(0, 6))}`);

@@ -394,7 +394,7 @@ const COMANDOS_DA_PONTE = new Set([
   "aceites_de_mods", "ajustar_sensibilidade_da_voz", "ajustar_volume_da_tela",
   "analisar_convite", "apelido_local", "apis_de_mod_aceitas", "assistir",
   "atualizacao_que_nao_pegou", "busca_andar", "busca_limpar", "buscar",
-  "calar_a_tela", "cancelar_ligacao", "codigo_do_mod", "conferir_esta_versao", "conhecidos",
+  "calar_a_tela", "cancelar_ligacao", "codigo_do_mod", "conferir_aceite_dos_mods", "conferir_esta_versao", "conhecidos",
   "connect", "consentir_previa", "controles_da_voz", "descartar_mensagem",
   "destino_do_anexo", "disconnect", "dispensar_aviso", "editar_mensagem", "encerrar_sessao",
   "sessoes", "ver_sessao",
@@ -803,6 +803,40 @@ async function trocarOFocoDaPonte(id, manterOMicrofone = false) {
  * de uma geração velha não chegam à casca.
  */
 let geracaoDaPonte = 0;
+
+/** Os MODs aceitos no servidor da vista, `{ geracao, mods }`: só o código deles sai (`codigo_do_mod`). */
+let modsAceitosDaPonte = null;
+
+/**
+ * A identidade de uma lista de MODs, calculada aqui como o
+ * `seele_proto::mods::identidade_do_conjunto`: a que o servidor escreve ao lado
+ * da lista é palavra dele. O vetor dos dois lados está em
+ * `um_mod_so_roda_com_o_aceite_daqui.rs`.
+ */
+async function identidadeDaListaWeb(mods) {
+  const partes = [];
+  const tamanho = (n) => {
+    const oito = new Uint8Array(8);
+    new DataView(oito.buffer).setBigUint64(0, BigInt(n));
+    partes.push(oito);
+  };
+  const bytes = (texto) => new TextEncoder().encode(String(texto));
+  const antes = (a, b) => {
+    const [x, y] = [bytes(a.id), bytes(b.id)];
+    for (let i = 0; i < Math.min(x.length, y.length); i += 1) if (x[i] !== y[i]) return x[i] - y[i];
+    return x.length - y.length;
+  };
+  tamanho(mods.length);
+  for (const m of [...mods].sort(antes)) {
+    for (const campo of [m.id, m.version, m.hash]) {
+      const b = bytes(campo);
+      tamanho(b.length);
+      partes.push(b);
+    }
+  }
+  const soma = new Uint8Array(await crypto.subtle.digest("SHA-256", await new Blob(partes).arrayBuffer()));
+  return Array.from(soma, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 /** O que o desktop faz sem conexão: `session.connection()?`. */
 function comASessao(fazer) {
@@ -4447,8 +4481,19 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
     }
     return (await osModsDaPagina()).naTela(pacotes);
   },
+  // O `conferir_aceite_dos_mods` do desktop: a identidade é calculada aqui, e o
+  // sim é o deste servidor, pela impressão dele.
+  conferir_aceite_dos_mods: async ({ geracao, mods = [] } = {}) => {
+    recusarSeMorta(geracao);
+    const conjunto = await identidadeDaListaWeb(mods);
+    const impressao = sessaoDaPonte.atual?.alvo?.impressao;
+    const aceito = mods.length === 0 || Boolean(impressao && aceiteDeModsGuardado(impressao) === conjunto);
+    modsAceitosDaPonte = aceito ? { geracao, mods: new Set(mods.map((m) => `${m.id} ${m.hash}`)) } : null;
+    return { aceito, conjunto };
+  },
   codigo_do_mod: async ({ geracao, id, hash } = {}) => {
     recusarSeMorta(geracao);
+    if (modsAceitosDaPonte?.geracao !== geracao || !modsAceitosDaPonte.mods.has(`${id} ${hash}`)) throw { Recusado: { motivo: "sem-aceite" } };
     const lido = (await osModsDaPagina()).codigo(await pacoteDoArmazem(hash), { id, hash });
     if (lido.falha) throw lido.falha;
     return lido.ok;

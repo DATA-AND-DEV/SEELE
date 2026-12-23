@@ -251,6 +251,28 @@ pub fn aceite_de(home: &str, alvo: &str) -> Option<String> {
     seele_core::aceites::Aceites::em(std::path::Path::new(home)).aceito_de(&chave)
 }
 
+/// Um MOD da lista que o servidor mandou depois da entrada: o que entra na
+/// identidade do conjunto, e mais nada.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Deserialize)]
+pub struct ModDaLista {
+    /// `autor/nome`.
+    pub id: String,
+    /// A versão.
+    pub version: String,
+    /// O hash do conteúdo.
+    pub hash: String,
+}
+
+/// A identidade desta lista, **calculada aqui**: a que o servidor escreve ao
+/// lado dela é palavra dele, e não prova que a lista é a que a pessoa aceitou.
+#[must_use]
+pub fn identidade_da_lista(mods: &[ModDaLista]) -> String {
+    seele_core::aceites::identidade_da_lista(
+        mods.iter()
+            .map(|m| (m.id.as_str(), m.version.as_str(), m.hash.as_str())),
+    )
+}
+
 /// Um aceite guardado, como a tela o desenha.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct AceiteGuardado {

@@ -40,6 +40,26 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
+/// A identidade de uma lista de MODs, `(id, versão, hash)`, em hexadecimal: a
+/// mesma do aperto de mão, que é a que um aceite guarda. Mora aqui porque a
+/// casca não enxerga `seele-proto` (ADR 0002).
+#[must_use]
+pub fn identidade_da_lista<'a>(mods: impl Iterator<Item = (&'a str, &'a str, &'a str)>) -> String {
+    let mut anunciados: Vec<_> = mods
+        .map(|(id, version, hash)| seele_proto::mods::ModAnunciado {
+            id: id.to_owned(),
+            version: version.to_owned(),
+            hash: hash.to_owned(),
+            repo: String::new(),
+            reach: Vec::new(),
+            no_servidor: false,
+            api: 0,
+            tema: false,
+        })
+        .collect();
+    seele_proto::mods::hex(&seele_proto::mods::identidade_do_conjunto(&mut anunciados))
+}
+
 /// O arquivo de aceites de uma instalação.
 #[derive(Debug, Clone)]
 pub struct Aceites {

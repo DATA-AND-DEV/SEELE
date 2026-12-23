@@ -12881,6 +12881,15 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         ("camada-mods.js", "aceitePendente = null;"),
         ("camada-mods.js", "const pergunta = aceitePendente;"),
         ("camada-mods.js", "if (!pergunta) return;"),
+        // A pergunta já dentro do servidor: sem credencial nenhuma, e marcada
+        // para o sim não voltar à entrada. Do objeto só sai a marca.
+        ("camada-mods.js", "if (aceitePendente) return;"),
+        ("camada-mods.js", "pergunta.naSessao = true;"),
+        ("camada-mods.js", "const naSessao = pergunta.naSessao === true;"),
+        (
+            "camada-mods.js",
+            "if (aceitePendente === pergunta) $(\"mods-aceitar\").textContent = mods.length === 1 ? \"Aceitar 1 mod\" : `Aceitar ${mods.length} mods`;",
+        ),
         (
             "camada-mods.js",
             "const { alvo, conjunto, mods } = pergunta;",
@@ -13186,6 +13195,7 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         "function levarParaOAceiteDeMods(",
         "function aceiteFalhou(",
         "function perguntaNaoAbriu(",
+        "function perguntarPelosModsNaSessao(",
         "$(\"mods-aceitar\").addEventListener(\"click\", () =>",
     ] {
         let corpo = js_function(&read("ui/camada-mods.js"), assinatura);
@@ -26094,7 +26104,7 @@ fn a_conferencia_de_mods_da_sessao_que_saiu_nao_vira_aviso_da_sessao_nova() {
     rodar_node(
         "a conferência de MODs entre sessões",
         r##"
-const m = mundo({ snapshot: {}, mods_instalados: [], plataforma: "macos" });
+const m = mundo({ snapshot: {}, mods_instalados: [], plataforma: "macos", conferir_aceite_dos_mods: { aceito: true, conjunto: "c" } });
 const portas = [];
 const avisos = [];
 m.ctx.console = { ...console, warn: (...a) => avisos.push(a.map(String).join(" ")) };

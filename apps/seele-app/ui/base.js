@@ -5095,6 +5095,24 @@ let identidadeDoConjuntoExigido = "";
  */
 let conjuntoJaBuscado = "";
 
+/** A lista sem aceite por que esta sessão já perguntou: uma pergunta, e não uma por volta. */
+let conjuntoJaPerguntado = "";
+
+/** Encerra o que estiver de pé e pergunta pela lista que ninguém aceitou aqui. */
+function pararOsModsSemAceite(mods, instalados, conjunto, alvo) {
+  for (const [id, instancia] of modsCarregados) {
+    instancia?.encerrar().catch(() => {});
+    modsCarregados.delete(id);
+  }
+  for (const m of mods) anotarEstadoDoMod(m.id, "sem-aceite");
+  const chave = `${alvo} ${conjunto}`;
+  if (!alvo || !conjunto || conjuntoJaPerguntado === chave || typeof perguntarPelosModsNaSessao !== "function") return;
+  conjuntoJaPerguntado = chave;
+  // A lista de depois da entrada só traz o nome, a versão e o conteúdo; o que
+  // cada um alcança sai do pacote daqui, quando é o mesmo.
+  perguntarPelosModsNaSessao(alvo, mods.map((m) => ({ ...instalados.find((i) => i.id === m.id && i.hash === m.hash), ...m })), conjunto);
+}
+
 /**
  * Põe de volta no disco o que **este mesmo conjunto** já autorizou.
  *
@@ -5228,6 +5246,17 @@ async function carregarMods() {
     const catalogo = await pedirAoServidor("", 0, {});
     if (desistir()) return;
     if (!catalogo.ok) throw new Error("catalogue-refused");
+    // **Só a lista a que a pessoa disse sim neste servidor.** Quem pede o aceite
+    // no aperto de mão é ele, e um que não pediu não carrega nada: o que estava
+    // de pé sai, e a pergunta de sempre aparece, uma vez.
+    const lista = catalogo.mods.map(({ id, version, hash }) => ({ id: String(id), version: String(version), hash: String(hash) }));
+    const conferida = await invoke("conferir_aceite_dos_mods", { geracao: geracaoDoPedido, mods: lista });
+    if (desistir()) return;
+    if (conferida?.aceito !== true) {
+      pararOsModsSemAceite(catalogo.mods, instalados, String(conferida?.conjunto ?? ""), alvoDoPedido);
+      terminarConferenciaDosMods();
+      return;
+    }
     // O catálogo respondeu: a notícia de que ele não respondia deixou de valer.
     if (estadoDosMods.has("")) {
       estadoDosMods.delete("");
@@ -5432,6 +5461,7 @@ function encerrarOAmbienteDosMods(motivo = "sessao") {
   // Entrar de novo é uma decisão nova, e é o gesto que pede «tente outra vez»:
   // uma busca que falhou não fica falhada para sempre.
   conjuntoJaBuscado = "";
+  conjuntoJaPerguntado = "";
   globalThis.dispatchEvent(new CustomEvent("seele-mods-estado"));
   // Passo 2 do §5: cancelar o que estava em curso e recusar o que chegar tarde.
   // O `clear` é o que garante o segundo — uma resposta que chegue depois não

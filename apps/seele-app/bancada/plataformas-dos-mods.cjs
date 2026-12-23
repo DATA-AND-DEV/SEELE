@@ -62,6 +62,8 @@ const CATALOGO = [
         // Os três que rodam aqui estão instalados; o de app, não.
         const r = await pagina.evaluate(async (catalogo) => {
           window.montados = [];
+          // O aceite tem bancada própria: aqui o sim já foi dado.
+          table.conferir_aceite_dos_mods = { aceito: true, conjunto: "c" };
           table.mods_instalados = catalogo.filter((m) => m.id !== "x/so-app").map((m) => ({ id: m.id, hash: m.hash, client: true }));
           pedirAoServidor = async () => ({ ok: true, conjunto: "conj-1", mods: catalogo });
           montarOMod = async (mod) => montados.push(mod.id);

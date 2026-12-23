@@ -17,6 +17,8 @@ const engines = require('./playwright.cjs');
    await page.evaluate(()=>{
     window.mounted=[];window.catalogRequests=0;
     table.mods_instalados=[{id:'fixture/mod',hash:'hash-autorizado',client:true}];
+    // O aceite tem bancada própria (`mod-so-com-aceite.cjs`): aqui o sim já foi dado.
+    table.conferir_aceite_dos_mods={aceito:true,conjunto:'c'};
     pedirAoServidor=async()=>{catalogRequests++;return {ok:true,mods:[{id:'fixture/mod',hash:'hash-autorizado'}]};};
     montarOMod=async mod=>mounted.push({id:mod.id,ms:performance.now()-window.entered});
     window.entered=performance.now();entrarNaGeracao(1);

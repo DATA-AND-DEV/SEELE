@@ -607,6 +607,7 @@ fn nenhuma_geracao_morta_e_recusada_por_fora_de_recusar_se_morta() {
         ("fn mod_nativo_colher(", 1),
         ("fn mod_nativo_entregar(", 1),
         ("fn ler_codigo_do_mod(", 1),
+        ("fn conferir_aceite_dos_mods(", 1),
         ("async fn entrar_no_tunel_do_mod(", 1),
         ("fn reservar_no_executor(", 1),
         ("fn midia_do_mod(", 1),
