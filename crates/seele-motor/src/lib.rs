@@ -1133,22 +1133,23 @@ fn escoar_jobs(
     while runtime.is_job_pending() && !interrupcao.revogada() {
         if let Err(falha) = contexto.with(|ctx| ctx.drain_jobs()) {
             avisar(manda, fila, ParaOFora::Interrompido);
-            if let Some(teto) = interrupcao.tirar_teto() {
-                // A exceção da parada é lida do contexto da microtarefa, pelo
-                // onde: a primeira linha da pilha diz em que ponto do MOD o
-                // laço estava.
+            let teto = interrupcao.tirar_teto();
+            // Sem teto e sem revogação, quem parou a volta foi um erro que o
+            // MOD não pode pegar: o estouro da memória.
+            if teto.is_some() || !interrupcao.revogada() {
+                // A exceção é lida do contexto da microtarefa, pelo onde: a
+                // primeira linha da pilha diz em que ponto do MOD ela estava.
                 let lancado = contexto.with(|ctx| {
                     if let Ok(lancado) = falha.into_value(&ctx) {
                         ctx.throw(lancado);
                     }
                     o_que_o_mod_lancou(&ctx)
                 });
-                linha_de_console(
-                    balde,
-                    manda,
-                    NivelDoConsole::Erro,
-                    lancado.dito_como_parada(&interrupcao.frase_do_teto(teto)),
-                );
+                let linha = match teto {
+                    Some(teto) => lancado.dito_como_parada(&interrupcao.frase_do_teto(teto)),
+                    None => lancado.dito_como_excecao(),
+                };
+                linha_de_console(balde, manda, NivelDoConsole::Erro, linha);
             }
             break;
         }

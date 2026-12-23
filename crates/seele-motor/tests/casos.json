@@ -134,6 +134,15 @@
       ]
     },
     {
+      "de": "a memória cheia dentro de uma promessa também vai ao registro, com o ponto do MOD",
+      "fonte": "const a = []; Promise.resolve().then(function encher() { for (let n = 0; n < 64; n++) a.push(new Array(262144).fill(n)); });",
+      "esperado": [
+        { "tipo": "interrompido" },
+        { "tipo": "console", "nivel": "error", "texto_contem": "o MOD lançou: InternalError: out of memory\n    at encher" },
+        { "tipo": "parou" }
+      ]
+    },
+    {
       "de": "uma fila de microtarefas que se repõe sozinha é cortada pelo prazo, e a linha diz o teto",
       "fonte": "function f() { Promise.resolve().then(f); } f();",
       "esperado": [
