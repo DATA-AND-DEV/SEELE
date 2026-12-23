@@ -22,7 +22,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use seele_ffi::{ConnectConfig, Connection, Event, EventListener, LimitesDeTela};
+use seele_ffi::{ConnectConfig, Connection, ConnectionError, Event, EventListener, LimitesDeTela};
 use seele_server::persistence::Location;
 use seele_server::{Daemon, ServerConfig};
 
@@ -191,6 +191,9 @@ enum Servidor {
     Comum,
     /// Cego, com o dono na sala: os dois têm a chave do grupo.
     CegoComChave,
+    /// Cego, e o dono saiu depois de criar a chave: os dois que entram depois
+    /// ficam sem ela (ninguém com a chave está conectado para entregá-la).
+    CegoSemChave,
     /// O mesmo, com o delimitador (NAL 9) que a NVIDIA põe na frente de cada
     /// chave: `[9, 7, 8, 5]`, como saiu da RTX 4070 Ti. O quadro comum vai sem.
     CegoComMarcador,
@@ -218,9 +221,23 @@ async fn cena(modo: Servidor) -> usize {
             "a primeira chave do grupo não nasceu no app do dono"
         );
     }
+    let (dono, olhos_do_dono) = if modo == Servidor::CegoSemChave {
+        dono.disconnect();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        pela_ffi(endereco, casa.path(), "ana", 3).await
+    } else {
+        (dono, olhos_do_dono)
+    };
     let (membro, olhos_do_membro) = pela_ffi(endereco, casa.path(), "membro", MEMBRO).await;
     match modo {
         Servidor::Comum => {}
+        Servidor::CegoSemChave => {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            assert!(
+                !dono.snapshot().cego.is_some_and(|c| c.tem_a_chave),
+                "a cena não montou o caso: quem compartilha recebeu a chave"
+            );
+        }
         Servidor::CegoComChave
         | Servidor::CegoComMarcador
         | Servidor::CegoComEnchimento
@@ -250,6 +267,20 @@ async fn cena(modo: Servidor) -> usize {
             com_som: false,
         },
     );
+    if modo == Servidor::CegoSemChave {
+        // Sem a chave nada sai, e quem compartilha fica sabendo pelo nome, antes
+        // do fio, como no texto. Até a 2.0.8 o pedido saía `Ok` e a cifra
+        // largava todo quadro calada.
+        assert_eq!(
+            pedido,
+            Err(ConnectionError::AindaSemAChave),
+            "sem a chave do grupo, a tela começou como se fosse sair"
+        );
+        dono.disconnect();
+        membro.disconnect();
+        daemon.shutdown();
+        return 0;
+    }
     pedido.expect("o pedido da tela não saiu");
     assert!(
         ate(PRAZO, || olhos_do_dono.aberta().is_some()).await,
@@ -313,6 +344,14 @@ async fn num_servidor_comum_a_tela_chega_a_quem_esta_na_sala() {
     let _vaga = vaga::minha();
     let chegaram = cena(Servidor::Comum).await;
     assert!(chegaram > 0, "num servidor comum nenhum quadro chegou");
+}
+
+/// **Sem a chave do grupo, a tela é recusada antes de sair**, pelo mesmo nome
+/// do texto que não sai.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn num_servidor_cego_sem_a_chave_a_tela_e_recusada_pelo_nome() {
+    let _vaga = vaga::minha();
+    let _ = cena(Servidor::CegoSemChave).await;
 }
 
 /// **O caso da frota**: num servidor cego, a tela tem de chegar do mesmo

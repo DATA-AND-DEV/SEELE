@@ -4965,6 +4965,7 @@ impl Connection {
         fonte: u64,
         limites: LimitesDeTela,
     ) -> Result<(), ConnectionError> {
+        self.midia_pode_sair()?;
         let escolhida = self.fonte_escolhida(fonte)?;
         let biblioteca = modulo_de_video()?;
         let pedido = seele_core::PedidoDeTela::DoSistema {
@@ -4980,6 +4981,20 @@ impl Connection {
             pedido: Box::new(pedido),
             limites: limites_do_nucleo(limites),
         })
+    }
+
+    /// **Num servidor cego, sem a chave do grupo, a imagem não sai**: recusa
+    /// antes do fio, com o mesmo nome do texto que não sai
+    /// ([`ConnectionError::AindaSemAChave`]). Até a 2.0.8 a transmissão
+    /// começava e a cifra largava todo quadro calada: nada para a sala, nada
+    /// no espelho de quem compartilhava, e nem uma linha no registro.
+    fn midia_pode_sair(&self) -> Result<(), ConnectionError> {
+        let room = self
+            .shared
+            .room
+            .lock()
+            .map_err(|_| ConnectionError::NotConnected)?;
+        seele_core::cego::midia_pode_sair(&room).map_err(erro_do_cego)
     }
 
     /// Começa a transmitir a **câmera**, no lugar da tela.
@@ -5040,6 +5055,7 @@ impl Connection {
         if negociado < exige {
             return Err(ConnectionError::ServidorAntigo { negociado, exige });
         }
+        self.midia_pode_sair()?;
         let (largura, altura) = medidas_da_camera(largura, altura)?;
         let (entrada, quadros) = seele_core::de_fora::canal_de_fora(largura, altura);
         // A porta é trocada **antes** de o pedido sair: a resposta do servidor
@@ -5097,6 +5113,7 @@ impl Connection {
         if self.protocolo_negociado() == 0 {
             return Err(ConnectionError::NotConnected);
         }
+        self.midia_pode_sair()?;
         let (largura, altura) =
             medidas_de_fora(largura, altura, seele_core::ScreenSource::Monitor)?;
         let (entrada, quadros) = seele_core::de_fora::canal_de_fora_da_tela(largura, altura);

@@ -1157,6 +1157,24 @@ pub enum MotivoDeDescarte {
     /// quebra a cadeia: o próximo quadro que sai tem de ser um quadro-chave.
     #[error("the connection's media queue is full")]
     MidiaCheia,
+    /// Num servidor cego (ADR 0076), esta ponta não tem a chave do grupo, e
+    /// nada sai em claro. Enquanto ela não chegar, todo quadro cai aqui.
+    #[error("this end does not have the group key of a blind server")]
+    SemChaveDoGrupo,
+    /// Num servidor cego, a chave está aqui e o remetente desta fonte ainda
+    /// não chegou do servidor.
+    #[error("the blind server has not given this source a sender yet")]
+    SemRemetente,
+}
+
+/// O motivo de um quadro que a cifra cega largou ([`crate::midia_cega::Falta`]).
+/// Até a 2.0.8 ele saía como [`MotivoDeDescarte::Vazio`], e uma ponta sem a
+/// chave do grupo descartava a tela inteira calada, como «outros descartes».
+fn motivo_cego(cega: &crate::midia_cega::MidiaCega) -> MotivoDeDescarte {
+    match cega.falta() {
+        crate::midia_cega::Falta::Chave => MotivoDeDescarte::SemChaveDoGrupo,
+        crate::midia_cega::Falta::Remetente => MotivoDeDescarte::SemRemetente,
+    }
 }
 
 /// O que falta escrever de um quadro-chave espalhado.
@@ -1495,7 +1513,7 @@ impl Transmissao {
                     &cifrado[..]
                 }
                 crate::midia_cega::Saida::Largar => {
-                    return Ok(Envio::Descartado(MotivoDeDescarte::Vazio));
+                    return Ok(Envio::Descartado(motivo_cego(cega)));
                 }
             },
         };
@@ -1617,7 +1635,7 @@ impl Transmissao {
                 }
                 crate::midia_cega::Saida::Largar => {
                     self.descartados += 1;
-                    return Ok(Envio::Descartado(MotivoDeDescarte::Vazio));
+                    return Ok(Envio::Descartado(motivo_cego(cega)));
                 }
             },
         };
@@ -2701,10 +2719,14 @@ pub(crate) mod tests {
                 .com_midia_cega(Some(quem_manda.clone()));
 
             let claro = |n: u8| vec![n; 3_000];
-            assert!(matches!(
-                transmissao.enviar_quadro(&claro(1), false, agora).await,
-                Ok(Envio::Descartado(_))
-            ));
+            assert_eq!(
+                transmissao
+                    .enviar_quadro(&claro(1), false, agora)
+                    .await
+                    .ok(),
+                Some(Envio::Descartado(MotivoDeDescarte::SemRemetente)),
+                "o descarte à espera do remetente saiu sem dizer o motivo"
+            );
             assert_eq!(quem_manda.pedidos(), 1, "um remetente para a tela");
             quem_manda.remetentes_chegaram(&[77]);
             for n in 2..4_u8 {
@@ -2726,6 +2748,39 @@ pub(crate) mod tests {
                     Entrada::Decifrado(claro(n))
                 );
             }
+        })
+        .await;
+    }
+
+    /// **Sem a chave do grupo, o descarte diz o motivo** (campo, 21/12/2026):
+    /// antes ele saía como [`MotivoDeDescarte::Vazio`], e nada dizia que a ponta
+    /// estava sem a chave. O som da tela também.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn num_servidor_cego_sem_a_chave_o_descarte_diz_o_motivo() {
+        com_prazo(async {
+            let sem_chave = crate::midia_cega::MidiaCega::default();
+            sem_chave.chaves(true, &[]);
+            sem_chave.remetentes_chegaram(&[]);
+            let (saida, _entrada) = par().await;
+            let agora = Instant::now();
+            let mut transmissao = Transmissao::abrir(&saida, cabecalho(), 8_000_000, agora)
+                .await
+                .expect("abrir a transmissão")
+                .com_midia_cega(Some(sem_chave.clone()));
+            for _ in 0..3 {
+                assert_eq!(
+                    transmissao
+                        .enviar_quadro(&[1; 3_000], true, agora)
+                        .await
+                        .ok(),
+                    Some(Envio::Descartado(MotivoDeDescarte::SemChaveDoGrupo))
+                );
+            }
+            assert_eq!(
+                transmissao.enviar_som(&[2; 80]).await.ok(),
+                Some(Envio::Descartado(MotivoDeDescarte::SemChaveDoGrupo))
+            );
+            assert!(!sem_chave.tem_a_chave());
         })
         .await;
     }

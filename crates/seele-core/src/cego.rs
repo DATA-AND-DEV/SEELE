@@ -277,6 +277,26 @@ pub fn canal_da_mensagem(
         .map(|(canal, _)| *canal)
 }
 
+/// **A voz, a tela e a câmera podem sair?** Num servidor comum, sempre. Num
+/// cego, só com a chave de mídia do grupo: sem ela a cifra larga tudo, e uma
+/// transmissão de tela começada assim descartava todo quadro calada (campo,
+/// 21/12/2026: a tela não saiu, nem no espelho de quem compartilhava).
+///
+/// # Errors
+///
+/// [`NaoSai::AindaSemAChave`].
+pub fn midia_pode_sair(room: &crate::state::Room) -> Result<(), NaoSai> {
+    if room.pode_mandar_em_claro()
+        || room
+            .chaveiro()
+            .is_some_and(|chaveiro| !chaveiro.chaves_de_midia().is_empty())
+    {
+        Ok(())
+    } else {
+        Err(NaoSai::AindaSemAChave)
+    }
+}
+
 /// **O anexo que sobe num servidor cego**: o nome e o tipo neutros
 /// ([`cego::NOME_NEUTRO`], [`cego::TIPO_NEUTRO`]), o corpo cifrado com o texto
 /// e o nome, o tipo e o tamanho de verdade dentro, e a cifra dos bytes. Num
@@ -548,6 +568,7 @@ mod testes {
     fn sabido_cego_sem_a_chave_nada_sai_em_claro() {
         let mut room = crate::state::Room::new();
         room.esperar_cego();
+        assert_eq!(midia_pode_sair(&room), Err(NaoSai::AindaSemAChave));
         assert_eq!(
             corpo_para_o_fio(&room, seele_proto::ids::ChannelId(1), "segredo"),
             Err(NaoSai::AindaSemAChave)

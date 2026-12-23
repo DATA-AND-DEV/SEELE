@@ -67,6 +67,18 @@ pub enum Saida {
     Largar,
 }
 
+/// Por que [`MidiaCega::cifrar`] largou: [`MidiaCega::falta`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Falta {
+    /// Esta ponta não tem a chave do grupo: nenhuma fonte sai até ela chegar,
+    /// e ela só chega de alguém que a tem e está conectado (ADR 0076).
+    Chave,
+    /// A chave está aqui, e esta fonte ainda não tem cifrador: o remetente
+    /// dela não chegou do servidor (`CegoPedirRemetente` sem
+    /// `CegoRemetente`).
+    Remetente,
+}
+
 /// O que sai de [`MidiaCega::decifrar`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Entrada {
@@ -173,6 +185,13 @@ impl MidiaCega {
             if !estado.esperando.contains(&fonte) {
                 estado.esperando.push_back(fonte);
                 estado.a_pedir += 1;
+                // Uma linha por fonte e por conexão, e a resposta logo abaixo:
+                // é o que diz onde parou uma mídia que não sai.
+                tracing::info!(
+                    ?fonte,
+                    com_a_chave = estado.atual.is_some(),
+                    "servidor cego: pedindo o remetente desta fonte; até ele chegar, nada dela sai"
+                );
             }
             return Saida::Largar;
         }
@@ -204,6 +223,25 @@ impl MidiaCega {
         }
     }
 
+    /// **Por que [`Self::cifrar`] largou** um quadro. A falta da chave vem
+    /// primeiro: sem ela nada sai, e o remetente não adianta.
+    #[must_use]
+    pub fn falta(&self) -> Falta {
+        match self.0.lock() {
+            Ok(estado) if estado.atual.is_none() => Falta::Chave,
+            _ => Falta::Remetente,
+        }
+    }
+
+    /// Se esta ponta pode cifrar: num servidor comum, sempre; num cego, só
+    /// com a chave de mídia do grupo.
+    #[must_use]
+    pub fn tem_a_chave(&self) -> bool {
+        self.0
+            .lock()
+            .is_ok_and(|estado| !estado.ligada || estado.atual.is_some())
+    }
+
     /// Quantos `CegoPedirRemetente` mandar agora.
     #[must_use]
     pub fn pedidos(&self) -> usize {
@@ -229,6 +267,7 @@ impl MidiaCega {
             let Some(fonte) = estado.esperando.pop_front() else {
                 break;
             };
+            tracing::info!(?fonte, "servidor cego: o remetente desta fonte chegou");
             estado.remetentes.insert(fonte, remetente);
             if let Some(chave) = estado.atual.clone() {
                 estado
