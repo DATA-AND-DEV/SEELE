@@ -968,6 +968,13 @@ jobs:
       - run: node apps/seele-app/bancada/microfone-por-voz.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # A faixa do áudio que não abre ao entrar na sala, nos dois motores.
+      - run: node apps/seele-app/bancada/audio-que-nao-abriu.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/audio-que-nao-abriu.cjs --webkit
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # Plataformas dos MODs (API 8): nos dois motores, por isso depois do
       # `install webkit` de cima.
       - run: node apps/seele-app/bancada/plataformas-dos-mods.cjs
