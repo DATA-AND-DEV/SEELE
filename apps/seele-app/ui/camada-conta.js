@@ -493,6 +493,11 @@ async function desenharAparelhos(lista) {
   }
 }
 
+// Sair da conta apaga as senhas de servidor do cofre do sistema; quando ele não
+// confirma, a pessoa precisa saber (`esquecer_as_senhas`, em `main.rs`).
+let senhasFicaram = false;
+listen("seele://senhas-nao-apagadas", () => { senhasFicaram = true; });
+
 /**
  * Faz um pedido, desenha a tela que volta (quando volta uma) e escreve a frase.
  * Devolve o que o Rust devolveu, ou `undefined` na falha.
@@ -503,6 +508,10 @@ async function mexerNaConta(pedido, frase) {
     const resposta = await pedido();
     if (resposta && typeof resposta === "object" && "estado" in resposta) pintarConta(resposta);
     statusDaConta(typeof frase === "function" ? frase(resposta) : (frase ?? ""));
+    if (senhasFicaram) {
+      senhasFicaram = false;
+      statusDaConta(FRASES_DO_MENU_DO_SERVIDOR.senhasNaoApagadas, "erro");
+    }
     return resposta ?? null;
   } catch (falha) {
     statusDaConta(fraseDaContaRecusada(falha), "erro");

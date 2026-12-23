@@ -402,6 +402,7 @@ const COMANDOS_DA_PONTE = new Set([
   "esquecer", "esquecer_aceite_de_mods", "esquecer_previa",
   "estado_da_primeira_abertura", "estado_da_sessao",
   "fechar_teste_de_microfone", "guardar_colado",
+  "esquecer_senha_guardada", "lembra_senhas", "senha_guardada",
   "ha_ajustes_de_acessibilidade", "icone_do_server", "imagem_da_pessoa",
   "instalar_mod_do_catalogo", "leave_voice_room",
   "lembrar_aparencia_do_servidor", "ler_entrada", "ler_imagem_mod", "limite_da_mensagem",
@@ -1030,7 +1031,7 @@ async function lerAEntrada(texto) {
  * aberto nesta página e a tentativa acabou (`RECUSA_DO_LINK_QUE_SE_FOI`), ou
  * nunca houve link (`RECUSA_ENDERECO_SOZINHO`).
  */
-async function entrarPeloEndereco({ server, nickname, joinSecret } = {}) {
+async function entrarPeloEndereco({ server, nickname, joinSecret, lembrarSenha } = {}) {
   // **Uma pessoa, e não um servidor** (ADR 0068): `@CÓDIGO` entra na sala
   // pessoal de quem tem o app, como convidada. O alvo e o vocabulário da falha
   // são da identidade pessoal (`identidade-web.js`).
@@ -1059,7 +1060,7 @@ async function entrarPeloEndereco({ server, nickname, joinSecret } = {}) {
     // larga a manda no `joinSecret`, como o desktop, e ela só é senha quando a
     // tentativa aberta acabou de ter a credencial recusada. Fora disso o
     // `joinSecret` é o convite, que a identidade já tem.
-    resultado = await identidade.entrar(apelido, identidade.ler().credencialRecusada ? joinSecret ?? null : null);
+    resultado = await identidade.entrar(apelido, identidade.ler().credencialRecusada ? joinSecret ?? null : null, lembrarSenha === true);
   } else {
     const conhecido = (await identidade.conhecidos()).find((servidor) => servidor.endereco === server);
     // **O `#CÓDIGO` de um servidor** (ADR 0069) que esta página ainda não
@@ -1087,7 +1088,7 @@ async function entrarPeloEndereco({ server, nickname, joinSecret } = {}) {
   // segredo na página é a identidade, e não o `joinSecret` que a casca larga
   // passou. O `conectar` lê o erro em `error` e o sim ou não em `levou_segredo`.
   if (resultado.motivo !== undefined && typeof resultado.levouSegredo === "boolean") {
-    return Promise.reject({ error: resultado.motivo, levou_segredo: resultado.levouSegredo });
+    return Promise.reject({ error: resultado.motivo, levou_segredo: resultado.levouSegredo, porta: resultado.porta ?? null });
   }
   if (resultado.motivo !== undefined) return Promise.reject(resultado.motivo);
   // A recusa do servidor com nome conhecido (`Banned`, `ServerFull`…) sai como
@@ -1155,9 +1156,9 @@ const RECUSA_DO_LINK_QUE_SE_FOI =
  * origem_da_impressao, a_lista_guardou}`) e rejeita com o `ConnectionError`
  * dele, nu: é o que o `desfecho` da identidade lê.
  */
-async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, preparacao } = {}) {
+async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, lembrarSenha, server, preparacao } = {}) {
   if (!alvo || typeof alvo !== "object" || !alvo.chave) {
-    if (typeof server === "string") return entrarPeloEndereco({ server, nickname, joinSecret });
+    if (typeof server === "string") return entrarPeloEndereco({ server, nickname, joinSecret, lembrarSenha });
     return Promise.reject({ RecusaDaPonte: { comando: "connect", frase: RECUSA_ENDERECO_SOZINHO } });
   }
   // **Várias sessões** (E3): uma entrada nova soma, e não recusa. Só duas
@@ -4735,6 +4736,12 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   // navegador, e é ele quem mostra a prévia de cada tela e janela. Não há o
   // que mandar à caixa, e o cartão fica só com o nome.
   previa_de_tela: () => Promise.resolve(null),
+  // A senha de um servidor fica no registro dele, nesta origem (`identidade-web.js`).
+  lembra_senhas: () => Promise.resolve(true),
+  senha_guardada: () => comASessao(async (sessao) => (await identidadeDaPagina()).temASenhaDoServidor(sessao.alvo?.impressao)),
+  esquecer_senha_guardada: () => comASessao(async (sessao) => {
+    return (await identidadeDaPagina()).esquecerASenhaDoServidor(sessao.alvo?.impressao);
+  }),
   cancelar_previas_de_tela: () => Promise.resolve(null),
   permissao_de_tela: () => comASessao(async () => ((await sondarATela(await pelaPagina("codec_da_tela")({}))) ? "Concedida" : "NaoSeSabe")),
   pedir_permissao_de_tela: () =>

@@ -27,9 +27,13 @@
 //
 // Até a 2.0.6 a recusa era a linha vermelha com o campo `#boot-senha` debaixo
 // dela, e no celular a caixa vermelha no cartão; a bancada media aquilo.
-// 4. **A senha não fica em lugar nenhum**: nem no endereço, nem no
+// 4. **A senha não se lê em lugar nenhum**: nem no endereço, nem no
 //    `localStorage`, no `sessionStorage` ou no IndexedDB, nem no console, nem
 //    no campo.
+// 5. **Quem já a digitou volta sem ela**: com a página recarregada, a entrada
+//    pela lista abre a sessão sem o diálogo, no computador e no celular. Com a
+//    caixa desmarcada, ela é pedida de novo; e uma senha guardada que o servidor
+//    não aceita mais é esquecida, e o diálogo volta.
 //
 // `--reverter` devolve à cópia servida a leitura antiga (`convite-gasto`, que
 // encerra), e exige que as provas reprovem.
@@ -171,6 +175,26 @@ const oQueAPaginaGuarda = (aba) => aba.evaluate(async () => {
       await a.contexto.close();
     }
 
+    /** Recarrega a página e volta ao servidor pela lista: «entrou» ou «pediu». */
+    const voltarPelaLista = async (aba) => {
+      await aba.reload();
+      const alvo = await aba.evaluate(async () => (await (await identidadeDaPagina()).conhecidos())[0]?.endereco ?? null);
+      if (!alvo) return "sem servidor na lista";
+      const celular = await aba.evaluate(() => document.documentElement.dataset.casca === "celular");
+      if (celular) {
+        // Pela identidade, que é por onde a lista do celular entra.
+        return aba.evaluate(async () => {
+          const identidade = await identidadeDaPagina();
+          const [servidor] = await identidade.conhecidos();
+          const r = await identidade.entrarNoConhecido(servidor.impressao);
+          return r.ok ? "entrou" : r.erro === "segredo-recusado" ? "pediu" : JSON.stringify(r.erro);
+        });
+      }
+      await aba.evaluate((alvo) => { conectar(alvo, "Volta", null).catch(() => {}); }, alvo);
+      await aba.waitForFunction(() => document.getElementById("tela-boot").hidden || !document.getElementById("entrada-senha").hidden, null, { timeout: 30000 });
+      return aba.evaluate(() => (document.getElementById("tela-boot").hidden ? "entrou" : "pediu"));
+    };
+
     // 2. A casca de celular, pela tela.
     {
       const c = await abrir({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, "index.html");
@@ -224,6 +248,7 @@ const oQueAPaginaGuarda = (aba) => aba.evaluate(async () => {
         await retratar(c.aba, "celular-falhou");
       }
       caso.semASenha = await semASenha(c);
+      if (caso.entrou) caso.volta = await voltarPelaLista(c.aba).catch((falha) => String(falha?.message ?? falha).split("\n")[0]);
       R.casos.celular = caso;
       await c.contexto.close();
     }
@@ -289,6 +314,34 @@ const oQueAPaginaGuarda = (aba) => aba.evaluate(async () => {
         await retratar(l.aba, "larga-falhou");
       }
       caso.semASenha = await semASenha(l);
+      if (caso.entrou) {
+        try {
+          caso.volta = await voltarPelaLista(l.aba);
+          caso.voltaDeNovo = await voltarPelaLista(l.aba);
+          // O dono trocou a senha: a guardada não abre, some, e o diálogo volta.
+          await l.aba.evaluate(async (errada) => {
+            const banco = await new Promise((ok, falha) => { const p = indexedDB.open(BANCO_DA_IDENTIDADE.nome); p.onsuccess = () => ok(p.result); p.onerror = () => falha(p.error); });
+            const loja = (modo) => banco.transaction(BANCO_DA_IDENTIDADE.servidores, modo).objectStore(BANCO_DA_IDENTIDADE.servidores);
+            const pedir = (p) => new Promise((ok, falha) => { p.onsuccess = () => ok(p.result); p.onerror = () => falha(p.error); });
+            const [registro] = await pedir(loja("readonly").getAll());
+            const senha = await selarASenhaWeb(errada, registro.impressao, "pagina");
+            await pedir(loja("readwrite").put({ ...registro, senha }));
+            banco.close();
+          }, ERRADA);
+          caso.trocada = await voltarPelaLista(l.aba);
+          caso.tituloDaTrocada = await l.aba.evaluate(() => document.getElementById("entrada-senha-titulo").textContent);
+          // Digitada a nova sem a caixa, ela não fica: a volta pergunta.
+          await l.aba.uncheck("#entrada-senha-lembrar");
+          await l.aba.fill("#entrada-senha-valor", SENHA);
+          await l.aba.press("#entrada-senha-valor", "Enter");
+          await l.aba.waitForFunction(() => document.getElementById("tela-boot").hidden, null, { timeout: 30000 });
+          caso.semLembrar = await voltarPelaLista(l.aba);
+        } catch (falha) {
+          caso.falhaDaVolta = String(falha?.message ?? falha).split("\n")[0];
+          await retratar(l.aba, "larga-volta-falhou");
+        }
+        caso.semASenha = caso.semASenha && await semASenha(l);
+      }
       R.casos.larga = caso;
       await l.contexto.close();
     }
@@ -299,6 +352,7 @@ const oQueAPaginaGuarda = (aba) => aba.evaluate(async () => {
   }
 
   const { identidade: i, celular: c, larga: l } = R.casos;
+  const MUDOU = l.frases?.guardada.titulo;
   R.veredito = {
     aRecusaSegueEPedeASenha: i.semSenha.erro === "segredo-recusado" && i.pede === true && ["pronto", "numa-aba"].includes(i.estado),
     aErradaERecusadaIgual: i.comErrada.erro === "segredo-recusado",
@@ -318,6 +372,9 @@ const oQueAPaginaGuarda = (aba) => aba.evaluate(async () => {
       && l.rotulo === "Senha do servidor" && l.nota === l.frases?.nota,
     aLargaDevolveOCampoVazio: l.vazioDepoisDaErrada === true,
     aLargaEntra: l.entrou,
+    quemJaDigitouVoltaSemASenha: c.volta === "entrou" && l.volta === "entrou" && l.voltaDeNovo === "entrou",
+    aSenhaTrocadaEPedidaDeNovo: l.trocada === "pediu" && l.tituloDaTrocada === MUDOU,
+    semACaixaElaNaoFica: l.semLembrar === "pediu",
     aSenhaNaoFicaEmLugarNenhum: i.semASenha && c.semASenha && l.semASenha,
   };
   // As frases lidas da página só servem à conta de cima.

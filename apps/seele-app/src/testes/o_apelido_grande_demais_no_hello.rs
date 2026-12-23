@@ -24,6 +24,7 @@ fn o_apelido_grande_demais_e_recusado_com_nome_antes_de_abrir_a_conexao() {
                 false,
                 None,
                 None,
+                None,
             ),
         )
         .await
@@ -74,6 +75,7 @@ fn o_apelido_grande_demais_e_recusado_com_nome_antes_de_abrir_a_conexao() {
                 endereco.to_string(),
                 certo.clone(),
                 false,
+                None,
                 None,
                 None,
             ),

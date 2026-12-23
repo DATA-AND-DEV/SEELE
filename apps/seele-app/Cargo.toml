@@ -165,6 +165,19 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 # sair de cena. Já na árvore pelo `seele-conta`.
 zeroize = "1.9.0"
 
+# A senha de um servidor, lembrada no cofre do sistema (`src/senhas.rs`): a
+# interface comum, e a porta de cada sistema logo abaixo. São crates com o
+# `unsafe` dentro delas; nenhum aqui.
+keyring-core = "1.1.0"
+
+[target.'cfg(target_os = "macos")'.dependencies.apple-native-keyring-store]
+version = "1.0.3"
+default-features = false
+features = ["keychain"]
+
+[target.'cfg(windows)'.dependencies.windows-native-keyring-store]
+version = "1.1.0"
+
 [dev-dependencies]
 # `test` traz o runtime falso, e nada mais: a lista de features do `tauri` diz
 # `test = []`. É o que deixa `tests/permissoes.rs` construir o app de verdade —

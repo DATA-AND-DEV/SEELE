@@ -36,6 +36,22 @@ let focoAntesDoMenuDoServidor = null;
  */
 let retratoDoMenuDoServidor = null;
 
+/** Se este aparelho guarda a senha deste servidor: perguntado a cada abertura. */
+let haSenhaGuardada = false;
+
+/** O que o item da senha diz: a oferta, ou como o último pedido acabou. */
+let desfechoDaSenha = "senha";
+
+/** Pergunta se há senha guardada deste servidor; `depois` só se houver. */
+function perguntarDaSenhaGuardada(depois) {
+  haSenhaGuardada = false;
+  desfechoDaSenha = "senha";
+  invoke("senha_guardada").catch(() => false).then((sim) => {
+    haSenhaGuardada = sim === true;
+    if (haSenhaGuardada) depois();
+  });
+}
+
 /** Quem hospeda: o link da porta posto (`camada-portaria.js` mostra A PORTA). */
 const hospedaEsteServidor = () => !$("secao-porta-item").hidden;
 const podePersonalizarOServidor = () => retratoDoMenuDoServidor?.may_customise_server === true;
@@ -122,6 +138,21 @@ const ITENS_DO_MENU_DO_SERVIDOR = [
     fazer: () => abrirServidores($("menu-servidor-abrir")),
   },
   {
+    id: "menu-servidor-senha",
+    texto: () => FRASES_DO_MENU_DO_SERVIDOR[desfechoDaSenha],
+    // Só com uma senha guardada neste aparelho para este servidor. O menu fica
+    // aberto, e o próprio item diz se ela foi mesmo apagada.
+    fica: true,
+    mostra: () => haSenhaGuardada,
+    fazer: async () => {
+      if (desfechoDaSenha === "senhaEsquecida") return;
+      const esqueceu = await invoke("esquecer_senha_guardada").catch(() => false);
+      desfechoDaSenha = esqueceu === true ? "senhaEsquecida" : "senhaNaoEsquecida";
+      desenharOMenuDoServidor();
+      anunciar(FRASES_DO_MENU_DO_SERVIDOR[desfechoDaSenha]);
+    },
+  },
+  {
     id: "menu-servidor-sair",
     texto: () => FRASES_DO_MENU_DO_SERVIDOR.sair,
     // O mesmo SAIR DO SERVIDOR do operador fora de sala: não pergunta (ver
@@ -167,6 +198,9 @@ function itensVisiveisDoMenu() {
 }
 
 function abrirOMenuDoServidor() {
+  perguntarDaSenhaGuardada(() => {
+    if (!$("menu-servidor").hidden) desenharOMenuDoServidor();
+  });
   focoAntesDoMenuDoServidor = CASCA.modaisDoServidor ? $("menu-servidor-abrir") : document.activeElement;
   rotularOMenuDoServidor();
   desenharOMenuDoServidor();
@@ -191,8 +225,8 @@ $("menu-servidor-abrir").addEventListener("click", () => {
 for (const item of ITENS_DO_MENU_DO_SERVIDOR) {
   $(item.id).addEventListener("click", () => {
     // Fecha antes: o que o item abre leva o foco, e o menu não fica por baixo.
-    fecharOMenuDoServidor(false);
-    if (CASCA.modaisDoServidor) $("menu-servidor-abrir").focus({ preventScroll: true });
+    if (!item.fica) fecharOMenuDoServidor(false);
+    if (!item.fica && CASCA.modaisDoServidor) $("menu-servidor-abrir").focus({ preventScroll: true });
     Promise.resolve(item.fazer()).catch((falha) => console.warn(`${item.id}:`, falha));
   });
 }

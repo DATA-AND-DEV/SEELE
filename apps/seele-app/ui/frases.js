@@ -2355,6 +2355,17 @@ const FRASES_DA_SENHA_NA_ENTRADA = Object.freeze({
     titulo: "Este servidor pode pedir uma senha",
     texto: "O servidor não aceitou a entrada com este link. Ou ele pede senha, ou o link já foi usado ou venceu. Se você tem a senha, digite aqui. Se não tem, peça ao dono do servidor um link novo.",
   }),
+  // Quem já entrou aqui e não tem senha guardada: a porta mudou, ou a pessoa não
+  // quis guardá-la. A frase vale para os dois.
+  conhecida: Object.freeze({
+    titulo: "Este servidor está pedindo senha.",
+    texto: "Digite a senha para entrar. Se você não a tem, peça ao dono do servidor.",
+  }),
+  // A guardada neste aparelho não abriu, e já foi apagada dele.
+  guardada: Object.freeze({
+    titulo: "A senha deste servidor mudou",
+    texto: "O servidor não aceitou a senha guardada neste aparelho, e ela foi apagada daqui. Digite a nova. Se você não a tem, peça ao dono do servidor.",
+  }),
   // A segunda recusa, depois da senha digitada: dentro do diálogo, sem
   // fechá-lo. Num servidor só de convites, toda senha é recusada.
   naoAceita: "A senha não foi aceita. Confira e tente de novo. Se o servidor não tem senha, peça ao dono um link de convite.",
@@ -2362,6 +2373,9 @@ const FRASES_DA_SENHA_NA_ENTRADA = Object.freeze({
   // do relato de 29/11 não sabia que faltava a senha, nem com quem ela estava.
   nota: "A senha nunca vem no link: quem a tem é o dono do servidor.",
   rotulo: "Senha do servidor",
+  lembrar: "Lembrar neste aparelho",
+  // Só na página: o navegador pode ser de outra pessoa.
+  lembrarNaPagina: "Não marque em computador de outra pessoa.",
   entrar: "Entrar",
   entrando: "Entrando…",
   cancelar: "Cancelar",
@@ -4363,6 +4377,7 @@ const FRASES_DO_CELULAR = Object.freeze({
       "menu-servidor-cargos": "Cargos e permissões",
       "menu-servidor-moderacao": "Expulsar, banir ou mover",
       "menu-servidor-meus": "No Início",
+      "menu-servidor-senha": "Este aparelho deixa de lembrar",
       "menu-servidor-sair": "A sessão se fecha neste aparelho",
     },
     salas: (n) => (n === 1 ? "1 sala" : `${n} salas`),
@@ -6320,6 +6335,10 @@ const FRASES_DO_MENU_DO_SERVIDOR = Object.freeze({
   banidos: "Pessoas banidas",
   mods: "Mods",
   meus: "Meus servidores",
+  senha: "Esquecer a senha guardada",
+  senhaEsquecida: "Senha esquecida",
+  senhaNaoEsquecida: "Não foi possível apagar. Tente de novo.",
+  senhasNaoApagadas: "Você saiu da conta, mas uma senha de servidor pode ter ficado guardada neste computador. Procure por «SEELE» no cofre de senhas do sistema.",
   sair: "Sair do servidor",
 });
 

@@ -172,7 +172,8 @@ async function chavesAntigasDaPagina() {
   try {
     const servidores = (await noBanco("readonly", (loja) => loja.getAll())) ?? [];
     for (const registro of servidores) {
-      if (registro?.chave && registro.impressao) antigas.push({ id: `servidor:${registro.impressao}`, tipo: "servidor", registro });
+      // A senha do servidor não vai ao arquivo: lá, «esquecer» não a alcançaria.
+      if (registro?.chave && registro.impressao) antigas.push({ id: `servidor:${registro.impressao}`, tipo: "servidor", registro: { ...registro, senha: null } });
     }
   } catch (falha) {
     console.warn("conta: as chaves dos servidores da página não foram lidas para o arquivo:", falha);
@@ -267,7 +268,11 @@ function criarContaDaPagina({
     await noBancoDaContaWeb("arquivo", "readwrite", (loja) => {
       for (const copia of copias) {
         const pedido = loja.get(copia.id);
-        pedido.onsuccess = () => { if (!pedido.result) loja.put({ ...copia, arquivadaEm: quando }); };
+        pedido.onsuccess = () => {
+          if (!pedido.result) loja.put({ ...copia, arquivadaEm: quando });
+          // Uma cópia de antes que tenha levado a senha a perde aqui.
+          else if (pedido.result.registro?.senha) loja.put({ ...pedido.result, registro: { ...pedido.result.registro, senha: null } });
+        };
       }
       return null;
     });
@@ -418,6 +423,7 @@ function criarContaDaPagina({
   }
 
   async function fechar(motivo) {
+    const havia = Boolean(aberta);
     aberta = null;
     operadorDasListas = null;
     ultimoMotivo = motivo;
@@ -425,6 +431,10 @@ function criarContaDaPagina({
       await noBancoDaContaWeb("lembrada", "readwrite", (loja) => loja.delete("conta"));
     } catch (falha) {
       console.warn("conta: a lembrança não foi apagada:", falha);
+    }
+    if (havia && typeof identidadeDaPagina === "function") {
+      await identidadeDaPagina().then((identidade) => identidade.esquecerAsSenhasDaConta())
+        .catch((falha) => console.warn("conta: as senhas de servidor não foram apagadas:", falha));
     }
     avisar();
   }

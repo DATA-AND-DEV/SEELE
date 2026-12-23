@@ -506,6 +506,7 @@ fn o_vigia_grava_uma_sessao_de_voz_de_verdade() {
                 true,
                 None,
                 None,
+                None,
             ),
         )
         .await

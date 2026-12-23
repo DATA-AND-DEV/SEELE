@@ -12804,7 +12804,12 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         // ela ter ido ao `connect` (`levouSegredo`), que escolhe a frase.
         (
             "tela-boot.js",
-            "pedirASenhaNaEntrada({ alvo, apelido }, levouSegredo(falha, credencial));",
+            "pedirASenhaNaEntrada({ alvo, apelido }, levouSegredo(falha, credencial), falha?.porta);",
+        ),
+        // E da caixa «Lembrar neste aparelho» sai só o sim ou o não.
+        (
+            "tela-boot.js",
+            "lembrarSenha: credencial != null && lembrarASenha?.alvo === alvo ? lembrarASenha.sim : null,",
         ),
         // «Na VPS do SEELE» (desenho de 03/12/2026, pedaço F): o convite de
         // dono que a frota devolve é lido como um link colado, e o token vai
@@ -12926,7 +12931,7 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         ("identidade-web.js", "segredos.senha = null;"),
         (
             "identidade-web.js",
-            "if (senha != null) segredos.senha = senha;",
+            "segredos.senha = senha;",
         ),
         (
             "identidade-web.js",
@@ -12934,9 +12939,23 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         ),
         ("identidade-web.js", "segredos.link = texto;"),
         // Quem já é conhecido entra pela chave, e não gasta o convite.
+        // A senha que a pessoa mandou lembrar, aberta do registro do servidor,
+        // e guardada nele só cifrada e só depois de entrar (emenda ao ADR 0021).
         (
             "identidade-web.js",
-            "const credencial = segredos.senha ?? (esta.conhecido ? null : segredos.credencial);",
+            "const lembrada = segredos.senha == null ? await abrirASenhaWeb(esta.conhecido?.senha, esta.conhecido?.impressao, quem) : null;",
+        ),
+        (
+            "identidade-web.js",
+            "const credencial = segredos.senha ?? lembrada ?? (esta.conhecido ? null : segredos.credencial);",
+        ),
+        (
+            "identidade-web.js",
+            "if (segredos.senha != null && registro.impressao) {",
+        ),
+        (
+            "identidade-web.js",
+            "registro.senha = esta.lembrarASenha ? await selarASenhaWeb(segredos.senha, registro.impressao, quem).catch(() => null) : null;",
         ),
         (
             "identidade-web.js",
@@ -12946,7 +12965,7 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         // de ela ter ido ao `connect`, para o diálogo da senha escolher a frase.
         (
             "identidade-web.js",
-            "return { ...resultado, motivo: erro, levouSegredo: credencial != null };",
+            "return { ...resultado, motivo: erro, levouSegredo: credencial != null, porta: credencial == null && esta.conhecido?.visto && !esta.conhecido.naPortaria ? \"conhecida\" : null };",
         ),
         // O `conectar` da identidade da página: o `connect` da ponte, que na
         // 2.6 é a sessão pelo navegador. A credencial vai ao `connect`, e a
@@ -13011,7 +13030,7 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         ),
         (
             "ponte-web.js",
-            "async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, preparacao } = {}) {",
+            "async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, lembrarSenha, server, preparacao } = {}) {",
         ),
         ("ponte-web.js", "convite: joinSecret ?? null,"),
         // A senha do servidor na casca larga (1.1.1): o `joinSecret` do
@@ -13019,15 +13038,15 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         // identidade, e só depois de uma credencial recusada.
         (
             "ponte-web.js",
-            "async function entrarPeloEndereco({ server, nickname, joinSecret } = {}) {",
+            "async function entrarPeloEndereco({ server, nickname, joinSecret, lembrarSenha } = {}) {",
         ),
         (
             "ponte-web.js",
-            "resultado = await identidade.entrar(apelido, identidade.ler().credencialRecusada ? joinSecret ?? null : null);",
+            "resultado = await identidade.entrar(apelido, identidade.ler().credencialRecusada ? joinSecret ?? null : null, lembrarSenha === true);",
         ),
         (
             "ponte-web.js",
-            "if (typeof server === \"string\") return entrarPeloEndereco({ server, nickname, joinSecret });",
+            "if (typeof server === \"string\") return entrarPeloEndereco({ server, nickname, joinSecret, lembrarSenha });",
         ),
         (
             "ponte-web.js",
@@ -13571,7 +13590,10 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         nomeiam,
         [
             "join_secret: Option<String>,",
-            "join_secret: join_secret.filter(|s| !s.trim().is_empty()),",
+            // Vira `digitada`, que apaga a memória ao sair: vai à configuração e,
+            // depois de entrar, ao cofre do sistema (`senhas.rs`, ADR 0021).
+            "let digitada = join_secret",
+            "join_secret: digitada",
             "join_secret: segredo.map(str::to_owned),",
             "join_secret: None,",
             "join_secret: None,",

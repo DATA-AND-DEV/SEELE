@@ -98,6 +98,7 @@ async fn entrar(app: &AppHandle<MockRuntime>, alvo: SocketAddr, apelido: &str) -
             false,
             None,
             None,
+            None,
         ),
     )
     .await
@@ -666,6 +667,7 @@ fn o_sim_aos_mods_de_a_respondido_depois_da_troca_vai_para_a() {
             false,
             None,
             None,
+            None,
         )
         .await;
         let Err(falha) = pergunta else {
@@ -703,6 +705,7 @@ fn o_sim_aos_mods_de_a_respondido_depois_da_troca_vai_para_a() {
                 a.clone(),
                 "dona".to_owned(),
                 false,
+                None,
                 None,
                 None,
             ),
@@ -1310,6 +1313,7 @@ fn sair_do_servidor_inteiro_e_voltar_devolve_a_voz_pelos_comandos_da_janela() {
                     true,
                     None,
                     None,
+                    None,
                 ),
             )
             .await
@@ -1407,7 +1411,7 @@ fn voltar_ao_servidor_nao_deixa_a_pessoa_sentada_sem_a_voz() {
         let com_audio = |app: &'static AppHandle<MockRuntime>| async move {
             tokio::time::timeout(
                 PRAZO,
-                connect(app.clone(), app.state::<Session>(), alvo.to_string(), "dona".to_owned(), true, None, None),
+                connect(app.clone(), app.state::<Session>(), alvo.to_string(), "dona".to_owned(), true, None, None, None),
             )
             .await
             .expect("o `connect` não voltou")
@@ -1537,7 +1541,7 @@ fn sair_e_voltar_ao_servidor_pela_janela_mantem_a_voz_nos_dois_sentidos_por_30_s
         let com_audio = |app: &'static AppHandle<MockRuntime>| async move {
             tokio::time::timeout(
                 PRAZO,
-                connect(app.clone(), app.state::<Session>(), alvo.to_string(), "dona".to_owned(), true, None, None),
+                connect(app.clone(), app.state::<Session>(), alvo.to_string(), "dona".to_owned(), true, None, None, None),
             )
             .await
             .expect("o `connect` não voltou")
@@ -1696,6 +1700,7 @@ async fn sair_e_voltar_so_do_amigo(mais_uma: bool) {
                 alvo.to_string(),
                 "dona".to_owned(),
                 true,
+                None,
                 None,
                 None,
             ),
@@ -1884,6 +1889,7 @@ async fn tentar(
             alvo.to_owned(),
             "dona".to_owned(),
             false,
+            None,
             None,
             None,
         ),

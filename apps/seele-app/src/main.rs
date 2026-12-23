@@ -92,6 +92,12 @@ mod sala;
 // A senha do servidor, como quem hospeda a escolhe: a regra, uma só, da tela
 // de preparar e do painel A PORTA.
 mod senha_do_servidor;
+#[cfg(desktop)]
+mod senhas;
+// O celular não guarda senha: nenhum cofre dele foi ligado aqui.
+#[cfg(mobile)]
+#[path = "senhas_sem_cofre.rs"]
+mod senhas;
 mod servidores;
 // O ANTES DE HOSPEDAR e o portão da conversão: a cópia de segurança do estado
 // atual antes de converter um banco (E2 da 0.17).
@@ -1462,6 +1468,20 @@ struct FalhaDaEntrada {
     /// Fora do JSON quando não há: toda outra recusa chega como chegava.
     #[serde(skip_serializing_if = "Option::is_none")]
     ja_aberta: Option<u64>,
+    /// O que este aparelho sabe da porta que recusou: o diálogo da senha diz
+    /// outra coisa a quem já entrou ali. Fora do JSON em toda outra recusa.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    porta: Option<PortaConhecida>,
+}
+
+/// Por que a porta de um servidor em que esta pessoa já entrou pede a senha.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+enum PortaConhecida {
+    /// A senha guardada aqui não abriu, e foi apagada (`senhas.rs`).
+    Guardada,
+    /// Não havia senha guardada, e o servidor não pedia ou ela não foi lembrada.
+    Conhecida,
 }
 
 impl From<ConnectionError> for FalhaDaEntrada {
@@ -1472,6 +1492,7 @@ impl From<ConnectionError> for FalhaDaEntrada {
             de_onde: DeOndeVeio::default(),
             substituida: false,
             ja_aberta: None,
+            porta: None,
         }
     }
 }
@@ -1553,10 +1574,22 @@ fn largar_a_substituida(
         },
         substituida: true,
         ja_aberta: None,
+        porta: None,
     }
 }
 
+/// Se foi pela senha, ou pelo convite, que o servidor não deixou entrar.
+fn senha_recusada(erro: &ConnectionError) -> bool {
+    matches!(
+        erro,
+        ConnectionError::Refused {
+            reason: seele_ffi::EndReason::CredentialRejected,
+        }
+    )
+}
+
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn connect<R: tauri::Runtime>(
     app: AppHandle<R>,
     session: State<'_, Session>,
@@ -1564,6 +1597,7 @@ async fn connect<R: tauri::Runtime>(
     nickname: String,
     audio: bool,
     join_secret: Option<String>,
+    lembrar_senha: Option<bool>,
     tentativa: Option<u64>,
 ) -> Result<Entrada, FalhaDaEntrada> {
     // **Um servidor que já tem sessão aberta não ganha outra** (2.0.3, defeito
@@ -1829,13 +1863,32 @@ async fn connect<R: tauri::Runtime>(
                 aceite_de,
             )
         });
+    // **A senha deste servidor, se a pessoa já a digitou aqui** (`senhas.rs`):
+    // só quando esta entrada não trouxe segredo nenhum, e só para a chave que
+    // esta conexão confere antes de dizer qualquer coisa.
+    let ja_entrou = impressao_guardada.is_some();
+    let chave_conferida = conferida.clone();
+    let digitada = join_secret
+        .filter(|s| !s.trim().is_empty())
+        .map(zeroize::Zeroizing::new);
+    let guardada = match conferida.as_deref() {
+        Some(chave)
+            if digitada.is_none() && seele_ffi::segredo_guardado_pode_ir(&home, &server, chave) =>
+        {
+            senhas::ler(&home, chave).await
+        }
+        _ => None,
+    };
     let config = ConnectConfig {
         server,
         alternate_servers: alternativos,
         nickname,
         home,
         audio,
-        join_secret: join_secret.filter(|s| !s.trim().is_empty()),
+        join_secret: digitada
+            .as_ref()
+            .or(guardada.as_ref())
+            .map(|s| s.to_string()),
         // A decidida acima, e não só a do link: quem volta pela lista também
         // confere, dentro do TLS e antes do `Hello`. `esperada` e
         // `impressao_guardada` continuam vivas para a lista de conhecidos lá
@@ -1914,6 +1967,17 @@ async fn connect<R: tauri::Runtime>(
     .await
     .unwrap_or_else(|_| Err(ConnectFailure::from(ConnectionError::Unreachable)));
     drop(em_voo);
+    // A senha guardada que o servidor não aceitou foi trocada: esquecida aqui,
+    // e a tela pede a nova.
+    let mut porta = None;
+    if resultado.as_ref().is_err_and(|f| senha_recusada(&f.error)) && digitada.is_none() {
+        if let (Some(_), Some(chave)) = (&guardada, chave_conferida.as_deref()) {
+            senhas::esquecer(&casa, chave).await;
+            porta = Some(PortaConhecida::Guardada);
+        } else if ja_entrou {
+            porta = Some(PortaConhecida::Conhecida);
+        }
+    }
     let (connection, veredito) = resultado.map_err(|falha| {
         // Uma tentativa que não entrou não fala mais: o que ainda viesse dela
         // seria de uma sessão que não existe.
@@ -1928,6 +1992,7 @@ async fn connect<R: tauri::Runtime>(
             },
             substituida: false,
             ja_aberta: None,
+            porta,
         }
     })?;
 
@@ -1975,6 +2040,16 @@ async fn connect<R: tauri::Runtime>(
     }
 
     connection.subscribe(ponte);
+    // Entrou com a senha digitada no diálogo: guarda-a, se a pessoa quis. À
+    // parte, porque o cofre pode perguntar algo a ela, e a sala não espera.
+    if let (Some(senha), Some(lembrar), Some(chave)) =
+        (digitada, lembrar_senha, connection.impressao_do_servidor())
+    {
+        let casa = casa.clone();
+        tauri::async_runtime::spawn(async move {
+            senhas::assentar(&casa, &chave, senha, lembrar).await;
+        });
+    }
     // O segredo do convite com a chave, se o link trouxe um (ADR 0076).
     if let Some(segredo) = &segredo_cego {
         connection.entregar_segredo_cego_do_convite(segredo);
@@ -3852,6 +3927,12 @@ fn preparar_a_casa_de_quem_hospeda(
 #[path = "testes/quem_hospeda_e_o_dono.rs"]
 #[cfg(test)]
 mod quem_hospeda_e_o_dono;
+
+/// A senha de um servidor, lembrada neste aparelho, contra um servidor de
+/// verdade e com o cofre de mentira (`senhas.rs`).
+#[path = "testes/a_senha_lembrada_neste_aparelho.rs"]
+#[cfg(all(test, desktop))]
+mod a_senha_lembrada_neste_aparelho;
 
 /// **A porta de um servidor novo se escolhe antes de ele subir**: pelo corpo
 /// de verdade do comando, com gente de outra máquina batendo pela FFI. Com
@@ -13873,6 +13954,7 @@ async fn conta_confirmar_troca(
     conta: State<'_, conta::ContaDoApp>,
 ) -> Result<conta::TelaDaConta, String> {
     let config = config_dir(&app);
+    esquecer_as_senhas(&app).await;
     let troca = conta.tirar_troca().ok_or_else(|| "sem_troca".to_owned())?;
     let estado = conta
         .conta(&config)?
@@ -13920,6 +14002,51 @@ fn conta_tem_cloudflare(
     Ok(relay.estado().configurado || rede::estado_da_nuvem(&relay).configurado)
 }
 
+/// As senhas de servidor são de quem as digitou: quem sai da conta ou deixa de
+/// ser a pessoa deste PC não as deixa no cofre. Antes do ato, enquanto a chave
+/// ainda é a dela.
+async fn esquecer_as_senhas(app: &AppHandle) {
+    if !senhas::esquecer_as_desta_pessoa(&config_dir(app)).await {
+        tracing::warn!("o cofre do sistema não confirmou que apagou as senhas de servidor");
+        let _ = app.emit("seele://senhas-nao-apagadas", ());
+    }
+}
+
+/// Se este aparelho guarda a senha do servidor da vista.
+///
+/// # Errors
+///
+/// `NotConnected`.
+#[tauri::command]
+async fn senha_guardada(
+    app: AppHandle,
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+) -> Result<bool, ConnectionError> {
+    let Some(chave) = session.conexao(carimbo)?.impressao_do_servidor() else {
+        return Ok(false);
+    };
+    Ok(senhas::ha(&config_dir(&app), &chave).await)
+}
+
+/// Esquece a senha guardada do servidor da vista. A sessão continua aberta.
+/// `false` quando o cofre não confirmou, e a tela não pode dizer que esqueceu.
+///
+/// # Errors
+///
+/// `NotConnected`.
+#[tauri::command]
+async fn esquecer_senha_guardada(
+    app: AppHandle,
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+) -> Result<bool, ConnectionError> {
+    let Some(chave) = session.conexao(carimbo)?.impressao_do_servidor() else {
+        return Ok(false);
+    };
+    Ok(senhas::esquecer(&config_dir(&app), &chave).await)
+}
+
 /// Sai da conta neste PC. A identidade fica (decisão H). `cloudflare` é a
 /// escolha da tela para o Cloudflare desta máquina (desde a 2.0.6): nada ou
 /// `"manter"` (fica só nesta máquina), ou `"apagar"` (sai daqui; a conta e as
@@ -13936,6 +14063,7 @@ async fn conta_sair(
     cloudflare: Option<String>,
 ) -> Result<conta::TelaDaConta, String> {
     let config = config_dir(&app);
+    esquecer_as_senhas(&app).await;
     let escolha = conta::CloudflareAoSair::da_tela(cloudflare.as_deref())?;
     conta
         .sair(&config, escolha, || {
@@ -14118,6 +14246,7 @@ async fn conta_remover_identidade(
     conta: State<'_, conta::ContaDoApp>,
 ) -> Result<conta::TelaDaConta, String> {
     let config = config_dir(&app);
+    esquecer_as_senhas(&app).await;
     conta
         .conta(&config)?
         .remover_identidade()
@@ -14190,6 +14319,7 @@ async fn conta_apagar(
     conta: State<'_, conta::ContaDoApp>,
 ) -> Result<conta::TelaDaConta, String> {
     let config = config_dir(&app);
+    esquecer_as_senhas(&app).await;
     conta
         .conta(&config)?
         .apagar()
@@ -14483,11 +14613,21 @@ fn avisos_dos_dados_locais() -> Vec<String> {
 ///
 /// Uma lista ilegível devolve erro: não se confirma a remoção de dados que
 /// não puderam ser lidos, nem se sobrescreve o arquivo com uma lista vazia.
+///
+/// A senha guardada dele vai junto (`senhas.rs`).
 #[tauri::command]
-fn esquecer(app: AppHandle, alvo: String) -> Result<(), String> {
-    let mut lista = seele_ffi::conhecidos::Conhecidos::abrir(caminho_dos_conhecidos(&app))
-        .map_err(|e| e.to_string())?;
-    lista.esquecer(&alvo).map_err(|e| e.to_string())
+async fn esquecer(app: AppHandle, alvo: String) -> Result<(), String> {
+    let chave = {
+        let mut lista = seele_ffi::conhecidos::Conhecidos::abrir(caminho_dos_conhecidos(&app))
+            .map_err(|e| e.to_string())?;
+        let chave = lista.buscar(&alvo).and_then(|c| c.impressao.clone());
+        lista.esquecer(&alvo).map_err(|e| e.to_string())?;
+        chave
+    };
+    if let Some(chave) = chave {
+        senhas::esquecer(&config_dir(&app), &chave).await;
+    }
+    Ok(())
 }
 
 /// O que um `seele://` colado diz à tela de entrada.
@@ -17134,6 +17274,9 @@ fn main() {
             set_volume,
             volumes_locais,
             avisos_dos_dados_locais,
+            senhas::lembra_senhas,
+            senha_guardada,
+            esquecer_senha_guardada,
             fontes_de_tela,
             previa_de_tela,
             cancelar_previas_de_tela,

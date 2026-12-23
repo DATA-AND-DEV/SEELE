@@ -606,6 +606,7 @@ mod o_cancelar_da_ligacao {
                     false,
                     None,
                     None,
+                    None,
                 ))
             });
 
@@ -705,6 +706,7 @@ mod o_cancelar_da_ligacao {
                         false,
                         None,
                         None,
+                        None,
                     ))
                 })
             };
@@ -743,6 +745,7 @@ mod o_cancelar_da_ligacao {
                 endereco.to_string(),
                 "quem-liga".to_owned(),
                 false,
+                None,
                 None,
                 None,
             )
@@ -810,6 +813,7 @@ mod o_cancelar_da_ligacao {
                 endereco.to_string(),
                 "quem-entra".to_owned(),
                 false,
+                None,
                 None,
                 None,
             )

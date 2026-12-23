@@ -541,7 +541,7 @@
     const f = FRASES_DA_SENHA_NA_ENTRADA;
     // De novo só no mesmo servidor, como o `deNovo` do desktop confere o alvo.
     const deNovo = porta?.modo === "senha" && porta.enviada === true && !folha.hidden && mesmoServidor(porta.lido, lido);
-    const comeco = desfecho?.levouSegredo === false ? f.semSegredo : f.comSegredo;
+    const comeco = comecoDoPedidoDaSenha(desfecho?.levouSegredo !== false, desfecho?.porta);
     const titulo = deNovo ? porta.titulo : comeco.titulo;
     const texto = deNovo ? porta.texto : comeco.texto;
     pararDeBaterNaFolha();
@@ -552,6 +552,8 @@
       "aria-describedby": "cel-entrada-senha-erro cel-entrada-senha-nota",
       "aria-invalid": deNovo ? "true" : null,
     });
+    const lembrar = h("input", { type: "checkbox", id: "cel-entrada-senha-lembrar" });
+    lembrar.checked = true;
     const cancelar = h("button", { class: "botao-fantasma", type: "button", onclick: () => cancelarNaFolha() }, f.cancelar);
     const entrarComEla = h("button", { class: "nomear-confirmar", type: "button", onclick: () => enviar() }, f.entrar);
     const enviar = () => {
@@ -560,10 +562,10 @@
       if (digitada.trim() === "") return campo.focus();
       campo.value = "";
       porta.enviada = true;
-      for (const no of [campo, cancelar, entrarComEla]) no.disabled = true;
+      for (const no of [campo, lembrar, cancelar, entrarComEla]) no.disabled = true;
       entrarComEla.textContent = f.entrando;
       folha.setAttribute("aria-busy", "true");
-      entrar(lido, apelido, digitada);
+      entrar(lido, apelido, digitada, lembrar.checked);
     };
     campo.addEventListener("keydown", (evento) => {
       if (evento.key !== "Enter" || evento.isComposing || evento.repeat) return;
@@ -576,10 +578,12 @@
       h("label", { class: "nomear-campo", for: "cel-entrada-senha" }, rotulo(f.rotulo)),
       campo,
       deNovo && h("p", { class: "nomear-erro", id: "cel-entrada-senha-erro", role: "alert", text: f.naoAceita }),
+      h("label", { class: "entrada-senha-lembrar" }, lembrar, f.lembrar),
+      h("p", { class: "nota", text: f.lembrarNaPagina }),
       h("p", { class: "nota", id: "cel-entrada-senha-nota", text: f.nota }),
     ], [cancelar, entrarComEla]);
     folha.setAttribute("aria-describedby", "cel-entrada-folha-texto");
-    focaveisDaFolha = [campo, cancelar, entrarComEla];
+    focaveisDaFolha = [campo, lembrar, cancelar, entrarComEla];
     campo.focus();
   }
 
@@ -850,8 +854,8 @@
     vigiaDaFrase.observe(texto);
   }
 
-  async function entrar(lido, apelido, senha = null) {
-    await conectando(lido.endereco, async () => ({ ...(await identidade.entrar(apelido, senha)), apelido }), lido);
+  async function entrar(lido, apelido, senha = null, lembrar = false) {
+    await conectando(lido.endereco, async () => ({ ...(await identidade.entrar(apelido, senha, lembrar)), apelido }), lido);
   }
 
   /** O símbolo inteiro, lido do arquivo da `ui/` e posto inline, para a folha poder animá-lo. */

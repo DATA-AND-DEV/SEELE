@@ -11088,6 +11088,27 @@ pub fn impressao_a_conferir(do_link: Option<&str>, guardada: Option<&str>) -> Op
     do_link.or(guardada).map(str::to_owned)
 }
 
+/// Se um segredo guardado para o servidor da chave `impressao` pode ir na
+/// entrada em `alvo`.
+///
+/// Num endereço público, um pino que confere vale mais que a impressão esperada
+/// (ADR 0003, [`Trust::InviteDisagrees`]): se o endereço já apresentou outra
+/// chave, a conexão ficaria de pé com ela, e a senha de um servidor iria a
+/// outro. Nesse caso ela não sai, e a pessoa decide digitando. Sem pino, ou com
+/// o pino desta mesma chave, quem não a apresentar é recusado antes do `Hello`.
+#[must_use]
+pub fn segredo_guardado_pode_ir(home: &str, alvo: &str, impressao: &str) -> bool {
+    use seele_core::PinStore as _;
+    let Some(chave) = chave_do_servidor(alvo) else {
+        return false;
+    };
+    FilePinStore::open(Path::new(home).join("pins")).is_ok_and(|pinos| {
+        pinos
+            .pinned(&chave)
+            .is_none_or(|fixada| fixada.eq_ignore_ascii_case(impressao))
+    })
+}
+
 #[path = "testes/a_volta_pela_trilha_confere.rs"]
 #[cfg(test)]
 mod a_volta_pela_trilha_confere;

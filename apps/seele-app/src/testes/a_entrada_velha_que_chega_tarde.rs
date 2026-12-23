@@ -157,6 +157,7 @@ fn connect_noutra_thread(
             false,
             None,
             None,
+            None,
         ))
     })
 }
@@ -228,6 +229,7 @@ async fn a_velha_termina_depois_da_nova() -> Vec<String> {
         false,
         None,
         None,
+        None,
     ));
     let comeco = tokio::time::Instant::now();
     while sessao.geracao() == 0 && comeco.elapsed() < Duration::from_secs(5) {
@@ -249,6 +251,7 @@ async fn a_velha_termina_depois_da_nova() -> Vec<String> {
             novo.to_string(),
             "nova".to_owned(),
             false,
+            None,
             None,
             None,
         ),
@@ -438,6 +441,7 @@ async fn a_janela_larga_a_velha_antes_de_a_nova_chegar() -> Vec<String> {
             false,
             None,
             None,
+            None,
         ),
     )
     .await
@@ -492,6 +496,7 @@ async fn a_janela_larga_a_velha_antes_de_a_nova_chegar() -> Vec<String> {
             novo.to_string(),
             "nova".to_owned(),
             false,
+            None,
             None,
             None,
         ),

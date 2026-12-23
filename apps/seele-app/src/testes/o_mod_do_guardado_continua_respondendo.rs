@@ -30,6 +30,7 @@ async fn entrar(app: &AppHandle<MockRuntime>, alvo: &str) {
                 false,
                 None,
                 None,
+                None,
             ),
         )
         .await

@@ -374,6 +374,21 @@ const guardarOServidor = (registro, opcoes) => noBanco("readwrite", (servidores)
 
 /** Uma entrada aceita depois de substituída preserva sua chave só se nenhuma
  * outra já foi guardada. A leitura e o put pertencem à mesma transação. */
+/**
+ * Muda um registro lendo e gravando **na mesma transação**: ler numa e gravar
+ * noutra devolvia ao banco o que alguém apagou no meio, como uma senha
+ * esquecida. Resolve com o registro de antes, ou nada sem um.
+ */
+function mudarOServidor(impressao, mudar) {
+  return noBanco("readwrite", (servidores) => {
+    const pedido = servidores.get(impressao);
+    pedido.onsuccess = () => {
+      if (pedido.result) servidores.put(mudar(pedido.result));
+    };
+    return pedido;
+  });
+}
+
 function guardarOServidorSeAusente(registro) {
   return noBanco("readwrite", (servidores) => {
     const pedido = servidores.get(registro.impressao);
@@ -454,6 +469,33 @@ function nascerAChave() {
 // ---------------------------------------------------------- a identidade
 
 /**
+ * **A senha de um servidor, para o registro dele**: cifrada por uma AES-GCM do
+ * WebCrypto que não se exporta, como a chave de envelope (`nascerOEnvelopeWeb`),
+ * e presa à impressão do servidor e a `quem` entrou: a conta aberta, ou a chave
+ * desta página. Quem copia o banco não a lê; um script que rodasse nesta página,
+ * ou quem usa este navegador, consegue entrar com ela.
+ */
+async function selarASenhaWeb(senha, impressao, quem) {
+  const aes = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const deQuem = new TextEncoder().encode(`${impressao}|${quem}`);
+  const cifrado = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: deQuem }, aes, new TextEncoder().encode(senha)));
+  return { aes, iv, cifrado, quem };
+}
+
+/** A senha guardada, ou `null` sem uma que sirva a este servidor. */
+async function abrirASenhaWeb(guardada, impressao, quem) {
+  if (!guardada?.aes || !guardada.iv || !guardada.cifrado || !impressao || guardada.quem !== quem) return null;
+  try {
+    const deQuem = new TextEncoder().encode(`${impressao}|${quem}`);
+    const claro = await crypto.subtle.decrypt({ name: "AES-GCM", iv: guardada.iv, additionalData: deQuem }, guardada.aes, guardada.cifrado);
+    return new TextDecoder().decode(claro);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A identidade para um link.
  *
  * - `analisar(texto)`: o link lido (`analisadorDoWasm`);
@@ -467,8 +509,9 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
   /**
    * O que é segredo nesta tentativa, e só aqui: o token e o link que o carrega,
    * e a senha do servidor que a pessoa digitou depois de uma recusa (1.1.1). A
-   * senha fica só na memória da tentativa, para a volta do aceite de MODs e a
-   * do apelido tomado a levarem de novo; nenhuma delas vai ao banco.
+   * senha fica na memória da tentativa, para a volta do aceite de MODs e a do
+   * apelido tomado a levarem de novo. Só ela vai ao banco, cifrada, depois de
+   * entrar e se a pessoa quis lembrar (`selarASenhaWeb`).
    */
   // `segredoCego`: o `cego=` do link (ADR 0076), que vai só ao chaveiro.
   const segredos = { credencial: null, link: null, senha: null, segredoCego: null };
@@ -669,8 +712,10 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
    *
    * `senha` é a senha do servidor, quando a pessoa a digitou depois de uma
    * credencial recusada: vai no lugar do convite, e fica com a tentativa.
+   * `lembrar` a guarda no registro do servidor depois de entrar, cifrada
+   * (`selarASenhaWeb`), e a volta a leva sem perguntar.
    */
-  async function entrar(apelido, senha = null) {
+  async function entrar(apelido, senha = null, lembrar = false) {
     if (!tentativa || !tentativa.lido) return { erro: "sem-tentativa" };
     if (tentativa.bancoIndisponivel) return { erro: "armazenamento-indisponivel" };
     if (venceu(tentativa.lido)) {
@@ -695,7 +740,10 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
     const substituida = () => vez !== minha || operacaoAtual !== controle;
     const esta = tentativa;
     const { lido } = esta;
-    if (senha != null) segredos.senha = senha;
+    if (senha != null) {
+      segredos.senha = senha;
+      esta.lembrarASenha = lembrar;
+    }
     esta.credencialRecusada = false;
     const preparo = { sinal: controle.signal, ate: Date.now() + PRAZO_DA_PREPARACAO_DA_ENTRADA_MS };
     let resposta = null;
@@ -786,7 +834,12 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
         ...(lido.codigoDoServidor ? { codigoDoServidor: lido.codigoDoServidor } : {}),
         ...(urlDoSinal ? { urlDoSinal } : {}),
       };
-      const credencial = segredos.senha ?? (esta.conhecido ? null : segredos.credencial);
+      const quem = daConta?.publica ? `conta:${Array.from(daConta.publica).join(".")}` : "pagina";
+      // A senha que esta pessoa já digitou aqui para este servidor. O enlace
+      // confere a chave dele antes de ela sair.
+      const lembrada = segredos.senha == null ? await abrirASenhaWeb(esta.conhecido?.senha, esta.conhecido?.impressao, quem) : null;
+      if (substituida()) return { erro: "sem-tentativa" };
+      const credencial = segredos.senha ?? lembrada ?? (esta.conhecido ? null : segredos.credencial);
       // **O mesmo servidor pelos dois caminhos** (revisão do B2): entrar pelo
       // código num servidor guardado por um link completo mantém o endereço, os
       // outros caminhos e o bilhete dele, e só acrescenta o código; entrar por
@@ -806,6 +859,7 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
         icone: conhecido?.icone ?? null,
         apelido: esta.apelido || conhecido?.apelido || null,
         envelope: esta.envelope ?? null,
+        senha: conhecido?.senha ?? null,
         cego: Boolean(conhecido?.cego),
         visto: agora(),
         ...(codigoDoServidor ? { codigoDoServidor } : {}),
@@ -860,10 +914,17 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
           // A senha que não abriu não é levada de novo; a tela pede outra.
           segredos.senha = null;
           tentativa.credencialRecusada = true;
+          // A guardada também não: o dono trocou a senha.
+          if (lembrada != null) {
+            esta.conhecido = { ...esta.conhecido, senha: null };
+            await guardar(esta.conhecido).catch((falha) => console.warn("identidade: a senha antiga não saiu do registro:", falha));
+            if (substituida()) return { erro: "sem-tentativa" };
+            return { ...resultado, motivo: erro, levouSegredo: false, porta: "guardada" };
+          }
           // **Se esta entrada levou segredo** (2.0.7): sem nenhum, só um
           // servidor fechado recusa assim, e o diálogo da senha pode dizer
           // isso. Só o sim ou o não sai daqui, nunca o segredo.
-          return { ...resultado, motivo: erro, levouSegredo: credencial != null };
+          return { ...resultado, motivo: erro, levouSegredo: credencial != null, porta: credencial == null && esta.conhecido?.visto && !esta.conhecido.naPortaria ? "conhecida" : null };
         }
         return { ...resultado, motivo: erro };
       }
@@ -871,6 +932,12 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
       try {
         // Sem impressão (um servidor de código cuja entrada não a disse) não
         // há chave no banco: a sessão segue, e a próxima entra pelo código.
+        if (segredos.senha != null && registro.impressao) {
+          registro.senha = esta.lembrarASenha ? await selarASenhaWeb(segredos.senha, registro.impressao, quem).catch(() => null) : null;
+        } else if (registro.impressao) {
+          // A de agora, e não a de antes de ligar: pode ter sido esquecida no meio.
+          registro.senha = (await servidorConhecido(registro.impressao).catch(() => null))?.senha ?? null;
+        }
         if (registro.impressao) await guardar(registro);
       } catch {
         soltarEsta();
@@ -996,15 +1063,8 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
    * guarda. O ícone são os bytes do PNG que o servidor mandou.
    */
   async function lembrarAAparencia(impressao, aparencia) {
-    let registro = null;
-    try {
-      registro = (await servidorConhecido(impressao)) ?? null;
-    } catch {
-      registro = null;
-    }
-    if (!registro) return false;
-    await guardarOServidor({ ...registro, ...aparencia });
-    return true;
+    if (!impressao) return false;
+    return Boolean(await mudarOServidor(impressao, (registro) => ({ ...registro, ...aparencia })));
   }
 
   /**
@@ -1019,6 +1079,34 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
     } catch {
       return false;
     }
+  }
+
+  /** Se há uma senha guardada para este servidor. */
+  async function temASenhaDoServidor(impressao) {
+    const registro = await servidorConhecido(impressao).catch(() => null);
+    return Boolean(registro?.senha);
+  }
+
+  /** Esquece a senha guardada deste servidor; o resto do registro fica. `false` se o banco não confirmou. */
+  async function esquecerASenhaDoServidor(impressao) {
+    try {
+      await mudarOServidor(impressao, (registro) => ({ ...registro, senha: null }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Quem saiu da conta não deixa aqui as senhas com que entrou por ela. */
+  async function esquecerAsSenhasDaConta() {
+    const daConta = (registro) => String(registro.senha?.quem ?? "").startsWith("conta:");
+    await noBanco("readwrite", (servidores) => {
+      const pedido = servidores.getAll();
+      pedido.onsuccess = () => {
+        for (const registro of pedido.result.filter(daConta)) servidores.put({ ...registro, senha: null });
+      };
+      return pedido;
+    });
   }
 
   /**
@@ -1079,6 +1167,9 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
     lembrarAAparencia,
     lembrarOsHashes,
     esquecerOServidor,
+    temASenhaDoServidor,
+    esquecerASenhaDoServidor,
+    esquecerAsSenhasDaConta,
     jaAbriuOLinkDe,
     pareceCodigoDoServidor,
     conferirOCodigo: confere,

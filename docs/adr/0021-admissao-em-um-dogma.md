@@ -39,3 +39,23 @@ Consequências:
 - A senha em Argon2id custa alguns milissegundos por handshake, de propósito. Não é caminho quente.
 
 Custo de reverter: **baixo**. Um módulo, uma migração aditiva, e um campo opcional no `Hello` que Dogmas abertos ignoram.
+
+## Emenda (22/12/2026): o aparelho pode lembrar a senha
+
+**Divergência registrada:** o parecer de segurança recomendou a caixa desmarcada na página. Fica marcada nas duas: a reclamação que trouxe a mudança inclui o navegador, e aquele navegador já guarda a identidade com que a pessoa entra. O aviso de computador de outra pessoa fica logo abaixo da caixa.
+
+Num servidor com senha e sem a aprovação do dono, a porta não reconhece quem já entrou, e o app e a página não guardavam a senha: quem a digitou certo era cobrado de novo a cada abertura do app e a cada página recarregada. Agora o diálogo tem a caixa «Lembrar neste aparelho», marcada, e a volta não pergunta.
+
+- **No app**, a senha fica no cofre do sistema: o Chaveiro no Mac e o Gerenciador de Credenciais no Windows, só neste computador (`persistence=Local`; o padrão do Windows pode acompanhar a conta para outros). Nunca num arquivo do SEELE nem no registro. **No Linux ainda não:** traria doze pacotes novos e ninguém provou o cofre com a janela aberta. Sem cofre, ela não é guardada, e a caixa não aparece.
+- **Na página**, no registro do servidor, cifrada por uma chave do WebCrypto que não se exporta, como a chave de envelope (ADR 0076). **O limite:** protege de quem copia o banco do navegador. Um script que rodasse dentro da página, ou quem usa aquele navegador, consegue entrar. Por isso a página avisa para não marcar em computador de outra pessoa.
+- **É do servidor, pela chave dele, e da pessoa.** Só sai depois de o outro lado provar a chave. Num endereço que já apresentou outra chave ela não sai, porque ali o pino vale mais que a impressão esperada (ADR 0003).
+- **Só é guardada depois de o servidor aceitar.** Recusada, é apagada na hora e o diálogo abre com o motivo; ela não é tentada de novo.
+- **A frase para quem já entrou e não tem senha guardada** é «Este servidor está pedindo senha.»: vale para a porta que mudou e para quem não quis guardá-la, porque o app não sabe qual dos dois foi.
+- **O cofre é que confirma.** A tela só diz «Senha esquecida» quando ele confirma, e abrir o menu não lê o segredo.
+- **Não vai ao arquivo de chaves antigas** que a página guarda ao entrar na conta.
+- **Some** também quando a pessoa remove o servidor da lista, entra com a caixa desmarcada, escolhe «Esquecer a senha guardada» no menu do servidor, sai da conta ou troca de identidade.
+- **O servidor que lembra quem entrou pela senha** (2.1.0) convive com isto: a senha guardada vai, ele a aceita e renova a lembrança.
+
+O link continua sem levar a senha (ADR 0006), e nada muda no fio: o servidor a recebe no `Hello`, como sempre. Funciona com os servidores que já estão no ar.
+
+Quem ganha acesso à conta do sistema desta pessoa pode ler a senha do servidor, como já podia usar a `identity.key` dela.

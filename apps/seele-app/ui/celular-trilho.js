@@ -848,6 +848,7 @@
       "menu-servidor-banidos": "fechar",
       "menu-servidor-mods": "mod",
       "menu-servidor-meus": "servidor",
+      "menu-servidor-senha": "fechar",
       "menu-servidor-sair": "sair",
     };
     const SERVIDOR = FRASES_DO_CELULAR.servidor;
@@ -942,6 +943,7 @@
       corpoDoServidor.append(...linhas);
     };
     const abrirAFolhaDoServidor = (origem) => {
+      perguntarDaSenhaGuardada(montarAFolhaDoServidor);
       montarAFolhaDoServidor();
       abrirFolha("servidor", { origem });
     };

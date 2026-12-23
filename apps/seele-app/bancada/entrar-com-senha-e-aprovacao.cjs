@@ -36,7 +36,7 @@
 // 7. o link sem convite de um servidor com senha: «fechado» (a identidade diz
 //    que não levou segredo); a errada fica no diálogo; a certa entra;
 // 8. o link com um convite que o servidor não conhece: «pode pedir uma senha»;
-// 9. o cartão de um servidor que esta página já conhece: «fechado»;
+// 9. o cartão de um servidor que esta página já conhece: sem senha guardada, o diálogo de quem já entrou;
 // 10. a portaria de verdade: a espera é diálogo, bate sozinha e entra quando o
 //     dono aprova (`portaria-da-bancada decidir … sim`); recusada, a caixa diz;
 //     sair da espera deixa o pedido guardado no servidor.
@@ -668,6 +668,9 @@ async function metadeDaPagina(navegador) {
         lido = await esperarAte(aba, (l) => l.senhaAviso !== null);
         confere(`${onde}: a errada fica no diálogo, com o aviso`, lido.senha && lido.senhaAviso === f.senha.naoAceita && lido.senhaCampo === "", lido);
         await nosDoisTemas(aba, `pagina-larga-${largura}-senha-errada`, "#entrada-senha .nomear-caixa");
+        // Sem a caixa: a volta pelo cartão pergunta. Com ela, entra direto
+        // (`senha-pelo-link-do-navegador.cjs`).
+        await aba.uncheck("#entrada-senha-lembrar");
         await aba.fill("#entrada-senha-valor", SENHA);
         await aba.press("#entrada-senha-valor", "Enter");
         lido = await esperarAte(aba, (l) => l.sessao);
@@ -681,7 +684,7 @@ async function metadeDaPagina(navegador) {
         await cartao.waitFor({ state: "visible", timeout: 15_000 });
         await cartao.click();
         lido = await esperarAte(outra, (l) => l.senha);
-        confere(`${onde}: o cartão de um servidor conhecido abre o diálogo «fechado»`, lido.senha && lido.senhaTitulo === f.senha.semSegredo.titulo && lido.linhaVermelha === null, lido);
+        confere(`${onde}: o cartão de um servidor conhecido abre o diálogo de quem já entrou`, lido.senha && lido.senhaTitulo === f.senha.conhecida.titulo && lido.linhaVermelha === null, lido);
         if (capturas) await outra.screenshot({ path: path.join(capturas, `pagina-larga-${largura}-cartao-senha-escuro-${motor}.png`) });
         await contexto.close();
       }

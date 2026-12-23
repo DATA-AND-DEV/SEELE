@@ -417,6 +417,9 @@ async function conectar(alvo, apelido, credencial, linkColado = null, ligacao = 
       // identidade do mesmo link não passa por aqui: ela ficou no Rust, que é
       // quem confere.
       joinSecret: credencial ?? null,
+      // A senha do diálogo, e se é para guardá-la depois de entrar; `null` num
+      // convite. Quem guarda, e onde, é o outro lado.
+      lembrarSenha: credencial != null && lembrarASenha?.alvo === alvo ? lembrarASenha.sim : null,
       // Qual tentativa desta janela é esta. O Rust a devolve em cada etapa da
       // chegada (`ConnectStageChanged.tentativa`), e o ouvinte de baixo mostra
       // só as da mais nova (item 52 da pendência 58).
@@ -455,6 +458,7 @@ async function conectar(alvo, apelido, credencial, linkColado = null, ligacao = 
       return;
     }
     pelaJanela?.entrou();
+    lembrarASenha = null;
     // Entrou: o diálogo da senha, se esta entrada saiu dele, terminou.
     fecharAPortaDaSenha();
     depoisDeConectar(resposta, alvo, nossoServidor);
@@ -587,7 +591,7 @@ async function conectar(alvo, apelido, credencial, linkColado = null, ligacao = 
         // desde a 2.0.7), e não a linha vermelha: pedir senha não é erro de
         // quem entrou. Numa ligação pelo código não: a sala pessoal não tem
         // senha. O começo do diálogo depende do que esta entrada levou.
-        pedirASenhaNaEntrada({ alvo, apelido }, levouSegredo(falha, credencial));
+        pedirASenhaNaEntrada({ alvo, apelido }, levouSegredo(falha, credencial), falha?.porta);
       } else if (!recuou) {
         // A recusa é outra: o diálogo da senha, se estava aberto, sai, e a
         // frase dela fala na entrada.
@@ -885,6 +889,12 @@ function oferecerOTesteNaEntrada(erro) {
  */
 let recusaPelaSenha = null;
 
+/**
+ * Se a senha que o diálogo mandou é para lembrar, e de que servidor. Fica até a
+ * entrada seguinte: a pergunta dos MODs leva a mesma senha a outra tentativa.
+ */
+let lembrarASenha = null;
+
 /** Quem tinha o foco antes de o diálogo da senha abrir, para o CANCELAR devolver. */
 let focoAntesDaSenha = null;
 
@@ -902,6 +912,16 @@ function levouSegredo(falha, enviado) {
   return typeof enviado === "string" && enviado.trim() !== "";
 }
 
+/**
+ * O título e o texto do diálogo. `porta` diz o que se sabe de quem já entrou
+ * aqui: `"guardada"`, a senha deste aparelho não abriu; `"conhecida"`, o
+ * servidor deixava entrar sem senha. O resto depende do que a entrada levou.
+ */
+function comecoDoPedidoDaSenha(comSegredo, porta) {
+  const f = FRASES_DA_SENHA_NA_ENTRADA;
+  return porta === "guardada" ? f.guardada : porta === "conhecida" ? f.conhecida : comSegredo ? f.comSegredo : f.semSegredo;
+}
+
 /** O ENTRAR do diálogo enquanto a senha digitada está indo, e de volta. */
 function mostrarQueASenhaVai(indo) {
   const f = FRASES_DA_SENHA_NA_ENTRADA;
@@ -910,6 +930,7 @@ function mostrarQueASenhaVai(indo) {
   entrar.textContent = indo ? f.entrando : f.entrar;
   $("entrada-senha-cancelar").disabled = indo;
   $("entrada-senha-valor").disabled = indo;
+  $("entrada-senha-lembrar").disabled = indo;
   $("entrada-senha").setAttribute("aria-busy", indo ? "true" : "false");
 }
 
@@ -931,12 +952,12 @@ function mostrarQueASenhaVai(indo) {
  * A recusa da senha digitada aqui (`enviada`) não fecha nada: o aviso aparece
  * dentro, em `#entrada-senha-erro`, o campo volta vazio e o foco volta a ele.
  */
-function pedirASenhaNaEntrada(tentativa, comSegredo) {
+function pedirASenhaNaEntrada(tentativa, comSegredo, porta = null) {
   const f = FRASES_DA_SENHA_NA_ENTRADA;
   const camada = $("entrada-senha");
   const deNovo = !camada.hidden && recusaPelaSenha?.enviada === true && recusaPelaSenha.alvo === tentativa.alvo;
   if (!deNovo) {
-    const comeco = comSegredo ? f.comSegredo : f.semSegredo;
+    const comeco = comecoDoPedidoDaSenha(comSegredo, porta);
     $("entrada-senha-titulo").textContent = comeco.titulo;
     $("entrada-senha-texto").textContent = comeco.texto;
   }
@@ -957,6 +978,14 @@ function pedirASenhaNaEntrada(tentativa, comSegredo) {
   if (camada.hidden) {
     focoAntesDaSenha = document.activeElement;
     camada.hidden = false;
+    $("entrada-senha-lembrar").checked = true;
+    // Sem cofre neste aparelho não há o que prometer.
+    invoke("lembra_senhas")
+      .catch(() => false)
+      .then((sim) => {
+        $("entrada-senha-lembrar-linha").hidden = sim !== true;
+        $("entrada-senha-lembrar-nota").hidden = sim !== true || !PONTE_NO_LUGAR_DO_TAURI;
+      });
   }
   campo.focus();
 }
@@ -985,6 +1014,8 @@ function cancelarASenha() {
 
 $("entrada-senha-rotulo").textContent = FRASES_DA_SENHA_NA_ENTRADA.rotulo;
 $("entrada-senha-nota").textContent = FRASES_DA_SENHA_NA_ENTRADA.nota;
+$("entrada-senha-lembrar-rotulo").textContent = FRASES_DA_SENHA_NA_ENTRADA.lembrar;
+$("entrada-senha-lembrar-nota").textContent = FRASES_DA_SENHA_NA_ENTRADA.lembrarNaPagina;
 $("entrada-senha-cancelar").textContent = FRASES_DA_SENHA_NA_ENTRADA.cancelar;
 $("entrada-senha-entrar").textContent = FRASES_DA_SENHA_NA_ENTRADA.entrar;
 $("entrada-senha-cancelar").addEventListener("click", cancelarASenha);
@@ -1003,6 +1034,8 @@ $("entrada-senha-forma").addEventListener("submit", (evento) => {
   // entrando: a resposta desta tentativa o fecha, ou volta a ele.
   campo.value = "";
   recusaPelaSenha.enviada = true;
+  const linha = $("entrada-senha-lembrar-linha");
+  lembrarASenha = { alvo, sim: !linha.hidden && $("entrada-senha-lembrar").checked };
   mostrarQueASenhaVai(true);
   conectar(alvo, apelido, senha).catch((falha) => console.warn("conectar:", falha));
 });

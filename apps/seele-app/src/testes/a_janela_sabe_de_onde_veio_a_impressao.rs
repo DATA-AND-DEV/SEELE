@@ -52,6 +52,7 @@ fn a_falha_leva_o_erro_a_trilha_e_a_origem_no_topo() {
         },
         substituida: false,
         ja_aberta: None,
+        porta: None,
     };
     let Ok(serde_json::Value::Object(mapa)) = serde_json::to_value(&falha) else {
         panic!("a falha da entrada tem de serializar para objeto");
