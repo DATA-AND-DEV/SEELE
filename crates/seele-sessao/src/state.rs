@@ -349,6 +349,27 @@ pub struct ChamadaNoutroAparelho {
     pub aparelho: String,
 }
 
+/// **A pessoa está fora de uma sala por algo que não fez**: qual sala, e por
+/// quê. Vai à casca no retrato (`fora_da_chamada`), que diz o que houve e
+/// oferece a entrada; o microfone só abre se ela aceitar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct ForaDaChamada {
+    /// A sala da oferta.
+    pub voice_room: VoiceRoomId,
+    /// O que houve.
+    pub motivo: MotivoDeFora,
+}
+
+/// O motivo de uma [`ForaDaChamada`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum MotivoDeFora {
+    /// A moderação quis levar a pessoa para a sala, e ela não estava em
+    /// nenhuma.
+    Moderacao,
+    /// O computador dormiu com ela na sala.
+    Dormiu,
+}
+
 /// Everything this client knows about the server it is attached to.
 #[derive(Debug, Default, Clone)]
 pub struct Room {
@@ -582,6 +603,10 @@ pub struct Room {
     /// cá». Sai quando este aparelho entra numa sala, quando a casca dispensa
     /// o aviso ([`Self::dispensar_a_chamada_tirada`]) e na reconexão.
     pub chamada_tirada: Option<VoiceRoomId>,
+    /// **Fora de uma sala por algo que a pessoa não fez**, para a casca dizer
+    /// e oferecer a entrada. Sai quando este aparelho entra numa sala, e quando
+    /// a sala some.
+    pub fora_da_chamada: Option<ForaDaChamada>,
     /// O último pedido de quadro-chave recebido, para quem está compartilhando.
     ///
     /// Uma vaga só, e não uma fila: §3.3 conta o que um quadro-chave custa —
@@ -945,6 +970,11 @@ impl Room {
         // é da conexão que acabou.
         self.chamada_noutro_aparelho = None;
         self.chamada_tirada = None;
+        // O convite da moderação também é da conexão que acabou. A saída porque
+        // o computador dormiu é anterior a esta conexão, e é nela que é dita.
+        self.fora_da_chamada = self
+            .fora_da_chamada
+            .filter(|fora| fora.motivo == MotivoDeFora::Dormiu);
         // E pelo mesmo motivo outra vez: a perda de subida é o que **este**
         // enlace estava perdendo, e o enlace acabou. Herdá-la faria a interface
         // acusar a rede nova pelo que a velha fez, e — pior — o servidor novo
@@ -984,6 +1014,7 @@ impl Room {
         // dizer que acabou: uma entrada recusada (a senha errada, a sala
         // cheia) não a tira de lá, e o próximo ENTRAR pergunta de novo.
         self.chamada_tirada = None;
+        self.fora_da_chamada = None;
         let antes = self.current_voice_room;
         self.entradas
             .pedir(&mut self.current_voice_room, voice_room);
@@ -1034,6 +1065,19 @@ impl Room {
         let antes = self.current_voice_room;
         self.entradas.sair(&mut self.current_voice_room);
         self.reassentar_me(antes);
+    }
+
+    /// O computador dormiu com a pessoa na chamada: ela sai da sala, e a casca
+    /// diz por quê. Voltar sozinha seria abrir o microfone de quem fechou a
+    /// tampa ontem.
+    pub fn dormiu(&mut self) {
+        if let Some(voice_room) = self.current_voice_room {
+            self.leave_voice_room();
+            self.fora_da_chamada = Some(ForaDaChamada {
+                voice_room,
+                motivo: MotivoDeFora::Dormiu,
+            });
+        }
     }
 
     /// Esquece o aviso «Você entrou na chamada em outro aparelho.», porque a
@@ -1503,6 +1547,12 @@ impl Room {
         // recusa de entrada e a confirmação dela. É a mesma regra que o motor do
         // enlace segue para a sala que a reconexão refaz.
         let antes = self.current_voice_room;
+        if let Some(voice_room) = crate::assento::levada_de_fora(antes, message) {
+            self.fora_da_chamada = Some(ForaDaChamada {
+                voice_room,
+                motivo: MotivoDeFora::Moderacao,
+            });
+        }
         if self.entradas.ouvir(&mut self.current_voice_room, message) {
             self.reassentar_me(antes);
             changed.roster = true;
@@ -1795,6 +1845,13 @@ impl Room {
                 changed.telemetry = true;
             }
 
+            // «A moderação moveu você» não é verdade de quem continua fora de
+            // toda sala: o que houve está em `fora_da_chamada`.
+            ServerMessage::Alert {
+                reason: seele_proto::control::AlertReason::MovedByOperator,
+                ..
+            } if self.current_voice_room.is_none() => {}
+
             ServerMessage::Alert {
                 severity,
                 reason,
@@ -2076,6 +2133,9 @@ impl Room {
                 let before = self.voice_rooms.len();
                 self.voice_rooms.retain(|known| known.id != *voice_room);
                 self.seats.remove(voice_room);
+                self.fora_da_chamada = self
+                    .fora_da_chamada
+                    .filter(|fora| fora.voice_room != *voice_room);
                 // Quem estava nela não é movido para lugar nenhum, e já saiu
                 // dela pela porta de `crate::assento`, no começo de `apply`:
                 // escolher outra sala para alguém seria pô-lo numa conversa que
@@ -4108,6 +4168,79 @@ mod tests {
     }
 
     // ---- moved by somebody else's hand ----
+
+    /// **Mover não põe numa sala quem não está em nenhuma**, e a casca fica com
+    /// o que perguntar. Repetido, é a mesma pergunta; e o aviso de que a pessoa
+    /// foi movida, que não foi, não sai.
+    #[test]
+    fn mover_quem_esta_fora_de_sala_vira_uma_pergunta() {
+        let mut room = room();
+        room.leave_voice_room();
+        let mover = |sala| ServerMessage::MovedToVoiceRoom {
+            voice_room: VoiceRoomId(sala),
+        };
+        let pergunta = |sala| {
+            Some(ForaDaChamada {
+                voice_room: VoiceRoomId(sala),
+                motivo: MotivoDeFora::Moderacao,
+            })
+        };
+        for _ in 0..3 {
+            let changed = room.apply(&mover(2));
+            assert!(changed.roster, "nothing told the shell to redraw");
+            assert_eq!(room.current_voice_room, None, "o microfone abriria sozinho");
+            assert_eq!(room.fora_da_chamada, pergunta(2));
+            let changed = room.apply(&ServerMessage::Alert {
+                severity: AlertSeverity::Info,
+                reason: AlertReason::MovedByOperator,
+                operator_text: None,
+            });
+            assert!(!changed.notice && room.notice.is_none());
+        }
+        room.apply(&mover(3));
+        assert_eq!(room.fora_da_chamada, pergunta(3));
+        room.enter_voice_room(VoiceRoomId(3));
+        assert_eq!(
+            room.fora_da_chamada, None,
+            "a pergunta ficou depois da resposta"
+        );
+    }
+
+    /// Quem o computador tirou da chamada ao dormir lê por quê depois da volta,
+    /// que é uma conexão nova; a pergunta da moderação é da conexão velha.
+    #[test]
+    fn quem_dormiu_na_chamada_sai_dela_e_a_volta_diz() {
+        let mut room = room();
+        room.dormiu();
+        assert_eq!(room.current_voice_room, None);
+        let fora = room.fora_da_chamada;
+        assert_eq!(fora.map(|fora| fora.motivo), Some(MotivoDeFora::Dormiu));
+        room.adopt(&sessao_da_volta(), "ana");
+        assert_eq!(room.fora_da_chamada, fora);
+        room.apply(&ServerMessage::VoiceRoomDeleted {
+            voice_room: VOICE_ROOM,
+        });
+        assert_eq!(room.fora_da_chamada, None, "a oferta é de uma sala apagada");
+
+        room.apply(&ServerMessage::MovedToVoiceRoom {
+            voice_room: VoiceRoomId(2),
+        });
+        room.adopt(&sessao_da_volta(), "ana");
+        assert_eq!(room.fora_da_chamada, None);
+    }
+
+    /// Uma conexão nova da mesma pessoa.
+    fn sessao_da_volta() -> SessionInfo {
+        SessionInfo {
+            id: SessionId(2),
+            person: PersonId(7),
+            ssrc: Ssrc(701),
+            server: "Casa".into(),
+            voice_rooms: Vec::new(),
+            channels: Vec::new(),
+            permissions: Vec::new(),
+        }
+    }
 
     #[test]
     fn being_moved_takes_this_client_with_it() {

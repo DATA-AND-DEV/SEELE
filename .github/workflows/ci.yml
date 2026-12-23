@@ -585,6 +585,9 @@ jobs:
       - run: node apps/seele-app/bancada/palco-sem-imagem.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      - run: node apps/seele-app/bancada/fora-da-chamada.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/isolamento-das-sessoes.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5

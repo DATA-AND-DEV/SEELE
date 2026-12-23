@@ -246,6 +246,14 @@ function fronteiraDaLigacao(w) {
   };
 }
 
+/**
+ * Mais que isto entre duas voltas do relógio da página é o aparelho dormindo, e
+ * não uma queda de rede: o `PULO_DO_SONO` do desktop (`sono.rs`), pelo mesmo
+ * motivo. A volta não refaz a sala, e o microfone de quem fechou a tampa ontem
+ * não abre.
+ */
+const PULO_DO_SONO_MS = 5 * 60 * 1000;
+
 /** Quanto uma tela aberta espera a primeira imagem: o `ESPERA_PELA_IMAGEM` do desktop. */
 const ESPERA_PELA_IMAGEM_MS = 4_000;
 
@@ -688,6 +696,9 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
   let tentando = false;
   let medindo = null;
   let ultimoEnlace = 0;
+  /** A última volta do relógio, e se o aparelho dormiu e a volta ainda não disse. */
+  let vistoEm = Date.now();
+  let dormiu = false;
   let resolverOAperto;
   let rejeitarOAperto;
   const aperto = new Promise((resolver, rejeitar) => {
@@ -952,7 +963,9 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
       novo = await reabrir();
       await comPrazo(novo.ready, prazos.prazo_do_aperto_ms, "HandshakeTimeout");
       if (acabou) return;
-      const recusa = ligacao.retomar(pedido, sessao.escolhas());
+      // De novo aqui: o aparelho pode ter dormido com a tentativa no ar.
+      conferirOSono();
+      const recusa = ligacao.retomar(pedido, { ...sessao.escolhas(), dormiu });
       if (recusa) throw recusa.recusa ?? "Unreachable";
       // A volta de uma ligação pelo código confere de novo quem atendeu, na
       // conexão nova, antes do `Hello` dela; o pino é a chave da entrada.
@@ -965,6 +978,7 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
       await prazo.esperar(esperando);
       volta = null;
       voltando = false;
+      dormiu = false;
       contas.voltas += 1;
       ligacao.bateriaVoltou();
       emitir("TelemetryChanged");
@@ -1108,9 +1122,20 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
     }
   }
 
+  /** Anota mais uma volta do relógio de parede, e se o aparelho dormiu desde a última. */
+  function conferirOSono() {
+    const agora = Date.now();
+    if (agora - vistoEm > PULO_DO_SONO_MS) dormiu = true;
+    vistoEm = agora;
+  }
+
   /** A volta da medida: o sinal, a bateria (o ping, a volta, o fim) e a contagem. */
   async function umaVolta() {
     if (acabou) return;
+    conferirOSono();
+    // A conexão de antes do sono: a volta por cima dela é que diz ao servidor,
+    // e ao retrato, que a pessoa saiu da sala.
+    if (dormiu && dentro && !voltando) comecarAVoltar();
     const agora = performance.now();
     const acao = ligacao.bateriaPoll(agora);
     if (acao === 1 && !voltando) sessao.atender("ping_de_rotina", {});

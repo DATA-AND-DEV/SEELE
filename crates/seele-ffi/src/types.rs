@@ -949,6 +949,11 @@ pub struct Snapshot {
     /// «Voltar para cá». Fora do JSON quando `None`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chamada_tirada: Option<seele_core::VoiceRoomId>,
+    /// **A sala de que a pessoa está fora sem ter pedido**: a moderação quis
+    /// levá-la, ou o computador dormiu com ela na chamada. A casca diz o que
+    /// houve e oferece a entrada. Fora do JSON quando `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fora_da_chamada: Option<seele_core::state::ForaDaChamada>,
     /// Measurements.
     pub telemetry: Telemetry,
     /// The last thing worth surfacing.

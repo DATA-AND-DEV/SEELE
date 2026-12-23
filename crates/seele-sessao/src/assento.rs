@@ -30,6 +30,13 @@
 //! `Pong`. Nada no fio muda: o `Ping` e o `Pong` são os de sempre, e o servidor
 //! devolve o carimbo sem lê-lo.
 //!
+//! # Ninguém é posto numa sala sem estar em uma
+//!
+//! O operador que move troca de sala quem já está numa chamada. Quem está fora
+//! de toda sala continua fora ([`levada_de_fora`]): entrar abre o microfone, e
+//! isso é escolha da pessoa. Vale contra qualquer servidor; um de antes da 2.0.9
+//! senta quem está fora, e o cliente sai da sala e pergunta.
+//!
 //! O `Room` da casca e o motor do enlace seguem esta regra pelo mesmo tipo,
 //! [`EntradasPendentes`], e pela mesma porta, [`EntradasPendentes::ouvir`]. Duas
 //! cópias da contabilidade do assento já divergiram uma vez neste arquivo — o
@@ -73,6 +80,20 @@ pub const fn numero_do_carimbo(carimbo: u64) -> Option<u64> {
         None
     } else {
         Some(carimbo & !MARCA_DO_PING_DE_ENTRADA)
+    }
+}
+
+/// Se esta mensagem põe numa sala de voz alguém que não está em nenhuma: a
+/// sala, ou `None`. O assento não a segue (ver o doc do módulo), e quem fala com
+/// o servidor sai dela.
+#[must_use]
+pub const fn levada_de_fora(
+    assento: Option<VoiceRoomId>,
+    mensagem: &ServerMessage,
+) -> Option<VoiceRoomId> {
+    match (assento, mensagem) {
+        (None, ServerMessage::MovedToVoiceRoom { voice_room }) => Some(*voice_room),
+        _ => None,
     }
 }
 
@@ -167,6 +188,9 @@ impl EntradasPendentes {
     /// É a única porta do servidor para o assento, para o `Room` e para o
     /// motor: o operador que move, a sala apagada, a recusa e a confirmação.
     pub fn ouvir(&mut self, assento: &mut Option<VoiceRoomId>, mensagem: &ServerMessage) -> bool {
+        if levada_de_fora(*assento, mensagem).is_some() {
+            return false;
+        }
         match mensagem {
             ServerMessage::MovedToVoiceRoom { voice_room } => {
                 self.superar();
@@ -681,6 +705,28 @@ mod testes {
             "a recusa de B desfez a mudança do operador"
         );
         assert_eq!(entradas.confirmada(assento), Some(C));
+    }
+
+    /// **Quem está fora de toda sala não é posto numa.** Com um pedido no ar
+    /// para uma sala que sumiu, também não: o assento é `None`.
+    #[test]
+    fn mover_nao_senta_quem_esta_fora_de_sala() {
+        let (mut entradas, mut assento) = em_a();
+        entradas.sair(&mut assento);
+        let mover = ServerMessage::MovedToVoiceRoom { voice_room: C };
+        assert!(!entradas.ouvir(&mut assento, &mover));
+        assert_eq!(
+            assento, None,
+            "a moderação abriu uma sala para quem não pediu"
+        );
+
+        entradas.pedir(&mut assento, B);
+        entradas.ouvir(
+            &mut assento,
+            &ServerMessage::VoiceRoomDeleted { voice_room: B },
+        );
+        entradas.ouvir(&mut assento, &mover);
+        assert_eq!(assento, None);
     }
 
     /// N2 da rodada 2 do lote I-a: um `Ping` marcado que o limitador do

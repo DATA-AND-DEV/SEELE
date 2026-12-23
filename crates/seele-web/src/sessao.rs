@@ -153,6 +153,8 @@ pub struct Escolhas {
     pub mudo: bool,
     /// O isolamento total.
     pub isolado: bool,
+    /// O computador dormiu desde a queda: a volta não refaz a sala.
+    pub dormiu: bool,
 }
 
 /// O volume mais alto que se escolhe para alguém: o `VOLUME_MAXIMO` da FFI.
@@ -266,6 +268,13 @@ impl Sessao {
             .collect()
     }
 
+    /// Senta a pessoa numa sala, sem pedir nada ao servidor: para os testes que
+    /// comparam esta ponta com a do desktop a partir de uma sala.
+    #[doc(hidden)]
+    pub fn entrar_na_sala(&mut self, sala: seele_proto::ids::VoiceRoomId) {
+        self.room.enter_voice_room(sala);
+    }
+
     /// Os números que quem dobra conta.
     #[must_use]
     pub const fn contados(&self) -> Contados {
@@ -373,6 +382,9 @@ impl Sessao {
         escolhas: Escolhas,
         agora: Duration,
     ) -> Vec<ClientMessage> {
+        if escolhas.dormiu {
+            self.room.dormiu();
+        }
         let desejada = self.room.current_voice_room;
         let canal = self.room.current_channel;
         let apelido = self.apelido.clone();

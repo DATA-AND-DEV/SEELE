@@ -219,8 +219,25 @@ async fn o_audio_abre_e_fecha_pelos_cinco_caminhos_da_sala() {
             true,
         ),
         ("a saída pedida", Box::new(Room::leave_voice_room), false),
+        // O microfone só abre com a escolha da pessoa: quem está fora de sala
+        // não é levado a uma. Ver `seele_core::assento`.
         (
-            "o operador que move para a sala",
+            "o operador que quer levar quem está fora",
+            Box::new(|room| {
+                room.apply(&ServerMessage::MovedToVoiceRoom { voice_room: SALA });
+            }),
+            false,
+        ),
+        (
+            "a pessoa que aceita e entra",
+            Box::new(|room| {
+                room.enter_voice_room(OUTRA);
+                decidida(room);
+            }),
+            true,
+        ),
+        (
+            "o operador que move quem já está numa sala",
             Box::new(|room| {
                 room.apply(&ServerMessage::MovedToVoiceRoom { voice_room: SALA });
             }),

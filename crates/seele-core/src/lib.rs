@@ -141,6 +141,7 @@ mod rastro_de_teste;
 /// `seele-core`.
 pub use seele_sessao::search;
 pub mod som_que_segue;
+mod sono;
 pub use seele_sessao::state;
 pub mod tela;
 pub mod teste_de_microfone;

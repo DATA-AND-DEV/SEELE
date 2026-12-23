@@ -774,7 +774,14 @@ impl Ligacao {
                             self.etapa = Etapa::Dentro(sessao);
                             return vec![recusa];
                         }
+                        let assento = sessao.room().current_voice_room;
                         let eventos = sessao.dobrar_com_eventos(&mensagem);
+                        // Um servidor de antes da 2.0.9 senta quem está fora de
+                        // toda sala. A pessoa não pediu: a página sai dela, como
+                        // o motor do desktop, e a casca pergunta.
+                        if seele_sessao::assento::levada_de_fora(assento, &mensagem).is_some() {
+                            let _ = self.escrever(&ClientMessage::LeaveVoiceRoom);
+                        }
                         // A busca do buraco ouve a mesma mensagem: a página
                         // que ela fecha pede a seguinte.
                         let (saem, aviso) = sessao.buraco_ouviu(&mensagem, self.relogio);

@@ -1192,7 +1192,7 @@ pub extern "C" fn ligacao_largar() -> u32 {
 }
 
 /// **A volta**: o pedido de [`ligacao_abrir`] e as escolhas
-/// (`{"mudo", "isolado"}`), com a sessão guardada. Devolve 0 com o `Hello`
+/// (`{"mudo", "isolado", "dormiu"}`), com a sessão guardada. Devolve 0 com o `Hello`
 /// esperando em [`ligacao_para_o_fio`], ou 1 com `{"recusa": …}` ou `{"erro":
 /// …}`.
 ///
@@ -1225,6 +1225,10 @@ pub unsafe extern "C" fn ligacao_retomar(
             .unwrap_or(false),
         isolado: escolhas
             .get("isolado")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false),
+        dormiu: escolhas
+            .get("dormiu")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false),
     };

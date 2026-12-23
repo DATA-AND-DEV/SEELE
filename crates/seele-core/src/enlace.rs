@@ -39,7 +39,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use ed25519_dalek::SigningKey;
 use seele_proto::control::{
@@ -386,6 +386,10 @@ pub enum Aviso {
     /// a voz que vai pela nuvem). A casca acende a marca de quem está aqui
     /// além de quem o `PersonState` diz.
     FalandoPelaNuvem(std::collections::BTreeSet<seele_proto::ids::PersonId>),
+    /// **O computador dormiu com a pessoa na chamada**, e o motor a tirou da
+    /// sala: a volta da conexão não a refaz. A casca tira a pessoa do retrato e
+    /// diz por quê. Ver `crate::sono`.
+    DormiuNaChamada,
     /// A transmissão que estava chegando acabou.
     ///
     /// **Sai também quando a leitura é abortada** (a guarda `FimDaLeitura`):
@@ -562,6 +566,7 @@ impl std::fmt::Debug for Aviso {
                 .finish(),
             Self::PelaNuvem(ligada) => f.debug_tuple("PelaNuvem").field(ligada).finish(),
             Self::FalandoPelaNuvem(quem) => f.debug_tuple("FalandoPelaNuvem").field(quem).finish(),
+            Self::DormiuNaChamada => f.write_str("DormiuNaChamada"),
             // Pelo mesmo motivo do quadro: os bytes viram um número.
             Self::TelaSom {
                 tela,
@@ -2947,6 +2952,7 @@ impl Enlace {
             voice_room: None,
             entradas: crate::assento::EntradasPendentes::default(),
             queda: None,
+            sono: crate::sono::Sono::default(),
             linha: None,
             muted: false,
             isolamento: false,
@@ -4609,6 +4615,8 @@ struct Motor {
     /// É com isto que a volta sabe se o servidor resgatou o assento — o
     /// `ssrc` da sessão nova igual ao desta — e qual.
     queda: Option<Queda>,
+    /// Se o computador dormiu entre duas voltas do laço.
+    sono: crate::sono::Sono,
     linha: Option<ChannelId>,
     muted: bool,
     isolamento: bool,
@@ -5371,7 +5379,11 @@ impl Motor {
                         // um operador voltaria, depois de uma queda, para a
                         // sala de voz de onde foi tirado: o motor refaz a última sala de voz
                         // que este cliente pediu, e ele não pediu este.
+                        let levada = crate::assento::levada_de_fora(self.voice_room, &mensagem);
                         self.ouvir_o_assento(&mensagem);
+                        if let Some(sala) = levada {
+                            self.sair_de_onde_nao_entrou(sala).await;
+                        }
                         if matches!(mensagem, ServerMessage::Pong { .. }) {
                             self.bateria.on_pong();
                             if let Some(medido) = self.cliente.as_ref().and_then(Client::rtt) {
@@ -5460,6 +5472,7 @@ impl Motor {
 
     /// Um passo da bateria. Devolve `true` quando a sessão acabou.
     async fn passo(&mut self) -> bool {
+        self.conferir_o_sono(SystemTime::now()).await;
         // Um pedido de quadro-chave que esperava a vez (`pedir_a_chave_da_tela`).
         if self.chave_devida {
             self.pedir_a_chave_da_tela();
@@ -5524,6 +5537,47 @@ impl Motor {
             self.anunciar();
         }
         false
+    }
+
+    /// Uma volta do laço, às `agora`. **Quem dormiu na chamada sai dela**: ver
+    /// [`crate::sono`]. A saída é a mesma da pessoa que sai no meio de uma
+    /// queda, e um assento que o servidor tenha guardado é devolvido na volta
+    /// (`restabelecer`).
+    async fn conferir_o_sono(&mut self, agora: SystemTime) {
+        let Some(pulo) = self.sono.volta(agora) else {
+            return;
+        };
+        if self.voice_room.is_none() {
+            return;
+        }
+        self.entradas.sair(&mut self.voice_room);
+        tracing::info!(
+            minutos = pulo.as_secs() / 60,
+            "o computador dormiu com a pessoa na chamada; ela saiu da sala, e a volta não a refaz"
+        );
+        self.deixar_a_sala().await;
+        let _ = self.avisos.send(Aviso::DormiuNaChamada);
+    }
+
+    /// Um servidor de antes da 2.0.9 pôs numa sala quem não estava em nenhuma,
+    /// porque a moderação quis. A pessoa não pediu: a conexão sai dela, o
+    /// microfone não abre, e a casca pergunta. Ver [`crate::assento`].
+    async fn sair_de_onde_nao_entrou(&mut self, sala: VoiceRoomId) {
+        tracing::info!(
+            %sala,
+            "a moderação quis levar esta pessoa a uma sala, e ela não estava em nenhuma; a \
+             conexão saiu dela, e o microfone não abriu"
+        );
+        self.deixar_a_sala().await;
+    }
+
+    /// Diz ao servidor que esta conexão saiu da sala, se há a quem dizer.
+    async fn deixar_a_sala(&mut self) {
+        if let Some(cliente) = self.cliente.as_mut() {
+            if cliente.leave_voice_room().await.is_err() {
+                self.cair();
+            }
+        }
     }
 
     /// A conexão morreu, e o transporte avisou. Entra na bateria e conta para a
@@ -5677,6 +5731,9 @@ impl Motor {
             &self.relay_da_sessao,
         )
         .await;
+        // De novo aqui: a máquina pode ter dormido com a tentativa no ar, e o
+        // que vem abaixo refaz a sala.
+        self.conferir_o_sono(SystemTime::now()).await;
         let agora = self.inicio.elapsed();
         match resultado {
             Ok((mut cliente, uso_do_relay)) => {

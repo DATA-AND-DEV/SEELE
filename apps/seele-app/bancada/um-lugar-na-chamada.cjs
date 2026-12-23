@@ -28,7 +28,10 @@
 // 5. **o app volta, e o navegador diz**: o app entra de novo, o navegador sai
 //    da sala e mostra a faixa «Você entrou na chamada em outro aparelho.» com
 //    VOLTAR PARA CÁ, a grade da chamada fecha e o áudio da página também;
-// 6. **VOLTAR PARA CÁ** entra sem perguntar de novo, e o app sai.
+// 6. **VOLTAR PARA CÁ** entra sem perguntar de novo, e o app sai;
+// 7. **o aparelho dormiu na chamada** (o relógio da página pula seis minutos): a
+//    página volta ao servidor e não à sala, a faixa diz por quê, e ENTRAR DE
+//    NOVO entra. Um pulo de quatro minutos não tira ninguém.
 //
 // `--reverter` serve o `camada-outro-aparelho.js` com a pergunta que sempre
 // diz «entrar» (só na cópia servida): o caso 3 tem de reprovar.
@@ -349,6 +352,33 @@ async function capturar(aba, nome) {
     confere("6", R.voltou.sentado && !R.voltou.faixa, `o navegador não voltou: ${JSON.stringify(R.voltou)}`);
     confere("6", await app.esperar((a) => a.ultimo?.sala === null && a.ultimo?.chamada_tirada === SALA), `o app não saiu: ${JSON.stringify(app.ultimo)}`);
     R.capturas.push(await capturar(aba, "4-de-volta-ao-navegador"));
+
+    // ------------------------------------------------- 7. o aparelho dormiu
+    const pular = (minutos) => aba.evaluate((ms) => {
+      const antes = Date.now.bind(Date);
+      Date.now = () => antes() + ms;
+    }, minutos * 60_000);
+    await pular(4);
+    await new Promise((r) => setTimeout(r, 1500));
+    R.cochilo = await aba.evaluate(lerAPagina, SALA);
+    confere("7", R.cochilo.sentado && !R.cochilo.faixa, `quatro minutos tiraram a pessoa da chamada: ${JSON.stringify(R.cochilo)}`);
+    await pular(6);
+    R.dormiu = await esperarNaPagina(aba, (sala) => {
+      const l = lerAPagina(sala);
+      return { ...l, pronto: l.faixa && !l.sentado };
+    }, SALA, 15_000);
+    R.capturas.push(await capturar(aba, "5-dormiu-na-chamada"));
+    confere("7", R.dormiu.faixa && R.dormiu.faixaTexto === "Você saiu da chamada porque o aparelho dormiu." && R.dormiu.voltar === "Entrar de novo", `a faixa de quem dormiu: ${JSON.stringify(R.dormiu)}`);
+    confere("7", !R.dormiu.sentado && R.dormiu.abertura !== "aberto", `a volta refez a sala, com o microfone: ${JSON.stringify(R.dormiu)}`);
+    const lugar = await app.esperar((a) => a.ultimo?.chamada_noutro_aparelho === null, 15_000);
+    confere("7", lugar, `para o servidor, quem dormiu continua na chamada: ${JSON.stringify(app.ultimo)}`);
+    await new Promise((r) => setTimeout(r, 1500));
+    await aba.click("#aviso-outro-aparelho-voltar");
+    R.acordou = await esperarNaPagina(aba, (sala) => {
+      const l = lerAPagina(sala);
+      return { ...l, pronto: l.sentado && !l.faixa };
+    }, SALA);
+    confere("7", R.acordou.sentado && !R.acordou.faixa, `o ENTRAR DE NOVO não entrou: ${JSON.stringify(R.acordou)}`);
     R.console = doConsole.filter((l) => l.startsWith("pageerror"));
     R.navegador = `${motorDoNavegador} ${navegador.version()}`;
   } catch (falha) {

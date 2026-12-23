@@ -3061,7 +3061,7 @@ mod tests {
                 &mut ligacao,
                 Escolhas {
                     mudo: true,
-                    isolado: false
+                    ..Escolhas::default()
                 }
             ),
             vec![Passo::Voltou]
@@ -3112,6 +3112,77 @@ mod tests {
         assert_eq!(
             escritos(&mut ligacao),
             vec![ClientMessage::Ping { timestamp: 1 }]
+        );
+    }
+
+    /// **A moderação não abre o microfone de quem está fora de sala** (22/12/2026):
+    /// um servidor de antes da 2.0.9 a senta mesmo assim, a página sai de lá, e o
+    /// retrato leva a pergunta. Quem já está numa sala troca de sala, como sempre.
+    #[test]
+    fn mover_quem_esta_fora_sai_da_sala_e_pergunta() {
+        let mut ligacao = dentro();
+        let mover = do_servidor(&ServerMessage::MovedToVoiceRoom {
+            voice_room: VoiceRoomId(2),
+        });
+        for _ in 0..2 {
+            let _ = ligacao.chegou(&mover);
+            assert_eq!(escritos(&mut ligacao), vec![ClientMessage::LeaveVoiceRoom]);
+            let sala = ligacao.sessao().unwrap().room();
+            assert_eq!(sala.current_voice_room, None);
+            assert_eq!(
+                serde_json::to_value(sala.fora_da_chamada).unwrap(),
+                json!({ "voice_room": 2, "motivo": "Moderacao" })
+            );
+        }
+
+        let mut pagina = DaPagina::nova(SEMENTE);
+        let _ = atender(
+            &mut ligacao,
+            &mut pagina,
+            "enter_voice_room",
+            json!({ "voiceRoom": 1 }),
+        );
+        let _ = escritos(&mut ligacao);
+        let _ = ligacao.chegou(&mover);
+        assert_eq!(escritos(&mut ligacao), Vec::<ClientMessage>::new());
+        assert_eq!(
+            ligacao.sessao().unwrap().room().current_voice_room,
+            Some(VoiceRoomId(2))
+        );
+    }
+
+    /// Quem dormiu na chamada volta ao servidor, e não à sala.
+    #[test]
+    fn a_volta_de_quem_dormiu_nao_refaz_a_sala() {
+        use crate::sessao::Escolhas;
+        let mut ligacao = dentro();
+        let mut pagina = DaPagina::nova(SEMENTE);
+        let _ = atender(
+            &mut ligacao,
+            &mut pagina,
+            "enter_voice_room",
+            json!({ "voiceRoom": 2 }),
+        );
+        let _ = escritos(&mut ligacao);
+        let _ = ligacao.largar_para_voltar();
+        let _ = voltar(
+            &mut ligacao,
+            Escolhas {
+                dormiu: true,
+                ..Escolhas::default()
+            },
+        );
+        assert!(
+            !escritos(&mut ligacao)
+                .iter()
+                .any(|mensagem| matches!(mensagem, ClientMessage::EnterVoiceRoom { .. })),
+            "a volta de quem dormiu refez a sala"
+        );
+        let sala = ligacao.sessao().unwrap().room();
+        assert_eq!(sala.current_voice_room, None);
+        assert_eq!(
+            serde_json::to_value(sala.fora_da_chamada).unwrap(),
+            json!({ "voice_room": 2, "motivo": "Dormiu" })
         );
     }
 

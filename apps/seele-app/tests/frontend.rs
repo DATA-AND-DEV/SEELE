@@ -13698,7 +13698,9 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
     // Mac», «navegador») em que a mesma conta está na chamada, e
     // `chamada_tirada`, a sala de onde este aparelho foi tirado. Nenhuma
     // chave, endereço ou identificador do outro aparelho.
-    const CAMPOS_DO_SNAPSHOT: usize = 51;
+    // 52 em 23/12/2026: `fora_da_chamada`, a sala de que a pessoa está fora sem
+    // ter pedido, e por quê (a moderação quis levá-la, ou o computador dormiu).
+    const CAMPOS_DO_SNAPSHOT: usize = 52;
     let fora_da_leitura: Vec<&str> = retrato
         .lines()
         .map(str::trim)
@@ -21906,14 +21908,15 @@ fn o_aviso_da_sala_alem_da_subida_diz_os_dois_numeros_em_kbps() {
     }
 }
 
-/// **A frase de quem é movido vale também para quem estava fora de toda sala.**
+/// **A frase de quem é movido não supõe a sala de onde a pessoa saiu.**
 /// Rodada 1 do lote I-b, M-5.
 ///
-/// O servidor move a pessoa para uma sala sem conferir se ela estava em alguma
-/// (`seele-server`, `session.rs`, o braço de `Event::PersonMoved`). A primeira
-/// frase mandava «voltar à sala de antes», que não existe para quem estava fora.
+/// Quem está fora de sala não é mais movido: o servidor recusa, e o aplicativo
+/// não mostra este aviso a quem não estava em nenhuma. O guarda fica pela frase:
+/// «volte à sala de antes» nem sempre dá para seguir, porque ela pode ter sido
+/// apagada.
 #[test]
-fn a_frase_de_quem_e_movido_vale_para_quem_estava_fora_de_sala() {
+fn a_frase_de_quem_e_movido_nao_supoe_a_sala_de_antes() {
     let script = without_comments(&scripts());
     let Some(avisos) = script.split("const AVISOS = {").nth(1) else {
         panic!("frases.js no longer declares AVISOS");
@@ -21934,7 +21937,7 @@ fn a_frase_de_quem_e_movido_vale_para_quem_estava_fora_de_sala() {
         assert!(
             !frase.contains(suposicao),
             "a frase de quem é movido supõe uma sala de onde a pessoa saiu («{suposicao}»): \
-             quem estava fora de toda sala lê um conselho que não tem como seguir: {frase}"
+             a de antes pode não existir mais, e o conselho não tem como ser seguido: {frase}"
         );
     }
 }

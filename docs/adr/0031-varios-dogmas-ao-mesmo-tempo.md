@@ -245,6 +245,11 @@ está e pô-lo na dela. Nenhuma permissão deste produto deveria conseguir isso,
 `Permission::MovePerson` foi escrita para arrumar uma sala, não para tomar
 hardware.
 
+**Desde a 2.0.9 (23/12/2026) a regra vale também com um servidor só.** Quem está
+fora de toda sala não é movido: o servidor recusa o pedido, e contra um servidor
+anterior, que senta a pessoa mesmo assim, o cliente sai da sala e pergunta
+(`seele_sessao::assento::levada_de_fora`).
+
 ### A identidade: a mesma chave nos três, e o que isso custa
 
 `identity.key` é um arquivo, e a conexão prova a posse dele. Em três servidores é a

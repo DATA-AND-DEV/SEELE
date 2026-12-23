@@ -1527,6 +1527,7 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/estado-por-sessao.cjs
     uma_bancada node apps/seele-app/bancada/palco-na-troca-de-vista.cjs
     uma_bancada node apps/seele-app/bancada/palco-sem-imagem.cjs
+    uma_bancada node apps/seele-app/bancada/fora-da-chamada.cjs
     uma_bancada node apps/seele-app/bancada/isolamento-das-sessoes.cjs
     uma_bancada node apps/seele-app/bancada/saida-hospedagem-navegacao.cjs
     uma_bancada node apps/seele-app/bancada/multi-sessao-na-ponte.cjs

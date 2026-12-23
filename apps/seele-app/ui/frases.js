@@ -236,9 +236,9 @@ const AVISOS = {
   // defeito. Diz quem fez, onde ela está agora e o que dá para fazer; não acusa
   // ninguém pelo nome, porque o aviso não traz o nome.
   //
-  // **Não supõe uma sala de antes** (M-5 da rodada 1 do lote I-b): o servidor
-  // move também quem estava fora de toda sala, e «volte à de antes» seria um
-  // conselho sem como seguir.
+  // **Não supõe uma sala de antes** (M-5 da rodada 1 do lote I-b): ela pode ter
+  // sido apagada, e «volte à de antes» seria um conselho sem como seguir. Quem
+  // está fora de toda sala não é movido: é perguntado (`fora_da_chamada`).
   MovedByOperator:
     "A moderação moveu você para uma sala de voz. " +
     "Você já está nela; se não quer ficar, saia da sala ou entre na que preferir.",
@@ -310,6 +310,8 @@ const PEDIDOS_RECUSADOS = {
   // «Essa»: o fio leva só o ordinal do pedido, e não quem; aponta para quem
   // a pessoa acabou de tentar banir.
   BanPerson: "banir essa pessoa",
+  // Só de quem não está em sala de voz nenhuma.
+  MovePerson: "mover essa pessoa",
   RemoveMessage: "remover a mensagem",
   EditMessage: "editar a mensagem",
   UnbanPerson: "retirar o banimento da pessoa",
@@ -352,6 +354,17 @@ const CAUSAS_DE_RECUSA = {
   },
 };
 
+/** A causa de um pedido em que a frase geral dela não diria o que houve. */
+const CAUSAS_DE_UM_PEDIDO = {
+  // Mover só troca de sala quem já está numa: entrar é escolha da pessoa.
+  MovePerson: {
+    NaoExiste: {
+      causa: "ela não está em nenhuma sala de voz",
+      fazer: "Chame a pessoa para entrar numa sala.",
+    },
+  },
+};
+
 /**
  * A frase de um pedido que o servidor não conseguiu fazer: «NÃO DEU PARA
  * TROCAR O SEU APELIDO: ESSE NOME JÁ É DE OUTRA PESSOA.» e o que fazer.
@@ -363,7 +376,7 @@ const CAUSAS_DE_RECUSA = {
 function fraseDoPedidoRecusado(pedido, causa) {
   const acao = PEDIDOS_RECUSADOS[pedido];
   const titulo = acao ? `${AVISOS.PedidoRecusado} ${acao}` : AVISOS.PedidoRecusado;
-  const porque = CAUSAS_DE_RECUSA[causa];
+  const porque = CAUSAS_DE_UM_PEDIDO[pedido]?.[causa] ?? CAUSAS_DE_RECUSA[causa];
   if (!porque) return `${titulo}.`;
   return `${titulo}: ${porque.causa}.\n${porque.fazer}`;
 }
@@ -6530,6 +6543,15 @@ const FRASES_DO_OUTRO_APARELHO = Object.freeze({
   tirada: "Você entrou na chamada em outro aparelho.",
   voltarParaCa: "Voltar para cá",
   dispensar: "dispensar",
+  // Fora de uma sala por algo que a pessoa não fez (`fora_da_chamada`): a
+  // moderação quis levá-la, ou o aparelho dormiu com ela na chamada.
+  moderacao: (sala) =>
+    sala ? `A moderação quer levar você para a sala ${sala}.` : "A moderação quer levar você para uma sala de voz.",
+  entrar: "Entrar",
+  agoraNao: "Agora não",
+  dormiu: (noNavegador) =>
+    `Você saiu da chamada porque o ${noNavegador ? "aparelho" : "computador"} dormiu.`,
+  entrarDeNovo: "Entrar de novo",
   // A entrada sozinha da ligação não tira a conta de outro aparelho: quem
   // decide é a pessoa, pelo ENTRAR NA SALA (que pergunta).
   entradaSozinha: (aparelho) =>

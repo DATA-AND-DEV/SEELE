@@ -972,6 +972,8 @@ pub struct FotoDaSala {
     pub chamada_noutro_aparelho: Option<crate::state::ChamadaNoutroAparelho>,
     /// A sala de onde este aparelho foi tirado por outro (protocolo 20).
     pub chamada_tirada: Option<VoiceRoomId>,
+    /// A sala de que a pessoa está fora sem ter pedido, e por quê.
+    pub fora_da_chamada: Option<crate::state::ForaDaChamada>,
 }
 
 /// **O banner do servidor como a casca o vê** (protocolo 18, SEELE 2.0.2): a
@@ -1110,6 +1112,11 @@ pub struct RetratoDaSala {
     /// `None`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chamada_tirada: Option<VoiceRoomId>,
+    /// **A sala de que a pessoa está fora sem ter pedido**: a moderação quis
+    /// levá-la, ou o computador dormiu com ela na chamada. A casca diz o que
+    /// houve e oferece a entrada. Fora do JSON quando `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fora_da_chamada: Option<crate::state::ForaDaChamada>,
 }
 
 impl FotoDaSala {
@@ -1176,6 +1183,7 @@ impl FotoDaSala {
             teto_da_tela: self.teto_da_tela,
             chamada_noutro_aparelho: self.chamada_noutro_aparelho,
             chamada_tirada: self.chamada_tirada,
+            fora_da_chamada: self.fora_da_chamada,
         }
     }
 }
@@ -1265,6 +1273,7 @@ pub fn foto_da_sala(
         teto_da_tela: room.teto_da_tela,
         chamada_noutro_aparelho: room.chamada_noutro_aparelho.clone(),
         chamada_tirada: room.chamada_tirada,
+        fora_da_chamada: room.fora_da_chamada,
     }
 }
 

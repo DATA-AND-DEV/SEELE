@@ -5062,6 +5062,21 @@ async fn run_session(
                             recusar(&mut send, session.protocol_version, session.person, "MovePerson").await?;
                             continue;
                         }
+                        // **Mover troca de sala quem já está numa.** Quem está
+                        // fora de toda sala não é posto numa: entrar abre o
+                        // microfone, e isso é escolha da pessoa. A causa é a que
+                        // o fio tem mais perto: a pessoa não está mais onde quem
+                        // pediu a viu.
+                        if server.occupancy.lock().await.sessao_da_chamada(alvo).is_none() {
+                            nao_deu(
+                                &mut send,
+                                session.protocol_version,
+                                pedido,
+                                &ForaDeSala.into(),
+                            )
+                            .await?;
+                            continue;
+                        }
                         tracing::info!(by = %session.person, %alvo, voice_room = %destino, "moved");
                         let _ = server.events.send(Event::PersonMoved {
                             person: alvo,
@@ -6342,6 +6357,11 @@ async fn run_session(
                                 sessao = %session.id,
                                 "uma conexão velha recebeu a mudança de sala desta pessoa; nada foi mexido"
                             );
+                            continue;
+                        }
+                        // Quem saiu da sala entre o pedido e este anúncio
+                        // também não é posto noutra (ver `MovePerson`).
+                        if current_voice_room.is_none() {
                             continue;
                         }
                         assentar(server, voice_rooms, session, &outbound_tx, &tela_tx, *destino, None).await?;
@@ -8028,6 +8048,11 @@ struct MensagemNaoExiste;
 #[error("no such ban")]
 struct BanimentoNaoExiste;
 
+/// Um pedido quis mover quem não está em sala de voz nenhuma.
+#[derive(Debug, Clone, Copy, thiserror::Error)]
+#[error("that person is in no voice room")]
+struct ForaDeSala;
+
 /// Qual das três causas do fio é esta falha.
 ///
 /// Só as duas que a pessoa resolve sozinha têm nome — o alvo sumiu, o nome é de
@@ -8038,6 +8063,7 @@ fn causa_da_falha(erro: &anyhow::Error) -> CausaDaRecusa {
         .is_some()
         || erro.downcast_ref::<MensagemNaoExiste>().is_some()
         || erro.downcast_ref::<BanimentoNaoExiste>().is_some()
+        || erro.downcast_ref::<ForaDeSala>().is_some()
     {
         return CausaDaRecusa::NaoExiste;
     }

@@ -72,12 +72,11 @@ pub(crate) fn shared(apelido: &str) -> Arc<Shared> {
 pub fn retratos(
     sessao: &seele_core::SessionInfo,
     apelido: &str,
+    sala: Option<seele_core::VoiceRoomId>,
     mensagens: &[seele_core::ServerMessage],
 ) -> Vec<crate::Snapshot> {
     let shared = shared(apelido);
-    if let Ok(mut room) = shared.room.lock() {
-        room.adopt(sessao, apelido);
-    }
+    adotar(&shared, sessao, apelido, sala);
     let (commands, _fila) = tokio::sync::mpsc::unbounded_channel();
     let conexao = crate::Connection {
         commands,
@@ -92,6 +91,22 @@ pub fn retratos(
         retratos.push(conexao.snapshot());
     }
     retratos
+}
+
+/// A entrada na sessão, e na `sala` se a pessoa já começa numa.
+#[cfg(feature = "conformidade")]
+fn adotar(
+    shared: &Arc<crate::Shared>,
+    sessao: &seele_core::SessionInfo,
+    apelido: &str,
+    sala: Option<seele_core::VoiceRoomId>,
+) {
+    if let Ok(mut room) = shared.room.lock() {
+        room.adopt(sessao, apelido);
+        if let Some(sala) = sala {
+            room.enter_voice_room(sala);
+        }
+    }
 }
 
 /// O que a casca do desktop ouviria de uma mensagem: os eventos, na ordem em
@@ -121,6 +136,7 @@ pub struct Ouvido {
 pub fn eventos(
     sessao: &seele_core::SessionInfo,
     apelido: &str,
+    sala: Option<seele_core::VoiceRoomId>,
     mensagens: &[seele_core::ServerMessage],
 ) -> Vec<Ouvido> {
     struct Anota(Mutex<Vec<crate::Event>>);
@@ -133,9 +149,7 @@ pub fn eventos(
     }
 
     let shared = shared(apelido);
-    if let Ok(mut room) = shared.room.lock() {
-        room.adopt(sessao, apelido);
-    }
+    adotar(&shared, sessao, apelido, sala);
     let (commands, _fila) = tokio::sync::mpsc::unbounded_channel();
     let conexao = crate::Connection {
         commands,

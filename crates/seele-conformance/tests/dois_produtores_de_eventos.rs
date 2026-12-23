@@ -305,10 +305,14 @@ const DO_FOLD: &[&str] = &[
 #[test]
 fn os_dois_produtores_dao_os_mesmos_eventos_depois_de_cada_mensagem() {
     let mensagens = mensagens();
-    let do_desktop = seele_ffi::sem_rede::eventos(&sessao(), APELIDO, &mensagens);
+    // De outra sala, de onde a moderação a leva para esta: fora de sala, ela
+    // não seria levada (`seele_sessao::assento`).
+    let antes = VoiceRoomId(3);
+    let do_desktop = seele_ffi::sem_rede::eventos(&sessao(), APELIDO, Some(antes), &mensagens);
     assert_eq!(do_desktop.len(), mensagens.len());
 
     let mut navegador = Sessao::adotar(&sessao(), APELIDO);
+    navegador.entrar_na_sala(antes);
     let mut vistos = BTreeSet::new();
     for (mensagem, desktop) in mensagens.iter().zip(&do_desktop) {
         let eventos_do_navegador = navegador.dobrar_com_eventos(mensagem);
@@ -362,7 +366,7 @@ fn os_dois_produtores_dao_os_mesmos_eventos_depois_de_cada_mensagem() {
 /// que a ponte do navegador monta o retrato que a casca lê.
 #[test]
 fn os_contados_tem_os_nomes_do_snapshot() {
-    let retrato = seele_ffi::sem_rede::retratos(&sessao(), APELIDO, &[])
+    let retrato = seele_ffi::sem_rede::retratos(&sessao(), APELIDO, None, &[])
         .pop()
         .expect("o retrato da entrada");
     let retrato = serde_json::to_value(retrato).expect("o retrato em JSON");

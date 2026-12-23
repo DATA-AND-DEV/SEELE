@@ -17,6 +17,11 @@
 //   aparelho.» com VOLTAR PARA CÁ (`desenharChamadaTirada`), que entra de novo
 //   por aqui sem perguntar outra vez.
 //
+// A mesma faixa diz o terceiro, `fora_da_chamada` (`{ voice_room, motivo }`): a
+// pessoa está fora de uma sala por algo que não fez, e o microfone só abre se
+// ela entrar. `Moderacao`: a moderação quis levá-la, e ela não estava em
+// nenhuma. `Dormiu`: o aparelho dormiu com ela na chamada.
+//
 // **Por onde se entra**, e cada caminho pergunta:
 //
 // - o ENTRAR de uma sala na lista (`alternarCanal`, `tela-sessao.js`);
@@ -40,16 +45,25 @@ let focoAntesDoOutroAparelho = null;
 let soltarOutroAparelhoDoVoltar = null;
 
 /**
- * A sala da faixa que a pessoa dispensou: a faixa some até a conta ser tirada
- * de novo (outra sala, ou depois de voltar e ser tirada outra vez).
+ * O que a pessoa dispensou na faixa: ela some até haver outra coisa a dizer
+ * (outra sala, ou depois de voltar e ser tirada outra vez).
  */
-let chamadaTiradaDispensada = null;
+let faixaDispensada = null;
+
+/**
+ * Quanto um «Agora não» vale para os pedidos da moderação, sejam para que sala
+ * forem: quem insiste não reabre a pergunta, nem alternando de sala.
+ */
+const SILENCIO_DO_CONVITE_MS = 5 * 60 * 1000;
+
+/** Até quando cada sessão (servidor) não ouve a pergunta da moderação. */
+const convitesCalados = new Map();
 
 /** A sala do VOLTAR PARA CÁ: a próxima entrada nela não pergunta. */
 let chamadaJaConfirmada = null;
 
-/** A `chamada_tirada` do quadro anterior, para ver a retirada no instante dela. */
-let chamadaTiradaAnterior = null;
+/** O que a faixa dizia no quadro anterior, para ver a saída no instante dela. */
+let faixaAnterior = null;
 
 /**
  * Pergunta antes de entrar numa sala por este aparelho, com a conta na chamada
@@ -121,52 +135,73 @@ window.addEventListener(
 );
 
 /**
- * A faixa do aparelho tirado da chamada, do retrato a cada quadro.
+ * O que a faixa tem a dizer deste retrato: a sala da oferta, a frase, os dois
+ * botões, e se a pessoa acabou de sair de uma chamada; ou `null`.
+ */
+function oQueAFaixaDiz(snapshot) {
+  const f = FRASES_DO_OUTRO_APARELHO;
+  const tirada = snapshot?.chamada_tirada ?? null;
+  if (tirada !== null) {
+    return { chave: `tirada ${tirada}`, sala: tirada, saiu: true, texto: f.tirada, entrar: f.voltarParaCa, fechar: f.dispensar };
+  }
+  const fora = snapshot?.fora_da_chamada ?? null;
+  if (!fora) return null;
+  const sala = fora.voice_room;
+  if (fora.motivo === "Dormiu") {
+    return { chave: `dormiu ${sala}`, sala, saiu: true, texto: f.dormiu(PONTE_NO_LUGAR_DO_TAURI), entrar: f.entrarDeNovo, fechar: f.dispensar };
+  }
+  const nome = snapshot.voice_rooms?.find((uma) => uma.id === sala)?.name;
+  return { chave: `moderacao ${sala}`, sala, convite: true, texto: f.moderacao(nome), entrar: f.entrar, fechar: f.agoraNao };
+}
+
+/**
+ * A faixa de quem está fora da chamada sem ter saído dela, do retrato a cada
+ * quadro.
  *
- * Aparece com `chamada_tirada` e a pessoa fora de sala neste aparelho; some ao
- * entrar em qualquer sala (o `Room` apaga o campo), ao DISPENSAR, e na troca
- * de sessão (`esquecerAChamadaTirada`).
+ * Aparece com a pessoa fora de sala neste aparelho; some ao entrar em qualquer
+ * sala (o `Room` apaga o campo), ao ser dispensada, e na troca de sessão
+ * (`esquecerAChamadaTirada`).
  */
 function desenharChamadaTirada(snapshot) {
-  const tirada = snapshot?.chamada_tirada ?? null;
-  if (tirada === null) chamadaTiradaDispensada = null;
-  // **A grade fecha no instante da retirada**, como na saída pedida (o SAIR
-  // DA SALA de `tela-chamada.js`): fora da sala ela diria «Esta sala está
-  // vazia» de uma sala em que a conta está, pelo outro aparelho, e mostraria
-  // os botões de microfone de uma voz que já não é daqui. Na vista pessoal da
+  const diz = oQueAFaixaDiz(snapshot);
+  if (diz === null) faixaDispensada = null;
+  // **A grade fecha no instante da saída**, como na saída pedida (o SAIR DA
+  // SALA de `tela-chamada.js`): fora da sala ela diria «Esta sala está vazia»
+  // de uma sala em que a conta está, pelo outro aparelho, e mostraria os
+  // botões de microfone de uma voz que já não é daqui. Na vista pessoal da
   // ligação, o painel «fora da sala» dela já cuida disso.
-  if (tirada !== null && tirada !== chamadaTiradaAnterior) {
+  if (diz?.saiu && diz.chave !== faixaAnterior) {
     const naPessoal = typeof naVistaPessoal === "function" && naVistaPessoal();
     if (!naPessoal && typeof fecharChamada === "function" && !$("vista-chamada").hidden) fecharChamada();
   }
-  chamadaTiradaAnterior = tirada;
+  faixaAnterior = diz?.chave ?? null;
   const sentado = (snapshot?.voice_rooms ?? []).some((sala) => sala.occupied_by_us);
-  const mostrar = tirada !== null && !sentado && chamadaTiradaDispensada !== tirada;
+  const calada = diz?.convite && Date.now() < (convitesCalados.get(vistaDaJanela.sessao) ?? 0);
+  const mostrar = diz !== null && !sentado && !calada && faixaDispensada !== diz.chave;
   porOEscondido($("aviso-outro-aparelho"), !mostrar);
   if (!mostrar) return;
-  const f = FRASES_DO_OUTRO_APARELHO;
-  porOTexto($("aviso-outro-aparelho-texto"), f.tirada);
-  porOTexto($("aviso-outro-aparelho-voltar"), f.voltarParaCa);
-  porOTexto($("aviso-outro-aparelho-fechar"), f.dispensar);
+  porOTexto($("aviso-outro-aparelho-texto"), diz.texto);
+  porOTexto($("aviso-outro-aparelho-voltar"), diz.entrar);
+  porOTexto($("aviso-outro-aparelho-fechar"), diz.fechar);
 }
 
 /** A faixa é da sala daquela sessão: a próxima a redesenha do estado dela. */
 function esquecerAChamadaTirada() {
-  chamadaTiradaDispensada = null;
-  chamadaTiradaAnterior = null;
+  faixaDispensada = null;
+  faixaAnterior = null;
   chamadaJaConfirmada = null;
   $("aviso-outro-aparelho").hidden = true;
   responderAoOutroAparelho(false, false);
 }
 
 /**
- * VOLTAR PARA CÁ: entra de novo na sala da chamada por este aparelho, pelo
+ * O botão de entrar da faixa: entra na sala dela por este aparelho, pelo
  * mesmo caminho do ENTRAR da lista (a senha da sala, a troca com a chamada
  * noutro servidor e a chamada que abre), sem a pergunta: a faixa já disse
  * onde a chamada está, e o clique é a resposta.
  */
 async function voltarAChamadaParaCa() {
-  const sala = desenhado?.chamada_tirada ?? null;
+  const sala = oQueAFaixaDiz(desenhado)?.sala ?? null;
   if (sala === null) return;
   chamadaJaConfirmada = sala;
   const botao = document.querySelector(`button[data-voice_room="${Number(sala)}"]`);
@@ -190,6 +225,8 @@ $("aviso-outro-aparelho-voltar").addEventListener("click", () => {
   voltarAChamadaParaCa().catch((falha) => console.warn("voltar para cá:", falha));
 });
 $("aviso-outro-aparelho-fechar").addEventListener("click", () => {
-  chamadaTiradaDispensada = desenhado?.chamada_tirada ?? null;
+  const diz = oQueAFaixaDiz(desenhado);
+  faixaDispensada = diz?.chave ?? null;
+  if (diz?.convite) convitesCalados.set(vistaDaJanela.sessao, Date.now() + SILENCIO_DO_CONVITE_MS);
   $("aviso-outro-aparelho").hidden = true;
 });

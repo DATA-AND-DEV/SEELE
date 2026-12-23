@@ -490,7 +490,7 @@ mod tests {
     #[test]
     fn a_conversa_sobe_a_revisao_antes_do_aviso_e_a_repetida_nao_avisa() {
         let mut room = sala();
-        let _ = room.apply(&ServerMessage::MovedToVoiceRoom { voice_room: SALA });
+        room.enter_voice_room(SALA);
         let dita = ServerMessage::MessageReceived {
             channel: ChannelId(1),
             id: MessageId(51),
@@ -602,7 +602,7 @@ mod tests {
     #[test]
     fn a_transmissao_que_comeca_e_a_troca_de_nome_com_ela_no_ar() {
         let mut room = sala();
-        let _ = room.apply(&ServerMessage::MovedToVoiceRoom { voice_room: SALA });
+        room.enter_voice_room(SALA);
         entra(&mut room, 9, "bia");
         let comecou = dobrar(
             &mut room,

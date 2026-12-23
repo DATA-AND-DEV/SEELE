@@ -5512,6 +5512,7 @@ impl Connection {
             teto_da_tela: sala.teto_da_tela,
             chamada_noutro_aparelho: sala.chamada_noutro_aparelho,
             chamada_tirada: sala.chamada_tirada,
+            fora_da_chamada: sala.fora_da_chamada,
             telemetry: Telemetry {
                 rtt_ms,
                 // O jitter que a pessoa quer saber é o de chegada, medido
@@ -7160,6 +7161,14 @@ async fn drive(
                                 reason: nome_do_sem_imagem(motivo),
                             });
                         }
+                    }
+                    // A pessoa sai da sala no retrato, e a porta da voz fecha
+                    // o microfone no fim desta volta do laço.
+                    seele_core::enlace::Aviso::DormiuNaChamada => {
+                        if let Ok(mut room) = shared.room.lock() {
+                            room.dormiu();
+                        }
+                        shared.notify(&Event::RosterChanged);
                     }
                     seele_core::enlace::Aviso::PelaNuvem(ligada) => {
                         shared.gravar_pela_nuvem(ligada);

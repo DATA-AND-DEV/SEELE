@@ -187,9 +187,13 @@ fn perfil_publico(pessoa: u64, revisao: u32) -> PerfilPublico {
 #[test]
 fn os_dois_produtores_dao_o_mesmo_retrato_depois_de_cada_mensagem() {
     let mensagens = mensagens();
-    let do_desktop = seele_ffi::sem_rede::retratos(&sessao(), APELIDO, &mensagens);
+    // De outra sala, de onde a moderação a leva para esta: fora de sala, ela
+    // não seria levada (`seele_sessao::assento`).
+    let antes = VoiceRoomId(3);
+    let do_desktop = seele_ffi::sem_rede::retratos(&sessao(), APELIDO, Some(antes), &mensagens);
 
     let mut navegador = Sessao::adotar(&sessao(), APELIDO);
+    navegador.entrar_na_sala(antes);
     let mut do_navegador = vec![navegador.retrato()];
     for mensagem in &mensagens {
         let quadro = seele_proto::control::encode_em(PROTOCOL_VERSION, mensagem)
@@ -406,8 +410,9 @@ const CONTADOS_POR_QUEM_DOBRA: &[(&str, &str)] = &[
 /// fase 2 da 2.2: «os campos novos do `Snapshot` no lado certo».
 #[test]
 fn cada_campo_do_snapshot_tem_um_lado() {
-    let desktop = serde_json::to_value(&seele_ffi::sem_rede::retratos(&sessao(), APELIDO, &[])[0])
-        .expect("o retrato do desktop em JSON");
+    let desktop =
+        serde_json::to_value(&seele_ffi::sem_rede::retratos(&sessao(), APELIDO, None, &[])[0])
+            .expect("o retrato do desktop em JSON");
     let da_sala = serde_json::to_value(Sessao::adotar(&sessao(), APELIDO).retrato())
         .expect("o retrato da sala em JSON");
     let do_snapshot: Vec<&String> = desktop.as_object().expect("um objeto").keys().collect();

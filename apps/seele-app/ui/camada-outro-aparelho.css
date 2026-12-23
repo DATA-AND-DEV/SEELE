@@ -88,12 +88,14 @@
   font-size: 15px;
 }
 
-/* A faixa do aparelho tirado: o VOLTAR PARA CÁ ao lado da frase, em peso de
-   ação (é o caminho de volta), e o DISPENSAR fantasma de sempre. */
+/* A faixa de quem está fora da chamada: o botão de entrar em peso de ação (é o
+   caminho de volta), e ao lado dele o DISPENSAR fantasma de sempre. */
 #aviso-outro-aparelho-voltar {
   flex: 0 0 auto;
+  margin-left: auto;
   font-weight: 600;
 }
+#aviso-outro-aparelho-fechar { margin-left: 0; }
 
 @media (max-width: 700px) {
   .camada-outro-aparelho { padding: 12px; align-items: flex-end; }

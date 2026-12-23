@@ -1017,10 +1017,58 @@ fn a_voice_room_que_a_volta_refaz_segue_o_que_o_servidor_disse() {
         );
     }
 
-    motor.ouvir_o_assento(&ServerMessage::MovedToVoiceRoom {
+    // **O operador que move só troca de sala quem já está numa.** Até a 2.0.8
+    // esta passagem afirmava o contrário, com o motor fora de toda sala: a volta
+    // refazia a entrada numa sala que a pessoa não pediu, e o microfone abria.
+    let mover = ServerMessage::MovedToVoiceRoom {
         voice_room: VoiceRoomId(5),
-    });
+    };
+    motor.ouvir_o_assento(&mover);
+    assert_eq!(
+        motor.voice_room, None,
+        "a volta poria numa sala quem não estava em nenhuma"
+    );
+    motor.lembrar(&Comando::EntrarNaVoiceRoom(VoiceRoomId(3), None));
+    motor.ouvir_o_assento(&entrada_decidida());
+    motor.ouvir_o_assento(&mover);
     assert_eq!(motor.voice_room, Some(VoiceRoomId(5)));
+}
+
+/// **Quem dormiu na chamada não volta a ela** (22/12/2026: a tampa fechada numa
+/// chamada e aberta no dia seguinte abria o microfone de novo). O relógio pula
+/// uma noite entre duas voltas do laço, com a conexão caída, e a volta refaz a
+/// conexão sem a sala. Uma queda curta segue refazendo.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_volta_de_quem_dormiu_na_chamada_nao_refaz_a_sala() {
+    let (endereco, impressao, _hellos) = servidor_que_conta_os_hellos();
+    for (pulo, sala) in [
+        (Duration::from_secs(4 * 60), Some(VoiceRoomId(5))),
+        (Duration::from_secs(9 * 3600), None),
+    ] {
+        let (mut motor, _) = motor_que_volta_a(endereco, &impressao, true);
+        let (avisos, mut avisos_rx) = mpsc::unbounded_channel();
+        motor.avisos = avisos;
+        motor.voice_room = Some(VoiceRoomId(5));
+        // A última volta do laço antes de a tampa fechar.
+        motor.conferir_o_sono(SystemTime::now() - pulo).await;
+        motor.tentar().await;
+
+        let (mut dormiu, mut voltou) = (0, None);
+        while let Ok(aviso) = avisos_rx.try_recv() {
+            match aviso {
+                Aviso::DormiuNaChamada => dormiu += 1,
+                Aviso::Reconectado { voice_room, .. } => voltou = Some(voice_room),
+                _ => {}
+            }
+        }
+        assert_eq!(
+            voltou,
+            Some(sala),
+            "depois de {pulo:?} a volta não deu com a pessoa onde devia"
+        );
+        assert_eq!(dormiu, i32::from(sala.is_none()));
+        assert_eq!(motor.voice_room, sala);
+    }
 }
 
 /// O `Pong` do `Ping` marcado que segue cada pedido de entrada.
@@ -3282,6 +3330,7 @@ fn motor_de_teste() -> Motor {
         voice_room: None,
         entradas: crate::assento::EntradasPendentes::default(),
         queda: None,
+        sono: crate::sono::Sono::default(),
         linha: None,
         muted: false,
         isolamento: false,
