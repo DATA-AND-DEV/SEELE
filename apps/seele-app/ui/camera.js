@@ -630,10 +630,11 @@ listen("seele://event", (evento) => {
 
 function eventoDaCamera(carga) {
   if (carga.ScreenClosed) {
-    const { screen } = carga.ScreenClosed;
+    const { screen, camera } = carga.ScreenClosed;
     // O fluxo da própria câmera fechou sem ninguém ter desligado: o servidor a
-    // encerrou, ou a conexão caiu. Parada pelo sinal não passa por aqui.
-    if (ehAMinhaCamera(screen)) {
+    // encerrou, ou a conexão caiu. Parada pelo sinal não passa por aqui. Sem
+    // nome (zero), ela nem começou: o servidor não respondeu ao pedido.
+    if (ehAMinhaCamera(screen) || (camera && screen === 0 && cameraDaJanela.estado === "ligando")) {
       desligarACamera(carga.ScreenClosed.erro ?? FRASES_DA_CAMERA.encerrada).catch(() => {});
     }
   } else if (carga.CameraKeyFrameRequested) {
@@ -671,7 +672,8 @@ function eventoDaCamera(carga) {
     const { screen, source, reason } = carga.ScreenShareFell;
     if (source !== "camera") return;
     const frase = fraseDaQuedaDaTransmissao("camera", reason);
-    if (ehAMinhaCamera(screen)) desligarACamera(frase).catch(() => {});
+    // Sem nome (zero): o servidor não respondeu ao pedido desta câmera.
+    if (ehAMinhaCamera(screen) || (screen === 0 && cameraDaJanela.estado === "ligando")) desligarACamera(frase).catch(() => {});
     else if (!cameraLigada() && cameraDaJanela.frase === FRASES_DA_CAMERA.encerrada) {
       escreverEstadoDaCamera("desligada", frase, "caiu", cameraDaJanela.sessaoDoAviso);
     }

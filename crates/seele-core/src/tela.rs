@@ -152,13 +152,22 @@ pub enum MotivoDeQueda {
     /// A captura recusou entregar a imagem — ao começar, ou ao recomeçar noutro
     /// degrau.
     Captura,
-    /// O fluxo da transmissão não abriu ou morreu no meio, com a sessão de pé.
+    /// O fluxo da transmissão não abriu ou morreu no meio, com a sessão de pé,
+    /// ou a conexão caiu antes de a transmissão começar.
     Fluxo,
+    /// O servidor não respondeu ao pedido de compartilhar: a transmissão nem
+    /// ganhou nome, e nada saiu desta máquina.
+    SemResposta,
 }
 
 impl MotivoDeQueda {
     /// Todos, para quem prende uma lista de nomes a este enum.
-    pub const TODOS: [Self; 3] = [Self::Codificador, Self::Captura, Self::Fluxo];
+    pub const TODOS: [Self; 4] = [
+        Self::Codificador,
+        Self::Captura,
+        Self::Fluxo,
+        Self::SemResposta,
+    ];
 }
 
 /// O teto de banda do vídeo neste instante.

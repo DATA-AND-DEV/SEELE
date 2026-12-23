@@ -2729,6 +2729,52 @@ fn sem_pedido_guardado_um_nome_de_transmissao_nao_liga_nada() {
     assert!(motor.tela_viva.is_none());
 }
 
+/// **O pedido de tela que não chega a começar é dito, uma vez, e não começa
+/// depois**: o servidor que não respondeu no prazo (campo, 22/12/2026) e a
+/// conexão que caiu antes da resposta. Um nome atrasado não põe a tela no ar
+/// de quem já leu que ela não começou.
+#[tokio::test]
+async fn o_pedido_de_tela_que_nao_comeca_e_dito_e_nao_comeca_depois() {
+    use crate::tela::MotivoDeQueda;
+
+    let mut motor = motor_de_teste();
+    let (avisos, mut ouvidos) = mpsc::unbounded_channel();
+    motor.avisos = avisos;
+    for motivo in [MotivoDeQueda::SemResposta, MotivoDeQueda::Fluxo] {
+        let (_entrada, quadros) = crate::de_fora::canal_de_fora_da_tela(640, 360);
+        motor.tela_pedida = Some((
+            Box::new(PedidoDeTela::DeFora(quadros)),
+            crate::video::LimitesDeTela::default(),
+        ));
+        motor.prazo_da_tela = Some(Instant::now());
+        match motivo {
+            MotivoDeQueda::SemResposta => motor.o_servidor_nao_respondeu().await,
+            _ => motor.cair(),
+        }
+        let mut ditos = Vec::new();
+        while let Ok(aviso) = ouvidos.try_recv() {
+            if let Aviso::TelaCaiu {
+                tela,
+                origem,
+                motivo,
+            } = aviso
+            {
+                ditos.push((tela, origem, motivo));
+            }
+        }
+        assert_eq!(
+            ditos,
+            [(SEM_NOME, seele_proto::screen::ScreenSource::Monitor, motivo)],
+            "quem apertou não soube que a tela não começou, ou soube duas vezes"
+        );
+        assert!(motor.prazo_da_tela.is_none(), "o prazo venceria de novo");
+        motor.nascer_a_tela(ScreenId(9), |_, _, _, _, _| {
+            panic!("um nome atrasado pôs a tela no ar depois do aviso")
+        });
+        assert!(motor.tela_viva.is_none());
+    }
+}
+
 /// **Uma transmissão que cai acaba de verdade, e o motor diz por quê.**
 ///
 /// O defeito: quando a tarefa que escoa acabava com erro — o codificador
@@ -3219,6 +3265,7 @@ fn motor_de_teste() -> Motor {
         relays_usados: Arc::new(std::sync::Mutex::new(Vec::new())),
         relay_da_sessao: Arc::default(),
         tela_pedida: None,
+        prazo_da_tela: None,
         tela_viva: None,
         faixa: FAIXA_INICIAL,
         caminho_de_quem_hospeda_bps: None,

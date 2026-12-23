@@ -781,6 +781,12 @@ const QUEDAS = {
   Fluxo:
     "Sua tela parou de ser compartilhada porque a conexão do vídeo caiu.\n" +
     "Ninguém está vendo a sua tela; a voz continua. Compartilhe de novo para recomeçar.",
+  // Nem começou (`MotivoDeQueda::SemResposta`). Num servidor antigo é o que
+  // acontece quando a mesma conta entrou nele por outra conexão depois desta, e
+  // só uma conexão nova volta a valer: repetir o pedido daqui não adianta.
+  SemResposta:
+    "O servidor não respondeu ao pedido, e a sua tela não começou a ser compartilhada.\n" +
+    "A voz continua. Saia deste servidor, entre de novo e compartilhe de novo.",
 };
 
 /** A queda cujo motivo esta janela não conhece: diz o que sabe, e não inventa a causa. */
@@ -2902,6 +2908,7 @@ const FRASES_DA_CAMERA = Object.freeze({
     Codificador: "Sua câmera parou de ser transmitida porque o sistema não conseguiu preparar a imagem.\nNinguém a está vendo. Ligue a câmera de novo para recomeçar.",
     Captura: "Sua câmera parou de ser transmitida porque a câmera deixou de enviar imagem.\nNinguém a está vendo. Ligue a câmera de novo para recomeçar.",
     Fluxo: "Sua câmera parou de ser transmitida porque a conexão do vídeo caiu.\nNinguém a está vendo; a voz continua. Ligue a câmera de novo para recomeçar.",
+    SemResposta: "O servidor não respondeu ao pedido, e a sua câmera não começou.\nA voz continua. Saia deste servidor, entre de novo e ligue a câmera de novo.",
   }),
   quedaDesconhecida: "Sua câmera parou de ser transmitida.\nNinguém a está vendo. Ligue a câmera de novo para recomeçar.",
   // A transmissão desta página que parou sozinha, pelo passo em que parou

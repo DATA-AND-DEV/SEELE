@@ -3194,7 +3194,7 @@ fn todo_motivo_de_queda_tem_um_nome_e_o_evento_o_leva_a_casca() {
     let nomes = motivos_de_queda_da_tela();
     assert_eq!(
         nomes,
-        vec!["Codificador", "Captura", "Fluxo"],
+        vec!["Codificador", "Captura", "Fluxo", "SemResposta"],
         "a lista de motivos de queda andou: a casca cobra uma frase por nome"
     );
     let distintos: std::collections::BTreeSet<&str> = nomes.iter().copied().collect();

@@ -1362,7 +1362,8 @@ pub enum Event {
     /// **Nada recomeça sozinho.** A casca diz o que houve, e quem compartilha
     /// de novo é a pessoa.
     ScreenShareFell {
-        /// Qual transmissão.
+        /// Qual transmissão, ou zero quando ela nem ganhou nome: o servidor não
+        /// respondeu ao pedido (`SemResposta`), ou a conexão caiu antes.
         screen: u32,
         /// O que ela mostrava: a frase é «a tela» ou «a câmera» por isto.
         source: ScreenKind,

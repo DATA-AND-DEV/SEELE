@@ -59,6 +59,14 @@ const VOLTA_DO_RECUO_MS = 200;
 /** Quantas respostas ruins seguidas do recuo antes de desligá-lo. */
 const FALHAS_DO_RECUO = 3;
 
+/**
+ * Quanto o pedido de compartilhar espera o servidor dar nome à transmissão: o
+ * mesmo prazo do desktop (`PRAZO_DO_PEDIDO_DE_TELA`, em `enlace.rs`), pelo mesmo
+ * motivo. Um servidor de antes da 2.0.7 ignora calado o pedido de quem tem outra
+ * conexão mais nova da mesma conta.
+ */
+const PRAZO_DO_PEDIDO_DE_TELA_MS = 5_000;
+
 /** O relógio da página, em milissegundos. */
 function agoraMs() {
   return typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
@@ -222,6 +230,8 @@ function sondarOCodificadorDeVideo(codec) {
  * novo (`FRASES_DA_CAMERA.parou`, em `frases.js`).
  */
 function fraseDaTransmissaoQueParou(estaVez, passo) {
+  // O servidor que não respondeu ao pedido: a mesma frase do desktop.
+  if (passo === "pedir") return fraseDaQuedaDaTransmissao(estaVez?.camera ? "camera" : "monitor", "SemResposta");
   if (estaVez?.camera) return FRASES_DA_CAMERA.parou[passo];
   return {
     abrir: "Não deu para começar a compartilhar. Compartilhe a tela de novo.",
@@ -289,6 +299,13 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir, nuvem = () => 
       fechar();
       throw falha;
     }
+    // Sem o nome da transmissão no prazo, a captura não fica acesa à toa, e
+    // quem apertou sabe que nada saiu.
+    estaVez.prazo = setTimeout(() => {
+      if (viva !== estaVez || estaVez.tela !== null) return;
+      console.warn(`tela: o servidor não respondeu ao pedido de compartilhar em ${PRAZO_DO_PEDIDO_DE_TELA_MS} ms; nada saiu desta página`);
+      parar(fraseDaTransmissaoQueParou(estaVez, "pedir"));
+    }, PRAZO_DO_PEDIDO_DE_TELA_MS);
   }
 
   /** As mensagens da sessão que mexem na transmissão desta página. */
@@ -753,6 +770,7 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir, nuvem = () => 
     const estaVez = viva;
     viva = null;
     if (!estaVez) return;
+    clearTimeout(estaVez.prazo);
     estaVez.cegas?.imagem?.soltar();
     estaVez.cegas?.som?.soltar();
     estaVez.pelaNuvem?.parar();
@@ -769,8 +787,9 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir, nuvem = () => 
     // Com o erro vai o que a transmissão mostrava: a queda da tela é dita ao
     // lado do COMPARTILHAR (`camada-compartilhar.js`), e a da câmera, no
     // controle dela (`camera.js`).
-    if (estaVez.tela !== null && (avisar || fluxo || estaVez.pelaNuvem)) {
-      emitir({ ScreenClosed: { screen: estaVez.tela, ...(erro ? { erro, camera: estaVez.camera } : {}) } });
+    // A que nem ganhou nome vai com zero, e só para dizer o erro.
+    if (estaVez.tela !== null ? avisar || fluxo || estaVez.pelaNuvem : erro) {
+      emitir({ ScreenClosed: { screen: estaVez.tela ?? 0, ...(erro ? { erro, camera: estaVez.camera } : {}) } });
     }
   }
 

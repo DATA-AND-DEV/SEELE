@@ -6329,6 +6329,7 @@ const fn nome_da_queda(motivo: seele_core::MotivoDeQueda) -> &'static str {
         seele_core::MotivoDeQueda::Codificador => "Codificador",
         seele_core::MotivoDeQueda::Captura => "Captura",
         seele_core::MotivoDeQueda::Fluxo => "Fluxo",
+        seele_core::MotivoDeQueda::SemResposta => "SemResposta",
     }
 }
 

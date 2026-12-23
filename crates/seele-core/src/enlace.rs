@@ -416,7 +416,8 @@ pub enum Aviso {
     /// **Não há recomeço automático.** Recomeçar é pôr a tela de alguém no ar
     /// sem aperto; quem recomeça é a pessoa, e a casca diz isso na frase.
     TelaCaiu {
-        /// Qual transmissão.
+        /// Qual transmissão, ou zero quando ela nem ganhou nome: o servidor não
+        /// respondeu ao pedido, ou a conexão caiu antes.
         tela: ScreenId,
         /// O que ela mostrava: é a casca que decide entre «a tela» e «a
         /// câmera» na frase.
@@ -2936,6 +2937,7 @@ impl Enlace {
             caminho_medido: Arc::clone(&caminho_medido),
             protocolo: Arc::clone(&protocolo),
             tela_pedida: None,
+            prazo_da_tela: None,
             tela_viva: None,
             faixa: FAIXA_INICIAL,
             caminho_de_quem_hospeda_bps: None,
@@ -4611,6 +4613,9 @@ struct Motor {
     /// só chega depois, num `ScreenShareStarted` do laço de mensagens. Entre os
     /// dois instantes, isto é a transmissão inteira.
     tela_pedida: Option<(Box<PedidoDeTela>, LimitesDeTela)>,
+    /// Até quando [`Self::tela_pedida`] espera a resposta do servidor. Ver
+    /// [`PRAZO_DO_PEDIDO_DE_TELA`].
+    prazo_da_tela: Option<Instant>,
     /// A bomba viva desta pessoa, quando há uma.
     tela_viva: Option<TelaViva>,
     /// A faixa do sinal da **própria** voz, lida do que o servidor devolve.
@@ -5035,6 +5040,19 @@ const FAIXA_INICIAL: SignalBand = SignalBand::Nominal;
 /// nem o ping nem uma tentativa de reconexão fiquem esperando a tica seguinte.
 const TICA: Duration = Duration::from_millis(200);
 
+/// Quanto o pedido de compartilhar espera o servidor dar nome à transmissão.
+///
+/// Ele responde numa volta de rede, ou recusa com um aviso. **Mas há servidor
+/// que não diz nada**: num `seeled` de antes da 2.0.7, só a conexão mais nova de
+/// uma conta abre a tela, e o pedido da outra é ignorado calado, mesmo que a
+/// mais nova já tenha saído (campo, 22/12/2026: seis pedidos, e nem uma linha
+/// para quem apertou). Sem prazo, quem apertou esperava para sempre.
+const PRAZO_DO_PEDIDO_DE_TELA: Duration = Duration::from_secs(5);
+
+/// O nome de uma transmissão que o servidor não chegou a nomear, no
+/// [`Aviso::TelaCaiu`] dela. Ele conta a partir de um.
+const SEM_NOME: ScreenId = ScreenId(0);
+
 /// Quanto a despedida mantém o runtime e a ponta vivos depois de fechar a
 /// conexão (o `wait_idle` de [`Motor::despedir`]).
 ///
@@ -5289,6 +5307,13 @@ impl Motor {
                                     tracing::warn!(mod_id, servidor, comando = comando.nome(), motivo = "sem-conexao", "máquina: o verbo não saiu: o enlace está na bateria");
                                 }
                                 self.lembrar(&comando);
+                                // O pedido de tela também não volta (ver `lembrar`),
+                                // e quem apertou tem de saber que nada saiu.
+                                if let Comando::CompartilharTela { fonte, limites } = comando {
+                                    tracing::warn!("a tela não começou: a conexão com o servidor caiu e ainda não voltou");
+                                    self.tela_pedida = Some((fonte, limites));
+                                    self.a_tela_nao_comecou(crate::tela::MotivoDeQueda::Fluxo);
+                                }
                                 None
                             }
                         }
@@ -5309,6 +5334,12 @@ impl Motor {
             }
             if let Some(fim) = a_tela_caiu {
                 self.a_tela_caiu(fim).await;
+            }
+            if self
+                .prazo_da_tela
+                .is_some_and(|prazo| Instant::now() >= prazo)
+            {
+                self.o_servidor_nao_respondeu().await;
             }
 
             if let Some(evento) = houve_evento {
@@ -5513,7 +5544,7 @@ impl Motor {
         // O pedido morre junto, e é a mesma decisão de [`Self::lembrar`]: uma
         // transmissão que voltasse sozinha depois de cinco minutos de bateria
         // poria a tela de alguém no ar sem que ninguém tivesse apertado nada.
-        self.tela_pedida = None;
+        self.a_tela_nao_comecou(crate::tela::MotivoDeQueda::Fluxo);
         self.parar_a_tela();
         self.largar_o_caminho_entre_pares();
         // **Sem quem hospeda, quem joga pela malha continua jogando** (API 8,
@@ -6154,6 +6185,7 @@ impl Motor {
                         crate::caminho::Sonda::partindo_de(limites.semente_da_sonda_bps());
                 }
                 self.tela_pedida = Some((fonte, limites));
+                self.prazo_da_tela = Some(Instant::now() + PRAZO_DO_PEDIDO_DE_TELA);
                 cliente.start_screen_share().await
             }
 
@@ -6187,6 +6219,7 @@ impl Motor {
             // volta de rede acontece, e o servidor pode nunca responder.
             Comando::PararDeCompartilhar => {
                 self.tela_pedida = None;
+                self.prazo_da_tela = None;
                 // Pelos campos e não por [`Self::parar_a_tela`]: `cliente` é um
                 // empréstimo de `self.cliente` que ainda está vivo na linha
                 // abaixo, e um método pegaria `self` inteiro.
@@ -6654,6 +6687,15 @@ impl Motor {
             }
             ServerMessage::ScreenShareStarted { person, screen, .. } => {
                 self.talvez_ligar_a_bomba(person, screen);
+            }
+            // A recusa do servidor é uma resposta, e a casca a diz pelo aviso.
+            // Ela não diz de que pedido é, então o de tela continua guardado: se
+            // a recusa era de outro, o nome ainda vem.
+            ServerMessage::Alert {
+                reason: seele_proto::control::AlertReason::PermissionDenied,
+                ..
+            } if self.prazo_da_tela.take().is_some() => {
+                tracing::warn!("o servidor recusou um pedido enquanto a tela esperava o nome dela");
             }
             ServerMessage::ScreenShareStopped { screen, .. } => {
                 if self.e_a_minha_tela(screen) {
@@ -8083,6 +8125,43 @@ impl Motor {
         }
     }
 
+    /// O prazo do pedido de tela venceu sem o servidor dizer nada. Ver
+    /// [`PRAZO_DO_PEDIDO_DE_TELA`].
+    ///
+    /// **O pedido é desfeito nas duas pontas.** Um nome que chegasse depois
+    /// poria a tela no ar quando a pessoa já leu que ela não começou, e o
+    /// servidor anunciaria à sala uma transmissão sem imagem.
+    async fn o_servidor_nao_respondeu(&mut self) {
+        let negociado = self.protocolo.load(std::sync::atomic::Ordering::Relaxed);
+        let avisou = match self.cliente.as_mut() {
+            Some(cliente) => cliente.stop_screen_share().await.is_ok(),
+            None => false,
+        };
+        tracing::warn!(
+            espera_s = PRAZO_DO_PEDIDO_DE_TELA.as_secs(),
+            protocolo = negociado,
+            avisou_o_servidor = avisou,
+            "o servidor não respondeu ao pedido de compartilhar a tela; nada saiu desta \
+             máquina. Num servidor de antes da 2.0.7 é o que acontece quando a mesma conta \
+             entrou nele por outra conexão depois desta"
+        );
+        self.a_tela_nao_comecou(crate::tela::MotivoDeQueda::SemResposta);
+    }
+
+    /// O pedido de tela que ainda esperava o nome acaba aqui, **e quem apertou
+    /// fica sabendo por quê**. Sem pedido esperando, nada.
+    fn a_tela_nao_comecou(&mut self, motivo: crate::tela::MotivoDeQueda) {
+        self.prazo_da_tela = None;
+        let Some((pedido, _)) = self.tela_pedida.take() else {
+            return;
+        };
+        let _ = self.avisos.send(Aviso::TelaCaiu {
+            tela: SEM_NOME,
+            origem: pedido.origem(),
+            motivo,
+        });
+    }
+
     /// O pedido guardado vira bomba, e `escoar` recebe o canal dela.
     ///
     /// Quem escoa entra por fora, e a costura é o que torna esta máquina de
@@ -8107,6 +8186,7 @@ impl Motor {
         let Some((pedido, limites)) = self.tela_pedida.take() else {
             return;
         };
+        self.prazo_da_tela = None;
         self.semear_a_midia(&limites);
         // O que a pessoa escolheu fica guardado em [`TelaViva::limites`]; o
         // que sai é isso por baixo do teto do servidor, se houver um.
@@ -8145,7 +8225,12 @@ impl Motor {
         let (bomba, eventos) = match crate::bomba::ligar(biblioteca, captura, arranjo, || {}) {
             Ok(ligada) => ligada,
             Err(erro) => {
-                tracing::warn!(%erro, "a thread do codificador de tela não nasceu");
+                tracing::warn!(%erro, %tela, "a thread do codificador de tela não nasceu");
+                let _ = self.avisos.send(Aviso::TelaCaiu {
+                    tela,
+                    origem,
+                    motivo: crate::tela::MotivoDeQueda::Codificador,
+                });
                 return;
             }
         };
@@ -8658,6 +8743,7 @@ impl Motor {
         // o fim do fluxo é a segunda maneira de dizer «parei» (§3.6). Derrubar
         // primeiro trocaria isso por um fluxo cortado.
         self.tela_pedida = None;
+        self.prazo_da_tela = None;
         self.parar_a_tela();
         // Os túneis dizem por que acabaram **antes** do `Encerrado`: depois
         // dele a casca já não espera relatório nenhum.
