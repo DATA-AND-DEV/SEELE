@@ -842,10 +842,38 @@ async function recarregarSessoes() {
     const naVista = sessoesNaTela.find((s) => s.na_vista);
     if (naVista && vistaDaJanela.sessao === null) porNaVista(naVista.carimbo);
   }
-  desenharSessoes();
+  if (aTrilhaMudou()) desenharSessoes();
   desenharAVozDasSessoes();
   desenharSessoesNaEntrada();
   desenharAVistaPessoal();
+}
+
+/** O que a trilha mostrava na última releitura: ver [`aTrilhaMudou`]. */
+let trilhaDasSessoes = null;
+
+/**
+ * Se a releitura trouxe algo que a trilha mostra (2.0.9).
+ *
+ * Cada evento de outro servidor pede uma releitura, e quase todas voltam
+ * iguais. Refazer as placas assim mesmo recriava a imagem e o banner de cada
+ * uma, várias vezes por segundo, com a sala parada. A comparação é da lista
+ * inteira que o Rust mandou (nome, vista, voz, enlace, não lidas, «mudou»), do
+ * servidor no ar e dos ícones já carregados: o que chegar de novo num campo
+ * qualquer redesenha.
+ *
+ * Quem muda a trilha por outro caminho chama `desenharSessoes` direto, como
+ * sempre: esta porta é só da releitura.
+ */
+function aTrilhaMudou() {
+  const agora = {
+    lista: JSON.stringify([sessoesNaTela, hospedadoNaTela]),
+    moldura: $("tela-sessao").dataset?.moldura,
+    icones: (sessoesNaTela ?? []).map((s) => iconeDaSessao(s.carimbo)),
+  };
+  const antes = trilhaDasSessoes;
+  trilhaDasSessoes = agora;
+  return antes === null || antes.lista !== agora.lista || antes.moldura !== agora.moldura
+    || antes.icones.length !== agora.icones.length || antes.icones.some((icone, i) => icone !== agora.icones[i]);
 }
 
 // ----------------------------------------------------------------- a trilha

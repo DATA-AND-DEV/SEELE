@@ -315,16 +315,18 @@ function desenharPalco(snapshot, voice_room) {
   // **«Câmera» ou «tela», pelo que a abertura do fluxo declarou** — e nenhum
   // dos dois antes de ela chegar (`palavrasDaTransmissao`, em `camera.js`).
   const palavras = palavrasDaTransmissao(tela ? tela.tela : null);
-  $("palco-titulo-tipo").textContent = palavras.titulo;
+  // Todo texto daqui só é escrito quando muda (`porOTexto`, 2.0.9): esta função
+  // roda várias vezes por segundo com a sala parada.
+  porOTexto($("palco-titulo-tipo"), palavras.titulo ?? "");
   palco.dataset.tipo = palavras.tipo ?? "";
 
   if (!tela) {
     palco.dataset.transmitindo = "nao";
-    $("palco-razao").textContent = "";
+    porOTexto($("palco-razao"), "");
     // A sala ainda pode ter transmissões depois de parar de assistir.
     const nota = $("palco-nota");
     nota.hidden = true;
-    nota.textContent = "";
+    porOTexto(nota, "");
     // **Sem transmissão, sem caixa** (0.19, pedido do dono): uma moldura preta
     // sobre uma sala em que ninguém compartilha parecia uma transmissão
     // travada, e comia o lugar dos cartões. O palco só existe enquanto há tela
@@ -345,9 +347,9 @@ function desenharPalco(snapshot, voice_room) {
     // Mac, 21/12/2026): a frase dizia «Ninguém está compartilhando a tela»
     // também aqui — na troca de tela e enquanto a imagem não chegava. Quem e o
     // quê vêm de `fraseDoPalcoSemImagem` (`palco-imagem.js`).
-    $("palco-quem").textContent = !snapshot ? "Desconectado"
-      : !palco.hidden ? fraseDoPalcoSemImagem(snapshot, naCascaDoCelular())
-      : "Ninguém está compartilhando a tela";
+    porOTexto($("palco-quem"), !snapshot ? "Desconectado"
+      : !palco.hidden ? fraseDoPalcoSemImagem(snapshot, naCascaDoCelular()) ?? ""
+      : "Ninguém está compartilhando a tela");
     if ("fala" in $("palco-quadro").dataset) delete $("palco-quadro").dataset.fala;
     desenharOQuadroDaTela(palco);
     $("palco-parada").hidden = true;
@@ -1008,14 +1010,14 @@ function desenharBarraDaChamada(snapshot, voice_room) {
   const palavra = $("chamada-conexao");
   if (!snapshot) {
     caixa.dataset.enlace = "nenhum";
-    palavra.textContent = "Desconectado";
+    porOTexto(palavra, "Desconectado");
   } else {
     // `link` chega decidido: `"Online"` ou a bateria interna com os segundos
     // que restam. Quem conta os cinco minutos é a camada da bateria, sobre a
     // tela de operação; aqui só se diz em qual dos dois estados o enlace está.
     const naBateria = snapshot.link && snapshot.link !== "Online";
     caixa.dataset.enlace = naBateria ? "bateria" : "no-ar";
-    palavra.textContent = naBateria ? "Conexão perdida" : "Conectado";
+    porOTexto(palavra, naBateria ? "Conexão perdida" : "Conectado");
   }
   desenharPorOnde(snapshot);
   desenharANuvemDeQuemHospeda(snapshot);

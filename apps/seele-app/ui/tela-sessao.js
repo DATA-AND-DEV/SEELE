@@ -773,7 +773,9 @@ function desenharTopo(snapshot) {
     Unverified: "Servidor ainda não confirmado",
     Verified: "Conexão protegida",
   }[snapshot.link_state];
-  sub.textContent = frase && snapshot.link_state !== "Verified" ? `Servidor · ${frase}` : "Servidor";
+  // Só quando muda (2.0.9): escrever o mesmo texto troca o nó, e a cada troca
+  // o motor refaz o estilo da sessão inteira, oito vezes por segundo.
+  porOTexto(sub, frase && snapshot.link_state !== "Verified" ? `Servidor · ${frase}` : "Servidor");
   // **A frase inteira continua escrita, para o celular** (0.19.2): o selo do
   // topo do celular (`cel-selo-seguro`, um item do núcleo de confiança) a lia
   // do texto desta barra, e com o «CONEXÃO SEGURA» fora do desktop ele passou a
@@ -784,10 +786,13 @@ function desenharTopo(snapshot) {
   const nome = snapshot.server;
   const rotulo = $("barra-servidor-nome");
   if (nome) {
-    medido(rotulo, nome);
+    // Como o `medido`, sem tirar o `title` que se põe logo abaixo: tirar e pôr a
+    // cada desenho eram duas mudanças por nada (2.0.9).
+    escreverOTexto(rotulo, nome);
+    if (rotulo.classList.contains("ausente")) rotulo.classList.remove("ausente");
     // O `title` porque o nome pode ser mais largo que o bloco e sair em
     // reticências: o cabeçalho é o único lugar onde ele está por extenso.
-    rotulo.title = nome;
+    porOTitulo(rotulo, nome);
   } else {
     // Um servidor sem nome é ele não tendo mandado um, e não um nome vazio.
     naoMedido(rotulo, "Servidor sem nome");
@@ -4611,6 +4616,9 @@ function linhaNativaDoRoster(pessoa, temAudio, comoDetalhe = false) {
   if (!comoDetalhe && pessoa.id !== undefined && pessoa.id !== null
     && (capaDaPessoa(String(pessoa.id)) || corDoPerfilDe(String(pessoa.id)))) {
     item.dataset.capaSempreParada = "sim";
+    // Já nasce com a resposta de `escolherCapasAnimadas` (2.0.9): sem ela, cada
+    // desenho tirava o atributo e a escolha o punha de volta.
+    item.dataset.capaAnimada = "nao";
     vestirCapa(item, pessoa.id);
   }
 
