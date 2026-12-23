@@ -71,6 +71,8 @@ mod mods;
 mod nomes_dos_servidores;
 mod notificacao;
 mod perfil_padrao;
+#[cfg(desktop)]
+mod preferencias_da_pagina;
 mod premium;
 // A imagem escolhida que espera o recorte, e a prévia que a janela desenha.
 mod recorte;
@@ -16547,6 +16549,11 @@ fn main() {
                 } else {
                     janela
                 };
+                // O que só a página guardava, do arquivo e para ele.
+                #[cfg(desktop)]
+                let janela = janela.initialization_script(preferencias_da_pagina::script(
+                    std::path::Path::new(&config_dir(app.handle())),
+                ));
                 // A marca da casca do celular, antes da primeira pintura.
                 #[cfg(mobile)]
                 let janela = janela.initialization_script(celular::marca_da_casca());
@@ -16711,6 +16718,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(desktop)]
+            preferencias_da_pagina::guardar_preferencia_da_pagina,
             #[cfg(mobile)]
             celular::celular_permissoes,
             #[cfg(mobile)]
